@@ -68,7 +68,7 @@ const DB = (() => {
 const DEF = {
   font: 'system-serif', fallback: 'serif', size: 20, scale: 100, weight: 400, ink: 0, kerning: 'auto', ligatures: 'standard',
   align: 'start', line: 1.5, para: 0, indent: 0, word: 0, letter: 0, justify: 'word', cjk: 'normal', hyphens: 'manual', lang: 'book', hang: false, dir: 'book',
-  view: 'paged', fx: 'slide', overlap: 48, pageDir: 'book', maxw: 690, linkLR: true, marginL: 24, marginR: 24, linkTB: true, marginT: 0, marginB: 0,
+  view: 'paged', fx: 'slide', overlap: 48, pageDir: 'book', maxw: 690, linkLR: true, marginL: 12, marginR: 12, linkTB: true, marginT: 0, marginB: 0,
   style: 'book', publisher: true, embedded: true,
   theme: 'cream', bright: 100, contrast: 100, nightImg: 'original', smooth: true, showTop: true, showBot: true, edgeTap: true,
 };
@@ -210,7 +210,7 @@ async function createRendition(cfi) {
   const p = P(), scroll = p.view === 'scroll';
   rendition = book.renderTo('viewer', scroll
     ? { manager: 'continuous', flow: 'scrolled', width: '100%', height: '100%' }
-    : { manager: 'default', flow: 'paginated', width: '100%', height: '100%', spread: 'none' });
+    : { manager: 'default', flow: 'paginated', width: '100%', height: '100%', spread: 'none', gap: 0 });
   rendition.hooks.content.register(hookContent);
   rendition.on('relocated', onRelocated);
   rendition.on('selected', (cfiRange, contents) => { pendingSel = { cfiRange, contents }; $('#selBar').hidden = false; });

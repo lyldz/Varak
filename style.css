@@ -9,7 +9,7 @@
   --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
   --ui:'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   --disp:'Fraunces',Georgia,serif;
-  --pt:0px;--pb:0px;--pl:24px;--pr:24px;--mw:690px;
+  --pt:0px;--pb:0px;--pl:12px;--pr:12px;--mw:690px;
 }
 body[data-theme=white]{--bg:#fff;--chrome:#f9f8f5;--soft:#f0eee8}
 body[data-theme=sepia]{--bg:#f1e4c8;--chrome:#ecdfc2;--fg:#3b2f1e;--line:#dccfae;--soft:#e6d7b6;--card:#f8eed8}

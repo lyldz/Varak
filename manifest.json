@@ -4,7 +4,7 @@
   "description": "Sessiz, çevrimdışı çalışan epub okuyucu.",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "background_color": "#f7f4ed",
   "theme_color": "#f7f4ed",
   "icons": [
@@ -31,5 +31,10 @@
       "sizes": "any",
       "type": "image/svg+xml"
     }
+  ],
+  "display_override": [
+    "fullscreen",
+    "standalone",
+    "minimal-ui"
   ]
 }

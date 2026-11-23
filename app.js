@@ -177,6 +177,18 @@ function reflow(delay = 140) {
   }, delay);
 }
 
+/* ---------- Odak modu / tam ekran ---------- */
+function setFocus(on) {
+  document.body.classList.toggle('focus', on);
+  const de = document.documentElement;
+  try {
+    if (on && !document.fullscreenElement && de.requestFullscreen) de.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  } catch {}
+  reflow(300);
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('focus')) { document.body.classList.remove('focus'); reflow(300); } });
+
 /* ---------- Okuyucu ---------- */
 function resetHeader() {
   $('#barTitle').textContent = 'Varak'; $('#barAuthor').textContent = ''; $('#barProg').textContent = '';
@@ -301,7 +313,7 @@ function hookContent(contents) {
     const r = (x - vr.left) / vr.width;
     if (P().edgeTap && r < 0.28) turn('p');
     else if (P().edgeTap && r > 0.72) turn('n');
-    else if (document.body.classList.contains('focus')) document.body.classList.remove('focus');
+    else if (document.body.classList.contains('focus')) setFocus(false);
     else document.body.classList.toggle('chromeOff');
   });
   doc.addEventListener('keyup', e => { if (e.key === 'ArrowRight') turn('n'); if (e.key === 'ArrowLeft') turn('p'); });
@@ -613,7 +625,7 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'dict') toast('Bir sözcük seç, "Sözlük"e dokun.', 3200);
   if (a === 'toc') openDrawer('toc');
   if (a === 'marks') openDrawer('saved');
-  if (a === 'focus') { if (!cur) return; document.body.classList.add('focus'); toast('Odak modu: çıkmak için ortaya dokun', 3000); reflow(300); }
+  if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
   if (a === 'install') installApp();
   if (a === 'remove') { if (cur) removeBook(cur.id); else toast('Açık kitap yok'); }
 });

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Varak</title>
+<meta name="description" content="Varak — sessiz, çevrimdışı çalışan epub okuyucu.">
+<meta name="theme-color" content="#f7f4ed">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Varak">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="cream">
+
+<header id="bar">
+  <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
+  <div id="barMid">
+    <div id="barTitle">Varak</div>
+    <div id="barAuthor"></div>
+    <div id="barProg"></div>
+  </div>
+  <button id="btnSearch" class="ib" aria-label="Ara" data-ic="search"></button>
+  <button id="btnAa" class="ib aa" aria-label="Okuma ayarları">Aa</button>
+  <button id="btnMark" class="ib" aria-label="Yer işareti" data-ic="bookmark"></button>
+  <button id="btnMore" class="ib" aria-label="Menü" data-ic="more"></button>
+</header>
+
+<main id="reader">
+  <div id="viewer"></div>
+  <div id="empty">
+    <h1>Varak</h1>
+    <p>Sessiz, çevrimdışı okuyucu.</p>
+    <button id="emptyImport" class="primary">Kitap ekle</button>
+  </div>
+</main>
+
+<footer id="foot">
+  <div class="fl"><div id="footTitle"></div><div id="footAuthor"></div></div>
+  <div class="fr"><div id="footPage"></div><div id="footPct"></div></div>
+</footer>
+
+<!-- Kütüphane çekmecesi -->
+<div id="scrim" hidden></div>
+<aside id="drawer" aria-hidden="true">
+  <div class="dHead"><h2>Kütüphane</h2><button id="btnAdd" class="ib sq" aria-label="Kitap ekle" data-ic="plus"></button></div>
+  <nav class="seg tabs" id="tabs">
+    <button data-tab="books" class="on">Kitaplar</button>
+    <button data-tab="toc">İçindekiler</button>
+    <button data-tab="saved">Kaydedildi</button>
+  </nav>
+  <div class="dBody">
+    <div id="tabBooks"><div class="cap"><span>Tüm kitaplar</span><span id="bookCount">00</span></div><div id="bookList"></div></div>
+    <div id="tabToc" hidden><div id="tocList"></div></div>
+    <div id="tabSaved" hidden><div id="savedList"></div></div>
+  </div>
+  <div class="dFoot">
+    <button id="btnImport" class="dash"><span data-ic="plus"></span>İthal kitaplar</button>
+    <div class="dRow"><button id="btnServer" class="link">Sunucudan al</button><button id="btnSettings" class="link">Bağlantı</button></div>
+    <div class="note"><span data-ic="phone"></span>Bu cihazda saklanıyor</div>
+  </div>
+</aside>
+
+<!-- "…" menüsü -->
+<section id="mMore" class="modal" hidden>
+  <div class="card">
+    <div class="mHead"><h2>Okuma seçenekleri</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mBody list">
+      <button data-act="dict"><span data-ic="dict"></span>Sözlük</button>
+      <button data-act="toc"><span data-ic="list"></span>İçindekiler</button>
+      <button data-act="marks"><span data-ic="bookmark"></span>Yer işaretleri ve vurgular</button>
+      <button data-act="focus"><span data-ic="focus"></span>Odak modu</button>
+      <button data-act="install"><span data-ic="phone"></span>Ana Ekrana Ekle</button>
+      <button data-act="remove" class="danger"><span data-ic="trash"></span>Bu kitabı kaldırın</button>
+    </div>
+  </div>
+</section>
+
+<!-- Okuma ayarları -->
+<section id="mAa" class="modal" hidden>
+  <div class="card tall">
+    <div class="mHead"><h2>Okuma ayarları</h2><button class="ib mClose" data-ic="close"></button></div>
+    <nav class="seg tabs" id="aaTabs">
+      <button data-t="font" class="on">Yazı Tipi</button>
+      <button data-t="space">Aralık</button>
+      <button data-t="layout">Düzen</button>
+      <button data-t="view">Görüntüleme</button>
+    </nav>
+    <div class="mBody" id="aaBody"></div>
+    <div class="mFoot">
+      <label class="chk"><input type="checkbox" id="perBook"><span>Bu kitap için ayarları kullanın.</span></label>
+      <button id="aaReset" class="outline">Ayarları sıfırla</button>
+    </div>
+  </div>
+</section>
+
+<!-- Bağlantı ayarları -->
+<section id="mConn" class="modal" hidden>
+  <div class="card tall">
+    <div class="mHead"><h2>Bağlantı</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mBody">
+      <h3>OPDS (kitap kaynağı)</h3>
+      <input id="sOpds" placeholder="OPDS adresi, ör. https://…/opds" autocapitalize="off">
+      <input id="sOpdsUser" placeholder="Kullanıcı adı" autocapitalize="off">
+      <input id="sOpdsPass" placeholder="Parola" type="password">
+      <h3>KOSync (ilerleme senkronu)</h3>
+      <input id="sSync" placeholder="KOSync adresi, ör. https://…/kosync" autocapitalize="off">
+      <input id="sSyncUser" placeholder="Kullanıcı adı" autocapitalize="off">
+      <input id="sSyncPass" placeholder="Parola" type="password">
+      <label class="fld">Belge kimliği
+        <select id="sDocId"><option value="content">İçerik (KOReader)</option><option value="filename">Dosya adı</option></select>
+      </label>
+      <label class="fld">Cihaz adı <input id="sDevice" placeholder="Varak"></label>
+      <p id="sMsg" class="note"></p>
+    </div>
+    <div class="mFoot row">
+      <button id="sTest" class="outline">Dene</button>
+      <button id="sSave" class="primary">Kaydet</button>
+    </div>
+  </div>
+</section>
+
+<!-- Arama -->
+<section id="mSearch" class="modal top" hidden>
+  <div class="card tall">
+    <div class="mHead"><h2>Kitapta ara</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mBody">
+      <input id="qIn" placeholder="Aranacak sözcük…" enterkeyhint="search" autocapitalize="off">
+      <p id="qMsg" class="note"></p>
+      <div id="qList"></div>
+    </div>
+  </div>
+</section>
+
+<!-- Sunucu (OPDS) -->
+<section id="mServer" class="modal" hidden>
+  <div class="card tall">
+    <div class="mHead"><button id="srvBack" class="ib" data-ic="back"></button><h2 id="srvTitle">Sunucu</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mBody">
+      <input id="srvFilter" placeholder="Ara (Enter) ya da listeyi süz…">
+      <div id="srvBody"></div>
+    </div>
+  </div>
+</section>
+
+<div id="selBar" hidden><button id="btnSaveSel">Kaydet</button><button id="btnDictSel">Sözlük</button></div>
+<div id="toast" hidden></div>
+<input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden>
+<input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden>
+
+<script src="lib/jszip.min.js"></script>
+<script src="lib/epub.min.js"></script>
+<script src="md5.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

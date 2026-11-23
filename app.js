@@ -1,0 +1,755 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+const nf = (v, d = 0) => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
+let toastT;
+function toast(msg, ms = 2400) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms);
+}
+
+/* ---------- Simgeler ---------- */
+const ICONS = {
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+  bookmark: '<path d="M6 4h12v17l-6-4-6 4z"/>',
+  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18h2"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  dict: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M9 14l2.5-6L14 14M10 12h3"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  focus: '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  back: '<path d="m15 5-7 7 7 7"/>',
+  chev: '<path d="m9 5 7 7-7 7"/>',
+};
+const ic = n => `<svg class="i" data-n="${n}" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
+const fillIcons = (root = document) => root.querySelectorAll('[data-ic]').forEach(e => { e.innerHTML = ic(e.dataset.ic); });
+fillIcons();
+
+/* ---------- IndexedDB ---------- */
+const DB = (() => {
+  let db;
+  const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
+    const r = indexedDB.open('varak', 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      d.createObjectStore('books', { keyPath: 'id' });
+      d.createObjectStore('files', { keyPath: 'id' });
+      d.createObjectStore('saved', { keyPath: 'id' });
+      d.createObjectStore('fonts', { keyPath: 'id' });
+    };
+    r.onsuccess = () => { db = r.result; res(db); };
+    r.onerror = () => rej(r.error);
+  });
+  const tx = async (store, mode, fn) => {
+    const d = await open();
+    return new Promise((res, rej) => {
+      const t = d.transaction(store, mode);
+      const q = fn(t.objectStore(store));
+      t.oncomplete = () => res(q && q.result);
+      t.onerror = () => rej(t.error);
+    });
+  };
+  return {
+    get: (s, k) => tx(s, 'readonly', o => o.get(k)),
+    all: s => tx(s, 'readonly', o => o.getAll()),
+    put: (s, v) => tx(s, 'readwrite', o => o.put(v)),
+    del: (s, k) => tx(s, 'readwrite', o => o.delete(k)),
+  };
+})();
+
+/* ---------- Tercihler ---------- */
+const DEF = {
+  font: 'system-serif', fallback: 'serif', size: 20, scale: 100, weight: 400, ink: 0, kerning: 'auto', ligatures: 'standard',
+  align: 'start', line: 1.5, para: 0, indent: 0, word: 0, letter: 0, justify: 'word', cjk: 'normal', hyphens: 'manual', lang: 'book', hang: false, dir: 'book',
+  view: 'paged', fx: 'slide', overlap: 48, pageDir: 'book', maxw: 690, linkLR: true, marginL: 24, marginR: 24, linkTB: true, marginT: 0, marginB: 0,
+  style: 'book', publisher: true, embedded: true,
+  theme: 'cream', bright: 100, contrast: 100, nightImg: 'original', smooth: true, showTop: true, showBot: true, edgeTap: true,
+};
+const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
+const gp = loadJ('varak.prefs', DEF);
+const conn = loadJ('varak.conn', { opds: '', opdsUser: '', opdsPass: '', sync: '', syncUser: '', syncPass: '', docId: 'content', device: 'Varak' });
+const saveConn = () => localStorage.setItem('varak.conn', JSON.stringify(conn));
+let deviceId = localStorage.getItem('varak.deviceId');
+if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
+
+let book = null, rendition = null, cur = null, locReady = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
+const P = () => (cur && cur.prefs) || gp;
+function savePrefs() { if (cur && cur.prefs) queueMeta(); else localStorage.setItem('varak.prefs', JSON.stringify(gp)); }
+
+/* ---------- Yazı tipleri ---------- */
+const FONT_BASE = {
+  'dm-sans': "'DM Sans'", fraunces: "'Fraunces'",
+  'system-serif': 'ui-serif, Charter, "Iowan Old Style", Georgia, serif',
+  georgia: 'Georgia, "Times New Roman", serif',
+  'system-sans': 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+};
+const FALLBACK = { serif: 'ui-serif, Georgia, serif', sans: 'system-ui, sans-serif', mono: 'ui-monospace, Menlo, monospace' };
+let customFonts = [];   // {id,name}
+let customCSS = '';
+const RANGES = {
+  latinExt: 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF',
+  latin: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD',
+};
+function fontFaceCSS() {
+  const b = new URL('fonts/', location.href).href;
+  const ff = (fam, file, r) => `@font-face{font-family:'${fam}';font-weight:100 1000;src:url(${b}${file}) format('woff2-variations');unicode-range:${r}}`;
+  return ff('DM Sans', 'dm-sans-latin-ext-wght-normal.woff2', RANGES.latinExt) + ff('DM Sans', 'dm-sans-latin-wght-normal.woff2', RANGES.latin)
+    + ff('Fraunces', 'fraunces-latin-ext-wght-normal.woff2', RANGES.latinExt) + ff('Fraunces', 'fraunces-latin-wght-normal.woff2', RANGES.latin) + customCSS;
+}
+function fontStack(p) {
+  if (p.font === 'book') return null;
+  let base = FONT_BASE[p.font];
+  if (!base && p.font.startsWith('custom:')) base = `'VarakF_${p.font.slice(7)}'`;
+  if (!base) base = FONT_BASE['system-serif'];
+  return base + ', ' + FALLBACK[p.fallback];
+}
+const readDataURL = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+async function loadCustomFonts() {
+  const all = await DB.all('fonts');
+  customFonts = all.map(f => ({ id: f.id, name: f.name }));
+  customCSS = '';
+  for (const f of all) customCSS += `@font-face{font-family:'VarakF_${f.id}';src:url(${await readDataURL(f.blob)})}`;
+  let st = $('#customFontsStyle');
+  if (!st) { st = document.createElement('style'); st.id = 'customFontsStyle'; document.head.appendChild(st); }
+  st.textContent = customCSS;
+}
+
+/* ---------- Tema + yerleşim ---------- */
+const themeColors = () => { const cs = getComputedStyle(document.body); return { bg: cs.getPropertyValue('--bg').trim(), fg: cs.getPropertyValue('--fg').trim() }; };
+function applyLayout() {
+  const p = P(), b = document.body, root = document.documentElement.style;
+  b.dataset.theme = p.theme;
+  b.classList.toggle('noTop', !p.showTop); b.classList.toggle('noBot', !p.showBot);
+  root.setProperty('--pl', p.marginL + 'px'); root.setProperty('--pr', (p.linkLR ? p.marginL : p.marginR) + 'px');
+  root.setProperty('--pt', p.marginT + 'px'); root.setProperty('--pb', (p.linkTB ? p.marginT : p.marginB) + 'px');
+  root.setProperty('--mw', p.maxw + 'px');
+  root.setProperty('--br', p.bright / 100); root.setProperty('--ct', p.contrast / 100);
+  const bg = themeColors().bg;
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle(b).getPropertyValue('--chrome').trim() || bg;
+}
+
+const ALIGN = { start: 'start', justify: 'justify', center: 'center', end: 'end' };
+const HYPH = { manual: 'manual', auto: 'auto', none: 'none' };
+const LIG = { standard: 'common-ligatures', none: 'none', all: 'common-ligatures discretionary-ligatures' };
+const JUST = { word: 'inter-word', char: 'inter-character', auto: 'auto' };
+function contentCSS(p) {
+  const { bg, fg } = themeColors();
+  const stack = fontStack(p), imp = p.publisher ? '' : '!important';
+  const dark = p.theme === 'dark' || p.theme === 'black';
+  let css = `html{background:${bg}!important}
+body{background:transparent!important;color:${fg}!important;${stack ? `font-family:${stack}!important;` : ''}font-size:${(p.size * p.scale / 100).toFixed(2)}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align]};hyphens:${HYPH[p.hyphens]};-webkit-hyphens:${HYPH[p.hyphens]};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures]};text-justify:${JUST[p.justify]};hanging-punctuation:${p.hang ? 'first last' : 'none'};font-variant-east-asian:${p.cjk};${p.dir !== 'book' ? `direction:${p.dir};` : ''}${p.ink ? `-webkit-text-stroke:${p.ink}px;` : ''}}
+a{color:inherit}
+img,svg,video{max-width:100%!important;height:auto!important;${p.smooth ? '' : 'image-rendering:pixelated;'}}
+::selection{background:#e0b84a88}`;
+  if (p.para || p.indent || !p.publisher) css += `\np{margin-top:0${imp};margin-bottom:${p.para / 100}em${imp};text-indent:${p.indent}em${imp}}`;
+  if (p.style === 'clean') css += `\np,div{text-indent:0!important;margin-top:0!important;margin-bottom:.8em!important}`;
+  if (!p.publisher) css += `\nbody *{font-family:inherit!important;color:inherit!important;background-color:transparent!important;line-height:inherit!important;text-align:inherit!important;font-size:inherit!important}
+h1,h2,h3,h4,h5,h6{font-size:1.3em!important;font-weight:700!important;text-align:start!important}small,sub,sup{font-size:.8em!important}`;
+  else if (!p.embedded && stack) css += `\nbody *{font-family:inherit!important}`;
+  if (dark && p.nightImg === 'dim') css += `\nimg{filter:brightness(.75)}`;
+  if (dark && p.nightImg === 'invert') css += `\nimg{filter:invert(1) hue-rotate(180deg)}`;
+  return css;
+}
+function styleContents(contents) {
+  const doc = contents.document, p = P();
+  let st = doc.getElementById('varak-style');
+  if (!st) { st = doc.createElement('style'); st.id = 'varak-style'; doc.head.appendChild(st); }
+  st.textContent = fontFaceCSS() + contentCSS(p);
+  if (p.lang !== 'book') doc.documentElement.setAttribute('lang', p.lang);
+}
+const restyleAll = () => { if (rendition) rendition.getContents().forEach(styleContents); };
+
+let reflowT;
+function reflow(delay = 140) {
+  clearTimeout(reflowT);
+  reflowT = setTimeout(() => {
+    if (!rendition || !cur) return;
+    const b = $('#viewer').getBoundingClientRect();
+    try { rendition.resize(Math.round(b.width), Math.round(b.height), cur.cfi || undefined); } catch (e) { console.warn(e); }
+  }, delay);
+}
+
+/* ---------- Okuyucu ---------- */
+function resetHeader() {
+  $('#barTitle').textContent = 'Varak'; $('#barAuthor').textContent = ''; $('#barProg').textContent = '';
+  for (const id of ['#footTitle', '#footAuthor', '#footPage', '#footPct']) $(id).textContent = '';
+  $('#btnMark').classList.remove('on');
+}
+function closeBook() {
+  flushMeta();
+  if (rendition) try { rendition.destroy(); } catch {}
+  if (book) try { book.destroy(); } catch {}
+  book = rendition = cur = null; locReady = false; tocFlat = [];
+  $('#viewer').innerHTML = ''; $('#viewer').className = '';
+  document.body.classList.remove('hasBook', 'focus', 'chromeOff');
+  resetHeader(); applyLayout();
+}
+
+async function createRendition(cfi) {
+  const p = P(), scroll = p.view === 'scroll';
+  rendition = book.renderTo('viewer', scroll
+    ? { manager: 'continuous', flow: 'scrolled', width: '100%', height: '100%' }
+    : { manager: 'default', flow: 'paginated', width: '100%', height: '100%', spread: 'none' });
+  rendition.hooks.content.register(hookContent);
+  rendition.on('relocated', onRelocated);
+  rendition.on('selected', (cfiRange, contents) => { pendingSel = { cfiRange, contents }; $('#selBar').hidden = false; });
+  if (p.pageDir === 'ltr' || p.pageDir === 'rtl') try { rendition.direction(p.pageDir); } catch {}
+  await rendition.display(cfi || undefined);
+  restoreHighlights();
+}
+
+async function openBook(id) {
+  if (cur && cur.id === id) return;
+  closeBook();
+  const meta = await DB.get('books', id), file = await DB.get('files', id);
+  if (!meta || !file) { toast('Kitap bulunamadı'); return; }
+  cur = meta; const my = meta;
+  localStorage.setItem('varak.last', id);
+  document.body.classList.add('hasBook');
+  $('#barTitle').textContent = meta.title; $('#barAuthor').textContent = meta.author;
+  $('#footTitle').textContent = meta.title; $('#footAuthor').textContent = meta.author;
+  applyLayout();
+  try {
+    book = ePub(await file.blob.arrayBuffer());
+    await createRendition(meta.cfi);
+    meta.last = Date.now(); queueMeta();
+    book.loaded.navigation.then(nav => { tocFlat = flattenToc(nav.toc); });
+    book.ready.then(async () => {
+      if (cur !== my) return;
+      if (my.locs) book.locations.load(my.locs);
+      else { await book.locations.generate(1600); if (cur !== my) return; my.locs = book.locations.save(); queueMeta(); }
+      locReady = true;
+      const loc = rendition && rendition.currentLocation();
+      if (loc && loc.start) onRelocated(loc);
+      syncPull();
+    });
+  } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
+}
+
+const flattenToc = (items, d = 0) => items.flatMap(i => [{ label: i.label.trim(), href: i.href, d }, ...flattenToc(i.subitems || [], d + 1)]);
+const pageInfo = loc => {
+  if (!locReady || !book.locations.length()) return null;
+  const x = book.locations.locationFromCfi(loc.start.cfi);
+  return { x: (x < 0 ? 0 : x) + 1, total: book.locations.length() };
+};
+
+async function onRelocated(loc) {
+  if (!cur || !loc || !loc.start) return;
+  let p = book.spine.length ? loc.start.index / book.spine.length : 0;
+  if (locReady && book.locations.length()) p = book.locations.percentageFromCfi(loc.start.cfi) || 0;
+  cur.cfi = loc.start.cfi; cur.pct = p; cur.last = Date.now();
+  const pi = pageInfo(loc), pc = '%' + Math.round(p * 100) + ' tamamlandı';
+  const sec = `Bölüm ${loc.start.index + 1} / ${book.spine.length}`;
+  $('#footTitle').textContent = `${cur.title}, ${sec}`;
+  $('#footPage').textContent = pi ? `Sayfa ${pi.x} / ${pi.total}` : '';
+  $('#footPct').textContent = pc;
+  $('#barProg').textContent = (pi ? `Sayfa ${pi.x} / ${pi.total} · ` : '') + pc;
+  try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
+  queueMeta(); scheduleSync();
+}
+function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, 800); }
+function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
+
+/* Sayfa çevirme + dokunma */
+async function turn(dir) {            // dir: 'n' ileri, 'p' geri
+  if (!rendition || turning) return;
+  const p = P(), v = $('#viewer');
+  if (p.view === 'scroll') {
+    const c = rendition.manager && rendition.manager.container;
+    if (c) c.scrollBy({ top: (dir === 'n' ? 1 : -1) * Math.max(80, c.clientHeight - p.overlap), behavior: 'smooth' });
+    return;
+  }
+  if (p.fx === 'none') { dir === 'n' ? rendition.next() : rendition.prev(); return; }
+  turning = true;
+  v.className = `fx out-${dir} ${p.fx}`;
+  await sleep(150);
+  try { dir === 'n' ? await rendition.next() : await rendition.prev(); } catch {}
+  v.className = ''; void v.offsetWidth;
+  v.className = `in-${dir} ${p.fx}`;
+  setTimeout(() => { v.className = ''; turning = false; }, 280);
+}
+function hookContent(contents) {
+  styleContents(contents);
+  const doc = contents.document, win = contents.window;
+  let sx = 0, sy = 0, swiped = false;
+  doc.addEventListener('touchstart', e => { sx = e.changedTouches[0].screenX; sy = e.changedTouches[0].screenY; swiped = false; }, { passive: true });
+  doc.addEventListener('touchend', e => {
+    if (P().view === 'scroll') return;
+    const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; turn(dx < 0 ? 'n' : 'p'); }
+  }, { passive: true });
+  doc.addEventListener('click', e => {
+    if (swiped) return;
+    $('#selBar').hidden = true;
+    if (String(win.getSelection()).length) return;
+    const fe = win.frameElement, vr = $('#viewer').getBoundingClientRect();
+    const x = e.clientX + (fe && P().view !== 'scroll' ? fe.getBoundingClientRect().left : 0);
+    const r = (x - vr.left) / vr.width;
+    if (P().edgeTap && r < 0.28) turn('p');
+    else if (P().edgeTap && r > 0.72) turn('n');
+    else if (document.body.classList.contains('focus')) document.body.classList.remove('focus');
+    else document.body.classList.toggle('chromeOff');
+  });
+  doc.addEventListener('keyup', e => { if (e.key === 'ArrowRight') turn('n'); if (e.key === 'ArrowLeft') turn('p'); });
+}
+window.addEventListener('keyup', e => { if (e.key === 'ArrowRight') turn('n'); if (e.key === 'ArrowLeft') turn('p'); });
+
+/* ---------- İçe aktarma ---------- */
+const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+async function importBlob(blob, filename) {
+  const b = ePub(await blob.arrayBuffer());
+  const md = await b.loaded.metadata;
+  let cover = null;
+  try { const u = await b.coverUrl(); if (u) { cover = await (await fetch(u)).blob(); if (u.startsWith('blob:')) URL.revokeObjectURL(u); } } catch {}
+  // b.destroy() çağrılmıyor: epub.js bekleyen kaynak değişimleri yok edilmiş kitapta hata veriyor; referans bırakmak yeterli.
+  const hash = await koreaderHash(blob);
+  if (await DB.get('books', hash)) return { dup: true, id: hash };
+  const name = filename || (md.title + '.epub');
+  await DB.put('files', { id: hash, blob });
+  await DB.put('books', {
+    id: hash, hashContent: hash, hashName: md5(name), filename: name,
+    title: md.title || name.replace(/\.epub$/i, ''), author: md.creator || '',
+    cover, cfi: '', pct: 0, locs: '', added: Date.now(), last: 0,
+  });
+  return { id: hash };
+}
+async function importFiles(files) {
+  let n = 0, last = null;
+  for (const f of files) {
+    try { const r = await importBlob(f, f.name); if (r.dup) toast('Zaten kitaplıkta: ' + f.name); else n++; last = r.id; }
+    catch (e) { console.error(e); toast('Okunamadı: ' + f.name); }
+  }
+  await renderBooks();
+  if (n) toast(n + ' kitap eklendi');
+  if (n === 1 && !cur && last) openBook(last);
+}
+
+/* ---------- Çekmece ---------- */
+async function renderBooks() {
+  const list = (await DB.all('books')).sort((a, b) => (b.last || b.added) - (a.last || a.added));
+  $('#bookCount').textContent = String(list.length).padStart(2, '0');
+  const box = $('#bookList'); box.innerHTML = '';
+  if (!list.length) { box.innerHTML = '<p class="note">Henüz kitap yok.</p>'; return; }
+  for (const m of list) {
+    const el = document.createElement('div'); el.className = 'book' + (cur && cur.id === m.id ? ' cur' : '');
+    const cv = document.createElement('div'); cv.className = 'cv';
+    if (m.cover) cv.style.backgroundImage = `url(${URL.createObjectURL(m.cover)})`;
+    else { cv.style.background = `hsl(${hue(m.title)} 32% 36%)`; cv.textContent = (m.title[0] || '?').toLocaleUpperCase('tr'); }
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.innerHTML = '<div class="t"></div><div class="a"></div><div class="p"></div>';
+    meta.children[0].textContent = m.title; meta.children[1].textContent = m.author;
+    meta.children[2].textContent = m.pct ? '%' + Math.round(m.pct * 100) : '';
+    const go = document.createElement('span'); go.className = 'go'; go.innerHTML = ic('chev');
+    el.append(cv, meta, go);
+    el.onclick = () => { closeDrawer(); openBook(m.id); };
+    box.append(el);
+  }
+}
+async function removeBook(id) {
+  const m = await DB.get('books', id); if (!m) return;
+  if (!confirm('"' + m.title + '" silinsin mi?')) return;
+  if (cur && cur.id === id) closeBook();
+  await DB.del('books', id); await DB.del('files', id);
+  for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
+  renderBooks();
+}
+function openDrawer(tab = 'books') {
+  $('#scrim').hidden = false; requestAnimationFrame(() => { $('#scrim').classList.add('on'); $('#drawer').classList.add('on'); });
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#tabBooks').hidden = tab !== 'books'; $('#tabToc').hidden = tab !== 'toc'; $('#tabSaved').hidden = tab !== 'saved';
+  if (tab === 'books') renderBooks(); if (tab === 'toc') renderToc(); if (tab === 'saved') renderSaved();
+}
+function closeDrawer() {
+  $('#scrim').classList.remove('on'); $('#drawer').classList.remove('on');
+  setTimeout(() => { if (!$('#drawer').classList.contains('on')) $('#scrim').hidden = true; }, 240);
+}
+$('#scrim').onclick = closeDrawer;
+$('#btnLib').onclick = () => openDrawer('books');
+$$('#tabs button').forEach(b => (b.onclick = () => openDrawer(b.dataset.tab)));
+$('#btnAdd').onclick = $('#btnImport').onclick = $('#emptyImport').onclick = () => $('#file').click();
+$('#file').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
+
+function renderToc() {
+  const box = $('#tocList'); box.innerHTML = '';
+  if (!cur) { box.innerHTML = '<p class="note">Önce bir kitap aç.</p>'; return; }
+  if (!tocFlat.length) { box.innerHTML = '<p class="note">İçindekiler yok.</p>'; return; }
+  for (const t of tocFlat) {
+    const el = document.createElement('div'); el.className = 'item'; el.textContent = t.label; el.style.paddingLeft = 6 + t.d * 18 + 'px';
+    el.onclick = () => { closeDrawer(); rendition.display(t.href); };
+    box.append(el);
+  }
+}
+
+/* ---------- Yer işaretleri ve vurgular ---------- */
+function paint(cfi) {
+  if (rendition) try { rendition.annotations.highlight(cfi, {}, () => {}, 'hl', { fill: '#e0b84a', 'fill-opacity': '0.35', 'mix-blend-mode': 'multiply' }); } catch {}
+}
+async function restoreHighlights() { for (const s of await DB.all('saved')) if (cur && s.bookId === cur.id && s.type !== 'mark') paint(s.cfi); }
+async function marksOnPage(loc) {
+  const cmp = new ePub.CFI();
+  return (await DB.all('saved')).filter(s => s.type === 'mark' && s.bookId === cur.id && cmp.compare(s.cfi, loc.start.cfi) >= 0 && cmp.compare(s.cfi, loc.end.cfi) <= 0);
+}
+async function excerptAt(cfi) {
+  try { const r = await book.getRange(cfi), n = r.startContainer; const t = (n.textContent || '').slice(n.nodeType === 3 ? r.startOffset : 0).trim().replace(/\s+/g, ' '); return t.slice(0, 120); } catch { return ''; }
+}
+$('#btnMark').onclick = async () => {
+  if (!cur || !rendition) return;
+  const loc = rendition.currentLocation(); if (!loc || !loc.start) return;
+  const ex = await marksOnPage(loc);
+  if (ex.length) { for (const m of ex) await DB.del('saved', m.id); $('#btnMark').classList.remove('on'); toast('Yer işareti kaldırıldı'); return; }
+  await DB.put('saved', { id: uid(), type: 'mark', bookId: cur.id, cfi: loc.start.cfi, text: await excerptAt(loc.start.cfi), pct: cur.pct, date: Date.now() });
+  $('#btnMark').classList.add('on'); toast('Yer işareti eklendi');
+};
+$('#btnSaveSel').onclick = async () => {
+  if (!pendingSel || !cur) return;
+  const { cfiRange, contents } = pendingSel; let text = '';
+  try { text = (await book.getRange(cfiRange)).toString().trim(); } catch {}
+  if (!text) return;
+  await DB.put('saved', { id: uid(), type: 'hl', bookId: cur.id, cfi: cfiRange, text, pct: cur.pct, date: Date.now() });
+  paint(cfiRange);
+  try { contents.window.getSelection().removeAllRanges(); } catch {}
+  pendingSel = null; $('#selBar').hidden = true; toast('Kaydedildi');
+};
+$('#btnDictSel').onclick = async () => {
+  if (!pendingSel) return;
+  let w = ''; try { w = (await book.getRange(pendingSel.cfiRange)).toString().trim().split(/\s+/)[0].replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''); } catch {}
+  if (w) window.open('https://tr.wiktionary.org/wiki/' + encodeURIComponent(w.toLocaleLowerCase('tr')), '_blank', 'noopener');
+};
+async function renderSaved() {
+  const box = $('#savedList'); box.innerHTML = '';
+  const titles = Object.fromEntries((await DB.all('books')).map(b => [b.id, b.title]));
+  const all = (await DB.all('saved')).filter(s => !cur || s.bookId === cur.id).sort((a, b) => b.date - a.date);
+  if (!all.length) { box.innerHTML = '<p class="note" style="justify-content:flex-start">Üstteki yer işareti simgesine dokun ya da metin seçip "Kaydet"e bas.</p>'; return; }
+  for (const s of all) {
+    const el = document.createElement('div'); el.className = 'item' + (s.type === 'mark' ? ' mark' : '');
+    const q = document.createElement('q'); q.textContent = (s.type === 'mark' ? '🔖 ' : '') + (s.text || 'Yer işareti');
+    const sm = document.createElement('small');
+    sm.textContent = (cur ? '' : (titles[s.bookId] || '') + ' · ') + '%' + Math.round((s.pct || 0) * 100) + ' · ' + new Date(s.date).toLocaleDateString('tr-TR') + ' · ';
+    const del = document.createElement('a'); del.textContent = 'sil'; del.href = '#';
+    del.onclick = async e => { e.preventDefault(); e.stopPropagation(); await DB.del('saved', s.id); if (rendition && s.type !== 'mark') try { rendition.annotations.remove(s.cfi, 'highlight'); } catch {} renderSaved(); if (rendition) { const l = rendition.currentLocation(); if (l && l.start) onRelocated(l); } };
+    sm.append(del); el.append(q, sm);
+    el.onclick = async () => { closeDrawer(); if (!cur || cur.id !== s.bookId) await openBook(s.bookId); rendition.display(s.cfi); };
+    box.append(el);
+  }
+}
+
+/* ---------- Modallar ---------- */
+const openModal = id => { $(id).hidden = false; };
+const closeModals = () => $$('.modal').forEach(m => (m.hidden = true));
+$$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.hidden = true; }));
+$$('.mClose').forEach(b => (b.onclick = () => b.closest('.modal').hidden = true));
+
+$('#btnMore').onclick = () => openModal('#mMore');
+$('#mMore').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const a = b.dataset.act; closeModals();
+  if (a === 'dict') toast('Bir sözcük seç, "Sözlük"e dokun.', 3200);
+  if (a === 'toc') openDrawer('toc');
+  if (a === 'marks') openDrawer('saved');
+  if (a === 'focus') { if (!cur) return; document.body.classList.add('focus'); toast('Odak modu: çıkmak için ortaya dokun', 3000); reflow(300); }
+  if (a === 'install') installApp();
+  if (a === 'remove') { if (cur) removeBook(cur.id); else toast('Açık kitap yok'); }
+});
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; });
+async function installApp() {
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) { toast('Zaten ana ekranda'); return; }
+  if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; return; }
+  toast(/iPhone|iPad/.test(navigator.userAgent) ? 'Paylaş → Ana Ekrana Ekle' : 'Tarayıcı menüsü → Ana ekrana ekle', 4000);
+}
+$('#btnSearch').onclick = () => { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); };
+
+/* ---------- Kitapta arama ---------- */
+let searchTok = 0;
+$('#qIn').onkeydown = e => { if (e.key === 'Enter') doSearch($('#qIn').value.trim()); };
+async function doSearch(q) {
+  if (!q || !book) return;
+  const tok = ++searchTok, out = $('#qList'), msg = $('#qMsg'); out.innerHTML = ''; msg.textContent = 'Aranıyor…';
+  let n = 0;
+  for (const item of book.spine.spineItems) {
+    if (tok !== searchTok) return;
+    try {
+      await item.load(book.load.bind(book));
+      const res = item.search(q, 6);
+      item.unload();
+      for (const r of res) {
+        if (n >= 200) break; n++;
+        const el = document.createElement('div'); el.className = 'hit';
+        const ex = r.excerpt || '', i = ex.toLocaleLowerCase('tr').indexOf(q.toLocaleLowerCase('tr'));
+        if (i >= 0) { el.append(ex.slice(0, i)); const b = document.createElement('b'); b.textContent = ex.slice(i, i + q.length); el.append(b, ex.slice(i + q.length)); } else el.textContent = ex;
+        el.onclick = () => { closeModals(); rendition.display(r.cfi); paint(r.cfi); setTimeout(() => { try { rendition.annotations.remove(r.cfi, 'highlight'); } catch {} }, 4000); };
+        out.append(el);
+      }
+    } catch (e) { /* bölüm okunamadı */ }
+    msg.textContent = n + ' sonuç…';
+    if (n >= 200) break;
+  }
+  if (tok === searchTok) msg.textContent = n ? n + ' sonuç' + (n >= 200 ? ' (ilk 200)' : '') : 'Sonuç yok';
+}
+
+/* ---------- Okuma ayarları paneli ---------- */
+const FONT_OPTS = () => [['book', 'Kitap yazı tipi'], ['dm-sans', 'DM Sans'], ['fraunces', 'Fraunces'], ['system-serif', 'Sistem serifi'], ['georgia', 'Georgia'], ['system-sans', 'Sistem sans'],
+  ...customFonts.map(f => ['custom:' + f.id, f.name])];
+const px = v => nf(v, v % 1 ? 1 : 0) + ' piksel';
+const em = v => nf(v, 2) + ' em';
+const SCHEMA = {
+  font: p => [
+    { t: 'preview' },
+    { k: 'font', t: 'select', lab: 'Yazı tipi', opts: FONT_OPTS() },
+    { k: 'fallback', t: 'select', lab: 'Yedek yazı tipi', opts: [['serif', 'Sistem serifi'], ['sans', 'Sistem sans'], ['mono', 'Sabit aralıklı']] },
+    { k: 'size', t: 'range', lab: 'Yazı tipi boyutu', min: 12, max: 60, step: 0.5, fmt: px },
+    { k: 'scale', t: 'range', lab: 'Metin ölçeği', min: 70, max: 160, step: 5, fmt: v => '%' + v },
+    { k: 'weight', t: 'range', lab: 'Yazı tipi kalınlığı', min: 300, max: 800, step: 100, fmt: v => v },
+    { k: 'ink', t: 'range', lab: 'Mürekkep kalınlığı', min: 0, max: 1, step: 0.1, fmt: v => nf(v, 1) + ' piksel' },
+    { k: 'kerning', t: 'select', lab: 'Kerning', opts: [['auto', 'Otomatik'], ['normal', 'Açık'], ['none', 'Kapalı']] },
+    { k: 'ligatures', t: 'select', lab: 'Bağlamalar', opts: [['standard', 'Standart'], ['none', 'Yok'], ['all', 'Tümü']] },
+    { t: 'fontimport' },
+  ],
+  space: p => [
+    { k: 'align', t: 'select', lab: 'Hizalama', opts: [['start', 'Başlangıç'], ['justify', 'İki yana yasla'], ['center', 'Ortala'], ['end', 'Bitiş']] },
+    { k: 'line', t: 'range', lab: 'Satır aralığı', min: 1, max: 2.4, step: 0.02, fmt: v => nf(v, 2) },
+    { k: 'para', t: 'range', lab: 'Paragraf aralığı', min: 0, max: 150, step: 5, fmt: v => '%' + v },
+    { k: 'indent', t: 'range', lab: 'İlk satır girintisi', min: 0, max: 3, step: 0.1, fmt: em },
+    { k: 'word', t: 'range', lab: 'Kelime aralığı', min: -0.2, max: 0.6, step: 0.02, fmt: em },
+    { k: 'letter', t: 'range', lab: 'Harf aralığı', min: -0.05, max: 0.2, step: 0.01, fmt: em },
+    { k: 'justify', t: 'select', lab: 'Hizalanmış boşluk', opts: [['word', 'kelimeler arasında'], ['char', 'harfler arasında'], ['auto', 'otomatik']] },
+    { k: 'cjk', t: 'select', lab: 'CJK karakter genişliği', opts: [['normal', 'Varsayılan yazı tipi'], ['full-width', 'Tam genişlik'], ['proportional-width', 'Orantılı'], ['half-width', 'Yarım genişlik']] },
+    { k: 'hyphens', t: 'select', lab: 'Tireleme', opts: [['manual', 'Yumuşak tireler'], ['auto', 'Otomatik'], ['none', 'Yok']] },
+    { k: 'lang', t: 'select', lab: 'Metin ve tireleme dili', opts: [['book', 'Kitap dili'], ['tr', 'Türkçe'], ['en', 'English']] },
+    { k: 'hang', t: 'check', lab: 'Noktalama işaretlerini kenarlara yerleştirin.' },
+    { k: 'dir', t: 'select', lab: 'Metin yönü', opts: [['book', 'Kitap yönlendirmesi'], ['ltr', 'Soldan sağa'], ['rtl', 'Sağdan sola']] },
+  ],
+  layout: p => [
+    { k: 'view', t: 'select', lab: 'Okuma manzarası', opts: [['paged', 'Sayfalı'], ['scroll', 'Kaydırmalı']] },
+    { k: 'fx', t: 'select', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['fade', 'Solma'], ['flip', 'Kitap çevirme (3D)'], ['none', 'Yok']], show: p.view === 'paged' },
+    { k: 'overlap', t: 'range', lab: 'Sayfa çevirme örtüşmesi', min: 0, max: 160, step: 4, fmt: px, show: p.view === 'scroll' },
+    { k: 'pageDir', t: 'select', lab: 'Sayfa çevirme yönü', opts: [['book', 'Kitap yönlendirmesi'], ['ltr', 'Soldan sağa'], ['rtl', 'Sağdan sola']] },
+    { k: 'maxw', t: 'range', lab: 'Maksimum metin genişliği', min: 300, max: 1200, step: 10, fmt: px },
+    { k: 'linkLR', t: 'check', lab: 'Sol ve sağ kenar boşluklarını birbirine bağla' },
+    { k: 'marginL', t: 'range', lab: p.linkLR ? 'Yan kenar boşlukları' : 'Sol kenar boşluğu', min: 0, max: 120, step: 2, fmt: px },
+    { k: 'marginR', t: 'range', lab: 'Sağ kenar boşluğu', min: 0, max: 120, step: 2, fmt: px, show: !p.linkLR },
+    { k: 'linkTB', t: 'check', lab: 'Üst ve alt kenar boşluklarını birbirine bağla' },
+    { k: 'marginT', t: 'range', lab: p.linkTB ? 'Üst ve alt kenar boşluğu' : 'Üst kenar boşluğu', min: 0, max: 120, step: 2, fmt: v => v ? px(v) : 'Otomatik' },
+    { k: 'marginB', t: 'range', lab: 'Alt kenar boşluğu', min: 0, max: 120, step: 2, fmt: v => v ? px(v) : 'Otomatik', show: !p.linkTB },
+    { k: 'style', t: 'select', lab: 'Oluşturma stili', opts: [['book', 'Kitap'], ['clean', 'Sade']] },
+    { k: 'publisher', t: 'check', lab: 'Yayıncı stillerini kullanın.' },
+    { k: 'embedded', t: 'check', lab: 'Gömülü EPUB yazı tiplerini kullanın' },
+  ],
+  view: p => [
+    { k: 'theme', t: 'select', lab: 'Sayfa rengi', opts: [['cream', 'Krem'], ['white', 'Beyaz'], ['sepia', 'Sepya'], ['dark', 'Koyu'], ['black', 'Siyah']] },
+    { k: 'bright', t: 'range', lab: 'Sayfa parlaklığı', min: 40, max: 110, step: 1, fmt: v => '%' + v },
+    { k: 'contrast', t: 'range', lab: 'İçerik karşıtlığı', min: 60, max: 140, step: 1, fmt: v => '%' + v },
+    { k: 'nightImg', t: 'select', lab: 'Gece modundaki görüntüler', opts: [['original', 'Orijinal renkler'], ['dim', 'Karart'], ['invert', 'Ters çevir']] },
+    { k: 'smooth', t: 'check', lab: 'Görüntü ölçeklendirmeyi yumuşatmak' },
+    { k: 'showTop', t: 'check', lab: 'Üst çubukta ilerleme durumunu göster' },
+    { k: 'showBot', t: 'check', lab: 'Alttaki durum çubuğunu göster' },
+    { k: 'edgeTap', t: 'check', lab: 'Sayfaları çevirmek için kenarlardan birine dokunun.' },
+  ],
+};
+let aaTab = 'font';
+function renderAa() {
+  const p = P(), box = $('#aaBody'), top = box.scrollTop; box.innerHTML = '';
+  $$('#aaTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === aaTab));
+  $('#perBook').checked = !!(cur && cur.prefs); $('#perBook').disabled = !cur;
+  for (const it of SCHEMA[aaTab](p)) {
+    if (it.show === false) continue;
+    if (it.t === 'preview') {
+      const d = document.createElement('div'); d.className = 'preview'; d.id = 'aaPrev'; d.textContent = 'Hızlı kahverengi tilki tembel köpeğin üzerinden atlar.'; box.append(d); paintPreview(); continue;
+    }
+    if (it.t === 'fontimport') {
+      const l = document.createElement('div'); l.className = 'fl-lab'; l.textContent = 'Bir yazı tipini içe aktarın'; box.append(l);
+      const b = document.createElement('button'); b.className = 'outline'; b.textContent = 'Dosya seç (ttf, otf, woff, woff2)'; b.onclick = () => $('#fontFile').click(); box.append(b);
+      continue;
+    }
+    if (it.t === 'check') {
+      const l = document.createElement('label'); l.className = 'chk'; const i = document.createElement('input'); i.type = 'checkbox'; i.checked = !!p[it.k];
+      const s = document.createElement('span'); s.textContent = it.lab; l.append(i, s);
+      i.onchange = () => setPref(it.k, i.checked); box.append(l); continue;
+    }
+    const lab = document.createElement('div'); lab.className = 'fl-lab'; lab.textContent = it.lab;
+    if (it.t === 'range') {
+      const v = document.createElement('span'); v.className = 'v'; v.textContent = it.fmt(p[it.k]); lab.append(v); box.append(lab);
+      const r = document.createElement('input'); r.type = 'range'; r.min = it.min; r.max = it.max; r.step = it.step; r.value = p[it.k];
+      r.oninput = () => { const n = +r.value; v.textContent = it.fmt(n); setPref(it.k, n, true); };
+      box.append(r);
+    } else {
+      box.append(lab);
+      const s = document.createElement('select');
+      for (const [val, name] of it.opts) { const o = document.createElement('option'); o.value = val; o.textContent = name; s.append(o); }
+      s.value = p[it.k]; if (s.value !== String(p[it.k])) s.value = it.opts[0][0];
+      s.onchange = () => setPref(it.k, s.value); box.append(s);
+    }
+  }
+  box.scrollTop = top;
+}
+function paintPreview() {
+  const d = $('#aaPrev'); if (!d) return; const p = P(), st = fontStack(p);
+  d.style.fontFamily = st || FONT_BASE['system-serif']; d.style.fontWeight = p.weight; d.style.fontSize = Math.min(34, p.size * p.scale / 100 * 1.25) + 'px';
+}
+const REBUILD = new Set(['view', 'pageDir']);
+const RELAYOUT = new Set(['size', 'scale', 'weight', 'ink', 'font', 'fallback', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning', 'justify', 'cjk', 'hang',
+  'maxw', 'marginL', 'marginR', 'marginT', 'marginB', 'linkLR', 'linkTB', 'style', 'publisher', 'embedded', 'showTop', 'showBot']);
+let rebuildT;
+function setPref(k, v, live) {
+  const p = P(); p[k] = v; savePrefs();
+  if ((k === 'marginL' && p.linkLR) || (k === 'linkLR' && v)) p.marginR = p.marginL;
+  if ((k === 'marginT' && p.linkTB) || (k === 'linkTB' && v)) p.marginB = p.marginT;
+  applyLayout(); restyleAll(); paintPreview();
+  if (REBUILD.has(k)) { clearTimeout(rebuildT); rebuildT = setTimeout(rebuild, 150); }
+  else if (RELAYOUT.has(k)) reflow(live ? 200 : 60);
+  if (['linkLR', 'linkTB', 'view'].includes(k)) renderAa();
+}
+async function rebuild() {
+  if (!book || !cur) return;
+  const cfi = cur.cfi;
+  try { rendition.destroy(); } catch {}
+  $('#viewer').innerHTML = ''; $('#viewer').className = '';
+  await createRendition(cfi);
+}
+$$('#aaTabs button').forEach(b => (b.onclick = () => { aaTab = b.dataset.t; renderAa(); $('#aaBody').scrollTop = 0; }));
+$('#btnAa').onclick = () => { renderAa(); openModal('#mAa'); };
+$('#perBook').onchange = e => {
+  if (!cur) return;
+  if (e.target.checked) cur.prefs = { ...gp }; else delete cur.prefs;
+  flushMeta(); applyLayout(); restyleAll(); reflow(60); if (cur.prefs) {} renderAa();
+};
+$('#aaReset').onclick = () => {
+  const p = P(); const wasView = p.view; Object.assign(p, DEF); savePrefs(); applyLayout(); restyleAll(); reflow(60);
+  if (wasView !== p.view) rebuild(); renderAa(); toast('Ayarlar sıfırlandı');
+};
+$('#fontFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const id = uid().slice(0, 8);
+  await DB.put('fonts', { id, name: f.name.replace(/\.[^.]+$/, ''), blob: f });
+  await loadCustomFonts(); restyleAll(); setPref('font', 'custom:' + id); renderAa(); toast('Yazı tipi eklendi');
+};
+
+/* ---------- KOSync ---------- */
+const syncOn = () => !!(conn.sync && conn.syncUser);
+const docHash = m => (conn.docId === 'filename' ? m.hashName : m.hashContent);
+function ks(path, opts = {}) {
+  return fetch(conn.sync.replace(/\/$/, '') + path, {
+    ...opts,
+    headers: { Accept: 'application/vnd.koreader.v1+json', 'Content-Type': 'application/json', 'x-auth-user': conn.syncUser, 'x-auth-key': md5(conn.syncPass), ...(opts.headers || {}) },
+  });
+}
+function scheduleSync() { if (!syncOn()) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), 4000); }
+async function syncPush(keep) {
+  if (!syncOn() || !cur || !cur.cfi) return;
+  try { await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: cur.cfi, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId }) }); } catch {}
+}
+async function syncPull() {
+  if (!syncOn() || !cur) return;
+  try {
+    const r = await ks('/syncs/progress/' + docHash(cur)); if (!r.ok) return;
+    const j = await r.json();
+    if (!j || typeof j.percentage !== 'number' || j.device_id === deviceId) return;
+    if (j.percentage - (cur.pct || 0) > 0.005 && confirm(`${j.device || 'Başka cihaz'}: %${Math.round(j.percentage * 100)} okunmuş. Oraya gidilsin mi?`))
+      rendition.display(book.locations.cfiFromPercentage(j.percentage));
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flushMeta(); syncPush(true); } });
+
+/* ---------- Bağlantı ayarları ---------- */
+const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device' };
+const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) conn[k] = $('#' + id).value.trim(); };
+$('#btnSettings').onclick = () => { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; openModal('#mConn'); };
+$('#sSave').onclick = () => { readFields(); saveConn(); closeModals(); toast('Kaydedildi'); };
+$('#sTest').onclick = async () => {
+  readFields(); const m = $('#sMsg'); m.textContent = 'Deneniyor…'; const out = [];
+  if (conn.sync) { try { const r = await ks('/users/auth'); out.push('KOSync: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('KOSync: ulaşılamadı (CORS?)'); } }
+  if (conn.opds) { try { const r = await fetch(new URL(conn.opds, location.href).href, { headers: opdsAuth() }); out.push('OPDS: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('OPDS: ulaşılamadı (CORS?)'); } }
+  m.textContent = out.join('  ·  ') || 'Adres girilmedi';
+};
+
+/* ---------- OPDS ---------- */
+const opdsAuth = () => conn.opdsUser ? { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(conn.opdsUser + ':' + conn.opdsPass))) } : {};
+let srvStack = [], srvEntries = [], srvNext = null, srvSearch = null;
+async function opdsFetch(url) {
+  const r = await fetch(url, { headers: opdsAuth() });
+  if (!r.ok) throw new Error('OPDS ' + r.status);
+  return new DOMParser().parseFromString(await r.text(), 'application/xml');
+}
+const linksOf = (node, base) => [...node.children].filter(n => n.localName === 'link').map(l => ({
+  rel: l.getAttribute('rel') || '', type: l.getAttribute('type') || '', href: new URL(l.getAttribute('href'), base).href, tpl: l.getAttribute('href'),
+}));
+async function srvOpen(url, push = true) {
+  $('#srvBody').innerHTML = '<p class="note">Yükleniyor…</p>';
+  try {
+    const abs = new URL(url, location.href).href, xml = await opdsFetch(abs);
+    if (push) srvStack.push(abs);
+    const feedLinks = linksOf(xml.documentElement, abs);
+    srvNext = (feedLinks.find(l => l.rel === 'next') || {}).href || null;
+    if (srvStack.length === 1) srvSearch = await findSearch(feedLinks);
+    srvEntries = [...xml.getElementsByTagName('entry')].map(e => {
+      const ls = linksOf(e, abs), acqs = ls.filter(l => l.rel.includes('acquisition'));
+      return {
+        title: (e.getElementsByTagName('title')[0] || {}).textContent || '(adsız)', author: (e.getElementsByTagName('name')[0] || {}).textContent || '',
+        epub: acqs.find(l => /epub/i.test(l.type) || /\.epub(\?|$)/i.test(l.href)),
+        nav: ls.find(l => /atom\+xml|opds-catalog/i.test(l.type) && !l.rel.includes('acquisition') && l.rel !== 'alternate'), hasAcq: acqs.length > 0,
+      };
+    });
+    srvRender();
+  } catch (e) {
+    console.error(e);
+    $('#srvBody').innerHTML = '<p class="note">Sunucuya ulaşılamadı (' + e.message + '). Adresi ve CORS iznini kontrol et.</p>';
+  }
+}
+async function findSearch(links) {
+  const s = links.find(l => l.rel === 'search'); if (!s) return null;
+  try {
+    if (/atom/i.test(s.type) && s.tpl.includes('{searchTerms}')) return new URL(s.tpl, s.href).href.replace(/%7BsearchTerms%7D/i, '{searchTerms}');
+    const xml = await opdsFetch(s.href), u = [...xml.getElementsByTagName('Url')].find(x => /atom/i.test(x.getAttribute('type') || ''));
+    return u ? new URL(u.getAttribute('template'), s.href).href.replace(/%7BsearchTerms%7D/i, '{searchTerms}') : null;
+  } catch { return null; }
+}
+function srvRender() {
+  const q = $('#srvFilter').value.trim().toLowerCase(), box = $('#srvBody'); box.innerHTML = '';
+  const list = srvEntries.filter(e => !q || (e.title + ' ' + e.author).toLowerCase().includes(q));
+  if (!list.length) box.innerHTML = '<p class="note">Sonuç yok.</p>';
+  for (const e of list) {
+    const el = document.createElement('div'); el.className = 'book';
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.innerHTML = '<div class="t"></div><div class="a"></div>';
+    meta.children[0].textContent = (e.epub || !e.nav ? '' : '📁 ') + e.title;
+    meta.children[1].textContent = e.author || (e.hasAcq && !e.epub ? 'epub değil' : '');
+    el.append(meta);
+    if (e.epub) {
+      const b = document.createElement('button'); b.textContent = 'İndir'; el.append(b);
+      el.onclick = async () => {
+        b.textContent = '…'; toast('İndiriliyor…', 60000);
+        try {
+          const r = await fetch(e.epub.href, { headers: opdsAuth() }); if (!r.ok) throw new Error(r.status);
+          const res = await importBlob(await r.blob(), e.title.replace(/[\\/:*?"<>|]/g, '') + '.epub');
+          toast(res.dup ? 'Zaten kitaplıkta' : 'Eklendi: ' + e.title); b.textContent = '✓'; renderBooks();
+        } catch { toast('İndirilemedi'); b.textContent = 'İndir'; }
+      };
+    } else if (e.nav) el.onclick = () => { $('#srvFilter').value = ''; srvOpen(e.nav.href); };
+    box.append(el);
+  }
+  if (srvNext) {
+    const m = document.createElement('button'); m.textContent = 'Devamı'; m.style.cssText = 'width:100%;margin-top:12px';
+    m.onclick = async () => { m.textContent = '…'; const keep = srvEntries; await srvOpen(srvNext, false); srvEntries = keep.concat(srvEntries); srvRender(); };
+    box.append(m);
+  }
+}
+$('#btnServer').onclick = () => {
+  if (!conn.opds) { closeDrawer(); toast('Önce Bağlantı bölümünden OPDS adresini gir', 3200); return; }
+  srvStack = []; $('#srvFilter').value = ''; openModal('#mServer'); srvOpen(conn.opds);
+};
+$('#srvBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } else closeModals(); };
+$('#srvFilter').oninput = srvRender;
+$('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
+
+/* ---------- Başlangıç ---------- */
+applyLayout();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+(async () => {
+  await loadCustomFonts().catch(() => {});
+  const last = localStorage.getItem('varak.last');
+  if (last && await DB.get('books', last)) openBook(last);
+})();

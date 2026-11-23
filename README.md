@@ -12,6 +12,16 @@ Sessiz, çevrimdışı çalışan epub okuyucu (PWA). Kitaplar cihazda (IndexedD
 
 Statik dosyalardır, derleme gerekmez. GitHub Pages: Settings → Pages → Branch `main` / root.
 
+## PDF → epub
+
+Ana ekran / Kütüphane → **PDF çevir**. Dosya, [pdf-epub](https://github.com/lyldz/pdf-epub) servisine gönderilir; bitince epub kütüphaneye eklenir.
+Servis adresi **Bağlantı** bölümünden değiştirilir. Servisin yalnızca `Access-Control-Allow-Origin: https://lyldz.github.io` başlığını göndermesi yeterlidir (Caddy'de `epub.…` sitesine `header Access-Control-Allow-Origin "https://lyldz.github.io"`).
+
+## Okuma istatistikleri
+
+Süre (ekran açık ve son 90 sn içinde dokunma varsa sayılır), okunan sayfa, seri, kitap başına süre. Veriler cihazda tutulur.
+Sayfa numaraları 1800 karakterlik sabit "sayfa"lardır; yazı boyutu değişince değişmez.
+
 ## Sunucu bağlantısı (CORS)
 
 OPDS ve KOSync sunucularının `https://lyldz.github.io` kaynağına CORS izni vermesi gerekir

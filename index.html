@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-theme="cream">
@@ -32,12 +32,20 @@
 
 <main id="reader">
   <div id="viewer"></div>
-  <div id="empty">
-    <h1>Varak</h1>
-    <p>Sessiz, çevrimdışı okuyucu.</p>
-    <button id="emptyImport" class="primary">Kitap ekle</button>
-  </div>
 </main>
+
+<section id="home">
+  <div class="hHead"><h1>Varak</h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
+  <div id="hCont"></div>
+  <div id="hStats"></div>
+  <div class="hSec" id="hShelfHead"><h3>Kitaplığın</h3><button id="hAll" class="link">Tümü</button></div>
+  <div id="hShelf"></div>
+  <div class="hActions">
+    <button id="emptyImport" class="primary"><span data-ic="plus"></span>Kitap ekle</button>
+    <button id="hPdf"><span data-ic="file"></span>PDF çevir</button>
+    <button id="hServer"><span data-ic="cloud"></span>Sunucudan al</button>
+  </div>
+</section>
 
 <footer id="foot">
   <div class="fl"><div id="footTitle"></div><div id="footAuthor"></div></div>
@@ -60,7 +68,7 @@
   </div>
   <div class="dFoot">
     <button id="btnImport" class="dash"><span data-ic="plus"></span>İthal kitaplar</button>
-    <div class="dRow"><button id="btnServer" class="link">Sunucudan al</button><button id="btnSettings" class="link">Bağlantı</button></div>
+    <div class="dRow"><button id="btnPdf" class="link">PDF çevir</button><button id="btnServer" class="link">Sunucudan al</button><button id="btnSettings" class="link">Bağlantı</button></div>
     <div class="note"><span data-ic="phone"></span>Bu cihazda saklanıyor</div>
   </div>
 </aside>
@@ -70,6 +78,8 @@
   <div class="card">
     <div class="mHead"><h2>Okuma seçenekleri</h2><button class="ib mClose" data-ic="close"></button></div>
     <div class="mBody list">
+      <button data-act="home"><span data-ic="home"></span>Ana ekran</button>
+      <button data-act="stats"><span data-ic="chart"></span>İstatistikler</button>
       <button data-act="dict"><span data-ic="dict"></span>Sözlük</button>
       <button data-act="toc"><span data-ic="list"></span>İçindekiler</button>
       <button data-act="marks"><span data-ic="bookmark"></span>Yer işaretleri ve vurgular</button>
@@ -111,6 +121,8 @@
       <input id="sSync" placeholder="KOSync adresi, ör. https://…/kosync" autocapitalize="off">
       <input id="sSyncUser" placeholder="Kullanıcı adı" autocapitalize="off">
       <input id="sSyncPass" placeholder="Parola" type="password">
+      <h3>PDF → epub dönüştürücü</h3>
+      <input id="sPdf" placeholder="https://epub.202-92-21-171.sslip.io" autocapitalize="off">
       <label class="fld">Belge kimliği
         <select id="sDocId"><option value="content">İçerik (KOReader)</option><option value="filename">Dosya adı</option></select>
       </label>
@@ -120,6 +132,33 @@
     <div class="mFoot row">
       <button id="sTest" class="outline">Dene</button>
       <button id="sSave" class="primary">Kaydet</button>
+    </div>
+  </div>
+</section>
+
+<!-- İstatistikler -->
+<section id="mStats" class="modal" hidden>
+  <div class="card tall">
+    <div class="mHead"><h2>İstatistikler</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mBody" id="statsBody"></div>
+  </div>
+</section>
+
+<!-- PDF çevir -->
+<section id="mPdf" class="modal" hidden>
+  <div class="card">
+    <div class="mHead"><h2>PDF'i epub'a çevir</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mBody">
+      <p class="note" style="margin-top:0">Dosya VPS'indeki dönüştürücüye gider, bitince kütüphaneye eklenir.</p>
+      <label class="chk"><input type="checkbox" id="pdfOcr"><span>Taranmış kitap (OCR)</span></label>
+      <label class="chk"><input type="checkbox" id="pdfHyph" checked><span>Türkçe heceleme</span></label>
+      <div id="pdfProg" hidden>
+        <div class="pbar"><i id="pdfFill"></i></div>
+        <p class="note" id="pdfMsg"></p>
+      </div>
+    </div>
+    <div class="mFoot row">
+      <button id="pdfPick" class="primary">PDF / EPUB seç</button>
     </div>
   </div>
 </section>
@@ -150,6 +189,7 @@
 <div id="selBar" hidden><button id="btnSaveSel">Kaydet</button><button id="btnDictSel">Sözlük</button></div>
 <div id="toast" hidden></div>
 <input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden>
+<input id="pdfFile" type="file" accept=".pdf,.epub,application/pdf" hidden>
 <input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden>
 
 <script src="lib/jszip.min.js"></script>

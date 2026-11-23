@@ -25,6 +25,10 @@ const ICONS = {
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   back: '<path d="m15 5-7 7 7 7"/>',
   chev: '<path d="m9 5 7 7-7 7"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  home: '<path d="M4 11 12 4l8 7v9H4zM10 20v-6h4v6"/>',
+  file: '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/>',
+  cloud: '<path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/>',
 };
 const ic = n => `<svg class="i" data-n="${n}" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
 const fillIcons = (root = document) => root.querySelectorAll('[data-ic]').forEach(e => { e.innerHTML = ic(e.dataset.ic); });
@@ -34,13 +38,11 @@ fillIcons();
 const DB = (() => {
   let db;
   const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
-    const r = indexedDB.open('varak', 1);
+    const r = indexedDB.open('varak', 2);
     r.onupgradeneeded = () => {
       const d = r.result;
-      d.createObjectStore('books', { keyPath: 'id' });
-      d.createObjectStore('files', { keyPath: 'id' });
-      d.createObjectStore('saved', { keyPath: 'id' });
-      d.createObjectStore('fonts', { keyPath: 'id' });
+      for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day']])
+        if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: k });
     };
     r.onsuccess = () => { db = r.result; res(db); };
     r.onerror = () => rej(r.error);
@@ -72,11 +74,12 @@ const DEF = {
 };
 const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const gp = loadJ('varak.prefs', DEF);
-const conn = loadJ('varak.conn', { opds: '', opdsUser: '', opdsPass: '', sync: '', syncUser: '', syncPass: '', docId: 'content', device: 'Varak' });
+const conn = loadJ('varak.conn', { opds: '', opdsUser: '', opdsPass: '', sync: '', syncUser: '', syncPass: '', docId: 'content', device: 'Varak', pdfSvc: 'https://epub.202-92-21-171.sslip.io' });
 const saveConn = () => localStorage.setItem('varak.conn', JSON.stringify(conn));
 let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
 
+const PAGE_CHARS = 1800;   // sabit "sayfa" uzunluğu: yazı boyutundan bağımsız
 let book = null, rendition = null, cur = null, locReady = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
 const P = () => (cur && cur.prefs) || gp;
 function savePrefs() { if (cur && cur.prefs) queueMeta(); else localStorage.setItem('varak.prefs', JSON.stringify(gp)); }
@@ -180,14 +183,15 @@ function resetHeader() {
   for (const id of ['#footTitle', '#footAuthor', '#footPage', '#footPct']) $(id).textContent = '';
   $('#btnMark').classList.remove('on');
 }
-function closeBook() {
-  flushMeta();
+function closeBook(keepHome) {
+  flushMeta(); flushStats(); prevPage = null;
   if (rendition) try { rendition.destroy(); } catch {}
   if (book) try { book.destroy(); } catch {}
   book = rendition = cur = null; locReady = false; tocFlat = [];
   $('#viewer').innerHTML = ''; $('#viewer').className = '';
   document.body.classList.remove('hasBook', 'focus', 'chromeOff');
   resetHeader(); applyLayout();
+  if (!keepHome) renderHome();
 }
 
 async function createRendition(cfi) {
@@ -205,7 +209,7 @@ async function createRendition(cfi) {
 
 async function openBook(id) {
   if (cur && cur.id === id) return;
-  closeBook();
+  closeBook(true);
   const meta = await DB.get('books', id), file = await DB.get('files', id);
   if (!meta || !file) { toast('Kitap bulunamadı'); return; }
   cur = meta; const my = meta;
@@ -221,9 +225,10 @@ async function openBook(id) {
     book.loaded.navigation.then(nav => { tocFlat = flattenToc(nav.toc); });
     book.ready.then(async () => {
       if (cur !== my) return;
-      if (my.locs) book.locations.load(my.locs);
-      else { await book.locations.generate(1600); if (cur !== my) return; my.locs = book.locations.save(); queueMeta(); }
-      locReady = true;
+      if (my.locs && my.locsN === PAGE_CHARS) book.locations.load(my.locs);
+      else { await book.locations.generate(PAGE_CHARS); if (cur !== my) return; my.locs = book.locations.save(); my.locsN = PAGE_CHARS; }
+      my.pages = book.locations.length(); queueMeta();
+      locReady = true; prevPage = null;
       const loc = rendition && rendition.currentLocation();
       if (loc && loc.start) onRelocated(loc);
       syncPull();
@@ -233,7 +238,9 @@ async function openBook(id) {
 
 const flattenToc = (items, d = 0) => items.flatMap(i => [{ label: i.label.trim(), href: i.href, d }, ...flattenToc(i.subitems || [], d + 1)]);
 const pageInfo = loc => {
-  if (!locReady || !book.locations.length()) return null;
+  if (!locReady || !book.locations.length()) {   // hesap bitene dek kayıtlı toplamdan tahmin
+    return cur && cur.pages ? { x: Math.min(cur.pages, Math.floor((cur.pct || 0) * cur.pages) + 1), total: cur.pages } : null;
+  }
   const x = book.locations.locationFromCfi(loc.start.cfi);
   return { x: (x < 0 ? 0 : x) + 1, total: book.locations.length() };
 };
@@ -244,6 +251,7 @@ async function onRelocated(loc) {
   if (locReady && book.locations.length()) p = book.locations.percentageFromCfi(loc.start.cfi) || 0;
   cur.cfi = loc.start.cfi; cur.pct = p; cur.last = Date.now();
   const pi = pageInfo(loc), pc = '%' + Math.round(p * 100) + ' tamamlandı';
+  touch(); countPage(pi);
   const sec = `Bölüm ${loc.start.index + 1} / ${book.spine.length}`;
   $('#footTitle').textContent = `${cur.title}, ${sec}`;
   $('#footPage').textContent = pi ? `Sayfa ${pi.x} / ${pi.total}` : '';
@@ -276,6 +284,7 @@ async function turn(dir) {            // dir: 'n' ileri, 'p' geri
 function hookContent(contents) {
   styleContents(contents);
   const doc = contents.document, win = contents.window;
+  ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => doc.addEventListener(ev, touch, { passive: true }));
   let sx = 0, sy = 0, swiped = false;
   doc.addEventListener('touchstart', e => { sx = e.changedTouches[0].screenX; sy = e.changedTouches[0].screenY; swiped = false; }, { passive: true });
   doc.addEventListener('touchend', e => {
@@ -330,6 +339,20 @@ async function importFiles(files) {
 }
 
 /* ---------- Çekmece ---------- */
+function coverEl(m, mini) {
+  const cv = document.createElement('div'); cv.className = 'cv';
+  if (m.cover) { cv.style.backgroundImage = `url(${URL.createObjectURL(m.cover)})`; return cv; }
+  const h = hue(m.title);
+  cv.className = 'cv gen' + (mini ? ' mini' : '');
+  cv.style.background = `linear-gradient(155deg, hsl(${h} 38% 36%), hsl(${(h + 40) % 360} 42% 21%))`;
+  if (mini) cv.textContent = (m.title[0] || '?').toLocaleUpperCase('tr');
+  else {
+    const t = document.createElement('div'); t.className = 'gt'; t.textContent = m.title;
+    const a = document.createElement('div'); a.className = 'ga'; a.textContent = m.author || '';
+    cv.append(t, a);
+  }
+  return cv;
+}
 async function renderBooks() {
   const list = (await DB.all('books')).sort((a, b) => (b.last || b.added) - (a.last || a.added));
   $('#bookCount').textContent = String(list.length).padStart(2, '0');
@@ -337,9 +360,7 @@ async function renderBooks() {
   if (!list.length) { box.innerHTML = '<p class="note">Henüz kitap yok.</p>'; return; }
   for (const m of list) {
     const el = document.createElement('div'); el.className = 'book' + (cur && cur.id === m.id ? ' cur' : '');
-    const cv = document.createElement('div'); cv.className = 'cv';
-    if (m.cover) cv.style.backgroundImage = `url(${URL.createObjectURL(m.cover)})`;
-    else { cv.style.background = `hsl(${hue(m.title)} 32% 36%)`; cv.textContent = (m.title[0] || '?').toLocaleUpperCase('tr'); }
+    const cv = coverEl(m, true);
     const meta = document.createElement('div'); meta.className = 'meta';
     meta.innerHTML = '<div class="t"></div><div class="a"></div><div class="p"></div>';
     meta.children[0].textContent = m.title; meta.children[1].textContent = m.author;
@@ -350,13 +371,152 @@ async function renderBooks() {
     box.append(el);
   }
 }
+/* ---------- Okuma istatistikleri ---------- */
+let stat = null, statDirty = false, lastAct = Date.now(), prevPage = null;
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const touch = () => { lastAct = Date.now(); };
+async function loadToday() {
+  const k = dayKey(new Date());
+  if (stat && stat.day === k) return;
+  await flushStats();
+  stat = (await DB.get('stats', k)) || { day: k, sec: 0, pages: 0, books: {} };
+}
+async function flushStats() { if (stat && statDirty) { statDirty = false; await DB.put('stats', stat).catch(() => {}); } }
+async function countPage(pi) {
+  if (!pi) return;
+  if (prevPage != null) { const d = pi.x - prevPage; if (d > 0 && d <= 3) { await loadToday(); stat.pages += d; statDirty = true; } }
+  prevPage = pi.x;
+}
+setInterval(async () => {
+  if (!cur || document.visibilityState !== 'visible' || Date.now() - lastAct > 90000) return;
+  await loadToday(); stat.sec += 5; stat.books[cur.id] = (stat.books[cur.id] || 0) + 5; cur.readSec = (cur.readSec || 0) + 5; statDirty = true;
+}, 5000);
+setInterval(flushStats, 30000);
+['touchstart', 'mousedown', 'keyup'].forEach(ev => document.addEventListener(ev, touch, { passive: true }));
+
+const fmtDur = sec => { if (sec > 0 && sec < 60) return '<1 dk'; const m = Math.round(sec / 60); return m < 60 ? m + ' dk' : Math.floor(m / 60) + ' sa' + (m % 60 ? ' ' + (m % 60) + ' dk' : ''); };
+async function statSummary() {
+  const all = await DB.all('stats'), map = Object.fromEntries(all.map(d => [d.day, d]));
+  if (stat) map[stat.day] = stat;
+  const days = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d); days.push({ k, wd: d.toLocaleDateString('tr-TR', { weekday: 'short' }), sec: (map[k] || {}).sec || 0, today: i === 0 }); }
+  let streak = 0; const d = new Date();
+  if (!((map[dayKey(d)] || {}).sec >= 60)) d.setDate(d.getDate() - 1);
+  while (((map[dayKey(d)] || {}).sec || 0) >= 60) { streak++; d.setDate(d.getDate() - 1); }
+  const total = Object.values(map).reduce((a, x) => a + x.sec, 0), pages = Object.values(map).reduce((a, x) => a + (x.pages || 0), 0);
+  return { map, days, today: days[6].sec, week: days.reduce((a, x) => a + x.sec, 0), streak, total, pages };
+}
+async function showStats() {
+  const S = await statSummary(), books = (await DB.all('books')).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
+  const box = $('#statsBody'); box.innerHTML = '';
+  const tile = (v, l) => { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = '<b></b><span></span>'; t.children[0].textContent = v; t.children[1].textContent = l; return t; };
+  const g = document.createElement('div'); g.className = 'sgrid';
+  g.append(tile(fmtDur(S.today), 'Bugün'), tile(S.streak + ' gün', 'Seri'), tile(fmtDur(S.week), 'Son 7 gün'), tile(fmtDur(S.total), 'Toplam'));
+  box.append(g);
+  const max = Math.max(60, ...S.days.map(x => x.sec)), ch = document.createElement('div'); ch.className = 'chart';
+  for (const x of S.days) {
+    const c = document.createElement('div'); c.className = 'col' + (x.today ? ' today' : '');
+    c.innerHTML = '<span class="val"></span><div class="bar"></div><span></span>';
+    c.children[0].textContent = x.sec ? (x.sec < 60 ? '<1' : Math.round(x.sec / 60)) : ''; c.children[1].style.height = Math.max(4, x.sec / max * 100) + '%'; c.children[2].textContent = x.wd;
+    ch.append(c);
+  }
+  box.append(ch);
+  const row = (a, b) => { const r = document.createElement('div'); r.className = 'srow'; r.innerHTML = '<span></span><span></span>'; r.children[0].textContent = a; r.children[1].textContent = b; return r; };
+  box.append(row('Okunan sayfa', nf(S.pages)), row('Okuma hızı', S.total >= 600 && S.pages ? nf(S.pages / (S.total / 3600), 0) + ' sayfa/saat' : '—'),
+    row('Bitirilen kitap', String(books.filter(b => (b.pct || 0) >= 0.97).length)), row('Kitaplık', books.length + ' kitap'));
+  const h = document.createElement('div'); h.className = 'cap'; h.innerHTML = '<span>Kitap başına</span><span></span>'; box.append(h);
+  for (const b of books.filter(b => b.readSec).slice(0, 12)) box.append(row(b.title, fmtDur(b.readSec) + ' · %' + Math.round((b.pct || 0) * 100)));
+  openModal('#mStats');
+}
+
+/* ---------- Ana ekran ---------- */
+const rel = ts => {
+  if (!ts) return ''; const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 2) return 'az önce'; if (m < 60) return m + ' dk önce'; if (m < 1440) return Math.round(m / 60) + ' sa önce';
+  const d = Math.round(m / 1440); return d < 30 ? d + ' gün önce' : new Date(ts).toLocaleDateString('tr-TR');
+};
+async function renderHome() {
+  const books = (await DB.all('books')).sort((a, b) => (b.last || b.added) - (a.last || a.added));
+  const cont = $('#hCont'), shelf = $('#hShelf'); cont.innerHTML = shelf.innerHTML = '';
+  $('#hStats').innerHTML = '';
+  if (!books.length) {
+    cont.innerHTML = '<div class="homeEmpty"><b>Kitaplık boş</b>Bir epub ekle, PDF çevir ya da sunucundan kitap al.</div>';
+    $('#hShelfHead').hidden = true; return;
+  }
+  $('#hShelfHead').hidden = false;
+  const m = books.find(b => b.last && (b.pct || 0) < 0.99) || books[0];
+  const c = document.createElement('div'); c.className = 'cont';
+  const cm = document.createElement('div'); cm.className = 'cm';
+  cm.innerHTML = '<div class="lab">Okumaya devam et</div><div class="ct"></div><div class="ca"></div><div class="pb"><i></i></div><div class="cs"><span></span><span></span></div>';
+  cm.children[1].textContent = m.title; cm.children[2].textContent = m.author;
+  cm.children[3].firstChild.style.width = Math.round((m.pct || 0) * 100) + '%';
+  cm.children[4].children[0].textContent = '%' + Math.round((m.pct || 0) * 100) + (m.pages ? ' · ' + m.pages + ' sayfa' : '');
+  cm.children[4].children[1].textContent = rel(m.last);
+  c.append(coverEl(m), cm); c.onclick = () => openBook(m.id); cont.append(c);
+  try {
+    const S = await statSummary(), tl = (v, l) => { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = '<b></b><span></span>'; t.children[0].textContent = v; t.children[1].textContent = l; t.onclick = showStats; return t; };
+    $('#hStats').className = 'tiles'; $('#hStats').append(tl(fmtDur(S.today), 'Bugün'), tl(S.streak + ' gün', 'Seri'), tl(fmtDur(S.week), '7 gün'));
+  } catch {}
+  for (const b of books) {
+    const el = document.createElement('div'); el.className = 'shelf-b';
+    el.append(coverEl(b));
+    const t = document.createElement('div'); t.className = 'st'; t.textContent = b.title;
+    const a = document.createElement('div'); a.className = 'sa'; a.textContent = b.author || (b.pct ? '%' + Math.round(b.pct * 100) : '');
+    el.append(t, a); el.onclick = () => openBook(b.id); shelf.append(el);
+  }
+}
+$('#hAll').onclick = () => openDrawer('books');
+$('#hServer').onclick = () => $('#btnServer').onclick();
+$('#hPdf').onclick = $('#btnPdf').onclick = () => { closeDrawer(); $('#pdfProg').hidden = true; $('#pdfPick').disabled = false; openModal('#mPdf'); };
+
+/* ---------- PDF → epub (VPS dönüştürücü) ---------- */
+$('#pdfPick').onclick = () => $('#pdfFile').click();
+$('#pdfFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) convertPdf(f); };
+async function convertPdf(file) {
+  const base = (conn.pdfSvc || '').replace(/\/$/, ''), msg = $('#pdfMsg'), fill = $('#pdfFill');
+  if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return; }
+  $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; fill.style.width = '3%'; msg.textContent = 'Yükleniyor…';
+  try {
+    const fd = new FormData();
+    fd.append('f', file, file.name); fd.append('device', 'generic');
+    if ($('#pdfOcr').checked) fd.append('ocr', '1');
+    if ($('#pdfHyph').checked) fd.append('hyphenate', '1');
+    const r = await fetch(base + '/convert', { method: 'POST', body: fd });
+    const m = r.url.match(/\/is\/([A-Za-z0-9]+)/);
+    if (!r.ok || !m) throw new Error('İş başlatılamadı (' + r.status + ')');
+    const jid = m[1], t0 = Date.now();
+    for (;;) {
+      await sleep(2000);
+      const d = await (await fetch(base + '/api/is/' + jid)).json();
+      if (!d.ok) throw new Error('İş bulunamadı');
+      if (d.durum === 'hata' || d.durum === 'iptal') throw new Error(d.mesaj || 'Dönüştürme başarısız');
+      if (d.durum === 'bitti') break;
+      const il = d.ilerleme;
+      if (d.durum === 'sirada') { msg.textContent = d.q_pos ? `Sırada (${d.q_pos}. sıra)…` : 'Sırada…'; }
+      else if (il && il[1]) { fill.style.width = Math.max(5, Math.round(il[0] / il[1] * 100)) + '%'; msg.textContent = `Dönüştürülüyor… ${il[0]}/${il[1]}` + (d.eta_sec ? ` · ~${fmtDur(d.eta_sec)}` : ''); }
+      else msg.textContent = 'Dönüştürülüyor…';
+      if (Date.now() - t0 > 45 * 60000) throw new Error('Zaman aşımı');
+    }
+    fill.style.width = '100%'; msg.textContent = 'İndiriliyor…';
+    const dl = await fetch(base + '/indir/' + jid);
+    if (!dl.ok) throw new Error('İndirilemedi (' + dl.status + ')');
+    const res = await importBlob(await dl.blob(), file.name.replace(/\.[^.]+$/, '') + '.epub');
+    closeModals(); renderBooks(); renderHome();
+    toast(res.dup ? 'Zaten kitaplıkta' : 'Kitap hazır'); openBook(res.id);
+  } catch (e) {
+    console.error(e);
+    msg.textContent = e instanceof TypeError ? 'Dönüştürücüye ulaşılamadı. Sunucuda CORS izni gerekli (README).' : 'Hata: ' + e.message;
+    $('#pdfPick').disabled = false;
+  }
+}
+
 async function removeBook(id) {
   const m = await DB.get('books', id); if (!m) return;
   if (!confirm('"' + m.title + '" silinsin mi?')) return;
   if (cur && cur.id === id) closeBook();
   await DB.del('books', id); await DB.del('files', id);
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
-  renderBooks();
+  renderBooks(); renderHome();
 }
 function openDrawer(tab = 'books') {
   $('#scrim').hidden = false; requestAnimationFrame(() => { $('#scrim').classList.add('on'); $('#drawer').classList.add('on'); });
@@ -448,6 +608,8 @@ $('#btnMore').onclick = () => openModal('#mMore');
 $('#mMore').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const a = b.dataset.act; closeModals();
+  if (a === 'home') { closeBook(); localStorage.removeItem('varak.last'); }
+  if (a === 'stats') showStats();
   if (a === 'dict') toast('Bir sözcük seç, "Sözlük"e dokun.', 3200);
   if (a === 'toc') openDrawer('toc');
   if (a === 'marks') openDrawer('saved');
@@ -652,10 +814,10 @@ async function syncPull() {
       rendition.display(book.locations.cfiFromPercentage(j.percentage));
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flushMeta(); syncPush(true); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flushMeta(); flushStats(); syncPush(true); } });
 
 /* ---------- Bağlantı ayarları ---------- */
-const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device' };
+const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc' };
 const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) conn[k] = $('#' + id).value.trim(); };
 $('#btnSettings').onclick = () => { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; openModal('#mConn'); };
 $('#sSave').onclick = () => { readFields(); saveConn(); closeModals(); toast('Kaydedildi'); };
@@ -750,6 +912,7 @@ applyLayout();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 (async () => {
   await loadCustomFonts().catch(() => {});
+  renderHome();
   const last = localStorage.getItem('varak.last');
   if (last && await DB.get('books', last)) openBook(last);
 })();

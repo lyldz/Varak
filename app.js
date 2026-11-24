@@ -30,6 +30,7 @@ const ICONS = {
   file: '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/>',
   cloud: '<path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  sync: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
 };
 const ic = n => `<svg class="i" data-n="${n}" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
 const fillIcons = (root = document) => root.querySelectorAll('[data-ic]').forEach(e => { e.innerHTML = ic(e.dataset.ic); });
@@ -212,7 +213,7 @@ function resetHeader() {
   $('#btnMark').classList.remove('on');
 }
 function closeBook(keepHome) {
-  flushMeta(); flushStats(); prevPage = null; pendingSel = null; $('#selBar').hidden = true;
+  syncPush(true); flushMeta(); flushStats(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   if (rendition) try { rendition.destroy(); } catch {}
   if (book) try { book.destroy(); } catch {}
   book = rendition = cur = null; locReady = false; tocFlat = [];
@@ -924,6 +925,7 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'toc') openDrawer('toc');
   if (a === 'marks') openDrawer('saved');
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
+  if (a === 'sync') syncNow();
   if (a === 'backup') openModal('#mBackup');
   if (a === 'install') installApp();
   if (a === 'remove') { if (cur) removeBook(cur.id); else toast('Açık kitap yok'); }
@@ -1187,24 +1189,56 @@ async function syncPush(keep) {
   if (!syncOn() || !cur || !cur.cfi) return;
   try { await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: cur.cfi, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId }) }); } catch {}
 }
-async function syncPull() {
-  if (!syncOn() || !cur) return;
+let pendingSyncTarget = null;
+async function syncPull(manual = false) {
+  if (!syncOn() || !cur) { if (manual) toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
   try {
-    const r = await ks('/syncs/progress/' + docHash(cur)); if (!r.ok) return;
+    const r = await ks('/syncs/progress/' + docHash(cur));
+    if (!r.ok) { if (manual) toast('Senkron hatası (' + r.status + ')'); return; }
     const j = await r.json();
-    if (!j || typeof j.percentage !== 'number' || j.device_id === deviceId) return;
-    if (j.percentage - (cur.pct || 0) > 0.005 && confirm(`${j.device || 'Başka cihaz'}: %${Math.round(j.percentage * 100)} okunmuş. Oraya gidilsin mi?`))
-      rendition.display(book.locations.cfiFromPercentage(j.percentage));
-  } catch {}
+    if (!j || typeof j.percentage !== 'number' || j.device_id === deviceId) {
+      if (manual) { await syncPush(false); toast('Senkron güncel ✓'); }
+      return;
+    }
+    const diff = j.percentage - (cur.pct || 0);
+    if (diff > 0.005 || (manual && Math.abs(diff) > 0.005)) {
+      pendingSyncTarget = (j.progress && j.progress.startsWith('epubcfi(')) ? j.progress : book.locations.cfiFromPercentage(j.percentage);
+      $('#syncBannerTxt').textContent = `${j.device || 'Diğer cihaz'}: %${Math.round(j.percentage * 100)} konumunda`;
+      $('#syncBanner').hidden = false;
+    } else if (manual) {
+      await syncPush(false);
+      toast('Senkron güncel ✓');
+    }
+  } catch { if (manual) toast('Senkron sunucusuna ulaşılamadı'); }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flushMeta(); flushStats(); syncPush(true); } });
+async function syncNow() {
+  if (!cur) { toast('Önce bir kitap aç'); return; }
+  if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
+  toast('Senkronlanıyor…', 1500);
+  await syncPull(true);
+}
+$('#syncGo').onclick = () => { if (pendingSyncTarget && rendition) rendition.display(pendingSyncTarget); $('#syncBanner').hidden = true; };
+$('#syncDismiss').onclick = () => { $('#syncBanner').hidden = true; };
+$('#btnSyncNow').onclick = () => { closeDrawer(); syncNow(); };
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { flushMeta(); flushStats(); syncPush(true); }
+  else if (document.visibilityState === 'visible' && cur && locReady) syncPull(false);
+});
+window.addEventListener('pagehide', () => { flushMeta(); flushStats(); syncPush(true); });
 
 /* ---------- Bağlantı ayarları ---------- */
 const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass' };
 const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) conn[k] = $('#' + id).value.trim(); };
 $$('.passEye').forEach(b => (b.onclick = () => { const i = $('#' + b.dataset.for); i.type = i.type === 'password' ? 'text' : 'password'; }));
-$('#btnSettings').onclick = () => { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; openModal('#mConn'); };
+$('#btnSettings').onclick = () => { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; $('#sSyncMsg').textContent = ''; openModal('#mConn'); };
 $('#sSave').onclick = () => { readFields(); saveConn(); closeModals(); toast('Kaydedildi'); };
+$('#sTestSync').onclick = async () => {
+  readFields(); const m = $('#sSyncMsg');
+  if (!conn.sync || !conn.syncUser) { m.textContent = 'Adres ve kullanıcı adı gir'; return; }
+  m.textContent = 'Deneniyor…';
+  try { const r = await ks('/users/auth'); m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Hata: ' + r.status; }
+  catch { m.textContent = 'Ulaşılamadı (CORS?)'; }
+};
 $('#sTest').onclick = async () => {
   readFields(); const m = $('#sMsg'); m.textContent = 'Deneniyor…'; const out = [];
   if (conn.sync) { try { const r = await ks('/users/auth'); out.push('KOSync: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('KOSync: ulaşılamadı (CORS?)'); } }

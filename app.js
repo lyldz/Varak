@@ -234,7 +234,6 @@ function relWakeLock() {
 }
 function setFocus(on) {
   document.body.classList.toggle('focus', on);
-  reflow(300);
 }
 
 /* ---------- Okuyucu ---------- */
@@ -430,7 +429,7 @@ function hookContent(contents) {
     if (P().edgeTap && r < 0.28) turn('p');
     else if (P().edgeTap && r > 0.72) turn('n');
     else if (document.body.classList.contains('focus')) setFocus(false);
-    else { document.body.classList.toggle('chromeOff'); reflow(240); }
+    else document.body.classList.toggle('chromeOff');
   });
   doc.addEventListener('selectionchange', () => {
     if (!String(win.getSelection()).trim()) { pendingSel = null; $('#selBar').hidden = true; }

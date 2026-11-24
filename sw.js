@@ -1,5 +1,5 @@
-const CACHE = 'varak-v14';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'md5.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'lib/epub.min.js', 'lib/jszip.min.js', 'fonts/dm-sans-latin-ext-wght-normal.woff2', 'fonts/dm-sans-latin-wght-normal.woff2', 'fonts/fraunces-latin-ext-wght-normal.woff2', 'fonts/fraunces-latin-wght-normal.woff2'];
+const CACHE = 'varak-v15';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'md5.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'lib/epub.min.js', 'lib/jszip.min.js', 'fonts/catalog.css', 'fonts/dm-sans-latin-ext-wght-normal.woff2', 'fonts/dm-sans-latin-wght-normal.woff2', 'fonts/fraunces-latin-ext-wght-normal.woff2', 'fonts/fraunces-latin-wght-normal.woff2'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

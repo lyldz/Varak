@@ -95,14 +95,33 @@ function savePrefs() { if (cur && cur.prefs) queueMeta(); else localStorage.setI
 
 /* ---------- Yazı tipleri ---------- */
 const FONT_BASE = {
-  'dm-sans': "'DM Sans', system-ui, sans-serif",
+  literata: "'Literata', ui-serif, Georgia, serif",
+  'eb-garamond': "'EB Garamond', ui-serif, Georgia, serif",
+  lora: "'Lora', ui-serif, Georgia, serif",
+  merriweather: "'Merriweather', ui-serif, Georgia, serif",
+  'crimson-pro': "'Crimson Pro', ui-serif, Georgia, serif",
+  spectral: "'Spectral', ui-serif, Georgia, serif",
+  'source-serif': "'Source Serif 4', ui-serif, Georgia, serif",
+  bitter: "'Bitter', ui-serif, Georgia, serif",
+  vollkorn: "'Vollkorn', ui-serif, Georgia, serif",
+  alegreya: "'Alegreya', ui-serif, Georgia, serif",
+  'pt-serif': "'PT Serif', ui-serif, Georgia, serif",
+  'noto-serif': "'Noto Serif', ui-serif, Georgia, serif",
+  baskerville: "'Libre Baskerville', ui-serif, Georgia, serif",
+  gentium: "'Gentium Book Plus', ui-serif, Georgia, serif",
+  newsreader: "'Newsreader', ui-serif, Georgia, serif",
+  'ibm-plex-serif': "'IBM Plex Serif', ui-serif, Georgia, serif",
   fraunces: "'Fraunces', ui-serif, Georgia, serif",
+  atkinson: "'Atkinson Hyperlegible', system-ui, sans-serif",
+  inter: "'Inter', system-ui, sans-serif",
+  'dm-sans': "'DM Sans', system-ui, sans-serif",
   'system-serif': 'ui-serif, Charter, "Iowan Old Style", Georgia, serif',
   georgia: 'Georgia, "Times New Roman", serif',
   'system-sans': 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
 };
 let customFonts = [];
 let customCSS = '';
+let catalogCSS = '';
 const RANGES = {
   latinExt: 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF',
   latin: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD',
@@ -111,7 +130,18 @@ function fontFaceCSS() {
   const b = new URL('fonts/', location.href).href;
   const ff = (fam, file, r) => `@font-face{font-family:'${fam}';font-weight:100 1000;src:url(${b}${file}) format('woff2-variations');unicode-range:${r}}`;
   return ff('DM Sans', 'dm-sans-latin-ext-wght-normal.woff2', RANGES.latinExt) + ff('DM Sans', 'dm-sans-latin-wght-normal.woff2', RANGES.latin)
-    + ff('Fraunces', 'fraunces-latin-ext-wght-normal.woff2', RANGES.latinExt) + ff('Fraunces', 'fraunces-latin-wght-normal.woff2', RANGES.latin) + customCSS;
+    + ff('Fraunces', 'fraunces-latin-ext-wght-normal.woff2', RANGES.latinExt) + ff('Fraunces', 'fraunces-latin-wght-normal.woff2', RANGES.latin)
+    + catalogCSS + customCSS;
+}
+async function loadCatalogFonts() {
+  try {
+    const txt = await (await fetch('fonts/catalog.css')).text();
+    const base = new URL('./', location.href).href;
+    catalogCSS = txt.replace(/__BASE__/g, base);
+    let st = $('#catalogFontsStyle');
+    if (!st) { st = document.createElement('style'); st.id = 'catalogFontsStyle'; document.head.appendChild(st); }
+    st.textContent = catalogCSS;
+  } catch {}
 }
 function fontStack(p) {
   if (p.font === 'book') return null;
@@ -996,8 +1026,33 @@ async function doSearch(q) {
 }
 
 /* ---------- Okuma ayarları paneli ---------- */
-const FONT_OPTS = () => [['book', 'Kitap yazı tipi'], ['dm-sans', 'DM Sans'], ['fraunces', 'Fraunces'], ['system-serif', 'Sistem serifi'], ['georgia', 'Georgia'], ['system-sans', 'Sistem sans'],
-  ...customFonts.map(f => ['custom:' + f.id, f.name])];
+const FONT_OPTS = () => [
+  ['book', 'Kitap yazı tipi'],
+  ['literata', 'Literata (Google Books)'],
+  ['eb-garamond', 'EB Garamond'],
+  ['lora', 'Lora'],
+  ['merriweather', 'Merriweather'],
+  ['crimson-pro', 'Crimson Pro'],
+  ['spectral', 'Spectral'],
+  ['source-serif', 'Source Serif 4'],
+  ['bitter', 'Bitter (Slab)'],
+  ['vollkorn', 'Vollkorn'],
+  ['alegreya', 'Alegreya'],
+  ['pt-serif', 'PT Serif'],
+  ['noto-serif', 'Noto Serif'],
+  ['baskerville', 'Libre Baskerville'],
+  ['gentium', 'Gentium Book Plus'],
+  ['newsreader', 'Newsreader'],
+  ['ibm-plex-serif', 'IBM Plex Serif'],
+  ['fraunces', 'Fraunces'],
+  ['atkinson', 'Atkinson Hyperlegible'],
+  ['inter', 'Inter'],
+  ['dm-sans', 'DM Sans'],
+  ['system-serif', 'Sistem serifi'],
+  ['georgia', 'Georgia'],
+  ['system-sans', 'Sistem sans'],
+  ...customFonts.map(f => ['custom:' + f.id, f.name]),
+];
 const px = v => nf(v, v % 1 ? 1 : 0) + ' piksel';
 const em = v => nf(v, 2) + ' em';
 const THEME_SWATCHES = [
@@ -1054,6 +1109,7 @@ function renderAaItems(items, container, p) {
   for (const it of items) {
     if (it.show === false) continue;
     if (it.t === 'preview') {
+      if (cur) continue;
       const d = document.createElement('div'); d.className = 'preview'; d.id = 'aaPrev'; d.textContent = 'Hızlı kahverengi tilki tembel köpeğin üzerinden atlar.'; container.append(d); paintPreview(); continue;
     }
     if (it.t === 'fontimport') {
@@ -1379,7 +1435,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 (async () => {
-  await loadCustomFonts().catch(() => {});
+  await Promise.all([loadCatalogFonts(), loadCustomFonts()]).catch(() => {});
   renderHome();
   const savedJob = loadJ('varak.pdfJob', null);
   if (savedJob && savedJob.jid) pollPdfJob(savedJob);

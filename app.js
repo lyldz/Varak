@@ -77,7 +77,7 @@ const gp = loadJ('varak.prefs', DEF);
 const conn = loadJ('varak.conn', {
   opds: 'https://orbit.202-92-21-171.sslip.io/api/v1/opds', opdsUser: '', opdsPass: '',
   sync: 'https://sync.202-92-21-171.sslip.io', syncUser: '', syncPass: '',
-  docId: 'content', device: 'Varak', pdfSvc: 'https://epub.202-92-21-171.sslip.io',
+  docId: 'content', device: 'Varak', pdfSvc: 'https://epub.202-92-21-171.sslip.io', pdfUser: '', pdfPass: '',
 });
 if (!conn.opds) conn.opds = 'https://orbit.202-92-21-171.sslip.io/api/v1/opds';
 if (!conn.pdfSvc) conn.pdfSvc = 'https://epub.202-92-21-171.sslip.io';
@@ -684,6 +684,7 @@ function notifyBookAdded(title) {
     try { new Notification('Varak — Yeni kitabınız eklendi', { body: title, icon: 'icon-192.png' }); } catch {}
   }
 }
+const pdfAuth = () => conn.pdfUser ? { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(conn.pdfUser + ':' + conn.pdfPass))) } : {};
 async function convertPdf(file) {
   const base = (conn.pdfSvc || '').replace(/\/$/, ''), msg = $('#pdfMsg'), fill = $('#pdfFill'), modes = $('#pdfModes');
   if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return; }
@@ -694,7 +695,8 @@ async function convertPdf(file) {
   try {
     const fdA = new FormData();
     fdA.append('f', file, file.name);
-    const ra = await fetch(base + '/analiz', { method: 'POST', body: fdA });
+    const ra = await fetch(base + '/analiz', { method: 'POST', headers: pdfAuth(), body: fdA });
+    if (ra.status === 401) throw new Error('Giriş gerekli (Bağlantı ayarlarından PDF kullanıcı adı/parola gir)');
     if (!ra.ok) throw new Error('Analiz başarısız (' + ra.status + ')');
     const a = await ra.json();
     if (!a.ok) throw new Error(a.error || 'Analiz başarısız');
@@ -712,7 +714,7 @@ async function convertPdf(file) {
     if (a.ocr) fd.append('ocr', '1');
     if (a.fix_ocr) fd.append('fix_ocr', '1');
     if (a.hyphenate) fd.append('hyphenate', '1');
-    const r = await fetch(base + '/convert', { method: 'POST', body: fd });
+    const r = await fetch(base + '/convert', { method: 'POST', headers: pdfAuth(), body: fd });
     const m = r.url.match(/\/is\/([A-Za-z0-9]+)/);
     if (!r.ok || !m) throw new Error('İş başlatılamadı (' + r.status + ')');
     const job = { jid: m[1], name: (a.title || file.name), base, t0: Date.now() };
@@ -736,7 +738,7 @@ async function pollPdfJob(job) {
       if (pdfAbort) return;
       await sleep(2000);
       if (pdfAbort) return;
-      const d = await (await fetch(job.base + '/api/is/' + job.jid)).json();
+      const d = await (await fetch(job.base + '/api/is/' + job.jid, { headers: pdfAuth() })).json();
       if (!d.ok) throw new Error('İş bulunamadı');
       if (d.durum === 'hata' || d.durum === 'iptal') throw new Error(d.mesaj || 'Dönüştürme başarısız');
       if (d.durum === 'bitti') break;
@@ -751,7 +753,7 @@ async function pollPdfJob(job) {
       if (Date.now() - job.t0 > 45 * 60000) throw new Error('Zaman aşımı');
     }
     fill.style.width = '100%'; msg.textContent = 'İndiriliyor…'; ft.textContent = 'İndiriliyor…';
-    const dl = await fetch(job.base + '/indir/' + job.jid);
+    const dl = await fetch(job.base + '/indir/' + job.jid, { headers: pdfAuth() });
     if (!dl.ok) throw new Error('İndirilemedi (' + dl.status + ')');
     localStorage.removeItem('varak.pdfJob');
     const res = await importBlob(await dl.blob(), job.name.replace(/\.[^.]+$/, '') + '.epub');
@@ -1197,7 +1199,7 @@ async function syncPull() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flushMeta(); flushStats(); syncPush(true); } });
 
 /* ---------- Bağlantı ayarları ---------- */
-const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc' };
+const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass' };
 const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) conn[k] = $('#' + id).value.trim(); };
 $$('.passEye').forEach(b => (b.onclick = () => { const i = $('#' + b.dataset.for); i.type = i.type === 'password' ? 'text' : 'password'; }));
 $('#btnSettings').onclick = () => { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; openModal('#mConn'); };
@@ -1206,7 +1208,7 @@ $('#sTest').onclick = async () => {
   readFields(); const m = $('#sMsg'); m.textContent = 'Deneniyor…'; const out = [];
   if (conn.sync) { try { const r = await ks('/users/auth'); out.push('KOSync: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('KOSync: ulaşılamadı (CORS?)'); } }
   if (conn.opds) { try { const r = await fetch(new URL(conn.opds, location.href).href, { headers: opdsAuth() }); out.push('OPDS: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('OPDS: ulaşılamadı (CORS?)'); } }
-  if (conn.pdfSvc) { try { const r = await fetch(conn.pdfSvc.replace(/\/$/, '') + '/'); out.push('PDF: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('PDF: ulaşılamadı (CORS?)'); } }
+  if (conn.pdfSvc) { try { const r = await fetch(conn.pdfSvc.replace(/\/$/, '') + '/', { headers: pdfAuth() }); out.push('PDF: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('PDF: ulaşılamadı (CORS?)'); } }
   m.textContent = out.join('  ·  ') || 'Adres girilmedi';
 };
 

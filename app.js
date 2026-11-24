@@ -430,7 +430,7 @@ function hookContent(contents) {
     if (P().edgeTap && r < 0.28) turn('p');
     else if (P().edgeTap && r > 0.72) turn('n');
     else if (document.body.classList.contains('focus')) setFocus(false);
-    else document.body.classList.toggle('chromeOff');
+    else { document.body.classList.toggle('chromeOff'); reflow(240); }
   });
   doc.addEventListener('selectionchange', () => {
     if (!String(win.getSelection()).trim()) { pendingSel = null; $('#selBar').hidden = true; }

@@ -1,4 +1,6 @@
 {
+  "id": "./",
+  "lang": "tr",
   "name": "Varak",
   "short_name": "Varak",
   "description": "Sessiz, çevrimdışı çalışan epub okuyucu.",

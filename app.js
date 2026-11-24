@@ -223,7 +223,15 @@ function reflow(delay = 140) {
 window.addEventListener('resize', () => reflow(180));
 if (window.ResizeObserver) new ResizeObserver(() => reflow(180)).observe($('#viewer'));
 
-/* ---------- Odak modu (üst/alt çubuksuz okuma) ---------- */
+/* ---------- Odak modu + Ekranı açık tut (Wake Lock) ---------- */
+let wakeLock = null;
+async function reqWakeLock() {
+  if (!cur || document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return;
+  try { if (!wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+function relWakeLock() {
+  if (wakeLock) { try { wakeLock.release(); } catch {} wakeLock = null; }
+}
 function setFocus(on) {
   document.body.classList.toggle('focus', on);
   reflow(300);
@@ -231,13 +239,14 @@ function setFocus(on) {
 
 /* ---------- Okuyucu ---------- */
 function resetHeader() {
-  $('#barTitle').textContent = 'Varak'; $('#barAuthor').textContent = ''; $('#barProg').textContent = '';
+  $('#barTitle').textContent = 'Varak'; $('#barAuthor').textContent = ''; $('#barProgTxt').textContent = '';
+  $('#syncDot').hidden = true; $('#syncDot').className = '';
   for (const id of ['#footTitle', '#footAuthor', '#footPage', '#footPct']) $(id).textContent = '';
   $('#progLine i').style.width = '0%'; $('#scrubber').value = 0;
   $('#btnMark').classList.remove('on');
 }
 function closeBook(keepHome) {
-  syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
+  syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
   if (rendition) try { rendition.destroy(); } catch {}
   if (book) try { book.destroy(); } catch {}
@@ -268,6 +277,7 @@ async function openBook(id) {
   const meta = await DB.get('books', id), file = await DB.get('files', id);
   if (!meta || !file) { toast('Kitap bulunamadı'); renderHome(); return; }
     cur = meta; const my = meta;
+  reqWakeLock();
   readSess = { id: uid().replace(/-/g, ''), bookId: meta.id, doc: docHash(meta), startedAt: Math.floor(Date.now() / 1000), sec: 0 };
   localStorage.setItem('varak.last', id);
   document.body.classList.add('hasBook');
@@ -315,9 +325,10 @@ async function onRelocated(loc) {
   touch(); countPage(pi);
   const sec = `Bölüm ${loc.start.index + 1} / ${book.spine.length}`;
   const disp = loc.start.displayed;
+  const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
   const chapLeft = disp && disp.total >= disp.page ? disp.total - disp.page : null;
-  const chapMin = chapLeft ? Math.max(1, Math.round(chapLeft * 0.7)) : 0;
-  const remMin = pi && pi.total > pi.x ? Math.max(1, Math.round((pi.total - pi.x) * 0.7)) : 0;
+  const chapMin = chapLeft ? Math.max(1, Math.round(chapLeft * minPerPage)) : 0;
+  const remMin = pi && pi.total > pi.x ? Math.max(1, Math.round((pi.total - pi.x) * minPerPage)) : 0;
   const chapStr = chapLeft === null ? '' : (chapLeft === 0 ? 'Bölüm sonu' : `Bölümde ${chapLeft} syf (~${chapMin} dk)`);
   const remStr = remMin ? (remMin < 60 ? `Kitapta ~${remMin} dk` : `Kitapta ~${Math.floor(remMin / 60)} sa ${remMin % 60} dk`) : '';
   $('#footTitle').textContent = `${cur.title} · ${sec}`;
@@ -326,7 +337,8 @@ async function onRelocated(loc) {
   $('#footPct').textContent = pc;
   $('#progLine i').style.width = (p * 100).toFixed(1) + '%';
   $('#scrubber').value = Math.round(p * 1000);
-  $('#barProg').textContent = (pi ? `Sayfa ${pi.x} / ${pi.total} · ` : '') + pc + (chapLeft ? ` · Bölümde ~${chapMin} dk` : '');
+  $('#barProgTxt').textContent = (pi ? `Sayfa ${pi.x} / ${pi.total} · ` : '') + pc + (chapLeft ? ` · Bölümde ~${chapMin} dk` : '');
+  $('#syncDot').hidden = !syncOn();
   try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
   queueMeta(); scheduleSync();
 }
@@ -912,23 +924,23 @@ function renderToc() {
 }
 
 /* ---------- Yer işaretleri, vurgular & notlar ---------- */
-function paint(cfi, color = '#e0b84a') {
-  if (!rendition) return;
+function paint(cfi, color = '#e0b84a', item) {
+  if (!rendition || !cfi || !cfi.startsWith('epubcfi(')) return;
   const th = resolvedTheme(P().theme), dark = th === 'dark' || th === 'black';
   try {
-    rendition.annotations.highlight(cfi, {}, () => {}, 'hl', {
+    rendition.annotations.highlight(cfi, {}, () => { if (item) openNoteModal(item); }, 'hl', {
       fill: color || '#e0b84a',
       'fill-opacity': dark ? '0.32' : '0.36',
       'mix-blend-mode': dark ? 'screen' : 'multiply',
     });
   } catch {}
 }
-async function restoreHighlights() { for (const s of await DB.all('saved')) if (cur && s.bookId === cur.id && s.type !== 'mark') paint(s.cfi, s.color); }
+async function restoreHighlights() { for (const s of await DB.all('saved')) if (cur && s.bookId === cur.id && s.type !== 'mark') paint(s.cfi, s.color, s); }
 async function repaintHighlights() {
   if (!rendition || !cur) return;
   for (const s of await DB.all('saved')) if (s.bookId === cur.id && s.type !== 'mark') {
     try { rendition.annotations.remove(s.cfi, 'highlight'); } catch {}
-    paint(s.cfi, s.color);
+    paint(s.cfi, s.color, s);
   }
 }
 async function marksOnPage(loc) {
@@ -948,25 +960,70 @@ $('#btnMark').onclick = async () => {
   syncBookmarkPush(item, false);
   $('#btnMark').classList.add('on'); toast('Yer işareti eklendi');
 };
+let noteCtx = null;
+function openNoteModal(item, onNewSave) {
+  noteCtx = { item, onNewSave, color: item.color || '#e0b84a' };
+  $('#noteQuote').textContent = item.text || '';
+  $('#noteQuote').style.borderLeftColor = noteCtx.color;
+  $('#noteIn').value = item.note || '';
+  $('#noteDel').hidden = !!onNewSave;
+  $$('#noteColors .hlDot').forEach(b => b.classList.toggle('on', b.dataset.c === noteCtx.color));
+  openModal('#mNote');
+  setTimeout(() => $('#noteIn').focus(), 60);
+}
+$$('#noteColors .hlDot').forEach(b => (b.onclick = () => {
+  if (!noteCtx) return;
+  noteCtx.color = b.dataset.c;
+  $('#noteQuote').style.borderLeftColor = noteCtx.color;
+  $$('#noteColors .hlDot').forEach(x => x.classList.toggle('on', x === b));
+}));
+$('#noteSave').onclick = async () => {
+  if (!noteCtx) return;
+  const note = $('#noteIn').value.trim();
+  if (noteCtx.onNewSave) {
+    await noteCtx.onNewSave(noteCtx.color, note);
+  } else {
+    const s = noteCtx.item;
+    const colorChanged = s.color !== noteCtx.color;
+    s.note = note; s.color = noteCtx.color;
+    await DB.put('saved', s);
+    syncClippingPush(s, false);
+    if (colorChanged && rendition && s.cfi) {
+      try { rendition.annotations.remove(s.cfi, 'highlight'); } catch {}
+      paint(s.cfi, s.color, s);
+    }
+    if (!$('#tabSaved').hidden) renderSaved();
+    toast('Kaydedildi');
+  }
+  noteCtx = null; closeModals();
+};
+$('#noteDel').onclick = async () => {
+  if (!noteCtx || noteCtx.onNewSave) return;
+  const s = noteCtx.item;
+  await DB.del('saved', s.id);
+  syncClippingPush(s, true);
+  if (rendition && s.cfi) try { rendition.annotations.remove(s.cfi, 'highlight'); } catch {}
+  if (!$('#tabSaved').hidden) renderSaved();
+  noteCtx = null; closeModals(); toast('Vurgu silindi');
+};
+
 async function saveSelection(color, askNote) {
   if (!pendingSel || !cur) return;
   const { cfiRange, contents } = pendingSel; let text = '';
   try { text = (await book.getRange(cfiRange)).toString().trim(); } catch {}
   if (!text) try { text = contents.window.getSelection().toString().trim(); } catch {}
   if (!text) return;
-  let note = '';
-  if (askNote) {
-    const n = prompt('Bu alıntı için not ekle:', '');
-    if (n === null) return;
-    note = n.trim();
-  }
-  const loc = rendition && rendition.currentLocation();
-  const item = { id: uid(), type: 'hl', bookId: cur.id, cfi: cfiRange, text, color: color || '#e0b84a', note, pct: cur.pct, spine: loc && loc.start ? loc.start.index : 0, date: Date.now() };
-  await DB.put('saved', item);
-  syncClippingPush(item, false);
-  paint(cfiRange, color);
-  try { contents.window.getSelection().removeAllRanges(); } catch {}
-  pendingSel = null; $('#selBar').hidden = true; toast(note ? 'Not ile kaydedildi' : 'Vurgulandı');
+  const commit = async (col, note) => {
+    const loc = rendition && rendition.currentLocation();
+    const item = { id: uid(), type: 'hl', bookId: cur.id, cfi: cfiRange, text, color: col || '#e0b84a', note, pct: cur.pct, spine: loc && loc.start ? loc.start.index : 0, date: Date.now() };
+    await DB.put('saved', item);
+    syncClippingPush(item, false);
+    paint(cfiRange, col, item);
+    try { contents.window.getSelection().removeAllRanges(); } catch {}
+    pendingSel = null; $('#selBar').hidden = true; toast(note ? 'Not ile kaydedildi' : 'Vurgulandı');
+  };
+  if (askNote) openNoteModal({ text, color: color || '#e0b84a', note: '' }, commit);
+  else await commit(color, '');
 }
 $$('#selBar .hlDot').forEach(b => (b.onclick = () => saveSelection(b.dataset.c, false)));
 $('#btnNoteSel').onclick = () => saveSelection('#e0b84a', true);
@@ -995,7 +1052,7 @@ async function renderSaved() {
     sm.textContent = (cur ? '' : (titles[s.bookId] || '') + ' · ') + '%' + Math.round((s.pct || 0) * 100) + ' · ' + new Date(s.date).toLocaleDateString('tr-TR') + ' · ';
     if (s.type !== 'mark') {
       const ed = document.createElement('a'); ed.textContent = s.note ? 'notu düzenle' : 'not ekle'; ed.href = '#';
-      ed.onclick = async e => { e.preventDefault(); e.stopPropagation(); const n = prompt('Not:', s.note || ''); if (n !== null) { s.note = n.trim(); await DB.put('saved', s); syncClippingPush(s, false); renderSaved(); } };
+      ed.onclick = e => { e.preventDefault(); e.stopPropagation(); openNoteModal(s); };
       sm.append(ed, ' · ');
     }
     const del = document.createElement('a'); del.textContent = 'sil'; del.href = '#';
@@ -1036,13 +1093,22 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'marks') openDrawer('saved');
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
   if (a === 'sync') syncNow();
-  if (a === 'backup') openModal('#mBackup');
+  if (a === 'backup') {
+    $('#storageNote').textContent = '';
+    if (navigator.storage && navigator.storage.estimate) {
+      navigator.storage.estimate().then(est => {
+        if (est && est.usage) $('#storageNote').textContent = `Cihazda kullanılan alan: ${(est.usage / 1048576).toFixed(1)} MB`;
+      }).catch(() => {});
+    }
+    openModal('#mBackup');
+  }
   if (a === 'install') installApp();
   if (a === 'remove') { if (cur) removeBook(cur.id); else toast('Açık kitap yok'); }
 });
 $('#btnBackup').onclick = async () => {
   const books = (await DB.all('books')).map(({ cover, ...rest }) => rest);
-  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn, books, saved: await DB.all('saved'), stats: await DB.all('stats') };
+  const { opdsPass, syncPass, pdfPass, ...safeConn } = conn;
+  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await DB.all('saved'), stats: await DB.all('stats') };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = `varak-yedek-${dayKey(new Date())}.json`; a.click();
@@ -1055,7 +1121,13 @@ $('#backupFile').onchange = async e => {
   try {
     const d = JSON.parse(await f.text());
     if (d.prefs) { Object.assign(gp, d.prefs); localStorage.setItem('varak.prefs', JSON.stringify(gp)); }
-    if (d.conn) { Object.assign(conn, d.conn); saveConn(); }
+    if (d.conn) {
+      const changedSrv = (d.conn.opds && d.conn.opds !== conn.opds) || (d.conn.sync && d.conn.sync !== conn.sync) || (d.conn.pdfSvc && d.conn.pdfSvc !== conn.pdfSvc);
+      if (!changedSrv || confirm(`Yedekteki sunucu adresleri uygulansın mı?\nOPDS: ${d.conn.opds || '-'}\nSync: ${d.conn.sync || '-'}`)) {
+        const { opdsPass: _op, syncPass: _sp, pdfPass: _pp, ...safeIn } = d.conn;
+        Object.assign(conn, safeIn); saveConn();
+      }
+    }
     if (Array.isArray(d.saved)) for (const s of d.saved) await DB.put('saved', s);
     if (Array.isArray(d.stats)) for (const st of d.stats) await DB.put('stats', st);
     if (Array.isArray(d.books)) {
@@ -1325,7 +1397,10 @@ function scheduleSync() { if (!syncOn()) return; clearTimeout(syncT); syncT = se
 async function syncPush(keep) {
   if (!syncOn() || !cur || !cur.cfi) return;
   const metadata = { title: cur.title || undefined, authors: cur.author || undefined, filename: cur.filename || undefined };
-  try { await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: cur.cfi, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata }) }); } catch {}
+  try {
+    const r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: cur.cfi, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata }) });
+    $('#syncDot').className = r.ok ? 'ok' : 'err';
+  } catch { $('#syncDot').className = 'err'; }
 }
 async function syncSessionPush(keep) {
   if (!syncOn() || !readSess || readSess.sec < 10) return;
@@ -1430,8 +1505,8 @@ $('#syncGo').onclick = () => { if (pendingSyncTarget && rendition) rendition.dis
 $('#syncDismiss').onclick = () => { $('#syncBanner').hidden = true; };
 $('#btnSyncNow').onclick = () => { closeDrawer(); syncNow(); };
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { flushMeta(); flushStats(); syncPush(true); syncSessionPush(true); }
-  else if (document.visibilityState === 'visible' && cur && locReady) syncPull(false);
+  if (document.visibilityState === 'hidden') { relWakeLock(); flushMeta(); flushStats(); syncPush(true); syncSessionPush(true); }
+  else if (document.visibilityState === 'visible' && cur) { reqWakeLock(); if (locReady) syncPull(false); }
 });
 window.addEventListener('pagehide', () => { flushMeta(); flushStats(); syncPush(true); syncSessionPush(true); });
 
@@ -1457,10 +1532,16 @@ $('#sTest').onclick = async () => {
 };
 
 /* ---------- OPDS ---------- */
-const opdsAuth = () => conn.opdsUser ? { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(conn.opdsUser + ':' + conn.opdsPass))) } : {};
+const opdsAuth = url => {
+  if (!conn.opdsUser) return {};
+  if (url) {
+    try { if (new URL(url, location.href).origin !== new URL(conn.opds, location.href).origin) return {}; } catch { return {}; }
+  }
+  return { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(conn.opdsUser + ':' + conn.opdsPass))) };
+};
 let srvStack = [], srvEntries = [], srvNext = null, srvSearch = null, srvOwned = new Set();
 async function opdsFetch(url) {
-  const r = await fetch(url, { headers: opdsAuth() });
+  const r = await fetch(url, { headers: opdsAuth(url) });
   if (r.status === 401) throw new Error('Giriş gerekli (401)');
   if (!r.ok) throw new Error('OPDS ' + r.status);
   return new DOMParser().parseFromString(await r.text(), 'application/xml');
@@ -1498,9 +1579,11 @@ async function srvOpen(url, push = true) {
     const box = $('#srvBody');
     if (e.message.includes('401')) {
       box.innerHTML = `<p class="note" style="margin-bottom:10px">BookOrbit OPDS girişi gerekli:</p>
-        <input id="opdsInU" placeholder="OPDS kullanıcı adı" autocapitalize="off" value="${conn.opdsUser || ''}">
-        <input id="opdsInP" placeholder="OPDS parolası" type="password" value="${conn.opdsPass || ''}">
+        <input id="opdsInU" placeholder="OPDS kullanıcı adı" autocapitalize="off">
+        <input id="opdsInP" placeholder="OPDS parolası" type="password">
         <button id="opdsInGo" class="primary" style="width:100%;margin-top:8px">Bağlan ve Listele</button>`;
+      $('#opdsInU').value = conn.opdsUser || '';
+      $('#opdsInP').value = conn.opdsPass || '';
       $('#opdsInGo').onclick = () => {
         conn.opdsUser = $('#opdsInU').value.trim();
         conn.opdsPass = $('#opdsInP').value.trim();
@@ -1543,7 +1626,10 @@ function srvRender() {
     const el = document.createElement('div'); el.className = 'book';
     if (e.thumb) {
       const cv = document.createElement('div'); cv.className = 'cv';
-      cv.style.backgroundImage = `url(${e.thumb})`; el.append(cv);
+      fetch(e.thumb, { headers: opdsAuth(e.thumb) }).then(r => r.ok ? r.blob() : null).then(b => {
+        if (b) cv.style.backgroundImage = `url(${URL.createObjectURL(b)})`;
+      }).catch(() => {});
+      el.append(cv);
     }
     const meta = document.createElement('div'); meta.className = 'meta';
     meta.innerHTML = '<div class="t"></div><div class="a"></div>';
@@ -1557,7 +1643,7 @@ function srvRender() {
       el.onclick = async () => {
         b.textContent = '…'; toast('İndiriliyor…', 60000);
         try {
-          const blob = await fetchWithProgress(e.epub.href, opdsAuth(), p => { b.textContent = p; });
+          const blob = await fetchWithProgress(e.epub.href, opdsAuth(e.epub.href), p => { b.textContent = p; });
           const res = await importBlob(blob, e.title.replace(/[\\/:*?"<>|]/g, '') + '.epub');
           toast(res.dup ? 'Zaten kitaplıkta' : 'Eklendi: ' + e.title); b.textContent = '✓';
           srvOwned.add(e.title.toLocaleLowerCase('tr')); renderBooks(); if (!cur) renderHome();
@@ -1588,6 +1674,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 (async () => {
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await Promise.all([loadCatalogFonts(), loadCustomFonts()]).catch(() => {});
   renderHome();
   const savedJob = loadJ('varak.pdfJob', null);

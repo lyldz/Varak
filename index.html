@@ -22,7 +22,7 @@
   <div id="barMid">
     <div id="barTitle">Varak</div>
     <div id="barAuthor"></div>
-    <div id="barProg"></div>
+    <div id="barProg"><span id="syncDot" hidden></span><span id="barProgTxt"></span></div>
   </div>
   <button id="btnSearch" class="ib" aria-label="Ara" data-ic="search"></button>
   <button id="btnAa" class="ib aa" aria-label="Okuma ayarları">Aa</button>
@@ -174,15 +174,37 @@
 </section>
 
 <!-- Yedekleme -->
-<section id="mBackup" class="modal" hidden>
+<section id="mBackup" class="modal" role="dialog" aria-modal="true" hidden>
   <div class="card">
     <div class="mHead"><h2>Yedekleme</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
-      <p class="note" style="margin-top:0">Okuma ayarları, yer işaretleri, vurgular, notlar, istatistikler ve kitap ilerlemeleri JSON dosyası olarak dışa aktarılır.</p>
+      <p class="note" style="margin-top:0">Okuma ayarları, yer işaretleri, vurgular, notlar, istatistikler ve kitap ilerlemeleri JSON olarak dışa aktarılır. <b>EPUB kitap dosyaları ve parolalar yedeklenmez.</b></p>
+      <p id="storageNote" class="note"></p>
     </div>
     <div class="mFoot row">
       <button id="btnRestore" class="outline">Yedekten geri yükle</button>
       <button id="btnBackup" class="primary">Yedeği indir (JSON)</button>
+    </div>
+  </div>
+</section>
+
+<!-- Not / Vurgu Düzenle -->
+<section id="mNote" class="modal" role="dialog" aria-modal="true" hidden>
+  <div class="card">
+    <div class="mHead"><h2>Vurgu & Not</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody">
+      <div id="noteQuote" class="noteQuote"></div>
+      <div class="noteColors" id="noteColors">
+        <button type="button" class="hlDot" data-c="#e0b84a" style="background:#e0b84a" aria-label="Sarı"></button>
+        <button type="button" class="hlDot" data-c="#6bb577" style="background:#6bb577" aria-label="Yeşil"></button>
+        <button type="button" class="hlDot" data-c="#639cd9" style="background:#639cd9" aria-label="Mavi"></button>
+        <button type="button" class="hlDot" data-c="#d9789b" style="background:#d9789b" aria-label="Pembe"></button>
+      </div>
+      <textarea id="noteIn" rows="4" placeholder="Notunu buraya yaz…"></textarea>
+    </div>
+    <div class="mFoot row">
+      <button id="noteDel" class="outline" hidden>Vurguyu sil</button>
+      <button id="noteSave" class="primary">Kaydet</button>
     </div>
   </div>
 </section>
@@ -252,7 +274,7 @@
 <div id="syncBanner" hidden><span id="syncBannerTxt"></span><div class="sbActs"><button id="syncGo" class="primary">Oraya git</button><button id="syncDismiss" class="outline">Kapat</button></div></div>
 <div id="fnPop" class="modal" hidden><div class="card"><div class="mHead"><h2>Dipnot</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div><div class="mBody" id="fnBody"></div><div class="mFoot row"><button id="fnGo" class="outline">Sayfaya git</button><button class="primary mClose">Kapat</button></div></div></div>
 <button id="pdfFloat" hidden><span class="spin sm"></span><span id="pdfFloatTxt">Çevriliyor…</span></button>
-<div id="toast" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden>
 <input id="pdfFile" type="file" accept=".pdf,.epub,application/pdf" hidden>
 <input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden>

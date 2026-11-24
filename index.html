@@ -56,6 +56,12 @@
       </div>
     </div>
     <input id="hFilter" class="hFilter" placeholder="Kitaplıkta ara (başlık veya yazar)…" hidden>
+    <div id="hTabs" class="hTabs" hidden>
+      <button data-st="all" class="on">Tümü</button>
+      <button data-st="reading">Okunuyor</button>
+      <button data-st="unread">Okunacak</button>
+      <button data-st="done">Bitirildi</button>
+    </div>
     <div id="hShelf"></div>
     <div class="hActions">
       <button id="emptyImport" class="primary"><span data-ic="plus"></span>Kitap yükle</button>
@@ -244,6 +250,7 @@
 </div>
 <div id="dropZone" hidden><div><b>Bırakarak ekle</b><span>EPUB doğrudan kitaplığa eklenir, PDF dönüştürücüye gönderilir.</span></div></div>
 <div id="syncBanner" hidden><span id="syncBannerTxt"></span><div class="sbActs"><button id="syncGo" class="primary">Oraya git</button><button id="syncDismiss" class="outline">Kapat</button></div></div>
+<div id="fnPop" class="modal" hidden><div class="card"><div class="mHead"><h2>Dipnot</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div><div class="mBody" id="fnBody"></div><div class="mFoot row"><button id="fnGo" class="outline">Sayfaya git</button><button class="primary mClose">Kapat</button></div></div></div>
 <button id="pdfFloat" hidden><span class="spin sm"></span><span id="pdfFloatTxt">Çevriliyor…</span></button>
 <div id="toast" hidden></div>
 <input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden>

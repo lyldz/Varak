@@ -263,6 +263,11 @@ body:not(.hasBook) #barMid{visibility:hidden}
 .hTools{display:flex;align-items:center;gap:6px}
 .hTools select{width:auto;margin:0;padding:5px 28px 5px 10px;font-size:12.5px;border-radius:10px;background-position:right 8px center}
 .hFilter{margin:0 0 10px;padding:10px 14px;font-size:14px}
+.hTabs{display:flex;gap:6px;margin:0 0 12px;overflow-x:auto;scrollbar-width:none}
+.hTabs::-webkit-scrollbar{display:none}
+.hTabs button{padding:7px 14px;border-radius:999px;font-size:13px;font-weight:600;background:var(--card);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.hTabs button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+#fnBody{font-family:var(--disp);font-size:17px;line-height:1.55}
 #hShelf{display:flex;gap:14px;overflow-x:auto;padding:6px 2px 14px;margin:0 -20px;padding-left:20px;padding-right:20px;scrollbar-width:none}
 #hShelf::-webkit-scrollbar{display:none}
 .shelf-b{flex:none;width:112px;cursor:pointer;transition:transform .16s}

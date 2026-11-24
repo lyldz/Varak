@@ -651,26 +651,45 @@ $('#hPdf').onclick = $('#btnPdf').onclick = () => {
   closeDrawer();
   const savedJob = loadJ('varak.pdfJob', null);
   if (savedJob && savedJob.jid) {
-    $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false;
+    $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false; $('#pdfBg').hidden = false;
     openModal('#mPdf'); pollPdfJob(savedJob); return;
   }
-  $('#pdfProg').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; openModal('#mPdf');
+  $('#pdfProg').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; openModal('#mPdf');
 };
 
 /* ---------- PDF → epub (VPS dönüştürücü) ---------- */
-let pdfAbort = false;
+let pdfAbort = false, pdfPolling = false;
 $('#pdfPick').onclick = () => $('#pdfFile').click();
 $('#pdfFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) convertPdf(f); };
 $('#pdfCancel').onclick = () => {
-  pdfAbort = true; localStorage.removeItem('varak.pdfJob');
-  $('#pdfProg').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true;
+  pdfAbort = true; pdfPolling = false; localStorage.removeItem('varak.pdfJob');
+  $('#pdfProg').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
   toast('Dönüştürme iptal edildi');
 };
+$('#pdfBg').onclick = () => {
+  if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+  closeModals();
+  $('#pdfFloat').hidden = false;
+  toast('Arka planda çevriliyor, bitince bildirim gelecek', 3000);
+};
+$('#pdfFloat').onclick = () => {
+  const savedJob = loadJ('varak.pdfJob', null);
+  $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false; $('#pdfBg').hidden = false;
+  openModal('#mPdf');
+  if (savedJob && savedJob.jid && !pdfPolling) pollPdfJob(savedJob);
+};
+function notifyBookAdded(title) {
+  toast('Yeni kitabınız eklendi: ' + title, 5000);
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try { new Notification('Varak — Yeni kitabınız eklendi', { body: title, icon: 'icon-192.png' }); } catch {}
+  }
+}
 async function convertPdf(file) {
   const base = (conn.pdfSvc || '').replace(/\/$/, ''), msg = $('#pdfMsg'), fill = $('#pdfFill'), modes = $('#pdfModes');
   if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return; }
   pdfAbort = false;
-  $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false;
+  $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false; $('#pdfBg').hidden = false;
+  $('#pdfFloat').hidden = false; $('#pdfFloatTxt').textContent = 'Analiz ediliyor…';
   modes.innerHTML = ''; fill.style.width = '5%'; msg.textContent = 'Otomatik analiz için yükleniyor…';
   try {
     const fdA = new FormData();
@@ -703,12 +722,15 @@ async function convertPdf(file) {
     if (pdfAbort) return;
     console.error(e);
     msg.textContent = e instanceof TypeError ? 'Dönüştürücüye ulaşılamadı. Sunucuda CORS izni gerekli.' : 'Hata: ' + e.message;
-    $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true;
+    $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
   }
 }
 async function pollPdfJob(job) {
-  const msg = $('#pdfMsg'), fill = $('#pdfFill');
+  if (pdfPolling) return;
+  pdfPolling = true;
+  const msg = $('#pdfMsg'), fill = $('#pdfFill'), ft = $('#pdfFloatTxt');
   pdfAbort = false;
+  $('#pdfFloat').hidden = false;
   try {
     for (;;) {
       if (pdfAbort) return;
@@ -719,24 +741,34 @@ async function pollPdfJob(job) {
       if (d.durum === 'hata' || d.durum === 'iptal') throw new Error(d.mesaj || 'Dönüştürme başarısız');
       if (d.durum === 'bitti') break;
       const il = d.ilerleme;
-      if (d.durum === 'sirada') msg.textContent = d.q_pos ? `Sırada (${d.q_pos}. sıra)…` : 'Sırada…';
-      else if (il && il[1]) { fill.style.width = Math.max(5, Math.round(il[0] / il[1] * 100)) + '%'; msg.textContent = `Dönüştürülüyor… ${il[0]}/${il[1]}` + (d.eta_sec ? ` · ~${fmtDur(d.eta_sec)}` : ''); }
-      else msg.textContent = 'Dönüştürülüyor…';
+      if (d.durum === 'sirada') { msg.textContent = d.q_pos ? `Sırada (${d.q_pos}. sıra)…` : 'Sırada…'; ft.textContent = 'Sırada…'; }
+      else if (il && il[1]) {
+        const pct = Math.max(5, Math.round(il[0] / il[1] * 100));
+        fill.style.width = pct + '%';
+        msg.textContent = `Dönüştürülüyor… ${il[0]}/${il[1]}` + (d.eta_sec ? ` · ~${fmtDur(d.eta_sec)}` : '');
+        ft.textContent = `Çevriliyor… %${pct}`;
+      } else { msg.textContent = 'Dönüştürülüyor…'; ft.textContent = 'Çevriliyor…'; }
       if (Date.now() - job.t0 > 45 * 60000) throw new Error('Zaman aşımı');
     }
-    fill.style.width = '100%'; msg.textContent = 'İndiriliyor…';
+    fill.style.width = '100%'; msg.textContent = 'İndiriliyor…'; ft.textContent = 'İndiriliyor…';
     const dl = await fetch(job.base + '/indir/' + job.jid);
     if (!dl.ok) throw new Error('İndirilemedi (' + dl.status + ')');
     localStorage.removeItem('varak.pdfJob');
     const res = await importBlob(await dl.blob(), job.name.replace(/\.[^.]+$/, '') + '.epub');
-    closeModals(); renderBooks(); renderHome();
-    toast(res.dup ? 'Zaten kitaplıkta' : 'Kitap hazır'); openBook(res.id);
+    const modalWasOpen = !$('#mPdf').hidden;
+    if (modalWasOpen) closeModals();
+    $('#pdfFloat').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true;
+    await renderBooks(); if (!cur) await renderHome();
+    notifyBookAdded(job.name);
+    if (modalWasOpen && !cur) openBook(res.id);
   } catch (e) {
     if (pdfAbort) return;
     localStorage.removeItem('varak.pdfJob');
     console.error(e);
     msg.textContent = e instanceof TypeError ? 'Dönüştürücüye ulaşılamadı.' : 'Hata: ' + e.message;
-    $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true;
+    $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
+  } finally {
+    pdfPolling = false;
   }
 }
 
@@ -1218,11 +1250,19 @@ async function srvOpen(url, push = true) {
   } catch (e) {
     console.error(e);
     const box = $('#srvBody');
-    box.innerHTML = `<p class="note">${e.message.includes('401') ? 'BookOrbit kullanıcı adı ve parolası gerekiyor.' : 'Sunucuya ulaşılamadı (' + e.message + ').'}</p>`;
     if (e.message.includes('401')) {
-      const btn = document.createElement('button'); btn.className = 'primary'; btn.style.cssText = 'width:100%;margin-top:12px';
-      btn.textContent = 'Bağlantı ayarlarını aç'; btn.onclick = () => { closeModals(); $('#btnSettings').onclick(); };
-      box.append(btn);
+      box.innerHTML = `<p class="note" style="margin-bottom:10px">BookOrbit OPDS girişi gerekli:</p>
+        <input id="opdsInU" placeholder="OPDS kullanıcı adı" autocapitalize="off" value="${conn.opdsUser || ''}">
+        <input id="opdsInP" placeholder="OPDS parolası" type="password" value="${conn.opdsPass || ''}">
+        <button id="opdsInGo" class="primary" style="width:100%;margin-top:8px">Bağlan ve Listele</button>`;
+      $('#opdsInGo').onclick = () => {
+        conn.opdsUser = $('#opdsInU').value.trim();
+        conn.opdsPass = $('#opdsInP').value.trim();
+        saveConn();
+        srvOpen(url, false);
+      };
+    } else {
+      box.innerHTML = `<p class="note">Sunucuya ulaşılamadı (${e.message}).</p>`;
     }
   }
 }
@@ -1304,4 +1344,6 @@ if ('serviceWorker' in navigator) {
 (async () => {
   await loadCustomFonts().catch(() => {});
   renderHome();
+  const savedJob = loadJ('varak.pdfJob', null);
+  if (savedJob && savedJob.jid) pollPdfJob(savedJob);
 })();

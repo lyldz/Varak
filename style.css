@@ -302,3 +302,5 @@ body:not(.hasBook) #barMid{visibility:hidden}
 .pbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
 .pdfModes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .pdfModes span{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--accentSoft);color:var(--accent);border:1px solid var(--line)}
+#pdfFloat{position:fixed;z-index:45;right:16px;bottom:calc(var(--sab) + 70px);display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;background:var(--card);border:1px solid var(--accent);box-shadow:0 6px 20px #0003;font-size:13px;font-weight:600;color:var(--fg)}
+.spin.sm{width:15px;height:15px;border-width:2px}

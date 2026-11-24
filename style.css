@@ -300,3 +300,5 @@ body:not(.hasBook) #barMid{visibility:hidden}
 .srow span:last-child{color:var(--mute);white-space:nowrap}
 .pbar{height:10px;border-radius:10px;background:var(--soft);overflow:hidden;border:1px solid var(--line)}
 .pbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
+.pdfModes{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.pdfModes span{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--accentSoft);color:var(--accent);border:1px solid var(--line)}

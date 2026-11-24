@@ -74,7 +74,13 @@ const DEF = {
 };
 const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const gp = loadJ('varak.prefs', DEF);
-const conn = loadJ('varak.conn', { opds: '', opdsUser: '', opdsPass: '', sync: '', syncUser: '', syncPass: '', docId: 'content', device: 'Varak', pdfSvc: 'https://epub.202-92-21-171.sslip.io' });
+const conn = loadJ('varak.conn', {
+  opds: 'https://orbit.202-92-21-171.sslip.io/api/v1/opds', opdsUser: '', opdsPass: '',
+  sync: 'https://sync.202-92-21-171.sslip.io', syncUser: '', syncPass: '',
+  docId: 'content', device: 'Varak', pdfSvc: 'https://epub.202-92-21-171.sslip.io',
+});
+if (!conn.opds) conn.opds = 'https://orbit.202-92-21-171.sslip.io/api/v1/opds';
+if (!conn.pdfSvc) conn.pdfSvc = 'https://epub.202-92-21-171.sslip.io';
 const saveConn = () => localStorage.setItem('varak.conn', JSON.stringify(conn));
 let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
@@ -661,20 +667,36 @@ $('#pdfCancel').onclick = () => {
   toast('Dönüştürme iptal edildi');
 };
 async function convertPdf(file) {
-  const base = (conn.pdfSvc || '').replace(/\/$/, ''), msg = $('#pdfMsg'), fill = $('#pdfFill');
+  const base = (conn.pdfSvc || '').replace(/\/$/, ''), msg = $('#pdfMsg'), fill = $('#pdfFill'), modes = $('#pdfModes');
   if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return; }
   pdfAbort = false;
   $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false;
-  fill.style.width = '3%'; msg.textContent = 'Yükleniyor…';
+  modes.innerHTML = ''; fill.style.width = '5%'; msg.textContent = 'Otomatik analiz için yükleniyor…';
   try {
+    const fdA = new FormData();
+    fdA.append('f', file, file.name);
+    const ra = await fetch(base + '/analiz', { method: 'POST', body: fdA });
+    if (!ra.ok) throw new Error('Analiz başarısız (' + ra.status + ')');
+    const a = await ra.json();
+    if (!a.ok) throw new Error(a.error || 'Analiz başarısız');
+    if (Array.isArray(a.active_modes)) {
+      for (const m of a.active_modes) { const sp = document.createElement('span'); sp.textContent = '✓ ' + m; modes.append(sp); }
+    }
+    fill.style.width = '12%'; msg.textContent = 'Otomatik modlar seçildi, dönüştürme başlatılıyor…';
     const fd = new FormData();
-    fd.append('f', file, file.name); fd.append('device', 'generic');
-    if ($('#pdfOcr').checked) fd.append('ocr', '1');
-    if ($('#pdfHyph').checked) fd.append('hyphenate', '1');
+    if (a.token) fd.append('staged_token', a.token);
+    else fd.append('f', file, file.name);
+    fd.append('device', 'generic');
+    if (a.title) fd.append('title', a.title);
+    if (a.author) fd.append('author', a.author);
+    if (a.lang) fd.append('lang', a.lang);
+    if (a.ocr) fd.append('ocr', '1');
+    if (a.fix_ocr) fd.append('fix_ocr', '1');
+    if (a.hyphenate) fd.append('hyphenate', '1');
     const r = await fetch(base + '/convert', { method: 'POST', body: fd });
     const m = r.url.match(/\/is\/([A-Za-z0-9]+)/);
     if (!r.ok || !m) throw new Error('İş başlatılamadı (' + r.status + ')');
-    const job = { jid: m[1], name: file.name, base, t0: Date.now() };
+    const job = { jid: m[1], name: (a.title || file.name), base, t0: Date.now() };
     localStorage.setItem('varak.pdfJob', JSON.stringify(job));
     await pollPdfJob(job);
   } catch (e) {
@@ -1161,6 +1183,7 @@ const opdsAuth = () => conn.opdsUser ? { Authorization: 'Basic ' + btoa(unescape
 let srvStack = [], srvEntries = [], srvNext = null, srvSearch = null, srvOwned = new Set();
 async function opdsFetch(url) {
   const r = await fetch(url, { headers: opdsAuth() });
+  if (r.status === 401) throw new Error('Giriş gerekli (401)');
   if (!r.ok) throw new Error('OPDS ' + r.status);
   return new DOMParser().parseFromString(await r.text(), 'application/xml');
 }
@@ -1171,6 +1194,7 @@ async function srvOpen(url, push = true) {
   $('#srvBody').innerHTML = '<p class="note">Yükleniyor…</p>';
   try {
     srvOwned = new Set((await DB.all('books')).map(b => b.title.toLocaleLowerCase('tr')));
+    if (/^https?:\/\/orbit\.[^/]+\/?$/i.test(url)) url = url.replace(/\/$/, '') + '/api/v1/opds';
     const abs = new URL(url, location.href).href, xml = await opdsFetch(abs);
     if (push) srvStack.push(abs);
     const feedLinks = linksOf(xml.documentElement, abs);
@@ -1193,7 +1217,13 @@ async function srvOpen(url, push = true) {
     srvRender();
   } catch (e) {
     console.error(e);
-    $('#srvBody').innerHTML = '<p class="note">Sunucuya ulaşılamadı (' + e.message + '). Adresi ve CORS iznini kontrol et.</p>';
+    const box = $('#srvBody');
+    box.innerHTML = `<p class="note">${e.message.includes('401') ? 'BookOrbit kullanıcı adı ve parolası gerekiyor.' : 'Sunucuya ulaşılamadı (' + e.message + ').'}</p>`;
+    if (e.message.includes('401')) {
+      const btn = document.createElement('button'); btn.className = 'primary'; btn.style.cssText = 'width:100%;margin-top:12px';
+      btn.textContent = 'Bağlantı ayarlarını aç'; btn.onclick = () => { closeModals(); $('#btnSettings').onclick(); };
+      box.append(btn);
+    }
   }
 }
 async function findSearch(links) {

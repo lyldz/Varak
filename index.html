@@ -184,12 +184,11 @@
   <div class="card">
     <div class="mHead"><h2>PDF'i epub'a çevir</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
-      <p class="note" style="margin-top:0">Dosya dönüştürücü sunucusuna gönderilir, işlem bitince kitaplığına eklenir.</p>
-      <label class="chk"><input type="checkbox" id="pdfOcr"><span>Taranmış kitap (OCR)</span></label>
-      <label class="chk"><input type="checkbox" id="pdfHyph" checked><span>Türkçe heceleme</span></label>
+      <p class="note" style="margin-top:0">Dosya sunucuda otomatik analiz edilir (OCR, Türkçe onarım, TDK heceleme ve temizlik modları otomatik seçilir), bitince kitaplığına eklenir.</p>
       <div id="pdfProg" hidden>
         <div class="pbar"><i id="pdfFill"></i></div>
         <p class="note" id="pdfMsg"></p>
+        <div id="pdfModes" class="pdfModes"></div>
       </div>
     </div>
     <div class="mFoot row">

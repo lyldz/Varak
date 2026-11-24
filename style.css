@@ -53,7 +53,7 @@ body.focus #bar,body.chromeOff #bar{transform:translateY(-110%)}
   padding:calc(66px + var(--pt)) var(--pr) calc(58px + var(--pb)) var(--pl);perspective:1600px;overflow:hidden}
 body.noTop #reader{padding-top:calc(54px + var(--pt))}
 body.noBot #reader{padding-bottom:max(14px,var(--pb))}
-body.focus #reader{padding-top:max(18px,var(--pt));padding-bottom:max(18px,var(--pb))}
+body.focus #reader{padding-top:max(24px,var(--pt));padding-bottom:max(28px,var(--pb))}
 #viewer{height:100%;max-width:var(--mw);margin:0 auto;transform-origin:left center}
 #readerLoad{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--mute);font-size:14px;background:var(--bg);z-index:5}
 .spin{width:28px;height:28px;border:2.5px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite}
@@ -222,7 +222,7 @@ details.adv[open] summary::after{content:'▴'}
   padding:10px 18px;border-radius:999px;font-size:14px;max-width:90vw;text-align:center;box-shadow:0 6px 20px #0003;animation:modalIn .14s ease-out}
 
 /* Ana ekran */
-body:not(.hasBook) #reader,body:not(.hasBook) #foot,body:not(.hasBook) #btnSearch,body:not(.hasBook) #btnMark,body:not(.hasBook) #btnAa{display:none}
+body:not(.hasBook) #reader,body:not(.hasBook) #foot,body:not(.hasBook) #btnSearch,body:not(.hasBook) #btnMark,body:not(.hasBook) #btnAa,body:not(.hasBook) #btnFocus{display:none}
 body.hasBook #home{display:none}
 #home{position:fixed;left:0;right:0;top:calc(var(--sat) + 56px);bottom:0;overflow:auto;padding:8px 20px calc(var(--sab) + 32px);animation:rise .36s ease-out}
 .homeInner{max-width:780px;margin:0 auto}

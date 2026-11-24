@@ -914,6 +914,7 @@ $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m)
 $$('.mClose').forEach(b => (b.onclick = () => b.closest('.modal').hidden = true));
 
 $('#btnMore').onclick = () => openModal('#mMore');
+$('#btnFocus').onclick = () => { if (!cur) return; setFocus(!document.body.classList.contains('focus')); };
 $('#mMore').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const a = b.dataset.act; closeModals();

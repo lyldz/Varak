@@ -146,7 +146,10 @@ body.focus #foot,body.chromeOff #foot{transform:translateY(110%)}
 .dFoot{padding:10px 0 calc(var(--sab) + 12px);background:var(--chrome);border-top:1px solid var(--line)}
 button.dash{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;border:1.5px dashed var(--line);background:none;color:var(--accent);font-weight:700;font-size:17px;padding:15px;border-radius:16px}
 button.dash:hover{background:var(--accentSoft);border-color:var(--accent)}
-.dRow{display:flex;justify-content:center;gap:12px;margin-top:4px}
+.dRow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.dBtn{display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 8px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:13.5px;font-weight:600;color:var(--fg);white-space:nowrap}
+.dBtn:hover{background:var(--soft);border-color:var(--accent);color:var(--accent)}
+.dBtn svg.i{width:17px;height:17px;color:var(--accent)}
 .note{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--mute);font-size:13.5px;margin:8px 0 0}
 .mBody .note{justify-content:flex-start}
 

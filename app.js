@@ -468,12 +468,25 @@ async function loadToday() {
   const k = dayKey(new Date());
   if (stat && stat.day === k) return;
   await flushStats();
-  stat = (await DB.get('stats', k)) || { day: k, sec: 0, pages: 0, books: {} };
+  stat = (await DB.get('stats', k)) || { day: k, sec: 0, pages: 0, books: {}, bookPages: {} };
+  if (!stat.books) stat.books = {};
+  if (!stat.bookPages) stat.bookPages = {};
 }
 async function flushStats() { if (stat && statDirty) { statDirty = false; await DB.put('stats', stat).catch(() => {}); } }
 async function countPage(pi) {
   if (!pi) return;
-  if (prevPage != null) { const d = pi.x - prevPage; if (d > 0 && d <= 3) { await loadToday(); stat.pages += d; statDirty = true; } }
+  if (prevPage != null) {
+    const d = pi.x - prevPage;
+    if (d > 0 && d <= 3) {
+      await loadToday();
+      stat.pages += d;
+      if (cur) {
+        stat.bookPages[cur.id] = (stat.bookPages[cur.id] || 0) + d;
+        cur.readPages = (cur.readPages || 0) + d;
+      }
+      statDirty = true;
+    }
+  }
   prevPage = pi.x;
 }
 setInterval(async () => {
@@ -483,24 +496,41 @@ setInterval(async () => {
 setInterval(flushStats, 30000);
 ['touchstart', 'mousedown', 'keyup'].forEach(ev => document.addEventListener(ev, touch, { passive: true }));
 
-const fmtDur = sec => { if (sec > 0 && sec < 60) return '<1 dk'; const m = Math.round(sec / 60); return m < 60 ? m + ' dk' : Math.floor(m / 60) + ' sa' + (m % 60 ? ' ' + (m % 60) + ' dk' : ''); };
+const fmtDur = sec => { if (!sec) return '0 dk'; if (sec < 60) return '<1 dk'; const m = Math.round(sec / 60); return m < 60 ? m + ' dk' : Math.floor(m / 60) + ' sa' + (m % 60 ? ' ' + (m % 60) + ' dk' : ''); };
 async function statSummary() {
   const all = await DB.all('stats'), map = Object.fromEntries(all.map(d => [d.day, d]));
   if (stat) map[stat.day] = stat;
   const days = [];
-  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d); days.push({ k, wd: d.toLocaleDateString('tr-TR', { weekday: 'short' }), sec: (map[k] || {}).sec || 0, today: i === 0 }); }
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d);
+    const rec = map[k] || {};
+    days.push({ k, wd: d.toLocaleDateString('tr-TR', { weekday: 'short' }), sec: rec.sec || 0, pages: rec.pages || 0, today: i === 0 });
+  }
   let streak = 0; const d = new Date();
   if (!((map[dayKey(d)] || {}).sec >= 60)) d.setDate(d.getDate() - 1);
   while (((map[dayKey(d)] || {}).sec || 0) >= 60) { streak++; d.setDate(d.getDate() - 1); }
-  const total = Object.values(map).reduce((a, x) => a + x.sec, 0), pages = Object.values(map).reduce((a, x) => a + (x.pages || 0), 0);
-  return { map, days, today: days[6].sec, week: days.reduce((a, x) => a + x.sec, 0), streak, total, pages };
+  const total = Object.values(map).reduce((a, x) => a + (x.sec || 0), 0), pages = Object.values(map).reduce((a, x) => a + (x.pages || 0), 0);
+  const weekPages = days.reduce((a, x) => a + x.pages, 0);
+  return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, total, pages };
 }
 async function showStats() {
   const S = await statSummary(), books = (await DB.all('books')).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
+  const titleMap = Object.fromEntries(books.map(b => [b.id, b.title]));
   const box = $('#statsBody'); box.innerHTML = '';
-  const tile = (v, l) => { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = '<b></b><span></span>'; t.children[0].textContent = v; t.children[1].textContent = l; return t; };
+  const tile = (v, l, sub) => {
+    const t = document.createElement('div'); t.className = 'tile';
+    t.innerHTML = '<b></b><span></span>' + (sub ? '<small></small>' : '');
+    t.children[0].textContent = v; t.children[1].textContent = l;
+    if (sub) t.children[2].textContent = sub;
+    return t;
+  };
   const g = document.createElement('div'); g.className = 'sgrid';
-  g.append(tile(fmtDur(S.today), 'Bugün'), tile(S.streak + ' gün', 'Seri'), tile(fmtDur(S.week), 'Son 7 gün'), tile(fmtDur(S.total), 'Toplam'));
+  g.append(
+    tile(fmtDur(S.today), 'Bugün', `${nf(S.todayPages)} sayfa`),
+    tile(S.streak + ' gün', 'Seri', 'günlük ≥1 dk'),
+    tile(fmtDur(S.week), 'Son 7 gün', `${nf(S.weekPages)} sayfa`),
+    tile(fmtDur(S.total), 'Toplam', `${nf(S.pages)} sayfa`)
+  );
   box.append(g);
   const max = Math.max(60, ...S.days.map(x => x.sec)), ch = document.createElement('div'); ch.className = 'chart';
   for (const x of S.days) {
@@ -511,10 +541,43 @@ async function showStats() {
   }
   box.append(ch);
   const row = (a, b) => { const r = document.createElement('div'); r.className = 'srow'; r.innerHTML = '<span></span><span></span>'; r.children[0].textContent = a; r.children[1].textContent = b; return r; };
-  box.append(row('Okunan sayfa', nf(S.pages)), row('Okuma hızı', S.total >= 600 && S.pages ? nf(S.pages / (S.total / 3600), 0) + ' sayfa/saat' : '—'),
-    row('Bitirilen kitap', String(books.filter(b => (b.pct || 0) >= 0.97).length)), row('Kitaplık', books.length + ' kitap'));
+  box.append(
+    row('Okuma hızı', S.total >= 300 && S.pages ? nf(S.pages / (S.total / 3600), 0) + ' sayfa/saat' : '—'),
+    row('Bitirilen kitap', String(books.filter(b => (b.pct || 0) >= 0.97).length)),
+    row('Kitaplık', books.length + ' kitap')
+  );
+
+  const dayList = Object.values(S.map).filter(d => (d.sec || 0) > 0 || (d.pages || 0) > 0).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14);
+  if (dayList.length) {
+    const dh = document.createElement('div'); dh.className = 'cap'; dh.innerHTML = '<span>Gün gün okuma</span><span></span>'; box.append(dh);
+    for (const d of dayList) {
+      const card = document.createElement('div'); card.className = 'sday';
+      const dt = new Date(d.day + 'T12:00:00');
+      const label = dt.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'short' });
+      const head = document.createElement('div'); head.className = 'sday-h';
+      head.innerHTML = '<span></span><span></span>';
+      head.children[0].textContent = label;
+      head.children[1].textContent = `${fmtDur(d.sec || 0)} · ${nf(d.pages || 0)} sayfa`;
+      card.append(head);
+      const bIds = [...new Set([...Object.keys(d.books || {}), ...Object.keys(d.bookPages || {})])];
+      bIds.sort((x, y) => ((d.books && d.books[y]) || 0) - ((d.books && d.books[x]) || 0));
+      for (const bid of bIds) {
+        const bs = (d.books && d.books[bid]) || 0, bp = (d.bookPages && d.bookPages[bid]) || 0;
+        const br = document.createElement('div'); br.className = 'sday-b';
+        br.innerHTML = '<span></span><span></span>';
+        br.children[0].textContent = titleMap[bid] || 'Silinen kitap';
+        br.children[1].textContent = `${fmtDur(bs)}${bp ? ` · ${bp} syf` : ''}`;
+        card.append(br);
+      }
+      box.append(card);
+    }
+  }
+
   const h = document.createElement('div'); h.className = 'cap'; h.innerHTML = '<span>Kitap başına</span><span></span>'; box.append(h);
-  for (const b of books.filter(b => b.readSec).slice(0, 12)) box.append(row(b.title, fmtDur(b.readSec) + ' · %' + Math.round((b.pct || 0) * 100)));
+  if (!books.some(b => b.readSec || b.readPages)) box.append(row('Henüz okuma kaydı yok', ''));
+  for (const b of books.filter(b => b.readSec || b.readPages).slice(0, 15)) {
+    box.append(row(b.title, `${fmtDur(b.readSec || 0)}${b.readPages ? ` · ${nf(b.readPages)} syf` : ''} · %${Math.round((b.pct || 0) * 100)}`));
+  }
   openModal('#mStats');
 }
 
@@ -674,6 +737,7 @@ function closeDrawer() {
 }
 $('#scrim').onclick = closeDrawer;
 $('#btnLib').onclick = () => openDrawer('books');
+$('#btnHome').onclick = () => { closeDrawer(); closeBook(); };
 $$('#tabs button').forEach(b => (b.onclick = () => openDrawer(b.dataset.tab)));
 $('#btnAdd').onclick = $('#btnImport').onclick = $('#emptyImport').onclick = () => $('#file').click();
 $('#file').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
@@ -1199,10 +1263,12 @@ $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srv
 
 /* ---------- Başlangıç ---------- */
 applyLayout();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 (async () => {
   await loadCustomFonts().catch(() => {});
   renderHome();
-  const last = localStorage.getItem('varak.last');
-  if (last && await DB.get('books', last)) openBook(last);
 })();

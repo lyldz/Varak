@@ -1,4 +1,4 @@
-const CACHE = 'varak-v7';
+const CACHE = 'varak-v8';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'md5.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'lib/epub.min.js', 'lib/jszip.min.js', 'fonts/dm-sans-latin-ext-wght-normal.woff2', 'fonts/dm-sans-latin-wght-normal.woff2', 'fonts/fraunces-latin-ext-wght-normal.woff2', 'fonts/fraunces-latin-wght-normal.woff2'];
 
 self.addEventListener('install', e => {
@@ -17,8 +17,19 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  // Sunucu proxy yolları (OPDS / KOSync) asla önbelleğe alınmaz
   if (url.pathname.includes('/opds') || url.pathname.includes('/kosync')) return;
+
+  const isAppShell = req.mode === 'navigate' || /\.(html|js|css|json)(\?|$)/i.test(url.pathname) || url.pathname.endsWith('/');
+  if (isAppShell) {
+    e.respondWith(
+      fetch(req).then(res => {
+        if (res.ok) caches.open(CACHE).then(c => c.put(req, res.clone()));
+        return res;
+      }).catch(() => caches.match(req, { ignoreSearch: true }))
+    );
+    return;
+  }
+
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(hit => {
       const net = fetch(req).then(res => {

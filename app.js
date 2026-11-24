@@ -153,7 +153,8 @@ function contentCSS(p) {
   const stack = fontStack(p), imp = p.publisher ? '' : '!important';
   const th = resolvedTheme(p.theme), dark = th === 'dark' || th === 'black';
   let css = `html{background:${bg}!important}
-body{background:transparent!important;color:${fg}!important;${stack ? `font-family:${stack}!important;` : ''}font-size:${p.size}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align] || 'start'};hyphens:${HYPH[p.hyphens] || 'auto'};-webkit-hyphens:${HYPH[p.hyphens] || 'auto'};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures] || 'common-ligatures'};${p.dir !== 'book' ? `direction:${p.dir};` : ''}}
+body{background:transparent!important;color:${fg}!important;margin:0!important;${stack ? `font-family:${stack}!important;` : ''}font-size:${p.size}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align] || 'start'};hyphens:${HYPH[p.hyphens] || 'auto'};-webkit-hyphens:${HYPH[p.hyphens] || 'auto'};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures] || 'common-ligatures'};${p.dir !== 'book' ? `direction:${p.dir};` : ''}}
+p{widows:1;orphans:1}
 a{color:inherit}
 img,svg,video{max-width:100%!important;height:auto!important}
 ::selection{background:#e0b84a88}`;
@@ -179,9 +180,11 @@ function reflow(delay = 140) {
   reflowT = setTimeout(() => {
     if (!rendition || !cur) return;
     const b = $('#viewer').getBoundingClientRect();
-    try { rendition.resize(Math.round(b.width), Math.round(b.height), cur.cfi || undefined); } catch (e) { console.warn(e); }
+    if (b.width > 0 && b.height > 0) try { rendition.resize(Math.round(b.width), Math.round(b.height), cur.cfi || undefined); } catch (e) { console.warn(e); }
   }, delay);
 }
+window.addEventListener('resize', () => reflow(180));
+if (window.ResizeObserver) new ResizeObserver(() => reflow(180)).observe($('#viewer'));
 
 /* ---------- Odak modu / tam ekran ---------- */
 function setFocus(on) {

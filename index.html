@@ -31,23 +31,44 @@
 </header>
 
 <main id="reader">
+  <button id="navPrev" class="navEdge prev" aria-label="Önceki sayfa" data-ic="back"></button>
   <div id="viewer"></div>
+  <div id="readerLoad" hidden><div class="spin"></div><span>Kitap açılıyor…</span></div>
+  <button id="navNext" class="navEdge next" aria-label="Sonraki sayfa" data-ic="chev"></button>
 </main>
 
 <section id="home">
-  <div class="hHead"><h1>Varak</h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
-  <div id="hCont"></div>
-  <div id="hStats"></div>
-  <div class="hSec" id="hShelfHead"><h3>Kitaplığın</h3><button id="hAll" class="link">Tümü</button></div>
-  <div id="hShelf"></div>
-  <div class="hActions">
-    <button id="emptyImport" class="primary"><span data-ic="plus"></span>Kitap ekle</button>
-    <button id="hPdf"><span data-ic="file"></span>PDF çevir</button>
-    <button id="hServer"><span data-ic="cloud"></span>Sunucudan al</button>
+  <div class="homeInner">
+    <div class="hHead"><h1>Varak</h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
+    <div id="hCont"></div>
+    <div id="hStats"></div>
+    <div class="hSec" id="hShelfHead">
+      <h3>Kitaplığın</h3>
+      <div class="hTools">
+        <select id="hSort" aria-label="Sırala">
+          <option value="recent">Son okunan</option>
+          <option value="added">Yeni eklenen</option>
+          <option value="title">Başlık (A-Z)</option>
+          <option value="author">Yazar</option>
+        </select>
+        <button id="hAll" class="link">Tümü</button>
+      </div>
+    </div>
+    <input id="hFilter" class="hFilter" placeholder="Kitaplıkta ara (başlık veya yazar)…" hidden>
+    <div id="hShelf"></div>
+    <div class="hActions">
+      <button id="emptyImport" class="primary"><span data-ic="plus"></span>Kitap ekle</button>
+      <button id="hPdf"><span data-ic="file"></span>PDF çevir</button>
+      <button id="hServer"><span data-ic="cloud"></span>Sunucudan al</button>
+    </div>
   </div>
 </section>
 
 <footer id="foot">
+  <div id="scrubWrap">
+    <input id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Sayfa konumu">
+    <div id="progLine"><i></i></div>
+  </div>
   <div class="fl"><div id="footTitle"></div><div id="footAuthor"></div></div>
   <div class="fr"><div id="footPage"></div><div id="footPct"></div></div>
 </footer>
@@ -59,7 +80,7 @@
   <nav class="seg tabs" id="tabs">
     <button data-tab="books" class="on">Kitaplar</button>
     <button data-tab="toc">İçindekiler</button>
-    <button data-tab="saved">Kaydedildi</button>
+    <button data-tab="saved">Kaydedilenler</button>
   </nav>
   <div class="dBody">
     <div id="tabBooks"><div class="cap"><span>Tüm kitaplar</span><span id="bookCount">00</span></div><div id="bookList"></div></div>
@@ -67,7 +88,7 @@
     <div id="tabSaved" hidden><div id="savedList"></div></div>
   </div>
   <div class="dFoot">
-    <button id="btnImport" class="dash"><span data-ic="plus"></span>İthal kitaplar</button>
+    <button id="btnImport" class="dash"><span data-ic="plus"></span>Kitap içe aktar</button>
     <div class="dRow"><button id="btnPdf" class="link">PDF çevir</button><button id="btnServer" class="link">Sunucudan al</button><button id="btnSettings" class="link">Bağlantı</button></div>
     <div class="note"><span data-ic="phone"></span>Bu cihazda saklanıyor</div>
   </div>
@@ -76,16 +97,17 @@
 <!-- "…" menüsü -->
 <section id="mMore" class="modal" hidden>
   <div class="card">
-    <div class="mHead"><h2>Okuma seçenekleri</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mHead"><h2>Okuma seçenekleri</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody list">
-      <button data-act="home"><span data-ic="home"></span>Ana ekran</button>
+      <button data-act="home" data-book-only><span data-ic="home"></span>Ana ekran</button>
       <button data-act="stats"><span data-ic="chart"></span>İstatistikler</button>
-      <button data-act="dict"><span data-ic="dict"></span>Sözlük</button>
-      <button data-act="toc"><span data-ic="list"></span>İçindekiler</button>
+      <button data-act="dict" data-book-only><span data-ic="dict"></span>Sözlük</button>
+      <button data-act="toc" data-book-only><span data-ic="list"></span>İçindekiler</button>
       <button data-act="marks"><span data-ic="bookmark"></span>Yer işaretleri ve vurgular</button>
-      <button data-act="focus"><span data-ic="focus"></span>Odak modu</button>
+      <button data-act="focus" data-book-only><span data-ic="focus"></span>Odak modu</button>
+      <button data-act="backup"><span data-ic="file"></span>Yedekle / Geri yükle</button>
       <button data-act="install"><span data-ic="phone"></span>Ana Ekrana Ekle</button>
-      <button data-act="remove" class="danger"><span data-ic="trash"></span>Bu kitabı kaldırın</button>
+      <button data-act="remove" data-book-only class="danger"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
     </div>
   </div>
 </section>
@@ -93,16 +115,15 @@
 <!-- Okuma ayarları -->
 <section id="mAa" class="modal" hidden>
   <div class="card tall">
-    <div class="mHead"><h2>Okuma ayarları</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mHead"><h2>Okuma ayarları</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <nav class="seg tabs" id="aaTabs">
       <button data-t="font" class="on">Yazı Tipi</button>
-      <button data-t="space">Aralık</button>
-      <button data-t="layout">Düzen</button>
-      <button data-t="view">Görüntüleme</button>
+      <button data-t="layout">Düzen & Aralık</button>
+      <button data-t="view">Görünüm</button>
     </nav>
     <div class="mBody" id="aaBody"></div>
     <div class="mFoot">
-      <label class="chk"><input type="checkbox" id="perBook"><span>Bu kitap için ayarları kullanın.</span></label>
+      <label class="chk"><input type="checkbox" id="perBook"><span>Bu kitap için özel ayarlar kullan</span></label>
       <button id="aaReset" class="outline">Ayarları sıfırla</button>
     </div>
   </div>
@@ -111,16 +132,16 @@
 <!-- Bağlantı ayarları -->
 <section id="mConn" class="modal" hidden>
   <div class="card tall">
-    <div class="mHead"><h2>Bağlantı</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mHead"><h2>Bağlantı</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
       <h3>OPDS (kitap kaynağı)</h3>
       <input id="sOpds" placeholder="OPDS adresi, ör. https://…/opds" autocapitalize="off">
       <input id="sOpdsUser" placeholder="Kullanıcı adı" autocapitalize="off">
-      <input id="sOpdsPass" placeholder="Parola" type="password">
+      <div class="passWrap"><input id="sOpdsPass" placeholder="Parola" type="password"><button type="button" class="passEye" data-for="sOpdsPass" aria-label="Parolayı göster" data-ic="eye"></button></div>
       <h3>KOSync (ilerleme senkronu)</h3>
       <input id="sSync" placeholder="KOSync adresi, ör. https://…/kosync" autocapitalize="off">
       <input id="sSyncUser" placeholder="Kullanıcı adı" autocapitalize="off">
-      <input id="sSyncPass" placeholder="Parola" type="password">
+      <div class="passWrap"><input id="sSyncPass" placeholder="Parola" type="password"><button type="button" class="passEye" data-for="sSyncPass" aria-label="Parolayı göster" data-ic="eye"></button></div>
       <h3>PDF → epub dönüştürücü</h3>
       <input id="sPdf" placeholder="https://epub.202-92-21-171.sslip.io" autocapitalize="off">
       <label class="fld">Belge kimliği
@@ -136,10 +157,24 @@
   </div>
 </section>
 
+<!-- Yedekleme -->
+<section id="mBackup" class="modal" hidden>
+  <div class="card">
+    <div class="mHead"><h2>Yedekleme</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody">
+      <p class="note" style="margin-top:0">Okuma ayarları, yer işaretleri, vurgular, notlar, istatistikler ve kitap ilerlemeleri JSON dosyası olarak dışa aktarılır.</p>
+    </div>
+    <div class="mFoot row">
+      <button id="btnRestore" class="outline">Yedekten geri yükle</button>
+      <button id="btnBackup" class="primary">Yedeği indir (JSON)</button>
+    </div>
+  </div>
+</section>
+
 <!-- İstatistikler -->
 <section id="mStats" class="modal" hidden>
   <div class="card tall">
-    <div class="mHead"><h2>İstatistikler</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mHead"><h2>İstatistikler</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody" id="statsBody"></div>
   </div>
 </section>
@@ -147,9 +182,9 @@
 <!-- PDF çevir -->
 <section id="mPdf" class="modal" hidden>
   <div class="card">
-    <div class="mHead"><h2>PDF'i epub'a çevir</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mHead"><h2>PDF'i epub'a çevir</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
-      <p class="note" style="margin-top:0">Dosya VPS'indeki dönüştürücüye gider, bitince kütüphaneye eklenir.</p>
+      <p class="note" style="margin-top:0">Dosya dönüştürücü sunucusuna gönderilir, işlem bitince kitaplığına eklenir.</p>
       <label class="chk"><input type="checkbox" id="pdfOcr"><span>Taranmış kitap (OCR)</span></label>
       <label class="chk"><input type="checkbox" id="pdfHyph" checked><span>Türkçe heceleme</span></label>
       <div id="pdfProg" hidden>
@@ -158,6 +193,7 @@
       </div>
     </div>
     <div class="mFoot row">
+      <button id="pdfCancel" class="outline" hidden>İptal et</button>
       <button id="pdfPick" class="primary">PDF / EPUB seç</button>
     </div>
   </div>
@@ -166,7 +202,7 @@
 <!-- Arama -->
 <section id="mSearch" class="modal top" hidden>
   <div class="card tall">
-    <div class="mHead"><h2>Kitapta ara</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mHead"><h2>Kitapta ara</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
       <input id="qIn" placeholder="Aranacak sözcük…" enterkeyhint="search" autocapitalize="off">
       <p id="qMsg" class="note"></p>
@@ -178,7 +214,7 @@
 <!-- Sunucu (OPDS) -->
 <section id="mServer" class="modal" hidden>
   <div class="card tall">
-    <div class="mHead"><button id="srvBack" class="ib" data-ic="back"></button><h2 id="srvTitle">Sunucu</h2><button class="ib mClose" data-ic="close"></button></div>
+    <div class="mHead"><button id="srvBack" class="ib" aria-label="Geri" data-ic="back"></button><h2 id="srvTitle">Sunucu</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
       <input id="srvFilter" placeholder="Ara (Enter) ya da listeyi süz…">
       <div id="srvBody"></div>
@@ -186,11 +222,22 @@
   </div>
 </section>
 
-<div id="selBar" hidden><button id="btnSaveSel">Kaydet</button><button id="btnDictSel">Sözlük</button></div>
+<div id="selBar" hidden>
+  <div class="hlColors">
+    <button class="hlDot" data-c="#e0b84a" style="background:#e0b84a" aria-label="Sarı vurgula"></button>
+    <button class="hlDot" data-c="#6bb577" style="background:#6bb577" aria-label="Yeşil vurgula"></button>
+    <button class="hlDot" data-c="#639cd9" style="background:#639cd9" aria-label="Mavi vurgula"></button>
+    <button class="hlDot" data-c="#d9789b" style="background:#d9789b" aria-label="Pembe vurgula"></button>
+  </div>
+  <button id="btnNoteSel">Not</button>
+  <button id="btnDictSel">Sözlük</button>
+</div>
+<div id="dropZone" hidden><div><b>Bırakarak ekle</b><span>EPUB doğrudan kitaplığa eklenir, PDF dönüştürücüye gönderilir.</span></div></div>
 <div id="toast" hidden></div>
 <input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden>
 <input id="pdfFile" type="file" accept=".pdf,.epub,application/pdf" hidden>
 <input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden>
+<input id="backupFile" type="file" accept=".json,application/json" hidden>
 
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>

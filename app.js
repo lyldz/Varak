@@ -1243,7 +1243,8 @@ function ks(path, opts = {}) {
 function scheduleSync() { if (!syncOn()) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), 4000); }
 async function syncPush(keep) {
   if (!syncOn() || !cur || !cur.cfi) return;
-  try { await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: cur.cfi, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId }) }); } catch {}
+  const metadata = { title: cur.title || undefined, authors: cur.author || undefined, filename: cur.filename || undefined };
+  try { await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: cur.cfi, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata }) }); } catch {}
 }
 let pendingSyncTarget = null;
 async function syncPull(manual = false) {

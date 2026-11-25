@@ -3,8 +3,10 @@
 Sessiz, çevrimdışı çalışan epub okuyucu (PWA). Kitaplar cihazda (IndexedDB) saklanır.
 
 - Kütüphane, içindekiler, yer işaretleri ve vurgular, kitapta arama
-- Okuma ayarları: yazı tipi, aralık, düzen, görüntüleme, sayfa çevirme efekti (kaydır / solma / 3D / yok)
+- Okuma ayarları: yazı tipi, aralık, düzen, görüntüleme, sayfa çevirme efekti (kaydır / solma / kıvrım / yok), ses tuşlarıyla sayfa çevirme
 - Kitap başına ayar, kendi yazı tipini içe aktarma, odak modu
+- Sözlük (seçili sözcük için Vikisözlük), istatistikler, JSON yedekleme / geri yükleme
+- Kitabı tek dokunuşla BookOrbit'e gönderme (kütüphane kartlarından veya PDF çevirisi sonrası otomatik)
 - OPDS ile sunucudan kitap çekme (BookOrbit vb.)
 - KOSync ile okuma ilerlemesi senkronu (KOReader / CrossPoint uyumlu)
 

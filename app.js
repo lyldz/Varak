@@ -2009,6 +2009,11 @@ async function sendBookToOrbit(id) {
 }
 
 /* ---------- Başlangıç ---------- */
+window.addEventListener('error', e => { console.error(e.error || e.message); });
+window.addEventListener('unhandledrejection', e => {
+  console.error(e.reason);
+  try { toast('Beklenmeyen bir hata oluştu'); } catch (_) {}
+});
 applyLayout();
 if ('serviceWorker' in navigator) {
   let reloaded = false;

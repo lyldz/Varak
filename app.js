@@ -75,6 +75,7 @@ const DEF = {
 };
 const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const gp = loadJ('varak.prefs', DEF);
+if (gp.fx === 'flip') gp.fx = 'curl';
 if (!localStorage.getItem('varak.mig101')) { gp.textSel = true; if (window.VarakNative && !gp.volKeys) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig101', '1'); } catch {} }
 const conn = loadJ('varak.conn', {
   opds: 'https://orbit.202-92-21-171.sslip.io/api/v1/opds', opdsUser: '', opdsPass: '',
@@ -329,6 +330,7 @@ async function openBook(id) {
   if (!meta || !file) { toast('Kitap bulunamadı'); renderHome(); return; }
     cur = meta; const my = meta;
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; if (!meta.prefs.volKeys) meta.prefs.volKeys = gp.volKeys; }
+  if (meta.prefs && meta.prefs.fx === 'flip') meta.prefs.fx = 'curl';
   syncVol();
   reqWakeLock();
   readSess = { id: uid().replace(/-/g, ''), bookId: meta.id, doc: docHash(meta), startedAt: Math.floor(Date.now() / 1000), sec: 0 };
@@ -478,6 +480,7 @@ async function curlTurn(dir) {
     const RW = rd.clientWidth, RH = rd.clientHeight;
     const vx = vr.left - rr.left, vy = vr.top - rr.top;
     for (const el of [wrap, fx]) Object.assign(el.style, { left: '0px', top: '0px', width: RW + 'px', height: RH + 'px' });
+    wrap.style.clipPath = `inset(${vy}px ${Math.max(0, RW - vx - vr.width)}px ${Math.max(0, RH - vy - vr.height)}px ${vx}px)`;
     cl.fr.style.left = (lr.left - rr.left + S - St) + 'px';
     cl.fr.style.top = (lr.top - rr.top) + 'px';
     // kağıt rengi
@@ -561,7 +564,7 @@ async function turn(dir) {
     if (c) c.scrollBy({ top: (dir === 'n' ? 1 : -1) * Math.max(80, c.clientHeight - p.overlap), behavior: 'smooth' });
     return;
   }
-  let fx = p.fx;
+  let fx = p.fx === 'flip' ? 'curl' : p.fx;
   if (fx !== 'curl' && curlCache) curlDrop();
   if (fx === 'curl') { if (p.view === 'paged' && await curlTurn(dir)) return; fx = 'slide'; }
   if (fx === 'none') { dir === 'n' ? rendition.next() : rendition.prev(); return; }
@@ -1439,7 +1442,7 @@ const SCHEMA = {
   ],
   layout: p => [
     { k: 'view', t: 'seg', lab: 'Okuma görünümü', opts: [['paged', 'Sayfalı'], ['spread', 'Çift sayfa'], ['scroll', 'Kaydırmalı']] },
-    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['fade', 'Solma'], ['flip', '3D'], ['curl', 'Kıvrım'], ['none', 'Yok']], show: p.view !== 'scroll' },
+    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['fade', 'Solma'], ['curl', 'Kıvrım'], ['none', 'Yok']], show: p.view !== 'scroll' },
     { k: 'align', t: 'seg', lab: 'Hizalama', opts: [['start', 'Sola'], ['justify', 'Yasla'], ['center', 'Ortala']] },
     { k: 'line', t: 'range', lab: 'Satır aralığı', min: 1, max: 2.2, step: 0.05, fmt: v => nf(v, 2) },
     { k: 'para', t: 'range', lab: 'Paragraf aralığı', min: 0, max: 150, step: 5, fmt: v => '%' + v },

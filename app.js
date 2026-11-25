@@ -77,6 +77,7 @@ const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getIte
 const gp = loadJ('varak.prefs', DEF);
 if (gp.fx === 'flip') gp.fx = 'curl';
 if (!localStorage.getItem('varak.mig101')) { gp.textSel = true; if (window.VarakNative && !gp.volKeys) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig101', '1'); } catch {} }
+if (!localStorage.getItem('varak.mig102')) { if (window.VarakNative && (!gp.volKeys || gp.volKeys === 'off')) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig102', '1'); } catch {} }
 const conn = loadJ('varak.conn', {
   opds: 'https://orbit.202-92-21-171.sslip.io/api/v1/opds', opdsUser: '', opdsPass: '',
   sync: 'https://sync.202-92-21-171.sslip.io', syncUser: '', syncPass: '',
@@ -1132,13 +1133,14 @@ async function removeBook(id) {
   renderBooks(); renderHome();
 }
 function openDrawer(tab = 'books') {
-  $('#scrim').hidden = false; requestAnimationFrame(() => { $('#scrim').classList.add('on'); $('#drawer').classList.add('on'); });
+  $('#scrim').hidden = false; requestAnimationFrame(() => { $('#scrim').classList.add('on'); $('#drawer').classList.add('on'); syncVol(); });
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $('#tabBooks').hidden = tab !== 'books'; $('#tabToc').hidden = tab !== 'toc'; $('#tabSaved').hidden = tab !== 'saved';
   if (tab === 'books') renderBooks(); if (tab === 'toc') renderToc(); if (tab === 'saved') renderSaved();
 }
 function closeDrawer() {
   $('#scrim').classList.remove('on'); $('#drawer').classList.remove('on');
+  syncVol();
   setTimeout(() => { if (!$('#drawer').classList.contains('on')) $('#scrim').hidden = true; }, 240);
 }
 $('#scrim').onclick = closeDrawer;
@@ -1307,10 +1309,10 @@ async function renderSaved() {
 }
 
 /* ---------- Modallar & Yedekleme ---------- */
-const openModal = id => { $(id).hidden = false; };
-const closeModals = () => $$('.modal').forEach(m => (m.hidden = true));
-$$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) m.hidden = true; }));
-$$('.mClose').forEach(b => (b.onclick = () => b.closest('.modal').hidden = true));
+const openModal = id => { $(id).hidden = false; syncVol(); };
+const closeModals = () => { $$('.modal').forEach(m => (m.hidden = true)); syncVol(); };
+$$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) { m.hidden = true; syncVol(); } }));
+$$('.mClose').forEach(b => (b.onclick = () => { b.closest('.modal').hidden = true; syncVol(); }));
 
 $('#btnMore').onclick = () => openModal('#mMore');
 $('#btnFocus').onclick = () => { if (!cur) return; setFocus(!document.body.classList.contains('focus')); };
@@ -1599,7 +1601,12 @@ const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'w
   'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel']);
 const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg']);
 let rebuildT;
-function syncVol() { try { window.VarakNative && window.VarakNative.setVolKeys(cur && !$$('.modal').some(m => !m.hidden) ? P().volKeys : 'off'); } catch {} }
+function syncVol() {
+  try {
+    const openOverlay = $$('.modal').some(m => !m.hidden) || $('#drawer').classList.contains('on');
+    window.VarakNative && window.VarakNative.setVolKeys(cur && !openOverlay ? (P().volKeys || 'down') : 'off');
+  } catch {}
+}
 window.varakVol = d => { if (cur && !$$('.modal').some(m => !m.hidden) && !$('#drawer').classList.contains('on')) turn(d); };
 function setPref(k, v, live) {
   const p = P(); p[k] = v; savePrefs(); syncVol();

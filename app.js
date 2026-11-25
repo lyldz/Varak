@@ -211,17 +211,20 @@ function styleContents(contents) {
 }
 const restyleAll = () => { if (rendition) rendition.getContents().forEach(styleContents); };
 
-let reflowT;
-function reflow(delay = 140) {
+let reflowT, lastW = 0, lastH = 0;
+function reflow(delay = 140, force = false) {
   clearTimeout(reflowT);
   reflowT = setTimeout(() => {
     if (!rendition || !cur) return;
     const b = $('#viewer').getBoundingClientRect();
-    if (b.width > 0 && b.height > 0) try { rendition.resize(Math.round(b.width), Math.round(b.height), cur.cfi || undefined); } catch (e) { console.warn(e); }
+    const w = Math.round(b.width), h = Math.round(b.height);
+    if (w <= 0 || h <= 0) return;
+    if (!force && Math.abs(w - lastW) <= 2 && Math.abs(h - lastH) <= 2) return;
+    lastW = w; lastH = h;
+    try { rendition.resize(w, h, cur.cfi || undefined); } catch (e) { console.warn(e); }
   }, delay);
 }
-window.addEventListener('resize', () => reflow(180));
-if (window.ResizeObserver) new ResizeObserver(() => reflow(180)).observe($('#viewer'));
+window.addEventListener('resize', () => reflow(320));
 
 /* ---------- Odak modu + Ekranı açık tut (Wake Lock) ---------- */
 let wakeLock = null;
@@ -249,7 +252,7 @@ function closeBook(keepHome) {
   readSess = null;
   if (rendition) try { rendition.destroy(); } catch {}
   if (book) try { book.destroy(); } catch {}
-  book = rendition = cur = null; locReady = false; tocFlat = [];
+  book = rendition = cur = null; locReady = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
   document.body.classList.remove('hasBook', 'focus', 'chromeOff');
   resetHeader(); applyLayout();
@@ -1355,7 +1358,7 @@ function setPref(k, v, live) {
   applyLayout(); restyleAll(); paintPreview();
   if (k === 'theme') repaintHighlights();
   if (REBUILD.has(k)) { clearTimeout(rebuildT); rebuildT = setTimeout(rebuild, 150); }
-  else if (RELAYOUT.has(k)) reflow(live ? 200 : 60);
+  else if (RELAYOUT.has(k)) reflow(live ? 200 : 60, true);
   if (RERENDER_AA.has(k)) renderAa();
 }
 async function rebuild() {

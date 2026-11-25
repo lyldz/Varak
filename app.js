@@ -216,6 +216,8 @@ function reflow(delay = 140, force = false) {
   clearTimeout(reflowT);
   reflowT = setTimeout(() => {
     if (!rendition || !cur) return;
+    if (!force && document.visibilityState !== 'visible') return;
+    if (!force && Date.now() - lastResizeAt < 500) { reflow(500); return; }
     const b = $('#viewer').getBoundingClientRect();
     const w = Math.round(b.width), h = Math.round(b.height);
     if (w <= 0 || h <= 0) return;
@@ -224,14 +226,14 @@ function reflow(delay = 140, force = false) {
     try { rendition.resize(w, h, cur.cfi || undefined); } catch (e) { console.warn(e); }
   }, delay);
 }
-// Sistem/gezgin çubuğu gelip gidince yalnızca yükseklik biraz oynar: bunu hemen yeniden dizme,
-// değişiklik 1,8 sn kalıcı olursa dizilsin (çubuk geri gizlenirse hiç yeniden dizilmez → titreme yok).
+// Ana ekrana kaydırma hareketinde (veya çubuk gelip gidince) pencere geçici küçülüp geri büyür.
+// Hemen yeniden dizmeyiz (yazı küçülür, sayfa kayar): boyut ~1,5 sn sabit kalırsa dizilir.
+// Yalnızca yön değişimi (dikey↔yatay) hızlı dizilir. Ekran gizliyse hiç dizilmez.
 window.addEventListener('resize', () => {
   lastResizeAt = Date.now();
   if (!rendition || !cur) return;
-  const b = $('#viewer').getBoundingClientRect();
-  const dw = Math.abs(Math.round(b.width) - lastW), dh = Math.abs(Math.round(b.height) - lastH);
-  reflow(dw <= 2 && dh <= 160 ? 1800 : 350);
+  const flip = (window.innerWidth > window.innerHeight) !== (lastW > lastH);
+  reflow(flip ? 600 : 1500);
 });
 
 /* ---------- Odak modu + Ekranı açık tut (Wake Lock) ---------- */
@@ -1532,7 +1534,7 @@ $('#syncDismiss').onclick = () => { $('#syncBanner').hidden = true; };
 $('#btnSyncNow').onclick = () => { closeDrawer(); syncNow(); };
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { relWakeLock(); flushMeta(); flushStats(); syncPush(true); syncSessionPush(true); }
-  else if (document.visibilityState === 'visible' && cur) { reqWakeLock(); if (locReady) syncPull(false); }
+  else if (document.visibilityState === 'visible' && cur) { lastResizeAt = Date.now(); reqWakeLock(); if (locReady) syncPull(false); }
 });
 window.addEventListener('pagehide', () => { flushMeta(); flushStats(); syncPush(true); syncSessionPush(true); });
 

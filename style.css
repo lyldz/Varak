@@ -279,7 +279,13 @@ body:not(.hasBook) #barMid{visibility:hidden}
 #hShelf::-webkit-scrollbar{display:none}
 .shelf-b{flex:none;width:112px;cursor:pointer;transition:transform .16s}
 .shelf-b:hover{transform:translateY(-3px)}
-.shelf-b .cv{width:112px;height:164px;margin-bottom:8px}
+.shelf-b .cv{width:112px;height:164px;margin-bottom:8px;position:relative;overflow:hidden}
+.shelf-b .cv-act{position:absolute;top:6px;width:28px;height:28px;border-radius:999px;border:0;background:rgba(20,18,16,.62);color:#fff;display:grid;place-items:center;padding:0;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:2;opacity:.88;transition:opacity .15s,background .15s}
+.shelf-b .cv-act:hover,.shelf-b .cv-act:active{opacity:1;background:rgba(20,18,16,.88)}
+.shelf-b .cv-act.del{right:6px}
+.shelf-b .cv-act.del:hover{background:#b83232}
+.shelf-b .cv-act.orb{left:6px}
+.shelf-b .cv-act svg.i{width:14px;height:14px}
 .shelf-b .cv-p{position:absolute;left:0;right:0;bottom:0;height:4px;background:#0004}
 .shelf-b .cv-p i{display:block;height:100%;background:var(--accent)}
 .shelf-b .st{font-size:13px;font-weight:700;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}

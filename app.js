@@ -951,6 +951,11 @@ function renderShelf() {
   for (const b of list) {
     const el = document.createElement('div'); el.className = 'shelf-b';
     const cv = coverEl(b);
+    const orb = document.createElement('button'); orb.className = 'cv-act orb'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
+    orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(b.id); };
+    const del = document.createElement('button'); del.className = 'cv-act del'; del.setAttribute('aria-label', 'Kitabı sil'); del.title = 'Kitabı sil'; del.innerHTML = ic('trash');
+    del.onclick = e => { e.stopPropagation(); removeBook(b.id); };
+    cv.append(orb, del);
     if (b.pct > 0) { const pb = document.createElement('div'); pb.className = 'cv-p'; pb.innerHTML = '<i></i>'; pb.firstChild.style.width = Math.round(b.pct * 100) + '%'; cv.append(pb); }
     el.append(cv);
     const t = document.createElement('div'); t.className = 'st'; t.textContent = b.title;

@@ -1,4 +1,4 @@
-const CACHE = 'varak-v30';
+const CACHE = 'varak-v31';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'md5.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'lib/epub.min.js', 'lib/jszip.min.js', 'fonts/catalog.css', 'fonts/dm-sans-latin-ext-wght-normal.woff2', 'fonts/dm-sans-latin-wght-normal.woff2', 'fonts/fraunces-latin-ext-wght-normal.woff2', 'fonts/fraunces-latin-wght-normal.woff2'];
 
 self.addEventListener('install', e => {

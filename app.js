@@ -258,9 +258,21 @@ async function reqWakeLock() {
 function relWakeLock() {
   if (wakeLock) { try { wakeLock.release(); } catch {} wakeLock = null; }
 }
+// Odak modu gerçek tam ekranı da açar (Chrome'da adres çubuğu + Android gezinme tuşları gizlenir).
+// Kullanıcı sistemden (geri / yukarı-aşağı kaydırma) tam ekrandan çıkarsa odak modu da kapanır.
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
 function setFocus(on) {
   document.body.classList.toggle('focus', on);
+  try {
+    const de = document.documentElement;
+    if (on && !fsEl()) { const r = de.requestFullscreen || de.webkitRequestFullscreen; if (r) { const p = r.call(de, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } }
+    else if (!on && fsEl()) { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x) { const p = x.call(document); if (p && p.catch) p.catch(() => {}); } }
+  } catch {}
 }
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
+  if (!fsEl() && document.body.classList.contains('focus')) document.body.classList.remove('focus');
+  lastResizeAt = Date.now(); reflow(700);
+}));
 
 /* ---------- Okuyucu ---------- */
 function resetHeader() {
@@ -277,6 +289,7 @@ function closeBook(keepHome) {
   if (book) try { book.destroy(); } catch {}
   book = rendition = cur = null; locReady = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
+  if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
   document.body.classList.remove('hasBook', 'focus', 'chromeOff');
   resetHeader(); applyLayout();
   if (!keepHome) renderHome();

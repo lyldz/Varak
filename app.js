@@ -224,12 +224,14 @@ function reflow(delay = 140, force = false) {
     try { rendition.resize(w, h, cur.cfi || undefined); } catch (e) { console.warn(e); }
   }, delay);
 }
+// Sistem/gezgin çubuğu gelip gidince yalnızca yükseklik biraz oynar: bunu hemen yeniden dizme,
+// değişiklik 1,8 sn kalıcı olursa dizilsin (çubuk geri gizlenirse hiç yeniden dizilmez → titreme yok).
 window.addEventListener('resize', () => {
   lastResizeAt = Date.now();
   if (!rendition || !cur) return;
   const b = $('#viewer').getBoundingClientRect();
-  const w = Math.round(b.width), h = Math.round(b.height);
-  if (Math.abs(w - lastW) > 2 || Math.abs(h - lastH) > 150) reflow(320);
+  const dw = Math.abs(Math.round(b.width) - lastW), dh = Math.abs(Math.round(b.height) - lastH);
+  reflow(dw <= 2 && dh <= 160 ? 1800 : 350);
 });
 
 /* ---------- Odak modu + Ekranı açık tut (Wake Lock) ---------- */
@@ -267,9 +269,16 @@ function closeBook(keepHome) {
 
 async function createRendition(cfi) {
   const p = P(), scroll = p.view === 'scroll';
+  // Genişlik/yükseklik SAYI verilirse epub.js kendi window-resize dinleyicisini kurmaz;
+  // yeniden dizmeyi yalnızca reflow() yapar. ('100%' verilince epub.js her boyut değişiminde
+  // sayfayı silip yeniden çiziyordu → titreme.)
+  const vb = $('#viewer').getBoundingClientRect();
+  const vw = Math.round(vb.width), vh = Math.round(vb.height), fixed = vw > 0 && vh > 0;
+  const W = fixed ? vw : '100%', H = fixed ? vh : '100%';
+  if (fixed) { lastW = vw; lastH = vh; }
   rendition = book.renderTo('viewer', scroll
-    ? { manager: 'continuous', flow: 'scrolled', width: '100%', height: '100%' }
-    : { manager: 'default', flow: 'paginated', width: '100%', height: '100%', spread: p.view === 'spread' ? 'auto' : 'none', gap: 0 });
+    ? { manager: 'continuous', flow: 'scrolled', width: W, height: H, resizeOnOrientationChange: false }
+    : { manager: 'default', flow: 'paginated', width: W, height: H, spread: p.view === 'spread' ? 'auto' : 'none', gap: 0, resizeOnOrientationChange: false });
   rendition.hooks.content.register(hookContent);
   rendition.on('relocated', onRelocated);
   rendition.on('selected', (cfiRange, contents) => { if (!P().textSel) return; pendingSel = { cfiRange, contents }; $('#selBar').hidden = false; });

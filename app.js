@@ -71,7 +71,7 @@ const DEF = {
   font: 'system-serif', size: 20, weight: 400, kerning: 'auto', ligatures: 'standard',
   align: 'start', line: 1.5, para: 0, indent: 0, word: 0, letter: 0, hyphens: 'auto', lang: 'book', dir: 'book',
   view: 'paged', fx: 'slide', overlap: 48, pageDir: 'book', maxw: 690, marginL: 12, marginV: 0,
-  publisher: true, theme: 'cream', nightImg: 'original', showTop: true, showBot: true, edgeTap: true,
+  publisher: true, theme: 'cream', nightImg: 'original', showTop: true, showBot: true, edgeTap: true, textSel: false,
 };
 const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const gp = loadJ('varak.prefs', DEF);
@@ -190,7 +190,7 @@ function contentCSS(p) {
   const stack = fontStack(p), imp = p.publisher ? '' : '!important';
   const th = resolvedTheme(p.theme), dark = th === 'dark' || th === 'black';
   let css = `html{background:${bg}!important}
-body{background:transparent!important;color:${fg}!important;margin:0!important;${stack ? `font-family:${stack}!important;` : ''}font-size:${p.size}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align] || 'start'};hyphens:${HYPH[p.hyphens] || 'auto'};-webkit-hyphens:${HYPH[p.hyphens] || 'auto'};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures] || 'common-ligatures'};${p.dir !== 'book' ? `direction:${p.dir};` : ''}}
+body{background:transparent!important;color:${fg}!important;margin:0!important;${p.textSel ? '' : '-webkit-user-select:none!important;user-select:none!important;'}${stack ? `font-family:${stack}!important;` : ''}font-size:${p.size}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align] || 'start'};hyphens:${HYPH[p.hyphens] || 'auto'};-webkit-hyphens:${HYPH[p.hyphens] || 'auto'};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures] || 'common-ligatures'};${p.dir !== 'book' ? `direction:${p.dir};` : ''}}
 p{widows:1;orphans:1}
 a{color:inherit}
 img,svg,video{max-width:100%!important;height:auto!important}
@@ -263,7 +263,7 @@ async function createRendition(cfi) {
     : { manager: 'default', flow: 'paginated', width: '100%', height: '100%', spread: p.view === 'spread' ? 'auto' : 'none', gap: 0 });
   rendition.hooks.content.register(hookContent);
   rendition.on('relocated', onRelocated);
-  rendition.on('selected', (cfiRange, contents) => { pendingSel = { cfiRange, contents }; $('#selBar').hidden = false; });
+  rendition.on('selected', (cfiRange, contents) => { if (!P().textSel) return; pendingSel = { cfiRange, contents }; $('#selBar').hidden = false; });
   if (p.pageDir === 'ltr' || p.pageDir === 'rtl') try { rendition.direction(p.pageDir); } catch {}
   try { await rendition.display(cfi || undefined); }
   catch (e) { if (cfi) await rendition.display(); else throw e; }
@@ -1253,6 +1253,7 @@ const SCHEMA = {
     { k: 'showTop', t: 'check', lab: 'Üst çubukta ilerleme durumunu göster' },
     { k: 'showBot', t: 'check', lab: 'Alttaki durum çubuğunu göster' },
     { k: 'edgeTap', t: 'check', lab: 'Sayfaları çevirmek için kenarlara dokun' },
+    { k: 'textSel', t: 'check', lab: 'Metin seçimi (Vurgu / Not / Sözlük)' },
   ],
 };
 let aaTab = 'font';
@@ -1341,7 +1342,7 @@ function paintPreview() {
 }
 const REBUILD = new Set(['view', 'pageDir']);
 const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning',
-  'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot']);
+  'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel']);
 const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg']);
 let rebuildT;
 function setPref(k, v, live) {

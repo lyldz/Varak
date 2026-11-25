@@ -1023,8 +1023,10 @@ async function convertPdf(file) {
   const rawName = file.name || 'kitap.pdf';
   const fname = /\.(pdf|epub)$/i.test(rawName) ? rawName : rawName + (/epub/i.test(file.type) ? '.epub' : '.pdf');
   try {
+    const buf = await file.arrayBuffer();
+    const blob = new Blob([buf], { type: file.type || (/\.epub$/i.test(fname) ? 'application/epub+zip' : 'application/pdf') });
     const fdA = new FormData();
-    fdA.append('f', file, fname);
+    fdA.append('f', blob, fname);
     const ra = await xhrPost(base + '/analiz', fdA, pdfAuth(), p => { fill.style.width = Math.max(5, Math.round(p * 10)) + '%'; });
     let a = {}; try { a = JSON.parse(ra.text); } catch {}
     if (ra.status === 401) throw new Error('Giriş gerekli (Bağlantı ayarlarından PDF kullanıcı adı/parola gir)');
@@ -1035,7 +1037,7 @@ async function convertPdf(file) {
     fill.style.width = '12%'; msg.textContent = 'Otomatik modlar seçildi, dönüştürme başlatılıyor…';
     const fd = new FormData();
     if (a.token) fd.append('staged_token', a.token);
-    else fd.append('f', file, fname);
+    else fd.append('f', blob, fname);
     fd.append('device', 'generic');
     if (a.title) fd.append('title', a.title);
     if (a.author) fd.append('author', a.author);

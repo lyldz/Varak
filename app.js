@@ -1002,6 +1002,17 @@ function notifyBookAdded(title) {
   }
 }
 const pdfAuth = () => conn.pdfUser ? { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(conn.pdfUser + ':' + conn.pdfPass))) } : {};
+function xhrPost(url, fd, headers, onProg) {
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url, true);
+    for (const [k, v] of Object.entries(headers || {})) x.setRequestHeader(k, v);
+    if (onProg) x.upload.onprogress = e => { if (e.lengthComputable) onProg(e.loaded / e.total); };
+    x.onload = () => res({ ok: x.status >= 200 && x.status < 300, status: x.status, url: x.responseURL || '', text: x.responseText });
+    x.onerror = () => rej(new TypeError('Ağ hatası'));
+    x.send(fd);
+  });
+}
 async function convertPdf(file) {
   const base = (conn.pdfSvc || '').replace(/\/$/, ''), msg = $('#pdfMsg'), fill = $('#pdfFill'), modes = $('#pdfModes');
   if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return; }
@@ -1009,21 +1020,22 @@ async function convertPdf(file) {
   $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false; $('#pdfBg').hidden = false;
   $('#pdfFloat').hidden = false; $('#pdfFloatTxt').textContent = 'Analiz ediliyor…';
   modes.innerHTML = ''; fill.style.width = '5%'; msg.textContent = 'Otomatik analiz için yükleniyor…';
+  const rawName = file.name || 'kitap.pdf';
+  const fname = /\.(pdf|epub)$/i.test(rawName) ? rawName : rawName + (/epub/i.test(file.type) ? '.epub' : '.pdf');
   try {
     const fdA = new FormData();
-    fdA.append('f', file, file.name);
-    const ra = await fetch(base + '/analiz', { method: 'POST', headers: pdfAuth(), body: fdA });
+    fdA.append('f', file, fname);
+    const ra = await xhrPost(base + '/analiz', fdA, pdfAuth(), p => { fill.style.width = Math.max(5, Math.round(p * 10)) + '%'; });
+    let a = {}; try { a = JSON.parse(ra.text); } catch {}
     if (ra.status === 401) throw new Error('Giriş gerekli (Bağlantı ayarlarından PDF kullanıcı adı/parola gir)');
-    if (!ra.ok) throw new Error('Analiz başarısız (' + ra.status + ')');
-    const a = await ra.json();
-    if (!a.ok) throw new Error(a.error || 'Analiz başarısız');
+    if (!ra.ok || !a.ok) throw new Error(a.error || 'Analiz başarısız (' + ra.status + ')');
     if (Array.isArray(a.active_modes)) {
       for (const m of a.active_modes) { const sp = document.createElement('span'); sp.textContent = '✓ ' + m; modes.append(sp); }
     }
     fill.style.width = '12%'; msg.textContent = 'Otomatik modlar seçildi, dönüştürme başlatılıyor…';
     const fd = new FormData();
     if (a.token) fd.append('staged_token', a.token);
-    else fd.append('f', file, file.name);
+    else fd.append('f', file, fname);
     fd.append('device', 'generic');
     if (a.title) fd.append('title', a.title);
     if (a.author) fd.append('author', a.author);
@@ -1031,10 +1043,10 @@ async function convertPdf(file) {
     if (a.ocr) fd.append('ocr', '1');
     if (a.fix_ocr) fd.append('fix_ocr', '1');
     if (a.hyphenate) fd.append('hyphenate', '1');
-    const r = await fetch(base + '/convert', { method: 'POST', headers: pdfAuth(), body: fd });
+    const r = await xhrPost(base + '/convert', fd, pdfAuth());
     const m = r.url.match(/\/is\/([A-Za-z0-9]+)/);
     if (!r.ok || !m) throw new Error('İş başlatılamadı (' + r.status + ')');
-    const job = { jid: m[1], name: (a.title || file.name), base, t0: Date.now() };
+    const job = { jid: m[1], name: (a.title || fname), base, t0: Date.now() };
     localStorage.setItem('varak.pdfJob', JSON.stringify(job));
     await pollPdfJob(job);
   } catch (e) {

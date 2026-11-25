@@ -1,0 +1,83 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app.js'
+      - 'index.html'
+      - 'style.css'
+      - 'sw.js'
+      - 'md5.js'
+      - 'manifest.json'
+      - 'lib/**'
+      - 'fonts/**'
+      - 'android/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'scripts/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - uses: actions/cache@v4
+        with:
+          path: android/app/keystore
+          key: varak-keystore-v1
+      - name: İmza anahtarı (repoda tutulmaz)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p android/app/keystore
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > android/app/keystore/varak.jks; PASS="$KS_PASS"
+          elif [ -f android/app/keystore/varak.jks ]; then
+            PASS=$(cat android/app/keystore/pass.txt)
+          else
+            PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore android/app/keystore/varak.jks -alias varak -keyalg RSA -keysize 2048 -validity 36500 -storepass "$PASS" -keypass "$PASS" -dname "CN=Varak, O=lyldz"
+            echo "$PASS" > android/app/keystore/pass.txt
+          fi
+          printf 'storeFile=keystore/varak.jks\nstorePassword=%s\nkeyAlias=varak\nkeyPassword=%s\n' "$PASS" "$PASS" > android/app/keystore.properties
+      - run: npm install
+      - run: npm run sync
+      - name: APK derle
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+      - name: APK adını düzenle
+        run: cp android/app/build/outputs/apk/release/app-release.apk Varak.apk
+      - name: android-latest etiketini güncelle
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git tag -f android-latest
+          git push -f origin android-latest
+      - name: Release'e yükle
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: Varak Android (son sürüm)
+          body: "Her `main` güncellemesinde otomatik derlenir. Kurmak için Varak.apk dosyasını indir."
+          files: Varak.apk
+          overwrite_files: true

@@ -1,0 +1,10 @@
+{
+  "appId": "io.github.lyldz.varak",
+  "appName": "Varak",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  },
+  "android": { "backgroundColor": "#f7f4ed" }
+}

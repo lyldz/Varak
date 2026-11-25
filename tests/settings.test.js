@@ -1,0 +1,78 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createDefaults, sanitizePrefs } = require('../settings-core.js');
+
+const BOOL_KEYS = [
+  'publisher', 'showTop', 'showBot', 'edgeTap', 'swipe', 'textSel',
+  'wakeLock', 'autoSync', 'footnotePopup', 'keyNav', 'showEta',
+  'showHomeStats', 'autoResume', 'autoOpenImport', 'confirmDelete', 'pdfSendOrbit',
+];
+
+test('all 49 settings are present with valid defaults', () => {
+  const def = createDefaults(false);
+  assert.equal(Object.keys(def).length, 49);
+  assert.deepEqual(sanitizePrefs(def, false), def);
+  assert.equal(createDefaults(true).volKeys, 'down');
+});
+
+test('all boolean toggles flip true <-> false and persist cleanly through JSON', () => {
+  const off = { ...createDefaults(false) };
+  for (const k of BOOL_KEYS) off[k] = false;
+  const loadedOff = sanitizePrefs(JSON.parse(JSON.stringify(off)), false);
+  for (const k of BOOL_KEYS) assert.equal(loadedOff[k], false, `expected ${k}=false`);
+
+  const on = { ...loadedOff };
+  for (const k of BOOL_KEYS) on[k] = true;
+  const loadedOn = sanitizePrefs(JSON.parse(JSON.stringify(on)), false);
+  for (const k of BOOL_KEYS) assert.equal(loadedOn[k], true, `expected ${k}=true`);
+});
+
+test('all custom numeric and enum settings round-trip through JSON backup', () => {
+  const custom = {
+    ...createDefaults(true),
+    font: 'literata', size: 28, weight: 600, kerning: 'none', ligatures: 'all',
+    letter: 0.08, word: 0.24, view: 'spread', fx: 'curl', overlap: 96, pageDir: 'rtl',
+    align: 'justify', line: 1.85, para: 60, indent: 1.5, maxw: 920, marginL: 40, marginV: 24,
+    hyphens: 'none', lang: 'tr', dir: 'ltr', theme: 'navy', nightImg: 'dim', zone: 38,
+    volKeys: 'up', syncDebounceMs: 12000, hlColor: '#6bb577', curlDurationMs: 750,
+    toastMs: 4500, idleTimeoutSec: 300, streakMinSec: 600, donePct: 90, homeSort: 'title',
+  };
+  const roundTripped = sanitizePrefs(JSON.parse(JSON.stringify(custom)), true);
+  assert.deepEqual(roundTripped, custom);
+});
+
+test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallback safely', () => {
+  const bad = {
+    font: '   ', size: 0, weight: -999, kerning: 'invalid', ligatures: '',
+    letter: NaN, word: Infinity, view: '3d', fx: 'flip', overlap: -50, pageDir: 'up',
+    align: 'weird', line: 0, para: 99999, indent: -5, maxw: 10, marginL: 999, marginV: -1,
+    hyphens: 'bad', lang: 'xx', dir: 'zz', publisher: 'yes', theme: 'neon', nightImg: 'x',
+    showTop: 1, showBot: null, edgeTap: '', swipe: 0, zone: 99, volKeys: 'bad', textSel: 'no',
+    wakeLock: null, autoSync: 0, syncDebounceMs: 0, footnotePopup: 'x', keyNav: 1,
+    showEta: null, showHomeStats: 'y', autoResume: 1, autoOpenImport: null, confirmDelete: 0,
+    hlColor: '#000000', curlDurationMs: 0, toastMs: -100, idleTimeoutSec: 0,
+    streakMinSec: 999999, donePct: 0, homeSort: 'random', pdfSendOrbit: 'true',
+  };
+  const safe = sanitizePrefs(bad, false);
+  const def = createDefaults(false);
+  assert.equal(safe.font, def.font);
+  assert.equal(safe.size, 12);
+  assert.equal(safe.weight, 300);
+  assert.equal(safe.fx, 'curl'); // legacy 'flip' migration
+  assert.equal(safe.line, 1);
+  assert.equal(safe.para, 150);
+  assert.equal(safe.maxw, 400);
+  assert.equal(safe.marginL, 100);
+  assert.equal(safe.marginV, 0);
+  assert.equal(safe.zone, def.zone);
+  assert.equal(safe.syncDebounceMs, 1000);
+  assert.equal(safe.curlDurationMs, 150);
+  assert.equal(safe.toastMs, 1000);
+  assert.equal(safe.idleTimeoutSec, 30);
+  assert.equal(safe.streakMinSec, 3600);
+  assert.equal(safe.donePct, 80);
+  assert.equal(safe.hlColor, def.hlColor);
+  assert.equal(safe.homeSort, def.homeSort);
+  assert.equal(safe.publisher, def.publisher);
+  assert.equal(safe.wakeLock, def.wakeLock);
+});

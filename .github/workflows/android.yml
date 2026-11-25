@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'settings-core.js'
       - 'app.js'
       - 'index.html'
       - 'style.css'
@@ -60,6 +61,7 @@ jobs:
           fi
           printf 'storeFile=keystore/varak.jks\nstorePassword=%s\nkeyAlias=varak\nkeyPassword=%s\n' "$PASS" "$PASS" > android/app/keystore.properties
       - run: npm install
+      - run: node --test tests/settings.test.js
       - run: npm run sync
       - name: APK derle
         working-directory: android
@@ -76,7 +78,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Varak v100.03 (Android)
+          name: Varak v100.04 (Android)
           body: "Her `main` güncellemesinde otomatik derlenir. Kurmak için Varak.apk dosyasını indir."
           files: Varak.apk
           overwrite_files: true

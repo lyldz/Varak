@@ -1,0 +1,124 @@
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.VarakSettings = factory();
+})(typeof self !== 'undefined' ? self : globalThis, function () {
+  'use strict';
+
+  const THEMES = new Set(['cream', 'white', 'sepia', 'sage', 'sky', 'dark', 'navy', 'forest', 'black', 'auto']);
+  const ALIGNS = new Set(['start', 'justify', 'center']);
+  const HYPHS = new Set(['auto', 'manual', 'none']);
+  const KERNS = new Set(['auto', 'normal', 'none']);
+  const LIGS = new Set(['standard', 'none', 'all']);
+  const LANGS = new Set(['book', 'tr', 'en']);
+  const DIRS = new Set(['book', 'ltr', 'rtl']);
+  const VIEWS = new Set(['paged', 'spread', 'scroll']);
+  const FXS = new Set(['slide', 'fade', 'curl', 'none']);
+  const NIGHT_IMGS = new Set(['original', 'dim', 'invert']);
+  const VOL_KEYS = new Set(['off', 'down', 'up']);
+  const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);
+  const HOME_SORTS = new Set(['recent', 'added', 'title', 'author']);
+
+  function createDefaults(isNative) {
+    return {
+      // Yazı tipi & tipografi
+      font: 'system-serif', size: 20, weight: 400, kerning: 'auto', ligatures: 'standard',
+      letter: 0, word: 0,
+      // Düzen & aralık
+      view: 'paged', fx: 'slide', overlap: 48, pageDir: 'book', align: 'start',
+      line: 1.5, para: 0, indent: 0, maxw: 690, marginL: 12, marginV: 0,
+      hyphens: 'auto', lang: 'book', dir: 'book', publisher: true,
+      // Görünüm & etkileşim
+      theme: 'cream', nightImg: 'original', showTop: true, showBot: true,
+      edgeTap: true, swipe: true, zone: 28, volKeys: isNative ? 'down' : 'off', textSel: true,
+      // Sistem & davranış (yeni dinamik ayarlar)
+      wakeLock: true,
+      autoSync: true,
+      syncDebounceMs: 4000,
+      footnotePopup: true,
+      keyNav: true,
+      showEta: true,
+      showHomeStats: true,
+      autoResume: false,
+      autoOpenImport: true,
+      confirmDelete: true,
+      hlColor: '#e0b84a',
+      curlDurationMs: 480,
+      toastMs: 2400,
+      idleTimeoutSec: 90,
+      streakMinSec: 60,
+      donePct: 97,
+      homeSort: 'recent',
+      pdfSendOrbit: false,
+    };
+  }
+
+  function clampNum(v, min, max, fallback) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function pickEnum(v, allowed, fallback) {
+    return allowed.has(v) ? v : fallback;
+  }
+
+  function sanitizePrefs(raw, isNative) {
+    const def = createDefaults(!!isNative);
+    const src = (raw && typeof raw === 'object') ? raw : {};
+    const fxRaw = src.fx === 'flip' ? 'curl' : src.fx;
+    const fontRaw = typeof src.font === 'string' && src.font.trim() ? src.font.trim() : def.font;
+    return {
+      font: fontRaw,
+      size: clampNum(src.size, 12, 48, def.size),
+      weight: Math.round(clampNum(src.weight, 300, 800, def.weight) / 100) * 100,
+      kerning: pickEnum(src.kerning, KERNS, def.kerning),
+      ligatures: pickEnum(src.ligatures, LIGS, def.ligatures),
+      letter: Number(clampNum(src.letter, -0.05, 0.2, def.letter).toFixed(2)),
+      word: Number(clampNum(src.word, -0.2, 0.6, def.word).toFixed(2)),
+      view: pickEnum(src.view, VIEWS, def.view),
+      fx: pickEnum(fxRaw, FXS, def.fx),
+      overlap: Math.round(clampNum(src.overlap, 0, 160, def.overlap)),
+      pageDir: pickEnum(src.pageDir, DIRS, def.pageDir),
+      align: pickEnum(src.align, ALIGNS, def.align),
+      line: Number(clampNum(src.line, 1, 2.2, def.line).toFixed(2)),
+      para: Math.round(clampNum(src.para, 0, 150, def.para)),
+      indent: Number(clampNum(src.indent, 0, 3, def.indent).toFixed(2)),
+      maxw: Math.round(clampNum(src.maxw, 400, 1200, def.maxw)),
+      marginL: Math.round(clampNum(src.marginL, 0, 100, def.marginL)),
+      marginV: Math.round(clampNum(src.marginV, 0, 80, def.marginV)),
+      hyphens: pickEnum(src.hyphens, HYPHS, def.hyphens),
+      lang: pickEnum(src.lang, LANGS, def.lang),
+      dir: pickEnum(src.dir, DIRS, def.dir),
+      publisher: typeof src.publisher === 'boolean' ? src.publisher : def.publisher,
+      theme: pickEnum(src.theme, THEMES, def.theme),
+      nightImg: pickEnum(src.nightImg, NIGHT_IMGS, def.nightImg),
+      showTop: typeof src.showTop === 'boolean' ? src.showTop : def.showTop,
+      showBot: typeof src.showBot === 'boolean' ? src.showBot : def.showBot,
+      edgeTap: typeof src.edgeTap === 'boolean' ? src.edgeTap : def.edgeTap,
+      swipe: typeof src.swipe === 'boolean' ? src.swipe : def.swipe,
+      zone: [20, 28, 38].includes(Number(src.zone)) ? Number(src.zone) : def.zone,
+      volKeys: pickEnum(src.volKeys, VOL_KEYS, def.volKeys),
+      textSel: typeof src.textSel === 'boolean' ? src.textSel : def.textSel,
+      wakeLock: typeof src.wakeLock === 'boolean' ? src.wakeLock : def.wakeLock,
+      autoSync: typeof src.autoSync === 'boolean' ? src.autoSync : def.autoSync,
+      syncDebounceMs: Math.round(clampNum(src.syncDebounceMs, 1000, 30000, def.syncDebounceMs)),
+      footnotePopup: typeof src.footnotePopup === 'boolean' ? src.footnotePopup : def.footnotePopup,
+      keyNav: typeof src.keyNav === 'boolean' ? src.keyNav : def.keyNav,
+      showEta: typeof src.showEta === 'boolean' ? src.showEta : def.showEta,
+      showHomeStats: typeof src.showHomeStats === 'boolean' ? src.showHomeStats : def.showHomeStats,
+      autoResume: typeof src.autoResume === 'boolean' ? src.autoResume : def.autoResume,
+      autoOpenImport: typeof src.autoOpenImport === 'boolean' ? src.autoOpenImport : def.autoOpenImport,
+      confirmDelete: typeof src.confirmDelete === 'boolean' ? src.confirmDelete : def.confirmDelete,
+      hlColor: pickEnum(src.hlColor, HL_COLORS, def.hlColor),
+      curlDurationMs: Math.round(clampNum(src.curlDurationMs, 150, 1200, def.curlDurationMs)),
+      toastMs: Math.round(clampNum(src.toastMs, 1000, 8000, def.toastMs)),
+      idleTimeoutSec: Math.round(clampNum(src.idleTimeoutSec, 30, 600, def.idleTimeoutSec)),
+      streakMinSec: Math.round(clampNum(src.streakMinSec, 30, 3600, def.streakMinSec)),
+      donePct: Math.round(clampNum(src.donePct, 80, 100, def.donePct)),
+      homeSort: pickEnum(src.homeSort, HOME_SORTS, def.homeSort),
+      pdfSendOrbit: typeof src.pdfSendOrbit === 'boolean' ? src.pdfSendOrbit : def.pdfSendOrbit,
+    };
+  }
+
+  return { createDefaults, sanitizePrefs };
+});

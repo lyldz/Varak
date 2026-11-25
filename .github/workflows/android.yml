@@ -39,7 +39,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
       - uses: actions/cache@v4
         with:
           path: android/app/keystore

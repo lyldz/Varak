@@ -211,7 +211,7 @@ function styleContents(contents) {
 }
 const restyleAll = () => { if (rendition) rendition.getContents().forEach(styleContents); };
 
-let reflowT, lastW = 0, lastH = 0;
+let reflowT, lastW = 0, lastH = 0, lastResizeAt = 0;
 function reflow(delay = 140, force = false) {
   clearTimeout(reflowT);
   reflowT = setTimeout(() => {
@@ -224,7 +224,13 @@ function reflow(delay = 140, force = false) {
     try { rendition.resize(w, h, cur.cfi || undefined); } catch (e) { console.warn(e); }
   }, delay);
 }
-window.addEventListener('resize', () => reflow(320));
+window.addEventListener('resize', () => {
+  lastResizeAt = Date.now();
+  if (!rendition || !cur) return;
+  const b = $('#viewer').getBoundingClientRect();
+  const w = Math.round(b.width), h = Math.round(b.height);
+  if (Math.abs(w - lastW) > 2 || Math.abs(h - lastH) > 150) reflow(320);
+});
 
 /* ---------- Odak modu + Ekranı açık tut (Wake Lock) ---------- */
 let wakeLock = null;
@@ -386,13 +392,16 @@ function hookContent(contents) {
   let sx = 0, sy = 0, swiped = false, edgeG = false;
   doc.addEventListener('touchstart', e => {
     const t = e.changedTouches[0];
+    const fe = win.frameElement, fr = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 };
+    const gy = fr.top + t.clientY, gx = fr.left + t.clientX;
     sx = t.screenX; sy = t.screenY; swiped = false;
-    edgeG = t.clientY > win.innerHeight - 48 || t.clientY < 32 || t.clientX < 18 || t.clientX > win.innerWidth - 18;
+    edgeG = gy > window.innerHeight - 56 || gy < 36 || gx < 20 || gx > window.innerWidth - 20;
   }, { passive: true });
+  doc.addEventListener('touchcancel', () => { swiped = true; edgeG = true; }, { passive: true });
   doc.addEventListener('touchend', e => {
     if (P().view === 'scroll') return;
     const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
-    if (edgeG || Math.abs(dy) > 28) { swiped = true; return; }
+    if (edgeG || Math.abs(dy) > 24 || Date.now() - lastResizeAt < 600) { swiped = true; return; }
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; turn(dx < 0 ? 'n' : 'p'); }
   }, { passive: true });
   doc.addEventListener('click', async e => {
@@ -428,11 +437,11 @@ function hookContent(contents) {
         }
       }
     }
-    if (swiped || edgeG || e.clientY > win.innerHeight - 40) return;
+    const fe = win.frameElement, vr = $('#viewer').getBoundingClientRect(), fr = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 };
+    if (swiped || edgeG || Date.now() - lastResizeAt < 600 || (fr.top + e.clientY) > window.innerHeight - 52) return;
     $('#selBar').hidden = true;
     if (String(win.getSelection()).length) return;
-    const fe = win.frameElement, vr = $('#viewer').getBoundingClientRect();
-    const x = e.clientX + (fe && P().view !== 'scroll' ? fe.getBoundingClientRect().left : 0);
+    const x = e.clientX + (fe && P().view !== 'scroll' ? fr.left : 0);
     const r = (x - vr.left) / vr.width;
     if (P().edgeTap && r < 0.28) turn('p');
     else if (P().edgeTap && r > 0.72) turn('n');

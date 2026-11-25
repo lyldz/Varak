@@ -211,6 +211,18 @@ function styleContents(contents) {
 }
 const restyleAll = () => { if (rendition) rendition.getContents().forEach(styleContents); };
 
+// Okuma alanını piksel olarak sabitle: ana ekrana kaydırma/sistem çubuğu sırasında pencere geçici
+// değişse bile yerleşim hiç oynamaz. Boyut gerçekten değişip oturunca yeniden sabitlenir.
+function pinReader() {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)';
+  document.body.appendChild(d);
+  const cs = getComputedStyle(d), t = parseFloat(cs.paddingTop) || 0, bt = parseFloat(cs.paddingBottom) || 0;
+  d.remove();
+  const r = document.documentElement.style;
+  r.setProperty('--rh', Math.max(120, window.innerHeight - t - bt) + 'px');
+  r.setProperty('--rw', document.documentElement.clientWidth + 'px');
+}
 let reflowT, lastW = 0, lastH = 0, lastResizeAt = 0;
 function reflow(delay = 140, force = false) {
   clearTimeout(reflowT);
@@ -218,6 +230,7 @@ function reflow(delay = 140, force = false) {
     if (!rendition || !cur) return;
     if (!force && document.visibilityState !== 'visible') return;
     if (!force && Date.now() - lastResizeAt < 500) { reflow(500); return; }
+    pinReader();
     const b = $('#viewer').getBoundingClientRect();
     const w = Math.round(b.width), h = Math.round(b.height);
     if (w <= 0 || h <= 0) return;
@@ -274,6 +287,7 @@ async function createRendition(cfi) {
   // Genişlik/yükseklik SAYI verilirse epub.js kendi window-resize dinleyicisini kurmaz;
   // yeniden dizmeyi yalnızca reflow() yapar. ('100%' verilince epub.js her boyut değişiminde
   // sayfayı silip yeniden çiziyordu → titreme.)
+  pinReader();
   const vb = $('#viewer').getBoundingClientRect();
   const vw = Math.round(vb.width), vh = Math.round(vb.height), fixed = vw > 0 && vh > 0;
   const W = fixed ? vw : '100%', H = fixed ? vh : '100%';

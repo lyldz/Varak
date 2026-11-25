@@ -59,7 +59,7 @@ body.focus #bar,body.chromeOff #bar{transform:translateY(-110%);pointer-events:n
 
 /* Okuma alanı */
 #reader{position:fixed;left:0;right:0;top:var(--sat);bottom:var(--sab);
-  padding:max(18px,var(--pt)) var(--pr) max(20px,var(--pb)) var(--pl);perspective:1600px;overflow:hidden}
+  padding:max(18px,var(--pt)) var(--pr) max(20px,var(--pb)) var(--pl);perspective:1600px;overflow:hidden;height:var(--rh);width:var(--rw)}
 #viewer{height:100%;max-width:var(--mw);margin:0 auto;transform-origin:left center}
 #readerLoad{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--mute);font-size:14px;background:var(--bg);z-index:5}
 .spin{width:28px;height:28px;border:2.5px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite}

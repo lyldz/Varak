@@ -380,11 +380,16 @@ function hookContent(contents) {
   styleContents(contents);
   const doc = contents.document, win = contents.window;
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => doc.addEventListener(ev, touch, { passive: true }));
-  let sx = 0, sy = 0, swiped = false;
-  doc.addEventListener('touchstart', e => { sx = e.changedTouches[0].screenX; sy = e.changedTouches[0].screenY; swiped = false; }, { passive: true });
+  let sx = 0, sy = 0, swiped = false, edgeG = false;
+  doc.addEventListener('touchstart', e => {
+    const t = e.changedTouches[0];
+    sx = t.screenX; sy = t.screenY; swiped = false;
+    edgeG = t.clientY > win.innerHeight - 48 || t.clientY < 32 || t.clientX < 18 || t.clientX > win.innerWidth - 18;
+  }, { passive: true });
   doc.addEventListener('touchend', e => {
     if (P().view === 'scroll') return;
     const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
+    if (edgeG || Math.abs(dy) > 28) { swiped = true; return; }
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; turn(dx < 0 ? 'n' : 'p'); }
   }, { passive: true });
   doc.addEventListener('click', async e => {
@@ -420,7 +425,7 @@ function hookContent(contents) {
         }
       }
     }
-    if (swiped) return;
+    if (swiped || edgeG || e.clientY > win.innerHeight - 40) return;
     $('#selBar').hidden = true;
     if (String(win.getSelection()).length) return;
     const fe = win.frameElement, vr = $('#viewer').getBoundingClientRect();

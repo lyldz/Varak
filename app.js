@@ -170,6 +170,7 @@ async function loadCustomFonts() {
 
 /* ---------- Tema + yerleşim ---------- */
 const sysDarkMQ = matchMedia('(prefers-color-scheme: dark)');
+const isDarkTheme = th => th === 'dark' || th === 'black' || th === 'navy' || th === 'forest';
 const resolvedTheme = t => (t === 'auto' ? (sysDarkMQ.matches ? 'dark' : 'cream') : t);
 sysDarkMQ.addEventListener('change', () => { if (P().theme === 'auto') { applyLayout(); restyleAll(); repaintHighlights(); paintPreview(); } });
 
@@ -191,7 +192,7 @@ const LIG = { standard: 'common-ligatures', none: 'none', all: 'common-ligatures
 function contentCSS(p) {
   const { bg, fg } = themeColors();
   const stack = fontStack(p), imp = p.publisher ? '' : '!important';
-  const th = resolvedTheme(p.theme), dark = th === 'dark' || th === 'black';
+  const th = resolvedTheme(p.theme), dark = isDarkTheme(th);
   let css = `html{background:${bg}!important}
 body{background:transparent!important;color:${fg}!important;margin:0!important;${p.textSel ? '' : '-webkit-user-select:none!important;user-select:none!important;'}${stack ? `font-family:${stack}!important;` : ''}font-size:${p.size}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align] || 'start'};hyphens:${HYPH[p.hyphens] || 'auto'};-webkit-hyphens:${HYPH[p.hyphens] || 'auto'};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures] || 'common-ligatures'};${p.dir !== 'book' ? `direction:${p.dir};` : ''}}
 p{widows:1;orphans:1}
@@ -1169,7 +1170,7 @@ function renderToc() {
 /* ---------- Yer işaretleri, vurgular & notlar ---------- */
 function paint(cfi, color = '#e0b84a', item) {
   if (!rendition || !cfi || !cfi.startsWith('epubcfi(')) return;
-  const th = resolvedTheme(P().theme), dark = th === 'dark' || th === 'black';
+  const th = resolvedTheme(P().theme), dark = isDarkTheme(th);
   try {
     rendition.annotations.highlight(cfi, {}, () => { if (item) openNoteModal(item); }, 'hl', {
       fill: color || '#e0b84a',
@@ -1444,7 +1445,11 @@ const THEME_SWATCHES = [
   ['cream', 'Krem', '#f7f4ed', '#2b2a27'],
   ['white', 'Beyaz', '#ffffff', '#2b2a27'],
   ['sepia', 'Sepya', '#f1e4c8', '#3b2f1e'],
+  ['sage', 'Adaçayı', '#e6eee4', '#223026'],
+  ['sky', 'Buz Mavisi', '#e8eff6', '#1e2a38'],
   ['dark', 'Koyu', '#1c1b19', '#dad5c9'],
+  ['navy', 'Gece Mavisi', '#131b2b', '#d6e0ee'],
+  ['forest', 'Orman', '#16221c', '#d7e3d8'],
   ['black', 'Siyah', '#000000', '#cbc7bc'],
   ['auto', 'Otomatik', 'linear-gradient(135deg,#f7f4ed 50%,#1c1b19 50%)', '#2b2a27'],
 ];

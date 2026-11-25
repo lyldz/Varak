@@ -15,6 +15,10 @@ body[data-theme=white]{--bg:#fff;--chrome:#f9f8f5;--soft:#f0eee8}
 body[data-theme=sepia]{--bg:#f1e4c8;--chrome:#ecdfc2;--fg:#3b2f1e;--line:#dccfae;--soft:#e6d7b6;--card:#f8eed8}
 body[data-theme=dark]{--bg:#1c1b19;--chrome:#242321;--fg:#dad5c9;--mute:#948f83;--line:#363431;--card:#2b2a27;--soft:#33312e;--accent:#d98f6e;--accentSoft:#3a2d26}
 body[data-theme=black]{--bg:#000;--chrome:#0c0c0b;--fg:#cbc7bc;--mute:#8a867c;--line:#222;--card:#151514;--soft:#1b1b19;--accent:#d98f6e;--accentSoft:#2a1f19}
+body[data-theme=navy]{--bg:#131b2b;--chrome:#182236;--fg:#d6e0ee;--mute:#8596b0;--line:#27344d;--card:#1c273d;--soft:#23304a;--accent:#78a9e6;--accentSoft:#20324f}
+body[data-theme=forest]{--bg:#16221c;--chrome:#1c2b23;--fg:#d7e3d8;--mute:#869c8b;--line:#293d32;--card:#1f3027;--soft:#25392f;--accent:#85c29b;--accentSoft:#233d2e}
+body[data-theme=sage]{--bg:#e6eee4;--chrome:#dde7da;--fg:#223026;--mute:#607263;--line:#cedbc9;--card:#eef4ec;--soft:#d6e2d2;--accent:#3e6e4c;--accentSoft:#cfe0d3}
+body[data-theme=sky]{--bg:#e8eff6;--chrome:#dde7f0;--fg:#1e2a38;--mute:#5e6f84;--line:#cbd8e6;--card:#f2f6fa;--soft:#d5e1ee;--accent:#35669a;--accentSoft:#d3e2f2}
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:var(--ui);overscroll-behavior:none}
@@ -211,8 +215,8 @@ label.chk input:checked::after{content:'';width:6px;height:12px;border:solid #ff
 .passEye svg.i{width:19px;height:19px}
 
 /* Ayarlarda tema renk kartları, segmentli seçiciler, gelişmiş detaylar */
-.swatches{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
-.swatch{display:flex;align-items:center;gap:8px;padding:10px 10px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);font-size:13px;font-weight:600}
+.swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}
+.swatch{display:flex;align-items:center;gap:7px;padding:10px 9px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);font-size:12.5px;font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .swatch i{display:block;width:22px;height:22px;border-radius:50%;border:1px solid #0002;flex:none}
 .swatch.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accentSoft);color:var(--accent)}
 .optsSeg{display:flex;flex-wrap:wrap;gap:6px}

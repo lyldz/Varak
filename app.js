@@ -1010,7 +1010,7 @@ $('#pdfFloat').onclick = () => {
 function notifyBookAdded(title) {
   toast('Yeni kitabınız eklendi: ' + title, 5000);
   if ('Notification' in window && Notification.permission === 'granted') {
-    try { new Notification('Varak — Yeni kitabınız eklendi', { body: title, icon: 'icon-192.png' }); } catch {}
+    try { new Notification('Varak — Yeni kitabınız eklendi', { body: title, icon: 'icon-192.png', badge: 'icon-badge.png' }); } catch {}
   }
 }
 const pdfAuth = () => conn.pdfUser ? { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(conn.pdfUser + ':' + conn.pdfPass))) } : {};

@@ -76,7 +76,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Varak v100.00 (Android)
+          name: Varak v100.01 (Android)
           body: "Her `main` güncellemesinde otomatik derlenir. Kurmak için Varak.apk dosyasını indir."
           files: Varak.apk
           overwrite_files: true

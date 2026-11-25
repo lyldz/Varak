@@ -2,7 +2,9 @@ package io.github.lyldz.varak;
 
 import android.os.Build;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.View;
+import android.webkit.JavascriptInterface;
 import android.view.WindowManager;
 
 import androidx.core.graphics.Insets;
@@ -18,6 +20,27 @@ import com.getcapacitor.BridgeActivity;
  * çubuklar geçici olarak ÜSTÜNE biner, pencere küçülmez → sayfa yeniden dizilmez, titremez.
  */
 public class MainActivity extends BridgeActivity {
+    // 0 = kapalı, 1 = ses kısma ileri, 2 = ses açma ileri
+    private volatile int volMode = 0;
+
+    private class Native {
+        @JavascriptInterface public void setVolKeys(String m) { volMode = "down".equals(m) ? 1 : ("up".equals(m) ? 2 : 0); }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (volMode != 0 && (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                boolean next = (k == KeyEvent.KEYCODE_VOLUME_DOWN) == (volMode == 1);
+                final String js = "window.varakVol&&window.varakVol('" + (next ? "n" : "p") + "')";
+                getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(js, null));
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -33,6 +56,7 @@ public class MainActivity extends BridgeActivity {
             v.setPadding(0, 0, 0, ime.bottom);
             return insets;
         });
+        getBridge().getWebView().addJavascriptInterface(new Native(), "VarakNative");
         hideSystemBars();
     }
 

@@ -30,6 +30,7 @@ const ICONS = {
   file: '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/>',
   cloud: '<path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  upload: '<path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
   sync: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
 };
 const ic = n => `<svg class="i" data-n="${n}" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
@@ -746,10 +747,12 @@ async function renderBooks() {
     meta.innerHTML = '<div class="t"></div><div class="a"></div><div class="p"></div>';
     meta.children[0].textContent = m.title; meta.children[1].textContent = m.author;
     meta.children[2].textContent = m.pct ? '%' + Math.round(m.pct * 100) : '';
+    const orb = document.createElement('button'); orb.className = 'x'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
+    orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(m.id); };
     const del = document.createElement('button'); del.className = 'x'; del.setAttribute('aria-label', 'Sil'); del.innerHTML = ic('trash');
     del.onclick = e => { e.stopPropagation(); removeBook(m.id); };
     const go = document.createElement('span'); go.className = 'go'; go.innerHTML = ic('chev');
-    el.append(cv, meta, del, go);
+    el.append(cv, meta, orb, del, go);
     el.onclick = () => { closeDrawer(); openBook(m.id); };
     box.append(el);
   }
@@ -976,6 +979,10 @@ $('#hPdf').onclick = $('#btnPdf').onclick = () => {
 
 /* ---------- PDF → epub (VPS dönüştürücü) ---------- */
 let pdfAbort = false, pdfPolling = false;
+if ($('#pdfSendOrbit')) {
+  $('#pdfSendOrbit').checked = localStorage.getItem('varak.pdfSendOrbit') === '1';
+  $('#pdfSendOrbit').onchange = e => localStorage.setItem('varak.pdfSendOrbit', e.target.checked ? '1' : '0');
+}
 $('#pdfPick').onclick = () => $('#pdfFile').click();
 $('#pdfFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) convertPdf(f); };
 $('#pdfCancel').onclick = () => {
@@ -1048,7 +1055,7 @@ async function convertPdf(file) {
     const r = await xhrPost(base + '/convert', fd, pdfAuth());
     const m = r.url.match(/\/is\/([A-Za-z0-9]+)/);
     if (!r.ok || !m) throw new Error('İş başlatılamadı (' + r.status + ')');
-    const job = { jid: m[1], name: (a.title || fname), base, t0: Date.now() };
+    const job = { jid: m[1], name: (a.title || fname), base, t0: Date.now(), sendOrbit: !!($('#pdfSendOrbit') && $('#pdfSendOrbit').checked) };
     localStorage.setItem('varak.pdfJob', JSON.stringify(job));
     await pollPdfJob(job);
   } catch (e) {
@@ -1087,12 +1094,17 @@ async function pollPdfJob(job) {
     const dl = await fetch(job.base + '/indir/' + job.jid, { headers: pdfAuth() });
     if (!dl.ok) throw new Error('İndirilemedi (' + dl.status + ')');
     localStorage.removeItem('varak.pdfJob');
-    const res = await importBlob(await dl.blob(), job.name.replace(/\.[^.]+$/, '') + '.epub');
+    const epubBlob = await dl.blob();
+    const epubName = job.name.replace(/\.[^.]+$/, '') + '.epub';
+    const res = await importBlob(epubBlob, epubName);
     const modalWasOpen = !$('#mPdf').hidden;
     if (modalWasOpen) closeModals();
     $('#pdfFloat').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true;
     await renderBooks(); if (!cur) await renderHome();
     notifyBookAdded(job.name);
+    if (job.sendOrbit || ($('#pdfSendOrbit') && $('#pdfSendOrbit').checked)) {
+      sendBlobToOrbit(epubBlob, epubName, job.name).catch(() => {});
+    }
     if (modalWasOpen && !cur) openBook(res.id);
   } catch (e) {
     if (pdfAbort) return;
@@ -1318,6 +1330,7 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'marks') openDrawer('saved');
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
   if (a === 'sync') syncNow();
+  if (a === 'orbit') { if (cur) sendBookToOrbit(cur.id); else toast('Açık kitap yok'); }
   if (a === 'backup') {
     $('#storageNote').textContent = '';
     if (navigator.storage && navigator.storage.estimate) {
@@ -1915,6 +1928,80 @@ $('#btnServer').onclick = () => {
 $('#srvBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } else closeModals(); };
 $('#srvFilter').oninput = srvRender;
 $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
+
+/* ---------- BookOrbit'e kitap gönder ---------- */
+let orbitToken = null, orbitTokenKey = '';
+const orbitBaseUrl = () => (conn.opds || '').trim().replace(/\/api\/v1\/opds\/?$/i, '').replace(/\/$/, '');
+async function orbitLogin(base, force = false) {
+  const key = base + '|' + (conn.opdsUser || '');
+  if (!force && orbitToken && orbitTokenKey === key) return orbitToken;
+  const r = await fetch(base + '/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: conn.opdsUser, password: conn.opdsPass, clientKind: 'native' }),
+  });
+  let d = {}; try { d = await r.json(); } catch {}
+  if (!r.ok || !d.accessToken) throw new Error(d.message || 'Orbit girişi başarısız (' + r.status + ')');
+  orbitToken = d.accessToken;
+  orbitTokenKey = key;
+  return orbitToken;
+}
+async function orbitDefaultLib(base, token) {
+  const r = await fetch(base + '/api/v1/libraries', { headers: { Authorization: 'Bearer ' + token } });
+  let d = null; try { d = await r.json(); } catch {}
+  if (r.status === 401) throw Object.assign(new Error('Yetkisiz'), { status: 401 });
+  if (!r.ok) throw new Error((d && d.message) || 'Orbit kütüphaneleri alınamadı (' + r.status + ')');
+  const list = Array.isArray(d) ? d : ((d && (d.data || d.libraries)) || []);
+  if (!list.length) throw new Error('Orbit üzerinde kütüphane bulunamadı');
+  return list.find(l => l.isDefault) || list[0];
+}
+async function sendBlobToOrbit(blob, filename, title) {
+  const base = orbitBaseUrl();
+  if (!base) { toast('Önce Bağlantı ayarlarından Orbit (OPDS) adresini gir', 3200); return; }
+  if (!conn.opdsUser || !conn.opdsPass) {
+    toast('Önce Bağlantı ayarlarından BookOrbit kullanıcı adı ve parolasını gir', 3500);
+    return;
+  }
+  const label = title || filename || 'Kitap';
+  const safeName = (filename || (label + '.epub')).replace(/[\\/:*?"<>|]/g, '_');
+  const epubName = /\.epub$/i.test(safeName) ? safeName : safeName + '.epub';
+  toast("Orbit'e gönderiliyor: " + label, 2500);
+  try {
+    const buf = blob instanceof Blob ? await blob.arrayBuffer() : blob;
+    const uploadBlob = new Blob([buf], { type: 'application/epub+zip' });
+    const attempt = async (forceLogin) => {
+      const token = await orbitLogin(base, forceLogin);
+      const lib = await orbitDefaultLib(base, token);
+      const fd = new FormData();
+      fd.append('file', uploadBlob, epubName);
+      return await xhrPost(`${base}/api/v1/libraries/${lib.id}/upload`, fd, { Authorization: 'Bearer ' + token });
+    };
+    let r;
+    try {
+      r = await attempt(false);
+      if (r.status === 401) r = await attempt(true);
+    } catch (err) {
+      if (err && err.status === 401) r = await attempt(true);
+      else throw err;
+    }
+    let d = {}; try { d = JSON.parse(r.text || '{}'); } catch {}
+    if (r.status === 409) { toast("Bu kitap zaten Orbit'te var: " + label, 3500); return { dup: true }; }
+    if (r.status === 403) throw new Error('Orbit kütüphanesine yükleme yetkin yok');
+    if (!r.ok) throw new Error(d.message || 'Orbit yükleme hatası (' + r.status + ')');
+    toast("Orbit'e gönderildi: " + label, 3500);
+    return { ok: true, data: d };
+  } catch (e) {
+    console.error(e);
+    toast('Orbit hatası: ' + (e.message || 'Gönderilemedi'), 4000);
+    throw e;
+  }
+}
+async function sendBookToOrbit(id) {
+  const meta = await DB.get('books', id);
+  const file = await DB.get('files', id);
+  if (!meta || !file || !file.blob) { toast('Kitap dosyası bulunamadı'); return; }
+  return sendBlobToOrbit(file.blob, meta.filename || (meta.title + '.epub'), meta.title);
+}
 
 /* ---------- Başlangıç ---------- */
 applyLayout();

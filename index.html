@@ -118,6 +118,7 @@
       <button data-act="marks"><span data-ic="bookmark"></span>Yer işaretleri ve vurgular</button>
       <button data-act="focus" data-book-only><span data-ic="focus"></span>Odak modu</button>
       <button data-act="sync" data-book-only><span data-ic="sync"></span>Şimdi senkronla</button>
+      <button data-act="orbit" data-book-only><span data-ic="upload"></span>Orbit'e gönder</button>
       <button data-act="backup"><span data-ic="file"></span>Yedekle / Geri yükle</button>
       <button data-act="install"><span data-ic="phone"></span>Ana Ekrana Ekle</button>
       <button data-act="remove" data-book-only class="danger"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
@@ -223,6 +224,7 @@
     <div class="mHead"><h2>PDF'i epub'a çevir</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
       <p class="note" style="margin-top:0">Dosya sunucuda otomatik analiz edilir (OCR, Türkçe onarım, TDK heceleme ve temizlik modları otomatik seçilir), bitince kitaplığına eklenir.</p>
+      <label class="chk" style="margin:6px 0 10px"><input type="checkbox" id="pdfSendOrbit"><span>Çevirince Orbit'e de gönder</span></label>
       <div id="pdfProg" hidden>
         <div class="pbar"><i id="pdfFill"></i></div>
         <p class="note" id="pdfMsg"></p>

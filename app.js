@@ -19,7 +19,6 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18h2"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
-  dict: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M9 14l2.5-6L14 14M10 12h3"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   focus: '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
@@ -1269,16 +1268,6 @@ async function saveSelection(color, askNote) {
 }
 $$('#selBar .hlDot').forEach(b => (b.onclick = () => saveSelection(b.dataset.c, false)));
 $('#btnNoteSel').onclick = () => saveSelection('#e0b84a', true);
-$('#btnDictSel').onclick = async () => {
-  if (!pendingSel) return;
-  const { cfiRange, contents } = pendingSel;
-  let w = ''; try { w = (await book.getRange(cfiRange)).toString().trim(); } catch {}
-  if (!w) try { w = contents.window.getSelection().toString().trim(); } catch {}
-  w = w.split(/\s+/)[0].replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
-  try { contents.window.getSelection().removeAllRanges(); } catch {}
-  pendingSel = null; $('#selBar').hidden = true;
-  if (w) window.open('https://tr.wiktionary.org/wiki/' + encodeURIComponent(w.toLocaleLowerCase('tr')), '_blank', 'noopener');
-};
 async function renderSaved() {
   const box = $('#savedList'); box.innerHTML = '';
   const titles = Object.fromEntries((await DB.all('books')).map(b => [b.id, b.title]));
@@ -1330,7 +1319,6 @@ $('#mMore').addEventListener('click', e => {
   const a = b.dataset.act; closeModals();
   if (a === 'home') { closeBook(); localStorage.removeItem('varak.last'); }
   if (a === 'stats') showStats();
-  if (a === 'dict') toast('Bir sözcük seç, "Sözlük"e dokun.', 3200);
   if (a === 'toc') openDrawer('toc');
   if (a === 'marks') openDrawer('saved');
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
@@ -1500,7 +1488,7 @@ const SCHEMA = {
     { k: 'swipe', t: 'check', lab: 'Sayfayı çevirmek için sağa/sola kaydır' },
     { k: 'zone', t: 'seg', lab: 'Kenar dokunma bölgesi genişliği', show: p.edgeTap, opts: [[20, 'Dar'], [28, 'Orta'], [38, 'Geniş']] },
     { k: 'volKeys', t: 'seg', lab: 'Ses tuşlarıyla sayfa çevir', show: !!window.VarakNative, opts: [['off', 'Kapalı'], ['down', 'Kısma = ileri'], ['up', 'Açma = ileri']] },
-    { k: 'textSel', t: 'check', lab: 'Metin seçimi (Vurgu / Not / Sözlük)' },
+    { k: 'textSel', t: 'check', lab: 'Metin seçimi (Vurgu / Not)' },
   ],
 };
 let aaTab = 'font';

@@ -1605,7 +1605,7 @@ function xhrPost(url, fd, headers, onProg) {
     x.send(fd);
   });
 }
-async function convertPdf(file) {
+async function convertPdf(file, force = false) {
   const base = (conn.pdfSvc || '').replace(/\/$/, ''), msg = $('#pdfMsg'), fill = $('#pdfFill'), modes = $('#pdfModes');
   if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return; }
   pdfAbort = false;
@@ -1653,11 +1653,31 @@ async function convertPdf(file) {
     if (Array.isArray(a.active_modes)) {
       for (const m of a.active_modes) { const sp = document.createElement('span'); sp.textContent = '✓ ' + m; modes.append(sp); }
     }
+    if (a.bookorbit_exists && !force && target === 'generic') {
+      fill.style.width = '100%';
+      const matchTxt = a.bookorbit_match || [a.author, a.title].filter(Boolean).join(' — ') || fname;
+      msg.textContent = `📚 Bu kitap BookOrbit kütüphanesinde zaten mevcut (${matchTxt}). İkinci kez çevrilmedi.`;
+      modes.innerHTML = '';
+      const bOrb = document.createElement('button');
+      bOrb.type = 'button'; bOrb.className = 'primary'; bOrb.style.cssText = 'padding:8px 14px;font-size:13px;border-radius:10px';
+      bOrb.textContent = "Orbit'te aç";
+      bOrb.onclick = () => { closeModals(); switchHomePane('orbit'); if ($('#orbFilter') && a.title) { $('#orbFilter').value = a.title; srvRender(); } };
+      const bForce = document.createElement('button');
+      bForce.type = 'button'; bForce.className = 'outline'; bForce.style.cssText = 'padding:8px 14px;font-size:13px;border-radius:10px';
+      bForce.textContent = 'Yine de çevir';
+      bForce.onclick = () => convertPdf(file, true);
+      modes.append(bOrb, bForce);
+      $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
+      $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
+      toast("Bu kitap Orbit'te zaten mevcut", 3500);
+      return;
+    }
     fill.style.width = '12%'; msg.textContent = 'Otomatik modlar seçildi, dönüştürme başlatılıyor…';
     const fd = new FormData();
     if (a.token) fd.append('staged_token', a.token);
     else fd.append('f', blob, fname);
     fd.append('device', target);
+    if (force) fd.append('force', '1');
     if (target === 'kobo') fd.append('kepub', '1');
     if (a.title) fd.append('title', a.title);
     if (a.author) fd.append('author', a.author);
@@ -1666,6 +1686,10 @@ async function convertPdf(file) {
     if (a.fix_ocr) fd.append('fix_ocr', '1');
     if (a.hyphenate) fd.append('hyphenate', '1');
     const r = await xhrPost(base + '/convert', fd, pdfAuth());
+    if (r.status === 409) {
+      let c409 = {}; try { c409 = JSON.parse(r.text); } catch {}
+      throw new Error(c409.error || `Bu kitap BookOrbit'te zaten mevcut (${c409.bookorbit_match || a.title || ''})`);
+    }
     const m = r.url.match(/\/is\/([A-Za-z0-9]+)/);
     if (!r.ok || !m) throw new Error('İş başlatılamadı (' + r.status + ')');
     const job = {

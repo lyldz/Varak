@@ -482,13 +482,8 @@ function hookFoliateDoc(doc, index) {
   doc.addEventListener('touchcancel', () => { swiped = true; edgeG = true; brDrag = false; }, { passive: true });
   doc.addEventListener('touchend', e => {
     if (brDrag) { brDrag = false; swiped = true; return; }
-    if (P().view === 'scroll') return;
     const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
-    if (edgeG || Math.abs(dy) > 28 || Date.now() - lastResizeAt < 600 || Date.now() - tStart > 500 || String(win && win.getSelection()).trim()) {
-      if (Math.abs(dx) > 16 || Math.abs(dy) > 16) swiped = true;
-      return;
-    }
-    if (P().swipe && Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.4) { swiped = true; turn(dx < 0 ? 'n' : 'p'); }
+    if (Math.abs(dx) > 12 || Math.abs(dy) > 12) swiped = true;
   }, { passive: true });
   doc.addEventListener('click', async e => {
     const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;

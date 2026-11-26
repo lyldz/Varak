@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'settings-core.js'
+      - 'foliate-bridge.js'
       - 'app.js'
       - 'index.html'
       - 'style.css'

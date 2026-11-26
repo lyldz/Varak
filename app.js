@@ -386,13 +386,14 @@ async function onRelocated(loc) {
   const showEta = P().showEta !== false;
   const chapStr = !showEta || chapLeft === null ? '' : (chapLeft === 0 ? 'Bölüm sonu' : `Bölümde ${chapLeft} syf (~${chapMin} dk)`);
   const remStr = showEta && remMin ? (remMin < 60 ? `Kitapta ~${remMin} dk` : `Kitapta ~${Math.floor(remMin / 60)} sa ${remMin % 60} dk`) : '';
+  const spentStr = cur.readSec ? fmtDur(cur.readSec) : '';
   $('#footTitle').textContent = sec || cur.title;
   $('#footAuthor').textContent = [chapStr, remStr].filter(Boolean).join(' · ') || cur.author;
-  $('#footPage').textContent = pi ? `${pi.x} / ${pi.total}` : '';
+  $('#footPage').textContent = [pi ? `${pi.x} / ${pi.total}` : '', spentStr].filter(Boolean).join(' · ');
   $('#footPct').textContent = pc;
   $('#progLine i').style.width = (p * 100).toFixed(1) + '%';
   $('#scrubber').value = Math.round(p * 1000);
-  $('#barProgTxt').textContent = (pi ? `Sayfa ${pi.x} / ${pi.total} · ` : '') + pc + (showEta && chapLeft ? ` · Bölümde ~${chapMin} dk` : '');
+  $('#barProgTxt').textContent = [(pi ? `Sayfa ${pi.x} / ${pi.total}` : ''), pc, spentStr].filter(Boolean).join(' · ');
   $('#syncDot').hidden = !syncOn();
   try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
   queueMeta(); scheduleSync();
@@ -815,7 +816,7 @@ async function renderBooks() {
     const meta = document.createElement('div'); meta.className = 'meta';
     meta.innerHTML = '<div class="t"></div><div class="a"></div><div class="p"></div>';
     meta.children[0].textContent = m.title; meta.children[1].textContent = m.author;
-    meta.children[2].textContent = m.pct ? '%' + Math.round(m.pct * 100) : '';
+    meta.children[2].textContent = [m.pct ? '%' + Math.round(m.pct * 100) : '', m.readSec ? fmtDur(m.readSec) : ''].filter(Boolean).join(' · ');
     const orb = document.createElement('button'); orb.className = 'x'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
     orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(m.id); };
     const del = document.createElement('button'); del.className = 'x'; del.setAttribute('aria-label', 'Sil'); del.innerHTML = ic('trash');
@@ -993,7 +994,7 @@ async function renderHome() {
   cm.innerHTML = '<div class="lab">Okumaya devam et</div><div class="ct"></div><div class="ca"></div><div class="pb"><i></i></div><div class="cs"><span></span><span></span></div>';
   cm.children[1].textContent = m.title; cm.children[2].textContent = m.author;
   cm.children[3].firstChild.style.width = Math.round((m.pct || 0) * 100) + '%';
-  cm.children[4].children[0].textContent = '%' + Math.round((m.pct || 0) * 100) + (m.pages ? ' · ' + m.pages + ' sayfa' : '');
+  cm.children[4].children[0].textContent = ['%' + Math.round((m.pct || 0) * 100), m.readSec ? fmtDur(m.readSec) : '', m.pages ? m.pages + ' sayfa' : ''].filter(Boolean).join(' · ');
   cm.children[4].children[1].textContent = rel(m.last);
   c.append(coverEl(m), cm); c.onclick = () => openBook(m.id); cont.append(c);
   if (gp.showHomeStats !== false) {
@@ -1034,7 +1035,7 @@ function renderShelf() {
     if (b.pct > 0) { const pb = document.createElement('div'); pb.className = 'cv-p'; pb.innerHTML = '<i></i>'; pb.firstChild.style.width = Math.round(b.pct * 100) + '%'; cv.append(pb); }
     el.append(cv);
     const t = document.createElement('div'); t.className = 'st'; t.textContent = b.title;
-    const a = document.createElement('div'); a.className = 'sa'; a.textContent = b.author || (b.pct ? '%' + Math.round(b.pct * 100) : '');
+    const a = document.createElement('div'); a.className = 'sa'; a.textContent = [b.readSec ? fmtDur(b.readSec) : '', b.author || (b.pct ? '%' + Math.round(b.pct * 100) : '')].filter(Boolean).join(' · ');
     el.append(t, a); el.onclick = () => openBook(b.id); shelf.append(el);
   }
 }
@@ -1394,15 +1395,33 @@ const closeModals = () => { $$('.modal').forEach(m => (m.hidden = true)); syncVo
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) { m.hidden = true; syncVol(); } }));
 $$('.mClose').forEach(b => (b.onclick = () => { b.closest('.modal').hidden = true; syncVol(); }));
 
-$('#btnMore').onclick = () => openModal('#mMore');
-$('#btnFocus').onclick = () => { if (!cur) return; setFocus(!document.body.classList.contains('focus')); };
+$('#btnBackHome').onclick = () => { closeBook(); localStorage.removeItem('varak.last'); };
+$('#btnStats').onclick = showStats;
+$('#barMid').onclick = () => { if (cur) openDrawer('toc'); };
+$('#btnMore').onclick = () => {
+  $('#moreTitle').textContent = cur ? cur.title : 'Seçenekler';
+  const inst = $('#mMore [data-act="install"]');
+  if (inst) inst.hidden = !!window.VarakNative;
+  if (cur && $('#moreBookStat')) {
+    const spent = fmtDur(cur.readSec || 0);
+    const pct = '%' + Math.round((cur.pct || 0) * 100);
+    const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
+    const remPages = cur.pages ? Math.max(0, Math.round(cur.pages * (1 - (cur.pct || 0)))) : 0;
+    const remMin = remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0;
+    const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk kaldı`) : '';
+    $('#moreBookStat').innerHTML = `<small>Bu kitaba ayrılan süre</small><b>${[spent, pct, remStr].filter(Boolean).join(' · ')}</b>`;
+  }
+  openModal('#mMore');
+};
 $('#mMore').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const a = b.dataset.act; closeModals();
   if (a === 'home') { closeBook(); localStorage.removeItem('varak.last'); }
   if (a === 'stats') showStats();
+  if (a === 'conn') $('#btnSettings').click();
   if (a === 'toc') openDrawer('toc');
   if (a === 'marks') openDrawer('saved');
+  if (a === 'search') { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); }
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
   if (a === 'sync') syncNow();
   if (a === 'orbit') { if (cur) sendBookToOrbit(cur.id); else toast('Açık kitap yok'); }
@@ -1464,8 +1483,6 @@ async function installApp() {
   if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; return; }
   toast(/iPhone|iPad/.test(navigator.userAgent) ? 'Paylaş → Ana Ekrana Ekle' : 'Tarayıcı menüsü → Ana ekrana ekle', 4000);
 }
-$('#btnSearch').onclick = () => { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); };
-
 /* ---------- Kitapta arama ---------- */
 let searchTok = 0;
 $('#qIn').onkeydown = e => { if (e.key === 'Enter') doSearch($('#qIn').value.trim()); };

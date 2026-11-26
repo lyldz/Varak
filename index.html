@@ -40,7 +40,7 @@
 
 <section id="home">
   <div class="homeInner">
-    <div class="hHead"><h1>Varak <small class="ver">v100.10</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
+    <div class="hHead"><h1>Varak <small class="ver">v100.11</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
     <div id="hCont"></div>
     <div id="hStats"></div>
     <div class="hSec" id="hShelfHead">
@@ -120,7 +120,7 @@
       <button data-act="toc" data-book-only><span data-ic="list"></span>İçindekiler</button>
       <button data-act="marks" data-book-only><span data-ic="bookmark"></span>Yer işaretleri ve vurgular</button>
       <button data-act="search" data-book-only><span data-ic="search"></span>Kitapta ara</button>
-      <button data-act="meta" data-book-only><span data-ic="file"></span>Kitap bilgilerini düzenle</button>
+      <button data-act="meta" data-book-only><span data-ic="file"></span>Kitap künyesi & seri</button>
       <button data-act="focus" data-book-only><span data-ic="focus"></span>Odak modu</button>
       <div class="mRow2" data-book-only>
         <button data-act="sync"><span data-ic="sync"></span>Senkronla</button>
@@ -287,22 +287,39 @@
 <div id="brightHud" hidden></div>
 <button id="jumpBack" hidden>← Önceki konuma dön</button>
 <div id="mImg" class="imgLight" hidden><img id="imgLightEl" alt=""></div>
-<!-- Kitap Metadata Düzenle -->
+<!-- Kitap Künyesi & Seri -->
 <section id="mMeta" class="modal" role="dialog" aria-modal="true" hidden>
   <div class="card tall">
-    <div class="mHead"><h2>Kitap bilgileri</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2>Kitap künyesi & seri</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
       <div class="metaTop">
         <div id="metaCovPrev" class="metaCov"></div>
         <div class="metaTopActs">
-          <button type="button" id="metaLookup" class="outline">İnternetten bul (Ücretsiz)</button>
+          <button type="button" id="metaLookup" class="outline">Sunucudan bilgileri & seriyi bul</button>
           <button type="button" id="metaCovPick" class="outline">Galeriden kapak seç</button>
         </div>
       </div>
-      <label class="fld">Kitap adı <input id="metaTitle" placeholder="Kitap adı"></label>
-      <label class="fld">Yazar <input id="metaAuthor" placeholder="Yazar adı"></label>
+      <div id="metaChips" class="metaChips"></div>
+      <div id="metaSeriesBox" class="seriesBox" hidden></div>
       <p id="metaMsg" class="note"></p>
       <div id="metaResults"></div>
+      <div class="metaGrid">
+        <label class="fld">Kitap adı <input id="metaTitle" placeholder="Kitap adı"></label>
+        <label class="fld">Yazar <input id="metaAuthor" placeholder="Yazar adı"></label>
+      </div>
+      <div class="metaGrid">
+        <label class="fld">ISBN <input id="metaIsbn" placeholder="978-..." autocapitalize="off"></label>
+        <label class="fld">Yayın yılı <input id="metaYear" placeholder="2022" inputmode="numeric"></label>
+      </div>
+      <div class="metaGrid">
+        <label class="fld">Yayınevi <input id="metaPub" placeholder="Yayınevi"></label>
+        <label class="fld">Tür / Kategori <input id="metaGenres" placeholder="Gerilim, Polisiye"></label>
+      </div>
+      <div class="metaGrid">
+        <label class="fld">Seri adı <input id="metaSeries" placeholder="Örn. Hizmetçi Serisi"></label>
+        <label class="fld">Seri sırası (#) <input id="metaSeriesIdx" placeholder="1" inputmode="decimal"></label>
+      </div>
+      <label class="fld">Özet / Arka kapak <textarea id="metaDesc" rows="3" placeholder="Kitap özeti…"></textarea></label>
     </div>
     <div class="mFoot row">
       <button type="button" class="outline mClose">Vazgeç</button>

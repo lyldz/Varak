@@ -796,19 +796,87 @@ $('#navNext').onclick = () => turn('n');
 
 /* ---------- İçe aktarma & Sürükle-bırak ---------- */
 const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+function contrastColor(hex) {
+  const h = (hex || '#333333').replace('#', '');
+  if (h.length !== 6) return '#f7f4ed';
+  const r = parseInt(h.slice(0, 2), 16) / 255, g = parseInt(h.slice(2, 4), 16) / 255, b = parseInt(h.slice(4, 6), 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.56 ? '#1b1916' : '#f7f4ed';
+}
+async function extractCoverColor(blob) {
+  if (!blob) return '';
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const cw = 24, ch = 32, cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const ctx = cv.getContext('2d'); ctx.drawImage(img, 0, 0, cw, ch);
+    const data = ctx.getImageData(0, 0, cw, ch).data;
+    // Doygun renkleri öne çıkaran ağırlıklı ortalama (siyah/beyaz gürültüyü bastırır)
+    let sr = 0, sg = 0, sb = 0, sw = 0, ar = 0, ag = 0, ab = 0, ac = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      ar += r; ag += g; ab += b; ac++;
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = mx ? (mx - mn) / mx : 0;
+      const lum = (r + g + b) / 3;
+      if (lum > 18 && lum < 238 && sat > 0.14) {
+        const w = 1 + sat * 3;
+        sr += r * w; sg += g * w; sb += b * w; sw += w;
+      }
+    }
+    const r = Math.round(sw > 4 ? sr / sw : (ac ? ar / ac : 80));
+    const g = Math.round(sw > 4 ? sg / sw : (ac ? ag / ac : 60));
+    const b = Math.round(sw > 4 ? sb / sw : (ac ? ab / ac : 50));
+    return '#' + [r, g, b].map(x => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0')).join('');
+  } catch { return ''; } finally { URL.revokeObjectURL(url); }
+}
+async function extractOpfExtras(buf) {
+  const out = {};
+  try {
+    const zip = await JSZip.loadAsync(buf);
+    const opfName = Object.keys(zip.files).find(n => /\.opf$/i.test(n));
+    if (!opfName) return out;
+    const xml = new DOMParser().parseFromString(await zip.files[opfName].async('text'), 'application/xml');
+    const txt = tag => { const el = xml.getElementsByTagNameNS('*', tag)[0]; return el ? (el.textContent || '').trim() : ''; };
+    const pub = txt('publisher'), dt = txt('date'), desc = txt('description');
+    if (pub) out.publisher = pub;
+    const ym = dt.match(/\b(19\d{2}|20[0-2]\d)\b/);
+    if (ym) out.year = ym[1];
+    if (desc) out.description = desc.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500);
+    const subs = [...xml.getElementsByTagNameNS('*', 'subject')].map(e => (e.textContent || '').trim()).filter(Boolean);
+    if (subs.length) out.genres = subs.slice(0, 6);
+    for (const idEl of [...xml.getElementsByTagNameNS('*', 'identifier')]) {
+      const v = (idEl.textContent || '').replace(/[^0-9Xx]/g, '');
+      if (v.length === 13 || v.length === 10) { out.isbn = v.toUpperCase(); break; }
+    }
+    for (const m of [...xml.getElementsByTagName('meta')]) {
+      const nm = (m.getAttribute('name') || '').toLowerCase(), ct = (m.getAttribute('content') || '').trim();
+      const prop = (m.getAttribute('property') || '').toLowerCase(), tv = (m.textContent || '').trim();
+      if (nm === 'varak:isbn' && ct && !out.isbn) out.isbn = ct;
+      if (nm === 'calibre:series' && ct) out.series = ct;
+      if (nm === 'calibre:series_index' && ct) out.seriesIndex = ct;
+      if (prop === 'belongs-to-collection' && tv && !out.series) out.series = tv;
+      if (prop === 'group-position' && tv && !out.seriesIndex) out.seriesIndex = tv;
+      if (nm === 'varak:series-books' && ct) { try { out.seriesBooks = JSON.parse(ct); } catch {} }
+    }
+  } catch {}
+  return out;
+}
 async function importBlob(blob, filename) {
-  const b = ePub(await blob.arrayBuffer());
+  const buf = await blob.arrayBuffer();
+  const b = ePub(buf);
   const md = await b.loaded.metadata;
   let cover = null;
   try { const u = await b.coverUrl(); if (u) { cover = await (await fetch(u)).blob(); if (u.startsWith('blob:')) URL.revokeObjectURL(u); } } catch {}
   const hash = await koreaderHash(blob);
   if (await DB.get('books', hash)) return { dup: true, id: hash };
+  const extras = await extractOpfExtras(buf);
+  const spineColor = cover ? await extractCoverColor(cover) : '';
   const name = filename || (md.title + '.epub');
   await DB.put('files', { id: hash, blob });
   await DB.put('books', {
     id: hash, hashContent: hash, hashName: md5(name), filename: name,
     title: md.title || name.replace(/\.epub$/i, ''), author: md.creator || '',
-    cover, cfi: '', pct: 0, locs: '', added: Date.now(), last: 0,
+    cover, spineColor, ...extras, cfi: '', pct: 0, locs: '', added: Date.now(), last: 0,
   });
   return { id: hash };
 }
@@ -1110,24 +1178,55 @@ function renderShelf() {
   else if (sort === 'author') list.sort((a, b) => (a.author || '').localeCompare(b.author || '', 'tr'));
   if (!list.length) { shelf.innerHTML = '<p class="note">Eşleşen kitap yok.</p>'; return; }
   if (homeView === 'spine') {
+    // Aynı serideki kitapları yan yana ve seri sırasına göre (1, 2, 3...) grupla
+    const grouped = [], usedSeries = new Set();
+    for (const b of list) {
+      const sk = (b.series || '').trim().toLocaleLowerCase('tr');
+      if (sk) {
+        if (usedSeries.has(sk)) continue;
+        usedSeries.add(sk);
+        const members = list.filter(x => (x.series || '').trim().toLocaleLowerCase('tr') === sk)
+          .sort((a, c) => (parseFloat(a.seriesIndex) || 999) - (parseFloat(c.seriesIndex) || 999));
+        grouped.push(...members);
+      } else grouped.push(b);
+    }
     const perRack = 6;
-    for (let i = 0; i < list.length; i += perRack) {
-      const chunk = list.slice(i, i + perRack);
+    for (let i = 0; i < grouped.length; i += perRack) {
+      const chunk = grouped.slice(i, i + perRack);
       const rack = document.createElement('div'); rack.className = 'rack';
       const row = document.createElement('div'); row.className = 'rackBooks';
       for (const b of chunk) {
         const h = spineHash(b.id || b.title);
-        const [bgc, fgc] = SPINE_PALETTE[h % SPINE_PALETTE.length];
-        const pg = b.pages || (200 + (h % 260));
-        const bw = Math.max(44, Math.min(62, Math.round(42 + Math.min(pg, 650) / 34)));
-        const bh = 186 + (h % 28);
+        const [fbBg, fbFg] = SPINE_PALETTE[h % SPINE_PALETTE.length];
+        const bgc = b.spineColor || fbBg;
+        const fgc = b.spineColor ? contrastColor(b.spineColor) : fbFg;
+        // Sayfa sayısına göre gerçekçi kalınlık (140 syf -> ~38px, 340 syf -> ~55px, 600+ syf -> ~78px)
+        const pg = b.pages || (200 + (h % 180));
+        const bw = Math.round(Math.max(32, Math.min(78, 26 + pg * 0.085)));
+        // Farklı yükseklikler (zihin algısı için); aynı seridekiler aynı boyda!
+        const hh = b.series ? spineHash(b.series.toLocaleLowerCase('tr')) : h;
+        const bh = 182 + (hh % 40);
         const sp = document.createElement('div');
         sp.className = 'spine';
         sp.style.cssText = `width:${bw}px;height:${bh}px;background:${bgc};color:${fgc}`;
+        // Kapak rengi henüz hesaplanmamışsa arka planda çıkarıp uygula ve kaydet
+        if (!b.spineColor && b.cover) {
+          extractCoverColor(b.cover).then(col => {
+            if (!col) return;
+            b.spineColor = col;
+            sp.style.background = col;
+            sp.style.color = contrastColor(col);
+            DB.put('books', b).catch(() => {});
+          }).catch(() => {});
+        }
+        if (b.seriesIndex) {
+          const idxBadge = document.createElement('span'); idxBadge.className = 'sp-idx'; idxBadge.textContent = b.seriesIndex;
+          sp.append(idxBadge);
+        }
         const txt = document.createElement('div'); txt.className = 'sp-txt';
         const st = document.createElement('span'); st.className = 'sp-t'; st.textContent = b.title;
         txt.append(st);
-        if (b.author && bw >= 48) { const sa = document.createElement('span'); sa.className = 'sp-a'; sa.textContent = b.author; txt.append(sa); }
+        if (b.author && bw >= 44) { const sa = document.createElement('span'); sa.className = 'sp-a'; sa.textContent = b.author; txt.append(sa); }
         sp.append(txt);
         if (b.pct > 0) {
           const pb = document.createElement('div'); pb.className = 'sp-p'; pb.innerHTML = '<i></i>';
@@ -2375,17 +2474,68 @@ if ($('#btnExportMd')) $('#btnExportMd').onclick = async () => {
   toast('Markdown indirildi');
 };
 
-let metaPendingCover = null;
+let metaPendingCover = null, metaPendingSeriesBooks = null;
+async function renderMetaPreview() {
+  if (!cur) return;
+  const chips = $('#metaChips'); chips.innerHTML = '';
+  const addChip = t => { if (!t) return; const sp = document.createElement('span'); sp.className = 'metaChip'; sp.textContent = t; chips.append(sp); };
+  if ($('#metaIsbn').value.trim()) addChip('ISBN: ' + $('#metaIsbn').value.trim());
+  if ($('#metaYear').value.trim()) addChip($('#metaYear').value.trim());
+  if ($('#metaPub').value.trim()) addChip($('#metaPub').value.trim());
+  if (cur.pages) addChip(cur.pages + ' sayfa');
+  if (cur.readSec) addChip('Okundu: ' + fmtDur(cur.readSec));
+  for (const g of $('#metaGenres').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 4)) addChip(g);
+
+  const sBox = $('#metaSeriesBox'), sName = $('#metaSeries').value.trim();
+  if (!sName) { sBox.hidden = true; return; }
+  const allBooks = await DB.all('books');
+  const sk = sName.toLocaleLowerCase('tr');
+  const ownedInSeries = allBooks.filter(b => (b.series || '').trim().toLocaleLowerCase('tr') === sk || b.id === cur.id);
+  const seriesSec = ownedInSeries.reduce((sum, b) => sum + (b.readSec || 0), 0);
+  const sBooks = (metaPendingSeriesBooks || cur.seriesBooks || []);
+  const sIdx = $('#metaSeriesIdx').value.trim();
+  const totalCount = Math.max(sBooks.length, ownedInSeries.length);
+  sBox.hidden = false;
+  sBox.innerHTML = `<div class="seriesHead"><b>${sName}${sIdx ? ' #' + sIdx : ''}</b><small>Seride toplam: ${fmtDur(seriesSec)} · ${ownedInSeries.length}/${totalCount} kitap</small></div><div class="seriesList"></div>`;
+  const listEl = sBox.querySelector('.seriesList');
+  const merged = sBooks.length ? sBooks : ownedInSeries.map(b => ({ title: b.title, year: b.year || '', index: parseFloat(b.seriesIndex) || 0, id: b.id }));
+  for (const sb of merged) {
+    const match = allBooks.find(b => b.id === sb.id || (b.title || '').toLocaleLowerCase('tr') === (sb.title || '').toLocaleLowerCase('tr') || (sIdx && String(b.seriesIndex) === String(sb.index) && (b.series || '').toLocaleLowerCase('tr') === sk));
+    const isCur = (match && match.id === cur.id) || (sIdx && String(sb.index) === String(sIdx));
+    const row = document.createElement('div');
+    row.className = 'seriesRow' + (isCur ? ' cur' : '') + (match && !isCur ? ' own' : '');
+    const left = document.createElement('span');
+    left.textContent = (sb.index ? `#${sb.index} ` : '') + sb.title + (sb.year ? ` (${sb.year})` : '');
+    const right = document.createElement('small');
+    if (isCur) right.textContent = `Okuduğun · %${Math.round((cur.pct || 0) * 100)}`;
+    else if (match) right.textContent = `Kitaplıkta · %${Math.round((match.pct || 0) * 100)}`;
+    else if (sIdx && sb.index && Number(sb.index) < Number(sIdx)) right.textContent = 'Önceki kitap';
+    else if (sIdx && sb.index && Number(sb.index) > Number(sIdx)) right.textContent = 'Sonraki kitap';
+    else right.textContent = 'Seride';
+    row.append(left, right);
+    if (match && !isCur) row.onclick = () => { closeModals(); openBook(match.id); };
+    listEl.append(row);
+  }
+}
 function openMetaModal() {
   if (!cur) return;
   metaPendingCover = null;
+  metaPendingSeriesBooks = cur.seriesBooks || null;
   $('#metaTitle').value = cur.title || '';
   $('#metaAuthor').value = cur.author || '';
+  $('#metaIsbn').value = cur.isbn || '';
+  $('#metaYear').value = cur.year || '';
+  $('#metaPub').value = cur.publisher || '';
+  $('#metaGenres').value = Array.isArray(cur.genres) ? cur.genres.join(', ') : (cur.genres || '');
+  $('#metaSeries').value = cur.series || '';
+  $('#metaSeriesIdx').value = cur.seriesIndex || '';
+  $('#metaDesc').value = cur.description || '';
   $('#metaMsg').textContent = '';
   $('#metaResults').innerHTML = '';
   const pv = $('#metaCovPrev');
   const cu = coverCache.get(cur.id);
   pv.style.backgroundImage = cu ? `url(${cu})` : '';
+  renderMetaPreview();
   openModal('#mMeta');
 }
 if ($('#metaCovPick')) $('#metaCovPick').onclick = () => $('#metaCovFile').click();
@@ -2395,53 +2545,66 @@ if ($('#metaCovFile')) $('#metaCovFile').onchange = e => {
   $('#metaCovPrev').style.backgroundImage = `url(${URL.createObjectURL(f)})`;
 };
 if ($('#metaLookup')) $('#metaLookup').onclick = async () => {
-  const q = ($('#metaTitle').value + ' ' + $('#metaAuthor').value).trim();
-  if (!q) { toast('Aramak için kitap veya yazar adı gir'); return; }
+  const t = $('#metaTitle').value.trim(), a = $('#metaAuthor').value.trim(), isbn = $('#metaIsbn').value.trim();
+  if (!t && !a && !isbn) { toast('Aramak için kitap adı, yazar veya ISBN gir'); return; }
   const box = $('#metaResults'), msg = $('#metaMsg');
-  box.innerHTML = ''; msg.textContent = 'Google Books / Open Library aranıyor…';
-  const hits = [];
-  try {
-    const r = await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=5&q=' + encodeURIComponent(q));
-    if (r.ok) {
-      const d = await r.json();
-      for (const it of (d.items || [])) {
-        const v = it.volumeInfo || {};
-        const thumb = (v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail) || '').replace(/^http:/, 'https:');
-        if (v.title) hits.push({ title: v.title, author: (v.authors || []).join(', '), thumb });
-      }
-    }
-  } catch {}
+  box.innerHTML = ''; msg.textContent = 'Sunucudan künye ve seri bilgileri aranıyor…';
+  let hits = [];
+  const base = (conn.pdfSvc || '').replace(/\/$/, '');
+  if (base) {
+    try {
+      const qs = new URLSearchParams();
+      if (t) qs.set('title', t);
+      if (a) qs.set('author', a);
+      if (isbn) qs.set('isbn', isbn);
+      const r = await fetch(`${base}/api/metadata?${qs.toString()}`, { headers: pdfAuth() });
+      if (r.ok) { const d = await r.json(); if (d && Array.isArray(d.items)) hits = d.items; }
+    } catch {}
+  }
   if (!hits.length) {
     try {
-      const r = await fetch('https://openlibrary.org/search.json?limit=5&q=' + encodeURIComponent(q));
+      const q = isbn ? `isbn=${encodeURIComponent(isbn)}` : (a ? `author=${encodeURIComponent(a)}&sort=editions` : `q=${encodeURIComponent(t)}`);
+      const r = await fetch(`https://openlibrary.org/search.json?${q}&limit=6`);
       if (r.ok) {
         const d = await r.json();
-        for (const doc of (d.docs || [])) {
-          const thumb = doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : '';
-          if (doc.title) hits.push({ title: doc.title, author: (doc.author_name || []).join(', '), thumb });
-        }
+        hits = (d.docs || []).map(doc => ({
+          title: doc.title || '', author: (doc.author_name || []).join(', '),
+          year: String(doc.first_publish_year || ''), isbn: (doc.isbn && doc.isbn[0]) || '',
+          publisher: (doc.publisher && doc.publisher[0]) || '', genres: (doc.subject || []).slice(0, 5),
+          thumb: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : '',
+        }));
       }
     } catch {}
   }
-  msg.textContent = hits.length ? 'Uygulamak için bir sonuca dokun:' : 'Sonuç bulunamadı.';
+  msg.textContent = hits.length ? 'Bilgileri uygulamak için bir sonuca dokun (Türkçe başlığın korunur):' : 'Sonuç bulunamadı (Bağlantı ayarlarında PDF sunucu girişini kontrol et).';
   for (const h of hits) {
     const el = document.createElement('div'); el.className = 'metaHit';
     if (h.thumb) { const im = document.createElement('img'); im.src = h.thumb; el.append(im); }
     const info = document.createElement('div');
     info.innerHTML = '<div class="mhT"></div><div class="mhA"></div>';
-    info.children[0].textContent = h.title; info.children[1].textContent = h.author;
+    info.children[0].textContent = h.title + (h.year ? ` (${h.year})` : '');
+    info.children[1].textContent = [h.author, h.isbn ? 'ISBN ' + h.isbn : '', h.series ? 'Seri: ' + h.series + (h.seriesIndex ? ' #' + h.seriesIndex : '') : ''].filter(Boolean).join(' · ');
     el.append(info);
     el.onclick = async () => {
-      $('#metaTitle').value = h.title;
-      if (h.author) $('#metaAuthor').value = h.author;
-      if (h.thumb) {
+      if (!$('#metaTitle').value.trim()) $('#metaTitle').value = h.title;
+      if (h.author && !$('#metaAuthor').value.trim()) $('#metaAuthor').value = h.author;
+      if (h.isbn) $('#metaIsbn').value = h.isbn;
+      if (h.year) $('#metaYear').value = h.year;
+      if (h.publisher) $('#metaPub').value = h.publisher;
+      if (h.genres && h.genres.length) $('#metaGenres').value = h.genres.join(', ');
+      if (h.series) $('#metaSeries').value = h.series;
+      if (h.seriesIndex) $('#metaSeriesIdx').value = h.seriesIndex;
+      if (h.description) $('#metaDesc').value = h.description;
+      if (h.seriesBooks && h.seriesBooks.length) metaPendingSeriesBooks = h.seriesBooks;
+      if (h.thumb && !cur.cover) {
         try {
           const b = await (await fetch(h.thumb)).blob();
           metaPendingCover = b;
           $('#metaCovPrev').style.backgroundImage = `url(${URL.createObjectURL(b)})`;
         } catch {}
       }
-      toast('Bilgiler dolduruldu — Kaydet ile onayla');
+      renderMetaPreview();
+      toast('Künye & seri bilgileri dolduruldu — Kaydet ile onayla');
     };
     box.append(el);
   }
@@ -2450,8 +2613,17 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   if (!cur) return;
   cur.title = $('#metaTitle').value.trim() || cur.title;
   cur.author = $('#metaAuthor').value.trim();
+  cur.isbn = $('#metaIsbn').value.trim();
+  cur.year = $('#metaYear').value.trim();
+  cur.publisher = $('#metaPub').value.trim();
+  cur.genres = $('#metaGenres').value.split(',').map(x => x.trim()).filter(Boolean);
+  cur.series = $('#metaSeries').value.trim();
+  cur.seriesIndex = $('#metaSeriesIdx').value.trim();
+  cur.description = $('#metaDesc').value.trim();
+  if (metaPendingSeriesBooks) cur.seriesBooks = metaPendingSeriesBooks;
   if (metaPendingCover) {
     cur.cover = metaPendingCover;
+    cur.spineColor = await extractCoverColor(metaPendingCover);
     if (coverCache.has(cur.id)) { URL.revokeObjectURL(coverCache.get(cur.id)); coverCache.delete(cur.id); }
   }
   await DB.put('books', cur);
@@ -2459,7 +2631,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   $('#barAuthor').textContent = cur.author;
   renderBooks();
   closeModals();
-  toast('Kitap bilgileri güncellendi');
+  toast('Kitap künyesi güncellendi');
 };
 
 window.varakCheckIncoming = async () => {

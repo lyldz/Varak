@@ -515,6 +515,13 @@ body[data-theme=dark] .rackPlank,body[data-theme=black] .rackPlank,body[data-the
 /* Tema senkron geçişi ve koyu tema alt bar vurgusu */
 body,#bar,#bnav,.tile,.cont,.colItem,.goalCard,.heatWrap{transition:background-color .22s ease,color .22s ease,border-color .22s ease}
 body[data-theme=dark] #bnav,body[data-theme=black] #bnav,body[data-theme=navy] #bnav,body[data-theme=forest] #bnav{box-shadow:0 10px 30px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07)}
+.pdfTargetGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 10px}
+.pdfTargetGrid button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:10px 11px;border-radius:13px;background:var(--card);border:1.5px solid var(--line);cursor:pointer;transition:border-color .14s,background .14s}
+.pdfTargetGrid button b{font-size:13px;color:var(--fg);line-height:1.2}
+.pdfTargetGrid button small{font-size:11px;color:var(--mute);margin-top:2px;line-height:1.2}
+.pdfTargetGrid button.on{border-color:var(--accent);background:var(--accentSoft)}
+.pdfTargetGrid button.on b{color:var(--accent)}
+.pdfSourceNote{padding:8px 11px;border-radius:11px;background:var(--accentSoft);border:1px solid var(--line);font-size:12.5px;color:var(--fg);font-weight:600;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .dflt{font-size:11px;font-weight:500;color:var(--mute);margin-left:8px;opacity:.85}
 button.dflt{background:transparent;border:0;padding:2px 6px;border-radius:8px;color:var(--accent);font-weight:600;opacity:1}
 .chk .dflt{margin-left:auto}

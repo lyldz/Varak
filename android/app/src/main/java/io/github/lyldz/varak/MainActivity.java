@@ -1,11 +1,15 @@
 package io.github.lyldz.varak;
 
+import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.util.Base64;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -25,6 +29,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 
 /**
  * Tam ekran (immersive sticky), ses tuşuyla sayfa çevirme, geri tuşu yönetimi,
@@ -60,6 +65,36 @@ public class MainActivity extends BridgeActivity {
             String out = pendingFileJson;
             pendingFileJson = null;
             return out != null ? out : "";
+        }
+
+        @JavascriptInterface public String saveDownload(String base64, String filename, String mime) {
+            try {
+                byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                String safe = (filename == null || filename.trim().isEmpty()) ? "kitap.bin"
+                        : filename.replaceAll("[/\\\\\\x00]+", "_").trim();
+                String mt = (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Downloads.DISPLAY_NAME, safe);
+                    cv.put(MediaStore.Downloads.MIME_TYPE, mt);
+                    cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Varak");
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (uri == null) return "err:insert";
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        if (os == null) return "err:stream";
+                        os.write(data);
+                    }
+                    return "ok:Downloads/Varak/" + safe;
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir != null && !dir.exists()) dir.mkdirs();
+                    File out = new File(dir, safe);
+                    try (FileOutputStream fos = new FileOutputStream(out)) { fos.write(data); }
+                    return "ok:" + out.getAbsolutePath();
+                }
+            } catch (Exception e) {
+                return "err:" + e.getMessage();
+            }
         }
     }
 

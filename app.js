@@ -1254,6 +1254,17 @@ function openBookAct(b) {
 if ($('#baOpen')) $('#baOpen').onclick = () => { const b = bookActTarget; closeModals(); if (b) openBook(b.id); };
 if ($('#baEdit')) $('#baEdit').onclick = () => { const b = bookActTarget; closeModals(); if (b) openMetaModal(b); };
 if ($('#baOrbit')) $('#baOrbit').onclick = () => { const b = bookActTarget; closeModals(); if (b) sendBookToOrbit(b.id); };
+if ($('#baConvert')) $('#baConvert').onclick = async () => {
+  const b = bookActTarget; closeModals(); if (!b) return;
+  const f = await DB.get('files', b.id);
+  if (!f || !f.blob) { toast('Kitap dosyası bulunamadı'); return; }
+  const safeName = (b.title || 'kitap').replace(/[\\/:*?"<>|]/g, '').trim() + '.epub';
+  pdfSourceFile = new File([f.blob], safeName, { type: 'application/epub+zip' });
+  setPdfTarget('xtch');
+  updatePdfSourceUi();
+  $('#pdfProg').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true;
+  openModal('#mPdf');
+};
 if ($('#baDel')) $('#baDel').onclick = () => { const b = bookActTarget; closeModals(); if (b) removeBook(b.id); };
 function switchHomePane(p) {
   homePane = p;
@@ -1471,6 +1482,8 @@ $('#hAll').onclick = () => openDrawer('books');
 if ($('#hServer')) $('#hServer').onclick = () => switchHomePane('orbit');
 $('#btnPdf').onclick = () => {
   closeDrawer();
+  pdfSourceFile = null;
+  updatePdfSourceUi();
   const savedJob = loadJ('varak.pdfJob', null);
   if (savedJob && savedJob.jid) {
     $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false; $('#pdfBg').hidden = false;
@@ -1515,6 +1528,49 @@ function notifyBookAdded(title) {
   }
 }
 const pdfAuth = () => conn.pdfUser ? { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(conn.pdfUser + ':' + conn.pdfPass))) } : {};
+let pdfTarget = 'generic', pdfSourceFile = null;
+function setPdfTarget(t) {
+  pdfTarget = t || 'generic';
+  const isXtc = pdfTarget === 'xtch' || pdfTarget === 'xtc';
+  $$('#pdfTargets button').forEach(b => b.classList.toggle('on', b.dataset.t === pdfTarget));
+  if ($('#pdfXtcOpts')) $('#pdfXtcOpts').hidden = !isXtc;
+  if ($('#pdfOrbitWrap')) $('#pdfOrbitWrap').hidden = isXtc;
+  if ($('#pdfSaveFile')) $('#pdfSaveFile').checked = pdfTarget !== 'generic';
+}
+function updatePdfSourceUi() {
+  const note = $('#pdfSourceNote'), runBtn = $('#pdfRunSource'), pickBtn = $('#pdfPick');
+  if (!note || !runBtn) return;
+  if (pdfSourceFile) {
+    note.innerHTML = '<span></span><button type="button" class="link" style="font-size:12px">Değiştir</button>';
+    note.children[0].textContent = 'Seçili kitap: ' + pdfSourceFile.name;
+    note.children[1].onclick = () => { pdfSourceFile = null; updatePdfSourceUi(); };
+    note.hidden = false; runBtn.hidden = false; pickBtn.hidden = true;
+  } else {
+    note.hidden = true; runBtn.hidden = true; pickBtn.hidden = false;
+  }
+}
+$$('#pdfTargets button').forEach(b => { b.onclick = () => setPdfTarget(b.dataset.t); });
+if ($('#pdfRunSource')) $('#pdfRunSource').onclick = () => { if (pdfSourceFile) convertPdf(pdfSourceFile); };
+async function saveOutputBlob(blob, filename, mime = 'application/octet-stream') {
+  if (window.VarakNative && window.VarakNative.saveDownload) {
+    const b64 = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result || '').split(',')[1] || '');
+      r.onerror = rej;
+      r.readAsDataURL(blob);
+    });
+    const st = window.VarakNative.saveDownload(b64, filename, mime);
+    if (String(st || '').startsWith('ok:')) {
+      toast('İndirilenler/Varak klasörüne kaydedildi: ' + filename, 4500);
+      return true;
+    }
+  }
+  const u = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = u; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 2000);
+  toast('İndirildi: ' + filename, 3500);
+  return true;
+}
 function xhrPost(url, fd, headers, onProg) {
   return new Promise((res, rej) => {
     const x = new XMLHttpRequest();
@@ -1530,14 +1586,41 @@ async function convertPdf(file) {
   const base = (conn.pdfSvc || '').replace(/\/$/, ''), msg = $('#pdfMsg'), fill = $('#pdfFill'), modes = $('#pdfModes');
   if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return; }
   pdfAbort = false;
-  $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false; $('#pdfBg').hidden = false;
-  $('#pdfFloat').hidden = false; $('#pdfFloatTxt').textContent = 'Analiz ediliyor…';
-  modes.innerHTML = ''; fill.style.width = '5%'; msg.textContent = 'Otomatik analiz için yükleniyor…';
+  const target = pdfTarget || 'generic';
+  const isXtc = target === 'xtch' || target === 'xtc';
+  $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = true;
+  $('#pdfCancel').hidden = false; $('#pdfBg').hidden = isXtc;
+  $('#pdfFloat').hidden = false; $('#pdfFloatTxt').textContent = isXtc ? 'Xteink çevriliyor…' : 'Analiz ediliyor…';
+  modes.innerHTML = ''; fill.style.width = '8%';
   const rawName = file.name || 'kitap.pdf';
-  const fname = /\.(pdf|epub)$/i.test(rawName) ? rawName : rawName + (/epub/i.test(file.type) ? '.epub' : '.pdf');
+  const fname = /\.(pdf|epub|cbz|zip)$/i.test(rawName) ? rawName : rawName + (/epub/i.test(file.type) ? '.epub' : '.pdf');
+  const stem = fname.replace(/\.[^.]+$/, '');
   try {
     const buf = await file.arrayBuffer();
     const blob = new Blob([buf], { type: file.type || (/\.epub$/i.test(fname) ? 'application/epub+zip' : 'application/pdf') });
+    if (isXtc) {
+      msg.textContent = `Xteink (${target.toUpperCase()}) formatına çevriliyor…`;
+      const fdX = new FormData();
+      fdX.append('f', blob, fname);
+      fdX.append('mode', target);
+      fdX.append('xtc_device', ($('#pdfXtcDev') && $('#pdfXtcDev').value) || 'x4');
+      fdX.append('darkness', ($('#pdfXtcDark') && $('#pdfXtcDark').value) || 'normal');
+      fdX.append('title', stem);
+      fill.style.width = '35%';
+      const rx = await fetch(base + '/comic-xtc', { method: 'POST', headers: pdfAuth(), body: fdX });
+      if (rx.status === 401) throw new Error('Giriş gerekli (Bağlantı ayarlarından PDF kullanıcı adı/parola gir)');
+      if (!rx.ok) throw new Error('Xteink dönüşümü başarısız (' + rx.status + ')');
+      fill.style.width = '90%'; msg.textContent = 'Dosya kaydediliyor…';
+      const outBlob = await rx.blob();
+      const outName = stem + '.' + target;
+      await saveOutputBlob(outBlob, outName, 'application/octet-stream');
+      fill.style.width = '100%'; msg.textContent = 'Hazır: ' + outName;
+      $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
+      $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
+      pdfSourceFile = null; updatePdfSourceUi();
+      return;
+    }
+    msg.textContent = 'Otomatik analiz için yükleniyor…';
     const fdA = new FormData();
     fdA.append('f', blob, fname);
     const ra = await xhrPost(base + '/analiz', fdA, pdfAuth(), p => { fill.style.width = Math.max(5, Math.round(p * 10)) + '%'; });
@@ -1551,7 +1634,8 @@ async function convertPdf(file) {
     const fd = new FormData();
     if (a.token) fd.append('staged_token', a.token);
     else fd.append('f', blob, fname);
-    fd.append('device', 'generic');
+    fd.append('device', target);
+    if (target === 'kobo') fd.append('kepub', '1');
     if (a.title) fd.append('title', a.title);
     if (a.author) fd.append('author', a.author);
     if (a.lang) fd.append('lang', a.lang);
@@ -1561,14 +1645,20 @@ async function convertPdf(file) {
     const r = await xhrPost(base + '/convert', fd, pdfAuth());
     const m = r.url.match(/\/is\/([A-Za-z0-9]+)/);
     if (!r.ok || !m) throw new Error('İş başlatılamadı (' + r.status + ')');
-    const job = { jid: m[1], name: (a.title || fname), base, t0: Date.now(), sendOrbit: !!($('#pdfSendOrbit') && $('#pdfSendOrbit').checked) };
+    const job = {
+      jid: m[1], name: (a.title || fname), base, t0: Date.now(), target,
+      sendOrbit: !!($('#pdfSendOrbit') && $('#pdfSendOrbit').checked),
+      saveFile: !!($('#pdfSaveFile') && $('#pdfSaveFile').checked),
+    };
     localStorage.setItem('varak.pdfJob', JSON.stringify(job));
+    pdfSourceFile = null; updatePdfSourceUi();
     await pollPdfJob(job);
   } catch (e) {
     if (pdfAbort) return;
     console.error(e);
     msg.textContent = e instanceof TypeError ? 'Dönüştürücüye ulaşılamadı. Sunucuda CORS izni gerekli.' : 'Hata: ' + e.message;
-    $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
+    $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
+    $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
   }
 }
 async function pollPdfJob(job) {
@@ -1601,17 +1691,23 @@ async function pollPdfJob(job) {
     if (!dl.ok) throw new Error('İndirilemedi (' + dl.status + ')');
     localStorage.removeItem('varak.pdfJob');
     const epubBlob = await dl.blob();
-    const epubName = job.name.replace(/\.[^.]+$/, '') + '.epub';
-    const res = await importBlob(epubBlob, epubName);
+    const extOut = job.target === 'kobo' ? '.kepub.epub' : '.epub';
+    const epubName = job.name.replace(/\.[^.]+$/, '') + extOut;
     const modalWasOpen = !$('#mPdf').hidden;
+    if (job.saveFile) await saveOutputBlob(epubBlob, epubName, 'application/epub+zip');
+    let res = null;
+    if (!job.target || job.target === 'generic') {
+      res = await importBlob(epubBlob, epubName);
+      await renderBooks(); if (!cur) await renderHome();
+      notifyBookAdded(job.name);
+    }
     if (modalWasOpen) closeModals();
-    $('#pdfFloat').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true;
-    await renderBooks(); if (!cur) await renderHome();
-    notifyBookAdded(job.name);
+    $('#pdfFloat').hidden = true; $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
+    $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true;
     if (job.sendOrbit || ($('#pdfSendOrbit') && $('#pdfSendOrbit').checked)) {
       sendBlobToOrbit(epubBlob, epubName, job.name).catch(() => {});
     }
-    if (modalWasOpen && !cur) openBook(res.id);
+    if (res && modalWasOpen && !cur) openBook(res.id);
   } catch (e) {
     if (pdfAbort) return;
     localStorage.removeItem('varak.pdfJob');
@@ -2590,7 +2686,7 @@ function renderOrbitStatus() {
   st.innerHTML = '';
   st.append(
     pill('BookOrbit', !!conn.opds),
-    pill('PDF Çevirici', !!conn.pdf),
+    pill('PDF Çevirici', !!conn.pdfSvc),
     pill('CrossPoint Sync', syncOn())
   );
 }

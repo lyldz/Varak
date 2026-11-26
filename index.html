@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=35">
+<link rel="stylesheet" href="style.css?v=36">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v100.15</small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v100.16</small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -281,10 +281,27 @@
 <!-- PDF çevir -->
 <section id="mPdf" class="modal" hidden>
   <div class="card">
-    <div class="mHead"><h2>PDF'i epub'a çevir</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2>Dönüştürücü</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
-      <p class="note" style="margin-top:0">Dosya sunucuda otomatik analiz edilir (OCR, Türkçe onarım, TDK heceleme ve temizlik modları otomatik seçilir), bitince kitaplığına eklenir.</p>
-      <label class="chk" style="margin:6px 0 10px"><input type="checkbox" id="pdfSendOrbit"><span>Çevirince Orbit'e de gönder</span></label>
+      <p class="note" style="margin-top:0">Hedef cihazı seç; PDF, EPUB veya CBZ dosyan sunucuda otomatik analiz edilip seçtiğin formata çevrilir.</p>
+      <div id="pdfSourceNote" class="pdfSourceNote" hidden></div>
+      <div class="pdfTargetGrid" id="pdfTargets" role="radiogroup" aria-label="Hedef format">
+        <button type="button" data-t="generic" class="on"><b>Varak / Genel</b><small>.epub · Kitaplığa ekle</small></button>
+        <button type="button" data-t="kobo"><b>Kobo E-Ink</b><small>.kepub.epub · koboSpan</small></button>
+        <button type="button" data-t="xtch"><b>Xteink (.xtch)</b><small>4-ton gri · X4/X3 yerel</small></button>
+        <button type="button" data-t="xtc"><b>Xteink (.xtc)</b><small>1-bit S/B · Küçük boyut</small></button>
+        <button type="button" data-t="xteink"><b>Xteink EPUB</b><small>480×800 Gri JPEG</small></button>
+      </div>
+      <div id="pdfXtcOpts" class="metaGrid" style="margin:8px 0" hidden>
+        <label class="fld">Xteink Modeli
+          <select id="pdfXtcDev"><option value="x4">Xteink X4 / X4 Pro</option><option value="x3">Xteink X3</option></select>
+        </label>
+        <label class="fld">Koyuluk
+          <select id="pdfXtcDark"><option value="normal">Normal</option><option value="darker">Koyu</option><option value="darkest">En Koyu</option></select>
+        </label>
+      </div>
+      <label class="chk" id="pdfOrbitWrap" style="margin:6px 0 4px"><input type="checkbox" id="pdfSendOrbit"><span>Çevirince Orbit'e de gönder</span></label>
+      <label class="chk" id="pdfSaveWrap" style="margin:4px 0 10px"><input type="checkbox" id="pdfSaveFile"><span>Dosyayı İndirilenler'e de kaydet</span></label>
       <div id="pdfProg" hidden>
         <div class="pbar"><i id="pdfFill"></i></div>
         <p class="note" id="pdfMsg"></p>
@@ -294,7 +311,8 @@
     <div class="mFoot row">
       <button id="pdfCancel" class="outline" hidden>İptal et</button>
       <button id="pdfBg" class="outline" hidden>Arka plana at</button>
-      <button id="pdfPick" class="primary">PDF / EPUB seç</button>
+      <button id="pdfRunSource" class="primary" hidden>Seçili kitabı çevir</button>
+      <button id="pdfPick" class="primary">Dosya seç (PDF/EPUB/CBZ)</button>
     </div>
   </div>
 </section>
@@ -396,6 +414,7 @@
         <button type="button" id="baEdit"><span data-ic="file"></span>Künye & Seri</button>
         <button type="button" id="baOrbit"><span data-ic="upload"></span>Orbit'e gönder</button>
       </div>
+      <button type="button" id="baConvert" class="outline" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="sync"></span>Cihaz formatına çevir (Xteink / Kobo)</button>
       <button type="button" id="baDel" class="danger" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
     </div>
   </div>
@@ -429,14 +448,14 @@
 <button id="pdfFloat" hidden><span class="spin sm"></span><span id="pdfFloatTxt">Çevriliyor…</span></button>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden>
-<input id="pdfFile" type="file" accept=".pdf,.epub,application/pdf" hidden>
+<input id="pdfFile" type="file" accept=".pdf,.epub,.cbz,.zip,application/pdf,application/epub+zip" hidden>
 <input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden>
 <input id="backupFile" type="file" accept=".json,application/json" hidden>
 
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=35"></script>
-<script src="app.js?v=35"></script>
+<script src="settings-core.js?v=36"></script>
+<script src="app.js?v=36"></script>
 </body>
 </html>

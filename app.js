@@ -864,9 +864,13 @@ async function extractOpfExtras(buf) {
 async function importBlob(blob, filename) {
   const buf = await blob.arrayBuffer();
   const b = ePub(buf);
-  const md = await b.loaded.metadata;
+  const md = await Promise.race([
+    b.loaded.metadata,
+    new Promise((_, rej) => setTimeout(() => rej(new Error('EPUB zaman aşımı')), 15000)),
+  ]);
   let cover = null;
   try { const u = await b.coverUrl(); if (u) { cover = await (await fetch(u)).blob(); if (u.startsWith('blob:')) URL.revokeObjectURL(u); } } catch {}
+  try { b.destroy(); } catch {}
   const hash = await koreaderHash(blob);
   if (await DB.get('books', hash)) return { dup: true, id: hash };
   const extras = await extractOpfExtras(buf);
@@ -881,8 +885,21 @@ async function importBlob(blob, filename) {
   return { id: hash };
 }
 async function importFiles(files) {
+  if (!files || !files.length) return;
+  const pdfs = files.filter(f => /\.pdf$/i.test(f.name || ''));
+  const epubs = files.filter(f => !/\.pdf$/i.test(f.name || ''));
+  if (!epubs.length && pdfs.length) {
+    openModal('#mPdf');
+    convertPdf(pdfs[0]);
+    return;
+  }
+  toast('Kitap yükleniyor…', 15000);
   let n = 0, last = null;
-  for (const f of files) {
+  for (const f of epubs) {
+    if (!/\.epub$/i.test(f.name || '') && !/epub/i.test(f.type || '')) {
+      toast('Desteklenmeyen dosya: ' + f.name);
+      continue;
+    }
     try { const r = await importBlob(f, f.name); if (r.dup) toast('Zaten kitaplıkta: ' + f.name); else n++; last = r.id; }
     catch (e) { console.error(e); toast('Okunamadı: ' + f.name); }
   }
@@ -1287,8 +1304,13 @@ if ($('#homeBrand')) {
 if ($('#btnLibAdd')) $('#btnLibAdd').onclick = () => openModal('#mAddBook');
 if ($('#mAddBook')) $('#mAddBook').addEventListener('click', e => {
   const opt = e.target.closest('button[data-add]'); if (!opt) return;
-  const a = opt.dataset.add; closeModals();
-  if (a === 'file') $('#file').click();
+  const a = opt.dataset.add;
+  if (a === 'file') {
+    $('#file').click();
+    setTimeout(closeModals, 80);
+    return;
+  }
+  closeModals();
   if (a === 'pdf') $('#btnPdf').onclick();
   if (a === 'orbit') switchHomePane('orbit');
   if (a === 'backup') openModal('#mBackup');

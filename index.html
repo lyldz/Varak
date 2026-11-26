@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=37">
+<link rel="stylesheet" href="style.css?v=38">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v100.17</small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v100.18</small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -452,15 +452,15 @@
 <input id="metaCovFile" type="file" accept="image/*" hidden>
 <button id="pdfFloat" hidden><span class="spin sm"></span><span id="pdfFloatTxt">Çevriliyor…</span></button>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden>
-<input id="pdfFile" type="file" accept=".pdf,.epub,.cbz,.zip,application/pdf,application/epub+zip" hidden>
-<input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden>
-<input id="backupFile" type="file" accept=".json,application/json" hidden>
+<input id="file" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf,*/*" multiple style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
+<input id="pdfFile" type="file" accept=".pdf,.epub,.cbz,.zip,application/pdf,application/epub+zip,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
+<input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
+<input id="backupFile" type="file" accept=".json,application/json,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
 
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=37"></script>
-<script src="app.js?v=37"></script>
+<script src="settings-core.js?v=38"></script>
+<script src="app.js?v=38"></script>
 </body>
 </html>

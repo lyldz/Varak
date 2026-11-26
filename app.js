@@ -195,7 +195,7 @@ function contentCSS(p) {
   const stack = fontStack(p), imp = p.publisher ? '' : '!important';
   const th = resolvedTheme(p.theme), dark = isDarkTheme(th);
   let css = `html{background:${bg}!important}
-body{background:transparent!important;color:${fg}!important;margin:0!important;${p.textSel ? '' : '-webkit-user-select:none!important;user-select:none!important;'}${stack ? `font-family:${stack}!important;` : ''}font-size:${p.size}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align] || 'start'};hyphens:${HYPH[p.hyphens] || 'auto'};-webkit-hyphens:${HYPH[p.hyphens] || 'auto'};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures] || 'common-ligatures'};${p.dir !== 'book' ? `direction:${p.dir};` : ''}}
+body{background:transparent!important;color:${fg}!important;margin:0;${p.textSel ? '' : '-webkit-user-select:none!important;user-select:none!important;'}${stack ? `font-family:${stack}!important;` : ''}font-size:${p.size}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align] || 'start'};hyphens:${HYPH[p.hyphens] || 'auto'};-webkit-hyphens:${HYPH[p.hyphens] || 'auto'};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures] || 'common-ligatures'};${p.dir !== 'book' ? `direction:${p.dir};` : ''}}
 p{widows:1;orphans:1}
 a{color:inherit}
 img,svg,video{max-width:100%!important;height:auto!important}
@@ -457,16 +457,17 @@ function hookFoliateDoc(doc, index) {
   const win = doc.defaultView;
   if (P().lang !== 'book') try { doc.documentElement.setAttribute('lang', P().lang); } catch {}
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => doc.addEventListener(ev, touch, { passive: true }));
-  let sx = 0, sy = 0, swiped = false, edgeG = false, tStart = 0, brDrag = false, brStart = 0;
+  let sx = 0, sy = 0, lastTouchX = -1, lastTouchY = -1, swiped = false, edgeG = false, tStart = 0, brDrag = false, brStart = 0;
   doc.addEventListener('touchstart', e => {
     const t = e.changedTouches[0];
-    const fe = win && win.frameElement, fr = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 };
-    const gy = fr.top + t.clientY, gx = fr.left + t.clientX;
-    sx = t.screenX; sy = t.screenY; swiped = false; tStart = Date.now();
+    const gx = t.screenX - (window.screenX || 0);
+    const gy = t.screenY - (window.screenY || 0);
+    sx = t.screenX; sy = t.screenY; lastTouchX = gx; lastTouchY = gy;
+    swiped = false; tStart = Date.now();
     brDrag = false;
     brStart = (window.VarakNative && window.VarakNative.setBrightness && gx < window.innerWidth * 0.16 && gy > 56 && gy < window.innerHeight - 64) ? (curBright ?? 0.6) : -1;
-    lastTapFrac = gy / window.innerHeight;
-    edgeG = gy > window.innerHeight - 56 || gy < 36 || gx < 20 || gx > window.innerWidth - 20;
+    lastTapFrac = gy / Math.max(1, window.innerHeight);
+    edgeG = gy > window.innerHeight - 52 || gy < 28;
   }, { passive: true });
   doc.addEventListener('touchmove', e => {
     if (brStart < 0 || !e.changedTouches.length) return;
@@ -483,8 +484,11 @@ function hookFoliateDoc(doc, index) {
     if (brDrag) { brDrag = false; swiped = true; return; }
     if (P().view === 'scroll') return;
     const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
-    if (edgeG || Math.abs(dy) > 24 || Date.now() - lastResizeAt < 600 || Date.now() - tStart > 500 || String(win && win.getSelection()).trim()) { swiped = true; return; }
-    if (P().swipe && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; turn(dx < 0 ? 'n' : 'p'); }
+    if (edgeG || Math.abs(dy) > 28 || Date.now() - lastResizeAt < 600 || Date.now() - tStart > 500 || String(win && win.getSelection()).trim()) {
+      if (Math.abs(dx) > 16 || Math.abs(dy) > 16) swiped = true;
+      return;
+    }
+    if (P().swipe && Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.4) { swiped = true; turn(dx < 0 ? 'n' : 'p'); }
   }, { passive: true });
   doc.addEventListener('click', async e => {
     const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
@@ -521,12 +525,14 @@ function hookFoliateDoc(doc, index) {
       }
       if (href && fv) { e.preventDefault(); pushJumpBack(); fv.goTo(href); return; }
     }
-    const fe = win && win.frameElement, vr = $('#viewer').getBoundingClientRect(), fr = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 };
-    if (swiped || edgeG || Date.now() - lastResizeAt < 600 || (fr.top + e.clientY) > window.innerHeight - 52) return;
+    const vr = $('#viewer').getBoundingClientRect();
+    const gx = lastTouchX >= 0 ? lastTouchX : (e.screenX - (window.screenX || 0));
+    const gy = lastTouchY >= 0 ? lastTouchY : (e.screenY - (window.screenY || 0));
+    lastTouchX = -1; lastTouchY = -1;
+    if (swiped || edgeG || Date.now() - lastResizeAt < 600 || gy > window.innerHeight - 52) return;
     $('#selBar').hidden = true;
     if (String(win && win.getSelection()).length) return;
-    const x = e.clientX + (fe && P().view !== 'scroll' ? fr.left : 0);
-    const r = (x - vr.left) / vr.width;
+    const r = Math.max(0, Math.min(1, (gx - vr.left) / Math.max(1, vr.width)));
     const zn = (P().zone || 28) / 100;
     if (P().edgeTap && r < zn) turn('p');
     else if (P().edgeTap && r > 1 - zn) turn('n');

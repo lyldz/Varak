@@ -292,6 +292,9 @@ function closeBook(keepHome) {
   if (book) try { book.destroy(); } catch {}
   book = rendition = cur = null; locReady = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
+  if ($('#jumpBack')) $('#jumpBack').hidden = true;
+  if ($('#scrubTip')) $('#scrubTip').hidden = true;
+  if ($('#mImg')) $('#mImg').hidden = true;
   curlDrop();
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
   document.body.classList.remove('hasBook', 'focus', 'chromeOff');
@@ -401,15 +404,47 @@ async function onRelocated(loc) {
 function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, 800); }
 function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
 
-/* Scrubber */
+/* Scrubber + Jump-Back */
+let jumpCfi = null, jumpT = null;
+function pushJumpBack() {
+  if (!cur || !cur.cfi) return;
+  jumpCfi = cur.cfi;
+  const jb = $('#jumpBack'); if (!jb) return;
+  const lbl = cur.pct ? '%' + Math.round(cur.pct * 100) : 'önceki konum';
+  jb.textContent = `← Geri dön (${lbl})`;
+  jb.hidden = false;
+  clearTimeout(jumpT);
+  jumpT = setTimeout(() => { jb.hidden = true; }, 12000);
+}
+if ($('#jumpBack')) $('#jumpBack').onclick = () => {
+  $('#jumpBack').hidden = true;
+  clearTimeout(jumpT);
+  if (jumpCfi && rendition) { const t = jumpCfi; jumpCfi = null; rendition.display(t); }
+};
+function chapterAtPct(pct) {
+  if (!book || !book.spine || !book.spine.length) return '';
+  const idx = Math.min(book.spine.length - 1, Math.max(0, Math.floor(pct * book.spine.length)));
+  const item = book.spine.get(idx);
+  const href = item && item.href ? item.href.split('#')[0] : '';
+  const hit = href && tocFlat.find(t => t.href.split('#')[0].endsWith(href) || href.endsWith(t.href.split('#')[0]));
+  return hit ? hit.label : `Bölüm ${idx + 1} / ${book.spine.length}`;
+}
 $('#scrubber').oninput = e => {
   if (!cur) return;
   const pct = (+e.target.value / 1000);
   $('#progLine i').style.width = (pct * 100).toFixed(1) + '%';
   $('#footPct').textContent = '%' + Math.round(pct * 100);
+  const tip = $('#scrubTip');
+  if (tip) {
+    const ch = chapterAtPct(pct);
+    tip.textContent = (ch ? ch + ' · ' : '') + '%' + Math.round(pct * 100);
+    tip.hidden = false;
+  }
 };
 $('#scrubber').onchange = e => {
+  if ($('#scrubTip')) $('#scrubTip').hidden = true;
   if (!rendition || !book) return;
+  pushJumpBack();
   const pct = +e.target.value / 1000;
   if (locReady && book.locations.length()) rendition.display(book.locations.cfiFromPercentage(pct));
   else if (book.spine.length) rendition.display(Math.min(book.spine.length - 1, Math.floor(pct * book.spine.length)));
@@ -667,6 +702,10 @@ function hookContent(contents) {
   }, { passive: true });
   doc.addEventListener('click', async e => {
     const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a && e.target && e.target.tagName === 'IMG' && $('#mImg')) {
+      const src = e.target.currentSrc || e.target.src;
+      if (src) { e.preventDefault(); e.stopPropagation(); $('#imgLightEl').src = src; $('#mImg').hidden = false; syncVol(); return; }
+    }
     if (a) {
       const href = a.getAttribute('href') || '';
       if (/^https?:/i.test(href)) { e.preventDefault(); window.open(href, '_blank', 'noopener'); return; }
@@ -1241,7 +1280,7 @@ function renderToc() {
     const isAct = curHref && t.href.split('#')[0] === curHref;
     el.className = 'item' + (isAct ? ' act' : '');
     el.textContent = t.label; el.style.paddingLeft = 8 + t.d * 18 + 'px';
-    el.onclick = () => { closeDrawer(); rendition.display(t.href); };
+    el.onclick = () => { closeDrawer(); pushJumpBack(); rendition.display(t.href); };
     box.append(el);
   }
 }
@@ -1391,9 +1430,23 @@ async function renderSaved() {
 
 /* ---------- Modallar & Yedekleme ---------- */
 const openModal = id => { $(id).hidden = false; syncVol(); };
-const closeModals = () => { $$('.modal').forEach(m => (m.hidden = true)); syncVol(); };
-$$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) { m.hidden = true; syncVol(); } }));
-$$('.mClose').forEach(b => (b.onclick = () => { b.closest('.modal').hidden = true; syncVol(); }));
+const closeModals = () => { $$('.modal').forEach(m => (m.hidden = true)); clearSrvBlobs(); syncVol(); };
+$$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) { m.hidden = true; if (m.id === 'mServer') clearSrvBlobs(); syncVol(); } }));
+$$('.mClose').forEach(b => (b.onclick = () => { const m = b.closest('.modal'); m.hidden = true; if (m && m.id === 'mServer') clearSrvBlobs(); syncVol(); }));
+if ($('#mImg')) $('#mImg').onclick = () => { $('#mImg').hidden = true; syncVol(); };
+let lastBackAt = 0;
+window.varakBack = () => {
+  if ($('#mImg') && !$('#mImg').hidden) { $('#mImg').hidden = true; syncVol(); return '1'; }
+  if ($('#selBar') && !$('#selBar').hidden) { $('#selBar').hidden = true; pendingSel = null; return '1'; }
+  if ($$('.modal').some(m => !m.hidden)) { closeModals(); return '1'; }
+  if ($('#drawer').classList.contains('on')) { closeDrawer(); return '1'; }
+  if (cur) { closeBook(); localStorage.removeItem('varak.last'); return '1'; }
+  const now = Date.now();
+  if (now - lastBackAt < 2000) return '0';
+  lastBackAt = now;
+  toast('Çıkmak için tekrar geri bas', 1800);
+  return '1';
+};
 
 $('#btnBackHome').onclick = () => { closeBook(); localStorage.removeItem('varak.last'); };
 $('#btnStats').onclick = showStats;
@@ -1486,22 +1539,60 @@ async function installApp() {
 /* ---------- Kitapta arama ---------- */
 let searchTok = 0;
 $('#qIn').onkeydown = e => { if (e.key === 'Enter') doSearch($('#qIn').value.trim()); };
+function searchSectionTr(item, qNorm) {
+  const doc = item.document;
+  if (!doc || !doc.body) return item.search(qNorm, 6);
+  const hits = [];
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    const raw = node.nodeValue || '';
+    if (!raw.trim()) continue;
+    // Görünmez TDK heceleme tirelerini (\u00AD) atlayarak orijinal indeks haritası çıkar
+    let clean = '';
+    const map = [];
+    for (let k = 0; k < raw.length; k++) {
+      const ch = raw[k];
+      if (ch === '\u00AD') continue;
+      const low = ch.toLocaleLowerCase('tr');
+      for (let m = 0; m < low.length; m++) { clean += low[m]; map.push(k); }
+    }
+    let pos = 0;
+    while ((pos = clean.indexOf(qNorm, pos)) >= 0) {
+      const startOff = map[pos];
+      const endOff = (map[pos + qNorm.length - 1] ?? startOff) + 1;
+      try {
+        const range = doc.createRange();
+        range.setStart(node, startOff);
+        range.setEnd(node, Math.min(raw.length, endOff));
+        const cfi = item.cfiFromRange(range);
+        const exStart = Math.max(0, startOff - 36), exEnd = Math.min(raw.length, endOff + 48);
+        const excerpt = (exStart > 0 ? '…' : '') + raw.slice(exStart, exEnd).replace(/\u00AD/g, '').trim() + (exEnd < raw.length ? '…' : '');
+        hits.push({ cfi, excerpt });
+      } catch {}
+      pos += qNorm.length;
+      if (hits.length >= 25) return hits;
+    }
+  }
+  return hits;
+}
 async function doSearch(q) {
   if (!q || !book) return;
+  const qNorm = q.replace(/\u00AD/g, '').toLocaleLowerCase('tr');
   const tok = ++searchTok, out = $('#qList'), msg = $('#qMsg'); out.innerHTML = ''; msg.textContent = 'Aranıyor…';
   let n = 0;
   for (const item of book.spine.spineItems) {
     if (tok !== searchTok) return;
     try {
       await item.load(book.load.bind(book));
-      const res = item.search(q, 6);
+      const res = searchSectionTr(item, qNorm);
       item.unload();
       for (const r of res) {
         if (n >= 200) break; n++;
         const el = document.createElement('div'); el.className = 'hit';
-        const ex = r.excerpt || '', i = ex.toLocaleLowerCase('tr').indexOf(q.toLocaleLowerCase('tr'));
-        if (i >= 0) { el.append(ex.slice(0, i)); const b = document.createElement('b'); b.textContent = ex.slice(i, i + q.length); el.append(b, ex.slice(i + q.length)); } else el.textContent = ex;
-        el.onclick = () => { closeModals(); rendition.display(r.cfi); paint(r.cfi); setTimeout(() => { try { rendition.annotations.remove(r.cfi, 'highlight'); } catch {} }, 4000); };
+        const ex = (r.excerpt || '').replace(/\u00AD/g, ''), i = ex.toLocaleLowerCase('tr').indexOf(qNorm);
+        if (i >= 0) { el.append(ex.slice(0, i)); const b = document.createElement('b'); b.textContent = ex.slice(i, i + qNorm.length); el.append(b, ex.slice(i + qNorm.length)); } else el.textContent = ex;
+        el.onclick = () => { closeModals(); pushJumpBack(); rendition.display(r.cfi); paint(r.cfi); setTimeout(() => { try { rendition.annotations.remove(r.cfi, 'highlight'); } catch {} }, 4000); };
         out.append(el);
       }
     } catch {}
@@ -2028,7 +2119,10 @@ async function fetchWithProgress(url, headers, onProg) {
   }
   return new Blob(chunks, { type: 'application/epub+zip' });
 }
+const srvBlobUrls = [];
+function clearSrvBlobs() { while (srvBlobUrls.length) { try { URL.revokeObjectURL(srvBlobUrls.pop()); } catch {} } }
 function srvRender() {
+  clearSrvBlobs();
   const q = $('#srvFilter').value.trim().toLowerCase(), box = $('#srvBody'); box.innerHTML = '';
   const list = srvEntries.filter(e => !q || (e.title + ' ' + e.author).toLowerCase().includes(q));
   if (!list.length) box.innerHTML = '<p class="note">Sonuç yok.</p>';
@@ -2037,7 +2131,7 @@ function srvRender() {
     if (e.thumb) {
       const cv = document.createElement('div'); cv.className = 'cv';
       fetch(e.thumb, { headers: opdsAuth(e.thumb) }).then(r => r.ok ? r.blob() : null).then(b => {
-        if (b) cv.style.backgroundImage = `url(${URL.createObjectURL(b)})`;
+        if (b) { const u = URL.createObjectURL(b); srvBlobUrls.push(u); cv.style.backgroundImage = `url(${u})`; }
       }).catch(() => {});
       el.append(cv);
     }

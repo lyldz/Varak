@@ -40,7 +40,7 @@
 
 <section id="home">
   <div class="homeInner">
-    <div class="hHead"><h1>Varak <small class="ver">v100.07</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
+    <div class="hHead"><h1>Varak <small class="ver">v100.08</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
     <div id="hCont"></div>
     <div id="hStats"></div>
     <div class="hSec" id="hShelfHead">
@@ -73,6 +73,7 @@
 
 <footer id="foot">
   <div id="scrubWrap">
+    <div id="scrubTip" hidden></div>
     <input id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Sayfa konumu">
     <div id="progLine"><i></i></div>
   </div>
@@ -278,6 +279,8 @@
 <div id="dropZone" hidden><div><b>Bırakarak ekle</b><span>EPUB doğrudan kitaplığa eklenir, PDF dönüştürücüye gönderilir.</span></div></div>
 <div id="syncBanner" hidden><span id="syncBannerTxt"></span><div class="sbActs"><button id="syncGo" class="primary">Oraya git</button><button id="syncDismiss" class="outline">Kapat</button></div></div>
 <div id="fnPop" class="modal" hidden><div class="card"><div class="mHead"><h2>Dipnot</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div><div class="mBody" id="fnBody"></div><div class="mFoot row"><button id="fnGo" class="outline">Sayfaya git</button><button class="primary mClose">Kapat</button></div></div></div>
+<button id="jumpBack" hidden>← Önceki konuma dön</button>
+<div id="mImg" class="imgLight" hidden><img id="imgLightEl" alt=""></div>
 <button id="pdfFloat" hidden><span class="spin sm"></span><span id="pdfFloatTxt">Çevriliyor…</span></button>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <input id="file" type="file" accept=".epub,application/epub+zip" multiple hidden>

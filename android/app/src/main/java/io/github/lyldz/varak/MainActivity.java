@@ -7,6 +7,7 @@ import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.view.WindowManager;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -57,6 +58,17 @@ public class MainActivity extends BridgeActivity {
             return insets;
         });
         getBridge().getWebView().addJavascriptInterface(new Native(), "VarakNative");
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() == null || getBridge().getWebView() == null) { finish(); return; }
+                getBridge().getWebView().evaluateJavascript("window.varakBack ? String(window.varakBack()) : '0'", val -> {
+                    if (val == null || "\"0\"".equals(val) || "0".equals(val) || "null".equals(val)) {
+                        finish();
+                    }
+                });
+            }
+        });
         hideSystemBars();
     }
 

@@ -40,12 +40,16 @@
 
 <section id="home">
   <div class="homeInner">
-    <div class="hHead"><h1>Varak <small class="ver">v100.09</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
+    <div class="hHead"><h1>Varak <small class="ver">v100.10</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
     <div id="hCont"></div>
     <div id="hStats"></div>
     <div class="hSec" id="hShelfHead">
       <h3>Kitaplığın</h3>
       <div class="hTools">
+        <div class="hViewSeg" id="hViewSeg" role="group" aria-label="Kitaplık görünümü">
+          <button type="button" data-v="spine" class="on">Raf</button>
+          <button type="button" data-v="cover">Kapak</button>
+        </div>
         <select id="hSort" aria-label="Sırala">
           <option value="recent">Son okunan</option>
           <option value="added">Yeni eklenen</option>
@@ -303,6 +307,18 @@
     <div class="mFoot row">
       <button type="button" class="outline mClose">Vazgeç</button>
       <button type="button" id="metaSave" class="primary">Kaydet</button>
+    </div>
+  </div>
+</section>
+<!-- Raf Kitap Hızlı Menü (Uzun basma) -->
+<section id="mBookAct" class="modal" role="dialog" aria-modal="true" hidden>
+  <div class="card">
+    <div class="mHead"><h2 id="baTitle">Kitap</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody list">
+      <div id="baStat" class="moreStat"></div>
+      <button type="button" id="baOpen"><span data-ic="home"></span>Kitabı aç</button>
+      <button type="button" id="baOrbit"><span data-ic="upload"></span>Orbit'e gönder</button>
+      <button type="button" id="baDel" class="danger"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
     </div>
   </div>
 </section>

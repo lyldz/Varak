@@ -1058,8 +1058,41 @@ async function renderHome() {
   if ($('#hSort') && gp.homeSort) $('#hSort').value = gp.homeSort;
   renderShelf();
 }
+const SPINE_PALETTE = [
+  ['#7c2e28', '#f5e9dc'],
+  ['#1e354d', '#e6edf5'],
+  ['#274636', '#e4efe8'],
+  ['#8a5a2b', '#fdf4e7'],
+  ['#462c4d', '#efe8f5'],
+  ['#224a54', '#e3f0f4'],
+  ['#8c422c', '#f7ebe2'],
+  ['#343d48', '#e6eaef'],
+];
+let homeView = localStorage.getItem('varak.homeView') || 'spine';
+let bookActTarget = null;
+function openBookAct(b) {
+  bookActTarget = b;
+  $('#baTitle').textContent = b.title;
+  const info = [b.author, b.pct ? '%' + Math.round(b.pct * 100) : '', b.readSec ? fmtDur(b.readSec) : ''].filter(Boolean).join(' · ');
+  $('#baStat').innerHTML = `<small>Kitap özeti</small><b>${info || 'Henüz okunmadı'}</b>`;
+  openModal('#mBookAct');
+}
+if ($('#baOpen')) $('#baOpen').onclick = () => { const b = bookActTarget; closeModals(); if (b) openBook(b.id); };
+if ($('#baOrbit')) $('#baOrbit').onclick = () => { const b = bookActTarget; closeModals(); if (b) sendBookToOrbit(b.id); };
+if ($('#baDel')) $('#baDel').onclick = () => { const b = bookActTarget; closeModals(); if (b) removeBook(b.id); };
+$$('#hViewSeg button').forEach(btn => {
+  btn.classList.toggle('on', btn.dataset.v === homeView);
+  btn.onclick = () => {
+    homeView = btn.dataset.v;
+    localStorage.setItem('varak.homeView', homeView);
+    $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x === btn));
+    renderShelf();
+  };
+});
+function spineHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0; return Math.abs(h); }
 function renderShelf() {
   const shelf = $('#hShelf'); shelf.innerHTML = '';
+  shelf.classList.toggle('spineMode', homeView === 'spine');
   const q = ($('#hFilter').value || '').trim().toLocaleLowerCase('tr');
   const sort = $('#hSort').value;
   const doneMin = (gp.donePct || 97) / 100;
@@ -1076,6 +1109,45 @@ function renderShelf() {
   else if (sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title, 'tr'));
   else if (sort === 'author') list.sort((a, b) => (a.author || '').localeCompare(b.author || '', 'tr'));
   if (!list.length) { shelf.innerHTML = '<p class="note">Eşleşen kitap yok.</p>'; return; }
+  if (homeView === 'spine') {
+    const perRack = 6;
+    for (let i = 0; i < list.length; i += perRack) {
+      const chunk = list.slice(i, i + perRack);
+      const rack = document.createElement('div'); rack.className = 'rack';
+      const row = document.createElement('div'); row.className = 'rackBooks';
+      for (const b of chunk) {
+        const h = spineHash(b.id || b.title);
+        const [bgc, fgc] = SPINE_PALETTE[h % SPINE_PALETTE.length];
+        const pg = b.pages || (200 + (h % 260));
+        const bw = Math.max(44, Math.min(62, Math.round(42 + Math.min(pg, 650) / 34)));
+        const bh = 186 + (h % 28);
+        const sp = document.createElement('div');
+        sp.className = 'spine';
+        sp.style.cssText = `width:${bw}px;height:${bh}px;background:${bgc};color:${fgc}`;
+        const txt = document.createElement('div'); txt.className = 'sp-txt';
+        const st = document.createElement('span'); st.className = 'sp-t'; st.textContent = b.title;
+        txt.append(st);
+        if (b.author && bw >= 48) { const sa = document.createElement('span'); sa.className = 'sp-a'; sa.textContent = b.author; txt.append(sa); }
+        sp.append(txt);
+        if (b.pct > 0) {
+          const pb = document.createElement('div'); pb.className = 'sp-p'; pb.innerHTML = '<i></i>';
+          pb.firstChild.style.width = Math.round(b.pct * 100) + '%';
+          sp.append(pb);
+        }
+        let lpT = null, lpFired = false;
+        sp.addEventListener('touchstart', () => { lpFired = false; lpT = setTimeout(() => { lpFired = true; openBookAct(b); }, 520); }, { passive: true });
+        sp.addEventListener('touchmove', () => clearTimeout(lpT), { passive: true });
+        sp.addEventListener('touchend', () => clearTimeout(lpT), { passive: true });
+        sp.oncontextmenu = e => { e.preventDefault(); openBookAct(b); };
+        sp.onclick = () => { if (lpFired) { lpFired = false; return; } openBook(b.id); };
+        row.append(sp);
+      }
+      const plank = document.createElement('div'); plank.className = 'rackPlank';
+      rack.append(row, plank);
+      shelf.append(rack);
+    }
+    return;
+  }
   for (const b of list) {
     const el = document.createElement('div'); el.className = 'shelf-b';
     const cv = coverEl(b);

@@ -2780,7 +2780,39 @@ async function orbitDefaultLib(base, token) {
   if (!list.length) throw new Error('Orbit üzerinde kütüphane bulunamadı');
   return list.find(l => l.isDefault) || list[0];
 }
-async function sendBlobToOrbit(blob, filename, title) {
+const normOrbitTitle = s => String(s || '')
+  .replace(/^\s*\d{1,3}[\.\-\s]+/, '')
+  .replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '')
+  .replace(/\.epub$/i, '')
+  .replace(/[-_]+/g, ' ')
+  .toLocaleLowerCase('tr')
+  .replace(/[^\p{L}\p{N}]+/gu, ' ')
+  .trim();
+async function orbitHasBook(base, token, title, author = '') {
+  const want = normOrbitTitle(title);
+  if (!want) return false;
+  const wantAuth = normOrbitTitle(author).split(' ').pop() || '';
+  try {
+    const r = await fetch(`${base}/api/v1/search?q=${encodeURIComponent(title)}`, {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    if (!r.ok) return false;
+    const d = await r.json();
+    const list = Array.isArray(d) ? d : (d.books || d.items || d.results || d.data || []);
+    for (const it of list) {
+      const itTitle = normOrbitTitle(it.title || it.name || '');
+      if (!itTitle || itTitle !== want) continue;
+      if (wantAuth) {
+        const rawA = Array.isArray(it.authors) ? it.authors.map(x => x.name || x).join(' ') : (it.author || it.authorName || '');
+        const itAuth = normOrbitTitle(rawA);
+        if (itAuth && !itAuth.includes(wantAuth)) continue;
+      }
+      return true;
+    }
+  } catch {}
+  return false;
+}
+async function sendBlobToOrbit(blob, filename, title, author = '') {
   const base = orbitBaseUrl();
   if (!base) { toast('Önce Bağlantı ayarlarından Orbit (OPDS) adresini gir', 3200); return; }
   if (!conn.opdsUser || !conn.opdsPass) {
@@ -2790,13 +2822,15 @@ async function sendBlobToOrbit(blob, filename, title) {
   const label = title || filename || 'Kitap';
   const safeName = (filename || (label + '.epub')).replace(/[\\/:*?"<>|]/g, '_');
   const epubName = /\.epub$/i.test(safeName) ? safeName : safeName + '.epub';
-  toast("Orbit'e gönderiliyor: " + label, 2500);
+  toast("Orbit kontrol ediliyor: " + label, 2500);
   try {
     const buf = blob instanceof Blob ? await blob.arrayBuffer() : blob;
     const uploadBlob = new Blob([buf], { type: 'application/epub+zip' });
     const attempt = async (forceLogin) => {
       const token = await orbitLogin(base, forceLogin);
+      if (await orbitHasBook(base, token, label, author)) return { status: 409, text: '{}', ok: false };
       const lib = await orbitDefaultLib(base, token);
+      toast("Orbit'e gönderiliyor: " + label, 2500);
       const fd = new FormData();
       fd.append('file', uploadBlob, epubName);
       return await xhrPost(`${base}/api/v1/libraries/${lib.id}/upload`, fd, { Authorization: 'Bearer ' + token });
@@ -2825,7 +2859,7 @@ async function sendBookToOrbit(id) {
   const meta = await DB.get('books', id);
   const file = await DB.get('files', id);
   if (!meta || !file || !file.blob) { toast('Kitap dosyası bulunamadı'); return; }
-  return sendBlobToOrbit(file.blob, meta.filename || (meta.title + '.epub'), meta.title);
+  return sendBlobToOrbit(file.blob, meta.filename || (meta.title + '.epub'), meta.title, meta.author || '');
 }
 
 /* ---------- Parlaklık Jesti, Markdown Dışa Aktarma, Metadata & Android Dosya Aç ---------- */

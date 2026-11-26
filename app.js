@@ -465,10 +465,11 @@ async function safeNext() {
   const m = rendition && rendition.manager, c = m && m.container;
   if (m && c && m.isPaginated && m.settings.axis === 'horizontal' && (!m.settings.direction || m.settings.direction === 'ltr')) {
     const delta = (m.layout && m.layout.delta) || c.offsetWidth;
-    const rem = c.scrollWidth - (c.scrollLeft + c.offsetWidth);
-    // Sub-pixel yuvarlama nedeniyle epub.js'in katı <= scrollWidth kontrolü son sayfayı atlayabilir
-    if (rem > 4 && c.scrollLeft + c.offsetWidth + delta > c.scrollWidth) {
-      m.scrollTo(Math.max(0, c.scrollWidth - c.offsetWidth), 0, true);
+    const rem = c.scrollWidth - (c.scrollLeft + delta);
+    // Gerçek bir sonraki sayfa varsa (en az yarım sayfa genişliğinde içerik kalmışsa)
+    // epub.js'in sub-pixel <= scrollWidth kontrolü son sayfayı atlamasın diye tam 1 delta ileri kaydır.
+    if (rem >= delta * 0.5 && c.scrollLeft + c.offsetWidth + delta > c.scrollWidth) {
+      m.scrollBy(delta, 0, true);
       await rendition.reportLocation();
       return;
     }
@@ -480,10 +481,10 @@ async function curlTurn(dir) {
   const c = rendition.manager && rendition.manager.container, live = v.querySelector('iframe');
   if (!c || !live || !live.contentDocument || !live.contentDocument.body || p.pageDir === 'rtl') return false;
   const delta = (rendition.manager.layout && rendition.manager.layout.delta) || c.offsetWidth;
-  const S = c.scrollLeft, maxS = Math.max(0, c.scrollWidth - c.offsetWidth);
-  if (dir === 'n' && S >= maxS - 4) return false; // bölüm sınırı → klasik efekt
-  if (dir === 'p' && S <= 4) return false;
-  const St = dir === 'n' ? Math.min(S + delta, maxS) : Math.max(0, S - delta);
+  const S = c.scrollLeft;
+  if (dir === 'n' && c.scrollWidth - (S + delta) < delta * 0.5) return false; // bölüm sınırı → klasik efekt
+  if (dir === 'p' && S < delta * 0.5) return false;
+  const St = dir === 'n' ? S + delta : Math.max(0, S - delta);
   turning = true;
   let moved = false;
   const { wrap, fx } = curlLayers();

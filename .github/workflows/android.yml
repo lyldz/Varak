@@ -66,8 +66,13 @@ jobs:
       - name: APK derle
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
-      - name: APK adını düzenle
-        run: cp android/app/build/outputs/apk/release/app-release.apk Varak.apk
+      - name: Sürümü oku ve APK adını düzenle
+        id: ver
+        run: |
+          VER=$(grep -oE 'versionName\s+"[^"]+"' android/app/build.gradle | head -1 | sed -E 's/.*"([^"]+)"/\1/')
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          cp android/app/build/outputs/apk/release/app-release.apk "Varak-v${VER}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk Varak.apk
       - name: android-latest etiketini güncelle
         run: |
           git config user.name "github-actions"
@@ -78,7 +83,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Varak v100.04 (Android)
-          body: "Her `main` güncellemesinde otomatik derlenir. Kurmak için Varak.apk dosyasını indir."
-          files: Varak.apk
+          name: Varak v${{ steps.ver.outputs.ver }} (Android)
+          body: "Her `main` güncellemesinde otomatik derlenir. Kurmak için `Varak-v${{ steps.ver.outputs.ver }}.apk` (veya `Varak.apk`) dosyasını indir."
+          files: |
+            Varak-v${{ steps.ver.outputs.ver }}.apk
+            Varak.apk
           overwrite_files: true

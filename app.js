@@ -1007,11 +1007,26 @@ async function statSummary() {
   const weekPages = days.reduce((a, x) => a + x.pages, 0);
   return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, total, pages };
 }
+const getDailyGoalMin = () => Math.max(5, Math.min(240, parseInt(localStorage.getItem('varak.dailyGoalMin') || '30', 10) || 30));
+const setDailyGoalMin = m => localStorage.setItem('varak.dailyGoalMin', String(Math.max(5, Math.min(240, m))));
 async function showStats(targetBox) {
   const isEl = targetBox instanceof Element;
   const S = await statSummary(), books = (await DB.all('books')).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
   const titleMap = Object.fromEntries(books.map(b => [b.id, b.title]));
   const box = isEl ? targetBox : $('#statsBody'); box.innerHTML = '';
+  // Günlük hedef kartı
+  const goalMin = getDailyGoalMin();
+  const goalPct = Math.min(100, Math.round(((S.today || 0) / (goalMin * 60)) * 100));
+  const gc = document.createElement('div'); gc.className = 'goalCard';
+  gc.innerHTML = `<div class="goalTop"><div><b>Günlük hedef</b><div class="note" style="margin:2px 0 0;justify-content:flex-start">Bugün ${fmtDur(S.today)} / ${goalMin} dk (%${goalPct})</div></div><div class="goalCtrls"><button type="button" data-g="-5" aria-label="Azalt">−</button><span>${goalMin} dk</span><button type="button" data-g="5" aria-label="Artır">+</button></div></div><div class="pbar"><i style="width:${goalPct}%"></i></div>`;
+  gc.querySelectorAll('button[data-g]').forEach(btn => {
+    btn.onclick = () => {
+      setDailyGoalMin(getDailyGoalMin() + parseInt(btn.dataset.g, 10));
+      showStats(isEl ? targetBox : undefined);
+      renderHome();
+    };
+  });
+  box.append(gc);
   const tile = (v, l, sub) => {
     const t = document.createElement('div'); t.className = 'tile';
     t.innerHTML = '<b></b><span></span>' + (sub ? '<small></small>' : '');
@@ -1035,6 +1050,25 @@ async function showStats(targetBox) {
     ch.append(c);
   }
   box.append(ch);
+  // 30 günlük okuma ısı haritası
+  const hmCap = document.createElement('div'); hmCap.className = 'cap'; hmCap.innerHTML = '<span>Son 30 gün ısı haritası</span><span></span>'; box.append(hmCap);
+  const hw = document.createElement('div'); hw.className = 'heatWrap';
+  const hg = document.createElement('div'); hg.className = 'heatGrid';
+  const goalSec = goalMin * 60;
+  for (let i = 29; i >= 0; i--) {
+    const dd = new Date(); dd.setDate(dd.getDate() - i);
+    const k = dayKey(dd), sec = (S.map[k] && S.map[k].sec) || 0;
+    const lv = sec <= 0 ? 0 : sec < goalSec * 0.35 ? 1 : sec < goalSec * 0.7 ? 2 : sec < goalSec ? 3 : 4;
+    const cell = document.createElement('div');
+    cell.className = 'heatCell' + (i === 0 ? ' today' : '');
+    cell.dataset.lv = String(lv);
+    cell.title = `${dd.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })}: ${fmtDur(sec)}`;
+    hg.append(cell);
+  }
+  const hl = document.createElement('div'); hl.className = 'heatLeg';
+  hl.innerHTML = '<span>30 gün önce</span><span class="heatLegDots">Az <i class="heatCell" data-lv="0"></i><i class="heatCell" data-lv="1"></i><i class="heatCell" data-lv="2"></i><i class="heatCell" data-lv="3"></i><i class="heatCell" data-lv="4"></i> Çok</span><span>Bugün</span>';
+  hw.append(hg, hl);
+  box.append(hw);
   const row = (a, b) => { const r = document.createElement('div'); r.className = 'srow'; r.innerHTML = '<span></span><span></span>'; r.children[0].textContent = a; r.children[1].textContent = b; return r; };
   box.append(
     row('Okuma hızı', S.total >= 300 && S.pages ? nf(S.pages / (S.total / 3600), 0) + ' sayfa/saat' : '—'),
@@ -1147,13 +1181,25 @@ async function renderHome() {
   cm.innerHTML = '<div class="lab">Okumaya devam et</div><div class="ct"></div><div class="ca"></div><div class="pb"><i></i></div><div class="cs"><span></span><span></span></div><span class="contCta">Okumaya devam et →</span>';
   cm.children[1].textContent = m.title; cm.children[2].textContent = m.author;
   cm.children[3].firstChild.style.width = Math.round((m.pct || 0) * 100) + '%';
-  cm.children[4].children[0].textContent = ['%' + Math.round((m.pct || 0) * 100), m.readSec ? fmtDur(m.readSec) : '', m.pages ? m.pages + ' syf' : ''].filter(Boolean).join(' · ');
+  const minPerPage = (m.readSec >= 120 && m.readPages >= 5) ? Math.min(3, Math.max(0.25, (m.readSec / 60) / m.readPages)) : 0.7;
+  const remPages = m.pages ? Math.max(0, Math.round(m.pages * (1 - (m.pct || 0)))) : 0;
+  const remMin = remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0;
+  const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk`) : '';
+  cm.children[4].children[0].textContent = ['%' + Math.round((m.pct || 0) * 100), m.readSec ? fmtDur(m.readSec) : '', remStr || (m.pages ? m.pages + ' syf' : '')].filter(Boolean).join(' · ');
   cm.children[4].children[1].textContent = rel(m.last);
   c.append(cBlur, coverEl(m), cm); c.onclick = () => openBook(m.id); cont.append(c);
   if (gp.showHomeStats !== false && S) {
     try {
       const tl = (v, l) => { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = '<b></b><span></span>'; t.children[0].textContent = v; t.children[1].textContent = l; t.onclick = () => switchHomePane('stats'); return t; };
-      $('#hStats').className = 'tiles'; $('#hStats').append(tl(fmtDur(S.today), 'Bugün'), tl(S.streak + ' gün', 'Seri'), tl(fmtDur(S.week), '7 gün'));
+      const goalMin = getDailyGoalMin();
+      const ratio = Math.min(1, (S.today || 0) / (goalMin * 60));
+      const circ = 2 * Math.PI * 11;
+      const tGoal = document.createElement('div'); tGoal.className = 'tile';
+      tGoal.innerHTML = `<div class="tileGoalRow"><svg class="goalRing" viewBox="0 0 28 28"><circle class="grBg" cx="14" cy="14" r="11"/><circle class="grFg" cx="14" cy="14" r="11" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - ratio)).toFixed(1)}"/></svg><div><b></b><span></span></div></div>`;
+      tGoal.querySelector('b').textContent = fmtDur(S.today);
+      tGoal.querySelector('span').textContent = `/ ${goalMin} dk`;
+      tGoal.onclick = () => switchHomePane('stats');
+      $('#hStats').className = 'tiles'; $('#hStats').append(tGoal, tl(S.streak + ' gün', 'Seri'), tl(fmtDur(S.week), '7 gün'));
     } catch {}
   }
   if ($('#hSort') && gp.homeSort) $('#hSort').value = gp.homeSort;
@@ -1211,6 +1257,7 @@ if ($('#baOrbit')) $('#baOrbit').onclick = () => { const b = bookActTarget; clos
 if ($('#baDel')) $('#baDel').onclick = () => { const b = bookActTarget; closeModals(); if (b) removeBook(b.id); };
 function switchHomePane(p) {
   homePane = p;
+  document.body.dataset.pane = p;
   $$('.hPane').forEach(el => { el.hidden = el.id !== 'pane' + p[0].toUpperCase() + p.slice(1); });
   $$('#bnav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   $('#home').scrollTop = 0;
@@ -1220,6 +1267,21 @@ function switchHomePane(p) {
 }
 $$('#bnav button').forEach(b => (b.onclick = () => switchHomePane(b.dataset.p)));
 if ($('#hGoLib')) $('#hGoLib').onclick = () => switchHomePane('lib');
+if ($('#homeBrand')) {
+  let hbT = null, hbLp = false;
+  $('#homeBrand').addEventListener('touchstart', () => { hbLp = false; hbT = setTimeout(() => { hbLp = true; openDrawer('books'); }, 520); }, { passive: true });
+  $('#homeBrand').addEventListener('touchend', () => clearTimeout(hbT), { passive: true });
+  $('#homeBrand').onclick = () => { if (hbLp) { hbLp = false; return; } switchHomePane('home'); };
+}
+if ($('#btnLibAdd')) $('#btnLibAdd').onclick = () => openModal('#mAddBook');
+if ($('#mAddBook')) $('#mAddBook').addEventListener('click', e => {
+  const opt = e.target.closest('button[data-add]'); if (!opt) return;
+  const a = opt.dataset.add; closeModals();
+  if (a === 'file') $('#file').click();
+  if (a === 'pdf') $('#btnPdf').onclick();
+  if (a === 'orbit') switchHomePane('orbit');
+  if (a === 'backup') openModal('#mBackup');
+});
 $$('#colTabs button').forEach(b => (b.onclick = () => {
   colTab = b.dataset.c;
   $$('#colTabs button').forEach(x => x.classList.toggle('on', x === b));
@@ -1236,8 +1298,9 @@ function renderCollections() {
     else if (colTab === 'genres') keys = Array.isArray(b.genres) && b.genres.length ? b.genres : [];
     for (const k of keys) {
       if (!k) continue;
-      const g = map.get(k) || { name: k, count: 0, sec: 0 };
+      const g = map.get(k) || { name: k, count: 0, sec: 0, books: [] };
       g.count++; g.sec += (b.readSec || 0);
+      if (g.books.length < 3) g.books.push(b);
       map.set(k, g);
     }
   }
@@ -1248,10 +1311,23 @@ function renderCollections() {
   const wrap = document.createElement('div'); wrap.className = 'colList';
   for (const g of [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'tr'))) {
     const it = document.createElement('div'); it.className = 'colItem';
-    it.innerHTML = '<div><b></b><small></small></div><span class="colR"></span>';
-    it.querySelector('b').textContent = g.name;
-    it.querySelector('small').textContent = `${g.count} kitap`;
-    it.querySelector('.colR').textContent = g.sec ? fmtDur(g.sec) : '→';
+    const left = document.createElement('div'); left.className = 'colLeft';
+    const stack = document.createElement('div'); stack.className = 'colStack';
+    for (const bk of g.books) {
+      const th = document.createElement('div'); th.className = 'colThumb';
+      const u = coverCache.get(bk.id) || (bk.cover ? (() => { const x = URL.createObjectURL(bk.cover); coverCache.set(bk.id, x); return x; })() : '');
+      if (u) th.style.backgroundImage = `url(${u})`;
+      else th.style.backgroundColor = bk.spineColor || 'var(--accent)';
+      stack.append(th);
+    }
+    const info = document.createElement('div');
+    info.innerHTML = '<b></b><small></small>';
+    info.querySelector('b').textContent = g.name;
+    info.querySelector('small').textContent = `${g.count} kitap`;
+    left.append(stack, info);
+    const r = document.createElement('span'); r.className = 'colR';
+    r.textContent = g.sec ? fmtDur(g.sec) : '→';
+    it.append(left, r);
     it.onclick = () => {
       homeView = 'spine';
       localStorage.setItem('varak.homeView', 'spine');
@@ -1373,7 +1449,11 @@ function renderShelf() {
     const del = document.createElement('button'); del.className = 'cv-act del'; del.setAttribute('aria-label', 'Kitabı sil'); del.title = 'Kitabı sil'; del.innerHTML = ic('trash');
     del.onclick = e => { e.stopPropagation(); removeBook(b.id); };
     cv.append(orb, del);
-    if (b.pct > 0) { const pb = document.createElement('div'); pb.className = 'cv-p'; pb.innerHTML = '<i></i>'; pb.firstChild.style.width = Math.round(b.pct * 100) + '%'; cv.append(pb); }
+    if (b.seriesIndex) { const sb = document.createElement('span'); sb.className = 'cv-ser'; sb.textContent = '#' + b.seriesIndex; cv.append(sb); }
+    if (b.pct > 0) {
+      const pb = document.createElement('div'); pb.className = 'cv-p'; pb.innerHTML = '<i></i>'; pb.firstChild.style.width = Math.round(b.pct * 100) + '%'; cv.append(pb);
+      const pc = document.createElement('span'); pc.className = 'cv-pct'; pc.textContent = '%' + Math.round(b.pct * 100); cv.append(pc);
+    }
     el.append(cv);
     const t = document.createElement('div'); t.className = 'st'; t.textContent = b.title;
     const a = document.createElement('div'); a.className = 'sa'; a.textContent = [b.readSec ? fmtDur(b.readSec) : '', b.author || (b.pct ? '%' + Math.round(b.pct * 100) : '')].filter(Boolean).join(' · ');
@@ -1568,7 +1648,7 @@ $('#scrim').onclick = closeDrawer;
 $('#btnLib').onclick = () => openDrawer('books');
 $('#btnHome').onclick = () => { closeDrawer(); closeBook(); };
 $$('#tabs button').forEach(b => (b.onclick = () => openDrawer(b.dataset.tab)));
-$('#btnAdd').onclick = $('#btnImport').onclick = $('#btnHomeAdd').onclick = () => $('#file').click();
+$('#btnAdd').onclick = $('#btnImport').onclick = () => $('#file').click();
 $('#file').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
 
 function renderToc() {
@@ -2458,18 +2538,29 @@ function srvRender() {
     if (e.desc) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = e.desc; meta.append(d); }
     el.append(meta);
     if (e.epub) {
-      const owned = srvOwned.has(e.title.toLocaleLowerCase('tr'));
-      const b = document.createElement('button'); b.textContent = owned ? '✓ Kitaplıkta' : 'İndir'; el.append(b);
-      el.onclick = async () => {
-        b.textContent = '…'; toast('İndiriliyor…', 60000);
-        try {
-          const blob = await fetchWithProgress(e.epub.href, opdsAuth(e.epub.href), p => { b.textContent = p; });
-          const res = await importBlob(blob, e.title.replace(/[\\/:*?"<>|]/g, '') + '.epub');
-          toast(res.dup ? 'Zaten kitaplıkta' : 'Eklendi: ' + e.title); b.textContent = '✓';
-          srvOwned.add(e.title.toLocaleLowerCase('tr')); renderBooks(); if (!cur) renderHome();
-        } catch { toast('İndirilemedi'); b.textContent = 'İndir'; }
-      };
-    } else if (e.nav) el.onclick = () => { $('#srvFilter').value = ''; srvOpen(e.nav.href); };
+      const key = e.title.toLocaleLowerCase('tr');
+      const localBook = homeBooks.find(bk => (bk.title || '').toLocaleLowerCase('tr') === key);
+      const owned = !!localBook || srvOwned.has(key);
+      if (owned && localBook) {
+        const row = document.createElement('div'); row.className = 'orbOwnedRow';
+        row.innerHTML = '<span class="orbTag">Cihazda ✓</span>';
+        const ob = document.createElement('button'); ob.textContent = 'Aç';
+        ob.onclick = ev => { ev.stopPropagation(); closeModals(); openBook(localBook.id); };
+        row.append(ob); el.append(row);
+        el.onclick = () => { closeModals(); openBook(localBook.id); };
+      } else {
+        const b = document.createElement('button'); b.textContent = owned ? '✓ Kitaplıkta' : 'İndir'; el.append(b);
+        el.onclick = async () => {
+          b.textContent = '…'; toast('İndiriliyor…', 60000);
+          try {
+            const blob = await fetchWithProgress(e.epub.href, opdsAuth(e.epub.href), p => { b.textContent = p; });
+            const res = await importBlob(blob, e.title.replace(/[\\/:*?"<>|]/g, '') + '.epub');
+            toast(res.dup ? 'Zaten kitaplıkta' : 'Eklendi: ' + e.title); b.textContent = '✓';
+            srvOwned.add(key); await renderBooks(); if (!cur) await renderHome(); srvRender();
+          } catch { toast('İndirilemedi'); b.textContent = 'İndir'; }
+        };
+      }
+    } else if (e.nav) el.onclick = () => { srvFilt().value = ''; srvOpen(e.nav.href); };
     box.append(el);
   }
   if (srvNext) {
@@ -2486,7 +2577,25 @@ $('#btnServer').onclick = () => {
 $('#srvBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } else closeModals(); };
 $('#srvFilter').oninput = srvRender;
 $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
+function renderOrbitStatus() {
+  const st = $('#orbStatus'); if (!st) return;
+  const pill = (name, ok) => {
+    const b = document.createElement('button'); b.type = 'button';
+    b.className = 'orbPill' + (ok ? ' on' : '');
+    b.innerHTML = `<i></i><span></span>`;
+    b.children[1].textContent = name;
+    b.onclick = () => $('#btnSettings').click();
+    return b;
+  };
+  st.innerHTML = '';
+  st.append(
+    pill('BookOrbit', !!conn.opds),
+    pill('PDF Çevirici', !!conn.pdf),
+    pill('CrossPoint Sync', syncOn())
+  );
+}
 function orbitTabEnsure(force = false) {
+  renderOrbitStatus();
   if (!conn.opds) { $('#orbBody').innerHTML = '<p class="note">Bağlantı bölümünden BookOrbit (OPDS) adresini gir.</p>'; return; }
   srvInTab = true;
   if (!force && $('#orbBody').children.length && srvStack.length) return;

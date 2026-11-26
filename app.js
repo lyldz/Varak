@@ -1008,9 +1008,10 @@ async function statSummary() {
   return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, total, pages };
 }
 async function showStats(targetBox) {
+  const isEl = targetBox instanceof Element;
   const S = await statSummary(), books = (await DB.all('books')).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
   const titleMap = Object.fromEntries(books.map(b => [b.id, b.title]));
-  const box = targetBox || $('#statsBody'); box.innerHTML = '';
+  const box = isEl ? targetBox : $('#statsBody'); box.innerHTML = '';
   const tile = (v, l, sub) => {
     const t = document.createElement('div'); t.className = 'tile';
     t.innerHTML = '<b></b><span></span>' + (sub ? '<small></small>' : '');
@@ -1101,7 +1102,7 @@ async function showStats(targetBox) {
       );
     }).catch(() => { sbox.innerHTML = '<p class="note" style="justify-content:flex-start">Ulaşılamadı.</p>'; });
   }
-  if (!targetBox) openModal('#mStats');
+  if (!isEl) openModal('#mStats');
 }
 
 /* ---------- Ana ekran ---------- */
@@ -1111,8 +1112,21 @@ const rel = ts => {
   const d = Math.round(m / 1440); return d < 30 ? d + ' gün önce' : new Date(ts).toLocaleDateString('tr-TR');
 };
 let homeBooks = [], homeStatus = 'all';
+function updateHomeMeta(todaySec = 0) {
+  const el = $('#homeMeta');
+  if (!el) return;
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', weekday: 'short' });
+  const durStr = fmtDur(todaySec || 0);
+  el.innerHTML = `<span class="hmDate"></span><span class="hmSep">·</span><span class="hmDur"></span>`;
+  el.children[0].textContent = dateStr;
+  el.children[2].textContent = `Bugün ${durStr}`;
+}
 async function renderHome() {
   homeBooks = await DB.all('books');
+  let S = null;
+  try { S = await statSummary(); } catch {}
+  updateHomeMeta(S ? S.today : 0);
   const cont = $('#hCont'); cont.innerHTML = ''; $('#hStats').innerHTML = '';
   if (!homeBooks.length) {
     $('#hShelf').innerHTML = '';
@@ -1136,9 +1150,9 @@ async function renderHome() {
   cm.children[4].children[0].textContent = ['%' + Math.round((m.pct || 0) * 100), m.readSec ? fmtDur(m.readSec) : '', m.pages ? m.pages + ' syf' : ''].filter(Boolean).join(' · ');
   cm.children[4].children[1].textContent = rel(m.last);
   c.append(cBlur, coverEl(m), cm); c.onclick = () => openBook(m.id); cont.append(c);
-  if (gp.showHomeStats !== false) {
+  if (gp.showHomeStats !== false && S) {
     try {
-      const S = await statSummary(), tl = (v, l) => { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = '<b></b><span></span>'; t.children[0].textContent = v; t.children[1].textContent = l; t.onclick = () => switchHomePane('stats'); return t; };
+      const tl = (v, l) => { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = '<b></b><span></span>'; t.children[0].textContent = v; t.children[1].textContent = l; t.onclick = () => switchHomePane('stats'); return t; };
       $('#hStats').className = 'tiles'; $('#hStats').append(tl(fmtDur(S.today), 'Bugün'), tl(S.streak + ' gün', 'Seri'), tl(fmtDur(S.week), '7 gün'));
     } catch {}
   }
@@ -1738,7 +1752,8 @@ window.varakBack = () => {
 };
 
 $('#btnBackHome').onclick = () => { closeBook(); localStorage.removeItem('varak.last'); };
-$('#btnStats').onclick = showStats;
+$('#btnStats').onclick = () => showStats();
+if ($('#homeMeta')) $('#homeMeta').onclick = () => switchHomePane('stats');
 $('#barMid').onclick = () => { if (cur) openDrawer('toc'); };
 $('#btnMore').onclick = () => {
   $('#moreTitle').textContent = cur ? cur.title : 'Seçenekler';

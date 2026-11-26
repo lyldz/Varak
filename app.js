@@ -1162,7 +1162,7 @@ async function renderHome() {
   if (qShelf && qHead) {
     qShelf.innerHTML = '';
     qHead.hidden = !recent.length;
-    if (recent.length) qShelf.append(buildRackEl(recent.slice(0, 6)));
+    if (recent.length) qShelf.append(buildRackEl(recent.slice(0, 6), true));
   }
   renderShelf();
 }
@@ -1273,7 +1273,7 @@ $$('#hViewSeg button').forEach(btn => {
   };
 });
 function spineHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0; return Math.abs(h); }
-function buildRackEl(chunk) {
+function buildRackEl(chunk, compact = false) {
   const rack = document.createElement('div'); rack.className = 'rack';
   const row = document.createElement('div'); row.className = 'rackBooks';
   for (const b of chunk) {
@@ -1284,7 +1284,7 @@ function buildRackEl(chunk) {
     const pg = b.pages || (200 + (h % 180));
     const bw = Math.round(Math.max(32, Math.min(78, 26 + pg * 0.085)));
     const hh = b.series ? spineHash(b.series.toLocaleLowerCase('tr')) : h;
-    const bh = 182 + (hh % 40);
+    const bh = compact ? (142 + (hh % 28)) : (182 + (hh % 40));
     const sp = document.createElement('div');
     sp.className = 'spine';
     sp.style.cssText = `width:${bw}px;height:${bh}px;background:${bgc};color:${fgc}`;
@@ -1388,8 +1388,8 @@ $$('#hTabs button').forEach(b => (b.onclick = () => {
 $('#hSort').onchange = () => { gp.homeSort = $('#hSort').value; localStorage.setItem('varak.prefs', JSON.stringify(gp)); renderShelf(); };
 $('#hFilter').oninput = renderShelf;
 $('#hAll').onclick = () => openDrawer('books');
-$('#hServer').onclick = () => switchHomePane('orbit');
-$('#hPdf').onclick = $('#btnPdf').onclick = () => {
+if ($('#hServer')) $('#hServer').onclick = () => switchHomePane('orbit');
+$('#btnPdf').onclick = () => {
   closeDrawer();
   const savedJob = loadJ('varak.pdfJob', null);
   if (savedJob && savedJob.jid) {
@@ -1568,7 +1568,7 @@ $('#scrim').onclick = closeDrawer;
 $('#btnLib').onclick = () => openDrawer('books');
 $('#btnHome').onclick = () => { closeDrawer(); closeBook(); };
 $$('#tabs button').forEach(b => (b.onclick = () => openDrawer(b.dataset.tab)));
-$('#btnAdd').onclick = $('#btnImport').onclick = $('#emptyImport').onclick = () => $('#file').click();
+$('#btnAdd').onclick = $('#btnImport').onclick = $('#btnHomeAdd').onclick = () => $('#file').click();
 $('#file').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
 
 function renderToc() {
@@ -2493,7 +2493,7 @@ function orbitTabEnsure(force = false) {
   srvStack = []; if ($('#orbFilter')) $('#orbFilter').value = '';
   srvOpen(conn.opds);
 }
-if ($('#oPdf')) $('#oPdf').onclick = () => $('#hPdf').onclick();
+if ($('#oPdf')) $('#oPdf').onclick = () => $('#btnPdf').onclick();
 if ($('#oSync')) $('#oSync').onclick = () => syncNow();
 if ($('#oConn')) $('#oConn').onclick = () => $('#btnSettings').click();
 if ($('#oBackup')) $('#oBackup').onclick = () => { openModal('#mBackup'); };

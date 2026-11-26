@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=33">
+<link rel="stylesheet" href="style.css?v=34">
 </head>
 <body data-theme="cream">
 
@@ -26,6 +26,7 @@
     <div id="barProg"><span id="syncDot" hidden></span><span id="barProgTxt"></span></div>
   </div>
   <button type="button" id="homeMeta" aria-label="Bugünkü okuma"></button>
+  <button type="button" id="btnHomeAdd" class="ib" aria-label="Kitap yükle" data-ic="plus"></button>
   <button id="btnStats" class="ib" aria-label="İstatistikler" data-ic="chart"></button>
   <button id="btnAa" class="ib aa" aria-label="Okuma ayarları">Aa</button>
   <button id="btnMark" class="ib" aria-label="Yer işareti" data-ic="bookmark"></button>
@@ -43,7 +44,7 @@
   <div class="homeInner">
     <!-- Sekme 1: Ana Sayfa (Konsept A — Sıcak Kütüphane) -->
     <div id="paneHome" class="hPane">
-      <div class="hHead"><h1>Varak <small class="ver">v100.13</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
+      <div class="hHead"><h1>Varak <small class="ver">v100.14</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
       <div id="hCont"></div>
       <div id="hStats"></div>
       <div class="hSec" id="hQuickHead" hidden>
@@ -51,11 +52,6 @@
         <button type="button" id="hGoLib" class="link">Kitaplığa git →</button>
       </div>
       <div id="hQuickShelf" class="spineMode"></div>
-      <div class="hActions">
-        <button id="emptyImport" class="primary"><span data-ic="plus"></span>Kitap yükle</button>
-        <button id="hPdf"><span data-ic="file"></span>PDF çevir</button>
-        <button id="hServer"><span data-ic="cloud"></span>Orbit'ten al</button>
-      </div>
     </div>
 
     <!-- Sekme 2: Kitaplık (Raflar / Kapaklar / Koleksiyonlar) -->
@@ -414,7 +410,7 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=33"></script>
-<script src="app.js?v=33"></script>
+<script src="settings-core.js?v=34"></script>
+<script src="app.js?v=34"></script>
 </body>
 </html>

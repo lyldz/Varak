@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=36">
+<link rel="stylesheet" href="style.css?v=37">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v100.16</small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v100.17</small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -287,6 +287,7 @@
       <div id="pdfSourceNote" class="pdfSourceNote" hidden></div>
       <div class="pdfTargetGrid" id="pdfTargets" role="radiogroup" aria-label="Hedef format">
         <button type="button" data-t="generic" class="on"><b>Varak / Genel</b><small>.epub · Kitaplığa ekle</small></button>
+        <button type="button" data-t="kindle"><b>Kindle</b><small>.epub · Send to Kindle</small></button>
         <button type="button" data-t="kobo"><b>Kobo E-Ink</b><small>.kepub.epub · koboSpan</small></button>
         <button type="button" data-t="xtch"><b>Xteink (.xtch)</b><small>4-ton gri · X4/X3 yerel</small></button>
         <button type="button" data-t="xtc"><b>Xteink (.xtc)</b><small>1-bit S/B · Küçük boyut</small></button>
@@ -441,6 +442,10 @@
         <span class="addIc" data-ic="upload"></span>
         <div><b>Yedekten geri yükle</b><small>Varak JSON yedeğinden ilerleme ve notları aktar</small></div>
       </button>
+      <button type="button" class="addOpt" data-add="enrich">
+        <span class="addIc" data-ic="sync"></span>
+        <div><b>Eksik künyeleri tamamla</b><small>Kitaplıktaki kitapların Türkçe yıl, ISBN, özet ve serisini bul</small></div>
+      </button>
     </div>
   </div>
 </section>
@@ -455,7 +460,7 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=36"></script>
-<script src="app.js?v=36"></script>
+<script src="settings-core.js?v=37"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

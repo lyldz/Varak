@@ -1292,6 +1292,7 @@ if ($('#mAddBook')) $('#mAddBook').addEventListener('click', e => {
   if (a === 'pdf') $('#btnPdf').onclick();
   if (a === 'orbit') switchHomePane('orbit');
   if (a === 'backup') openModal('#mBackup');
+  if (a === 'enrich') enrichLibraryMetadata();
 });
 $$('#colTabs button').forEach(b => (b.onclick = () => {
   colTab = b.dataset.c;
@@ -2820,7 +2821,7 @@ if ($('#btnExportMd')) $('#btnExportMd').onclick = async () => {
   toast('Markdown indirildi');
 };
 
-let metaPendingCover = null, metaPendingSeriesBooks = null, metaTarget = null;
+let metaPendingCover = null, metaPendingSeriesBooks = null, metaPendingPages = 0, metaTarget = null;
 async function renderMetaPreview() {
   const b = metaTarget || cur; if (!b) return;
   const chips = $('#metaChips'); chips.innerHTML = '';
@@ -2869,6 +2870,7 @@ function openMetaModal(targetBook) {
   if (!b) return;
   metaPendingCover = null;
   metaPendingSeriesBooks = b.seriesBooks || null;
+  metaPendingPages = 0;
   $('#metaTitle').value = b.title || '';
   $('#metaAuthor').value = b.author || '';
   $('#metaIsbn').value = b.isbn || '';
@@ -2905,35 +2907,23 @@ if ($('#metaLookup')) $('#metaLookup').onclick = async () => {
       if (t) qs.set('title', t);
       if (a) qs.set('author', a);
       if (isbn) qs.set('isbn', isbn);
+      qs.set('lang', 'tr');
       const r = await fetch(`${base}/api/metadata?${qs.toString()}`, { headers: pdfAuth() });
+      if (r.status === 401) { msg.textContent = 'Sunucu girişi gerekli (Bağlantı ayarlarında PDF kullanıcı adı/parolayı kontrol et).'; return; }
       if (r.ok) { const d = await r.json(); if (d && Array.isArray(d.items)) hits = d.items; }
     } catch {}
   }
-  if (!hits.length) {
-    try {
-      const q = isbn ? `isbn=${encodeURIComponent(isbn)}` : (a ? `author=${encodeURIComponent(a)}&sort=editions` : `q=${encodeURIComponent(t)}`);
-      const r = await fetch(`https://openlibrary.org/search.json?${q}&limit=6`);
-      if (r.ok) {
-        const d = await r.json();
-        hits = (d.docs || []).map(doc => ({
-          title: doc.title || '', author: (doc.author_name || []).join(', '),
-          year: String(doc.first_publish_year || ''), isbn: (doc.isbn && doc.isbn[0]) || '',
-          publisher: (doc.publisher && doc.publisher[0]) || '', genres: (doc.subject || []).slice(0, 5),
-          thumb: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : '',
-        }));
-      }
-    } catch {}
-  }
-  msg.textContent = hits.length ? 'Bilgileri uygulamak için bir sonuca dokun (Türkçe başlığın korunur):' : 'Sonuç bulunamadı (Bağlantı ayarlarında PDF sunucu girişini kontrol et).';
+  msg.textContent = hits.length ? 'Bilgileri uygulamak için bir sonuca dokun (Türkçe başlığın korunur):' : 'Türkçe sonuç bulunamadı (Bağlantı ayarlarında PDF sunucusunu kontrol et).';
   for (const h of hits) {
     const el = document.createElement('div'); el.className = 'metaHit';
     if (h.thumb) { const im = document.createElement('img'); im.src = h.thumb; el.append(im); }
     const info = document.createElement('div');
     info.innerHTML = '<div class="mhT"></div><div class="mhA"></div>';
     info.children[0].textContent = h.title + (h.year ? ` (${h.year})` : '');
-    info.children[1].textContent = [h.author, h.isbn ? 'ISBN ' + h.isbn : '', h.series ? 'Seri: ' + h.series + (h.seriesIndex ? ' #' + h.seriesIndex : '') : ''].filter(Boolean).join(' · ');
+    info.children[1].textContent = [h.author, h.publisher, h.isbn ? 'ISBN ' + h.isbn : '', h.pages ? h.pages + ' syf' : '', h.series ? 'Seri: ' + h.series + (h.seriesIndex ? ' #' + h.seriesIndex : '') : ''].filter(Boolean).join(' · ');
     el.append(info);
     el.onclick = async () => {
+      const targetB = metaTarget || cur;
       if (!$('#metaTitle').value.trim()) $('#metaTitle').value = h.title;
       if (h.author && !$('#metaAuthor').value.trim()) $('#metaAuthor').value = h.author;
       if (h.isbn) $('#metaIsbn').value = h.isbn;
@@ -2943,20 +2933,58 @@ if ($('#metaLookup')) $('#metaLookup').onclick = async () => {
       if (h.series) $('#metaSeries').value = h.series;
       if (h.seriesIndex) $('#metaSeriesIdx').value = h.seriesIndex;
       if (h.description) $('#metaDesc').value = h.description;
+      if (h.pages) metaPendingPages = Number(h.pages) || 0;
       if (h.seriesBooks && h.seriesBooks.length) metaPendingSeriesBooks = h.seriesBooks;
-      if (h.thumb && !cur.cover) {
+      if (h.thumb && targetB && !targetB.cover) {
         try {
-          const b = await (await fetch(h.thumb)).blob();
-          metaPendingCover = b;
-          $('#metaCovPrev').style.backgroundImage = `url(${URL.createObjectURL(b)})`;
+          const bl = await (await fetch(h.thumb)).blob();
+          metaPendingCover = bl;
+          $('#metaCovPrev').style.backgroundImage = `url(${URL.createObjectURL(bl)})`;
         } catch {}
       }
       renderMetaPreview();
-      toast('Künye & seri bilgileri dolduruldu — Kaydet ile onayla');
+      const mb = $('#mMeta .mBody'); if (mb) mb.scrollTop = 0;
+      toast('Türkçe künye dolduruldu — Kaydet ile onayla');
     };
     box.append(el);
   }
 };
+async function enrichLibraryMetadata() {
+  const base = (conn.pdfSvc || '').replace(/\/$/, '');
+  if (!base) { toast('Bağlantı ayarlarında PDF sunucusu tanımlı değil'); return; }
+  const all = await DB.all('books');
+  const targets = all.filter(b => !b.year || !b.isbn || !b.description || !b.publisher);
+  if (!targets.length) { toast('Tüm kitapların künyesi zaten dolu'); return; }
+  toast(`${targets.length} kitabın Türkçe künyesi aranıyor…`, 30000);
+  let updated = 0;
+  for (const b of targets) {
+    try {
+      const qs = new URLSearchParams({ lang: 'tr' });
+      if (b.title) qs.set('title', b.title);
+      if (b.author) qs.set('author', b.author);
+      if (b.isbn) qs.set('isbn', b.isbn);
+      const r = await fetch(`${base}/api/metadata?${qs.toString()}`, { headers: pdfAuth() });
+      if (!r.ok) continue;
+      const d = await r.json();
+      const h = d && d.best;
+      if (!h) continue;
+      if (h.isbn && !b.isbn) b.isbn = h.isbn;
+      if (h.year && !b.year) b.year = h.year;
+      if (h.publisher && !b.publisher) b.publisher = h.publisher;
+      if (h.pages && !b.pages) b.pages = Number(h.pages) || b.pages;
+      if (h.genres && h.genres.length && (!b.genres || !b.genres.length)) b.genres = h.genres;
+      if (h.description && !b.description) b.description = h.description;
+      if (h.series && !b.series) b.series = h.series;
+      if (h.seriesIndex && !b.seriesIndex) b.seriesIndex = h.seriesIndex;
+      if (h.seriesBooks && h.seriesBooks.length && (!b.seriesBooks || !b.seriesBooks.length)) b.seriesBooks = h.seriesBooks;
+      await DB.put('books', b);
+      updated++;
+    } catch {}
+  }
+  await renderBooks();
+  if (!cur) await renderHome();
+  toast(updated ? `${updated} kitabın Türkçe künyesi güncellendi` : 'Yeni künye bilgisi bulunamadı', 4000);
+}
 if ($('#metaSave')) $('#metaSave').onclick = async () => {
   const b = metaTarget || cur;
   if (!b) return;
@@ -2969,6 +2997,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   b.series = $('#metaSeries').value.trim();
   b.seriesIndex = $('#metaSeriesIdx').value.trim();
   b.description = $('#metaDesc').value.trim();
+  if (metaPendingPages && !b.pages) b.pages = metaPendingPages;
   if (metaPendingSeriesBooks) b.seriesBooks = metaPendingSeriesBooks;
   if (metaPendingCover) {
     b.cover = metaPendingCover;

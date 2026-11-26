@@ -1007,10 +1007,10 @@ async function statSummary() {
   const weekPages = days.reduce((a, x) => a + x.pages, 0);
   return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, total, pages };
 }
-async function showStats() {
+async function showStats(targetBox) {
   const S = await statSummary(), books = (await DB.all('books')).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
   const titleMap = Object.fromEntries(books.map(b => [b.id, b.title]));
-  const box = $('#statsBody'); box.innerHTML = '';
+  const box = targetBox || $('#statsBody'); box.innerHTML = '';
   const tile = (v, l, sub) => {
     const t = document.createElement('div'); t.className = 'tile';
     t.innerHTML = '<b></b><span></span>' + (sub ? '<small></small>' : '');
@@ -1067,6 +1067,21 @@ async function showStats() {
     }
   }
 
+  // Seri başına okuma süresi
+  const seriesMap = new Map();
+  for (const b of books) {
+    const s = (b.series || '').trim();
+    if (!s) continue;
+    const prev = seriesMap.get(s) || { sec: 0, count: 0 };
+    prev.sec += (b.readSec || 0); prev.count += 1;
+    seriesMap.set(s, prev);
+  }
+  if (seriesMap.size) {
+    const sh = document.createElement('div'); sh.className = 'cap'; sh.innerHTML = '<span>Seri başına okuma</span><span></span>'; box.append(sh);
+    for (const [sn, sv] of [...seriesMap.entries()].sort((a, b) => b[1].sec - a[1].sec)) {
+      box.append(row(`${sn} (${sv.count} kitap)`, fmtDur(sv.sec)));
+    }
+  }
   const h = document.createElement('div'); h.className = 'cap'; h.innerHTML = '<span>Kitap başına</span><span></span>'; box.append(h);
   if (!books.some(b => b.readSec || b.readPages)) box.append(row('Henüz okuma kaydı yok', ''));
   for (const b of books.filter(b => b.readSec || b.readPages).slice(0, 15)) {
@@ -1086,7 +1101,7 @@ async function showStats() {
       );
     }).catch(() => { sbox.innerHTML = '<p class="note" style="justify-content:flex-start">Ulaşılamadı.</p>'; });
   }
-  openModal('#mStats');
+  if (!targetBox) openModal('#mStats');
 }
 
 /* ---------- Ana ekran ---------- */
@@ -1110,20 +1125,31 @@ async function renderHome() {
   const recent = [...homeBooks].sort((a, b) => (b.last || b.added) - (a.last || a.added));
   const m = recent.find(b => b.last && (b.pct || 0) < 0.99) || recent[0];
   const c = document.createElement('div'); c.className = 'cont';
+  const cBlur = document.createElement('div'); cBlur.className = 'contBlur';
+  const mCovUrl = coverCache.get(m.id) || (m.cover ? (() => { const u = URL.createObjectURL(m.cover); coverCache.set(m.id, u); return u; })() : '');
+  if (mCovUrl) cBlur.style.backgroundImage = `url(${mCovUrl})`;
+  else if (m.spineColor) cBlur.style.background = m.spineColor;
   const cm = document.createElement('div'); cm.className = 'cm';
-  cm.innerHTML = '<div class="lab">Okumaya devam et</div><div class="ct"></div><div class="ca"></div><div class="pb"><i></i></div><div class="cs"><span></span><span></span></div>';
+  cm.innerHTML = '<div class="lab">Okumaya devam et</div><div class="ct"></div><div class="ca"></div><div class="pb"><i></i></div><div class="cs"><span></span><span></span></div><span class="contCta">Okumaya devam et →</span>';
   cm.children[1].textContent = m.title; cm.children[2].textContent = m.author;
   cm.children[3].firstChild.style.width = Math.round((m.pct || 0) * 100) + '%';
-  cm.children[4].children[0].textContent = ['%' + Math.round((m.pct || 0) * 100), m.readSec ? fmtDur(m.readSec) : '', m.pages ? m.pages + ' sayfa' : ''].filter(Boolean).join(' · ');
+  cm.children[4].children[0].textContent = ['%' + Math.round((m.pct || 0) * 100), m.readSec ? fmtDur(m.readSec) : '', m.pages ? m.pages + ' syf' : ''].filter(Boolean).join(' · ');
   cm.children[4].children[1].textContent = rel(m.last);
-  c.append(coverEl(m), cm); c.onclick = () => openBook(m.id); cont.append(c);
+  c.append(cBlur, coverEl(m), cm); c.onclick = () => openBook(m.id); cont.append(c);
   if (gp.showHomeStats !== false) {
     try {
-      const S = await statSummary(), tl = (v, l) => { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = '<b></b><span></span>'; t.children[0].textContent = v; t.children[1].textContent = l; t.onclick = showStats; return t; };
+      const S = await statSummary(), tl = (v, l) => { const t = document.createElement('div'); t.className = 'tile'; t.innerHTML = '<b></b><span></span>'; t.children[0].textContent = v; t.children[1].textContent = l; t.onclick = () => switchHomePane('stats'); return t; };
       $('#hStats').className = 'tiles'; $('#hStats').append(tl(fmtDur(S.today), 'Bugün'), tl(S.streak + ' gün', 'Seri'), tl(fmtDur(S.week), '7 gün'));
     } catch {}
   }
   if ($('#hSort') && gp.homeSort) $('#hSort').value = gp.homeSort;
+  // Ana sayfa hızlı ahşap raf önizlemesi (en son 6 kitap)
+  const qShelf = $('#hQuickShelf'), qHead = $('#hQuickHead');
+  if (qShelf && qHead) {
+    qShelf.innerHTML = '';
+    qHead.hidden = !recent.length;
+    if (recent.length) qShelf.append(buildRackEl(recent.slice(0, 6)));
+  }
   renderShelf();
 }
 const SPINE_PALETTE = [
@@ -1137,17 +1163,92 @@ const SPINE_PALETTE = [
   ['#343d48', '#e6eaef'],
 ];
 let homeView = localStorage.getItem('varak.homeView') || 'spine';
+let homePane = 'home', colTab = 'series';
 let bookActTarget = null;
 function openBookAct(b) {
   bookActTarget = b;
   $('#baTitle').textContent = b.title;
-  const info = [b.author, b.pct ? '%' + Math.round(b.pct * 100) : '', b.readSec ? fmtDur(b.readSec) : ''].filter(Boolean).join(' · ');
-  $('#baStat').innerHTML = `<small>Kitap özeti</small><b>${info || 'Henüz okunmadı'}</b>`;
+  $('#baAuthor').textContent = b.author || '';
+  $('#baOpen').textContent = b.pct > 0 ? `Okumaya devam et (%${Math.round(b.pct * 100)})` : 'Okumaya başla';
+  const covUrl = coverCache.get(b.id) || (b.cover ? (() => { const u = URL.createObjectURL(b.cover); coverCache.set(b.id, u); return u; })() : '');
+  $('#baCov').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
+  $('#baCov').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--line)');
+  $('#baBlur').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
+  $('#baBlur').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--soft)');
+  const metrics = $('#baMetrics');
+  metrics.innerHTML = `
+    <div class="baMetric"><small>Sayfa</small><b>${b.pages || '—'}</b></div>
+    <div class="baMetric"><small>Okuma süresi</small><b>${fmtDur(b.readSec || 0)}</b></div>
+    <div class="baMetric"><small>Yayın yılı</small><b>${b.year || '—'}</b></div>`;
+  const descEl = $('#baDesc');
+  if (b.description) { descEl.textContent = b.description; descEl.hidden = false; }
+  else descEl.hidden = true;
+  const chips = $('#baChips'); chips.innerHTML = '';
+  const addC = t => { if (!t) return; const s = document.createElement('span'); s.className = 'metaChip'; s.textContent = t; chips.append(s); };
+  if (b.series) addC(`Seri: ${b.series}${b.seriesIndex ? ' #' + b.seriesIndex : ''}`);
+  if (b.isbn) addC('ISBN: ' + b.isbn);
+  if (b.publisher) addC(b.publisher);
+  for (const g of (Array.isArray(b.genres) ? b.genres : []).slice(0, 4)) addC(g);
   openModal('#mBookAct');
 }
 if ($('#baOpen')) $('#baOpen').onclick = () => { const b = bookActTarget; closeModals(); if (b) openBook(b.id); };
+if ($('#baEdit')) $('#baEdit').onclick = () => { const b = bookActTarget; closeModals(); if (b) openMetaModal(b); };
 if ($('#baOrbit')) $('#baOrbit').onclick = () => { const b = bookActTarget; closeModals(); if (b) sendBookToOrbit(b.id); };
 if ($('#baDel')) $('#baDel').onclick = () => { const b = bookActTarget; closeModals(); if (b) removeBook(b.id); };
+function switchHomePane(p) {
+  homePane = p;
+  $$('.hPane').forEach(el => { el.hidden = el.id !== 'pane' + p[0].toUpperCase() + p.slice(1); });
+  $$('#bnav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  $('#home').scrollTop = 0;
+  if (p === 'lib') renderShelf();
+  if (p === 'stats') showStats($('#paneStatsBody'));
+  if (p === 'orbit') orbitTabEnsure();
+}
+$$('#bnav button').forEach(b => (b.onclick = () => switchHomePane(b.dataset.p)));
+if ($('#hGoLib')) $('#hGoLib').onclick = () => switchHomePane('lib');
+$$('#colTabs button').forEach(b => (b.onclick = () => {
+  colTab = b.dataset.c;
+  $$('#colTabs button').forEach(x => x.classList.toggle('on', x === b));
+  renderCollections();
+}));
+function renderCollections() {
+  const box = $('#colBody'); if (!box) return;
+  box.innerHTML = '';
+  const map = new Map();
+  for (const b of homeBooks) {
+    let keys = [];
+    if (colTab === 'series') keys = b.series ? [b.series.trim()] : [];
+    else if (colTab === 'authors') keys = b.author ? [b.author.trim()] : ['Bilinmeyen yazar'];
+    else if (colTab === 'genres') keys = Array.isArray(b.genres) && b.genres.length ? b.genres : [];
+    for (const k of keys) {
+      if (!k) continue;
+      const g = map.get(k) || { name: k, count: 0, sec: 0 };
+      g.count++; g.sec += (b.readSec || 0);
+      map.set(k, g);
+    }
+  }
+  if (!map.size) {
+    box.innerHTML = `<p class="note">${colTab === 'series' ? 'Henüz seri bilgisi olan kitap yok. Bir kitaba uzun basıp Künye & Seri → Sunucudan bul diyebilirsin.' : colTab === 'genres' ? 'Henüz tür bilgisi olan kitap yok.' : 'Kitap yok.'}</p>`;
+    return;
+  }
+  const wrap = document.createElement('div'); wrap.className = 'colList';
+  for (const g of [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'tr'))) {
+    const it = document.createElement('div'); it.className = 'colItem';
+    it.innerHTML = '<div><b></b><small></small></div><span class="colR"></span>';
+    it.querySelector('b').textContent = g.name;
+    it.querySelector('small').textContent = `${g.count} kitap`;
+    it.querySelector('.colR').textContent = g.sec ? fmtDur(g.sec) : '→';
+    it.onclick = () => {
+      homeView = 'spine';
+      localStorage.setItem('varak.homeView', 'spine');
+      $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === 'spine'));
+      $('#hFilter').value = g.name;
+      renderShelf();
+    };
+    wrap.append(it);
+  }
+  box.append(wrap);
+}
 $$('#hViewSeg button').forEach(btn => {
   btn.classList.toggle('on', btn.dataset.v === homeView);
   btn.onclick = () => {
@@ -1158,14 +1259,71 @@ $$('#hViewSeg button').forEach(btn => {
   };
 });
 function spineHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0; return Math.abs(h); }
+function buildRackEl(chunk) {
+  const rack = document.createElement('div'); rack.className = 'rack';
+  const row = document.createElement('div'); row.className = 'rackBooks';
+  for (const b of chunk) {
+    const h = spineHash(b.id || b.title);
+    const [fbBg, fbFg] = SPINE_PALETTE[h % SPINE_PALETTE.length];
+    const bgc = b.spineColor || fbBg;
+    const fgc = b.spineColor ? contrastColor(b.spineColor) : fbFg;
+    const pg = b.pages || (200 + (h % 180));
+    const bw = Math.round(Math.max(32, Math.min(78, 26 + pg * 0.085)));
+    const hh = b.series ? spineHash(b.series.toLocaleLowerCase('tr')) : h;
+    const bh = 182 + (hh % 40);
+    const sp = document.createElement('div');
+    sp.className = 'spine';
+    sp.style.cssText = `width:${bw}px;height:${bh}px;background:${bgc};color:${fgc}`;
+    if (!b.spineColor && b.cover) {
+      extractCoverColor(b.cover).then(col => {
+        if (!col) return;
+        b.spineColor = col;
+        sp.style.background = col;
+        sp.style.color = contrastColor(col);
+        DB.put('books', b).catch(() => {});
+      }).catch(() => {});
+    }
+    if (b.seriesIndex) {
+      const idxBadge = document.createElement('span'); idxBadge.className = 'sp-idx'; idxBadge.textContent = b.seriesIndex;
+      sp.append(idxBadge);
+    }
+    const txt = document.createElement('div'); txt.className = 'sp-txt';
+    const st = document.createElement('span'); st.className = 'sp-t'; st.textContent = b.title;
+    txt.append(st);
+    if (b.author && bw >= 44) { const sa = document.createElement('span'); sa.className = 'sp-a'; sa.textContent = b.author; txt.append(sa); }
+    sp.append(txt);
+    if (b.pct > 0) {
+      const pb = document.createElement('div'); pb.className = 'sp-p'; pb.innerHTML = '<i></i>';
+      pb.firstChild.style.width = Math.round(b.pct * 100) + '%';
+      sp.append(pb);
+    }
+    let lpT = null, lpFired = false;
+    sp.addEventListener('touchstart', () => { lpFired = false; lpT = setTimeout(() => { lpFired = true; openBookAct(b); }, 520); }, { passive: true });
+    sp.addEventListener('touchmove', () => clearTimeout(lpT), { passive: true });
+    sp.addEventListener('touchend', () => clearTimeout(lpT), { passive: true });
+    sp.oncontextmenu = e => { e.preventDefault(); openBookAct(b); };
+    sp.onclick = () => { if (lpFired) { lpFired = false; return; } openBook(b.id); };
+    row.append(sp);
+  }
+  const plank = document.createElement('div'); plank.className = 'rackPlank';
+  rack.append(row, plank);
+  return rack;
+}
 function renderShelf() {
   const shelf = $('#hShelf'); shelf.innerHTML = '';
+  const isCol = homeView === 'collections';
+  if ($('#colWrap')) $('#colWrap').hidden = !isCol;
+  $('#hShelf').hidden = isCol;
+  $('#hTabs').hidden = isCol || !homeBooks.length;
+  $('#hFilter').hidden = isCol || homeBooks.length < 2;
+  if (isCol) { renderCollections(); return; }
   shelf.classList.toggle('spineMode', homeView === 'spine');
   const q = ($('#hFilter').value || '').trim().toLocaleLowerCase('tr');
   const sort = $('#hSort').value;
   const doneMin = (gp.donePct || 97) / 100;
   let list = homeBooks.filter(b => {
-    if (q && !(b.title + ' ' + b.author).toLocaleLowerCase('tr').includes(q)) return false;
+    const hay = (b.title + ' ' + b.author + ' ' + (b.series || '') + ' ' + (Array.isArray(b.genres) ? b.genres.join(' ') : '')).toLocaleLowerCase('tr');
+    if (q && !hay.includes(q)) return false;
     const p = b.pct || 0;
     if (homeStatus === 'reading') return p > 0 && p < doneMin;
     if (homeStatus === 'unread') return p <= 0;
@@ -1178,7 +1336,6 @@ function renderShelf() {
   else if (sort === 'author') list.sort((a, b) => (a.author || '').localeCompare(b.author || '', 'tr'));
   if (!list.length) { shelf.innerHTML = '<p class="note">Eşleşen kitap yok.</p>'; return; }
   if (homeView === 'spine') {
-    // Aynı serideki kitapları yan yana ve seri sırasına göre (1, 2, 3...) grupla
     const grouped = [], usedSeries = new Set();
     for (const b of list) {
       const sk = (b.series || '').trim().toLocaleLowerCase('tr');
@@ -1191,60 +1348,7 @@ function renderShelf() {
       } else grouped.push(b);
     }
     const perRack = 6;
-    for (let i = 0; i < grouped.length; i += perRack) {
-      const chunk = grouped.slice(i, i + perRack);
-      const rack = document.createElement('div'); rack.className = 'rack';
-      const row = document.createElement('div'); row.className = 'rackBooks';
-      for (const b of chunk) {
-        const h = spineHash(b.id || b.title);
-        const [fbBg, fbFg] = SPINE_PALETTE[h % SPINE_PALETTE.length];
-        const bgc = b.spineColor || fbBg;
-        const fgc = b.spineColor ? contrastColor(b.spineColor) : fbFg;
-        // Sayfa sayısına göre gerçekçi kalınlık (140 syf -> ~38px, 340 syf -> ~55px, 600+ syf -> ~78px)
-        const pg = b.pages || (200 + (h % 180));
-        const bw = Math.round(Math.max(32, Math.min(78, 26 + pg * 0.085)));
-        // Farklı yükseklikler (zihin algısı için); aynı seridekiler aynı boyda!
-        const hh = b.series ? spineHash(b.series.toLocaleLowerCase('tr')) : h;
-        const bh = 182 + (hh % 40);
-        const sp = document.createElement('div');
-        sp.className = 'spine';
-        sp.style.cssText = `width:${bw}px;height:${bh}px;background:${bgc};color:${fgc}`;
-        // Kapak rengi henüz hesaplanmamışsa arka planda çıkarıp uygula ve kaydet
-        if (!b.spineColor && b.cover) {
-          extractCoverColor(b.cover).then(col => {
-            if (!col) return;
-            b.spineColor = col;
-            sp.style.background = col;
-            sp.style.color = contrastColor(col);
-            DB.put('books', b).catch(() => {});
-          }).catch(() => {});
-        }
-        if (b.seriesIndex) {
-          const idxBadge = document.createElement('span'); idxBadge.className = 'sp-idx'; idxBadge.textContent = b.seriesIndex;
-          sp.append(idxBadge);
-        }
-        const txt = document.createElement('div'); txt.className = 'sp-txt';
-        const st = document.createElement('span'); st.className = 'sp-t'; st.textContent = b.title;
-        txt.append(st);
-        if (b.author && bw >= 44) { const sa = document.createElement('span'); sa.className = 'sp-a'; sa.textContent = b.author; txt.append(sa); }
-        sp.append(txt);
-        if (b.pct > 0) {
-          const pb = document.createElement('div'); pb.className = 'sp-p'; pb.innerHTML = '<i></i>';
-          pb.firstChild.style.width = Math.round(b.pct * 100) + '%';
-          sp.append(pb);
-        }
-        let lpT = null, lpFired = false;
-        sp.addEventListener('touchstart', () => { lpFired = false; lpT = setTimeout(() => { lpFired = true; openBookAct(b); }, 520); }, { passive: true });
-        sp.addEventListener('touchmove', () => clearTimeout(lpT), { passive: true });
-        sp.addEventListener('touchend', () => clearTimeout(lpT), { passive: true });
-        sp.oncontextmenu = e => { e.preventDefault(); openBookAct(b); };
-        sp.onclick = () => { if (lpFired) { lpFired = false; return; } openBook(b.id); };
-        row.append(sp);
-      }
-      const plank = document.createElement('div'); plank.className = 'rackPlank';
-      rack.append(row, plank);
-      shelf.append(rack);
-    }
+    for (let i = 0; i < grouped.length; i += perRack) shelf.append(buildRackEl(grouped.slice(i, i + perRack)));
     return;
   }
   for (const b of list) {
@@ -1270,7 +1374,7 @@ $$('#hTabs button').forEach(b => (b.onclick = () => {
 $('#hSort').onchange = () => { gp.homeSort = $('#hSort').value; localStorage.setItem('varak.prefs', JSON.stringify(gp)); renderShelf(); };
 $('#hFilter').oninput = renderShelf;
 $('#hAll').onclick = () => openDrawer('books');
-$('#hServer').onclick = () => $('#btnServer').onclick();
+$('#hServer').onclick = () => switchHomePane('orbit');
 $('#hPdf').onclick = $('#btnPdf').onclick = () => {
   closeDrawer();
   const savedJob = loadJ('varak.pdfJob', null);
@@ -1625,6 +1729,7 @@ window.varakBack = () => {
   if ($$('.modal').some(m => !m.hidden)) { closeModals(); return '1'; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return '1'; }
   if (cur) { closeBook(); localStorage.removeItem('varak.last'); return '1'; }
+  if (homePane !== 'home') { switchHomePane('home'); return '1'; }
   const now = Date.now();
   if (now - lastBackAt < 2000) return '0';
   lastBackAt = now;
@@ -2241,13 +2346,18 @@ async function opdsFetch(url) {
 const linksOf = (node, base) => [...node.children].filter(n => n.localName === 'link').map(l => ({
   rel: l.getAttribute('rel') || '', type: l.getAttribute('type') || '', href: new URL(l.getAttribute('href'), base).href, tpl: l.getAttribute('href'),
 }));
+let srvInTab = false;
+const srvBox = () => (srvInTab ? $('#orbBody') : $('#srvBody'));
+const srvFilt = () => (srvInTab ? $('#orbFilter') : $('#srvFilter'));
 async function srvOpen(url, push = true) {
-  $('#srvBody').innerHTML = '<p class="note">Yükleniyor…</p>';
+  const box = srvBox();
+  box.innerHTML = '<p class="note">Yükleniyor…</p>';
   try {
     srvOwned = new Set((await DB.all('books')).map(b => b.title.toLocaleLowerCase('tr')));
     if (/^https?:\/\/orbit\.[^/]+\/?$/i.test(url)) url = url.replace(/\/$/, '') + '/api/v1/opds';
     const abs = new URL(url, location.href).href, xml = await opdsFetch(abs);
     if (push) srvStack.push(abs);
+    if (srvInTab && $('#orbBack')) $('#orbBack').hidden = srvStack.length <= 1;
     const feedLinks = linksOf(xml.documentElement, abs);
     srvNext = (feedLinks.find(l => l.rel === 'next') || {}).href || null;
     if (srvStack.length === 1) srvSearch = await findSearch(feedLinks);
@@ -2268,7 +2378,7 @@ async function srvOpen(url, push = true) {
     srvRender();
   } catch (e) {
     console.error(e);
-    const box = $('#srvBody');
+    const box = srvBox();
     if (e.message.includes('401')) {
       box.innerHTML = `<p class="note" style="margin-bottom:10px">BookOrbit OPDS girişi gerekli:</p>
         <input id="opdsInU" placeholder="OPDS kullanıcı adı" autocapitalize="off">
@@ -2314,7 +2424,7 @@ const srvBlobUrls = [];
 function clearSrvBlobs() { while (srvBlobUrls.length) { try { URL.revokeObjectURL(srvBlobUrls.pop()); } catch {} } }
 function srvRender() {
   clearSrvBlobs();
-  const q = $('#srvFilter').value.trim().toLowerCase(), box = $('#srvBody'); box.innerHTML = '';
+  const q = (srvFilt().value || '').trim().toLowerCase(), box = srvBox(); box.innerHTML = '';
   const list = srvEntries.filter(e => !q || (e.title + ' ' + e.author).toLowerCase().includes(q));
   if (!list.length) box.innerHTML = '<p class="note">Sonuç yok.</p>';
   for (const e of list) {
@@ -2355,11 +2465,27 @@ function srvRender() {
 }
 $('#btnServer').onclick = () => {
   if (!conn.opds) { closeDrawer(); toast('Önce Bağlantı bölümünden OPDS adresini gir', 3200); return; }
+  srvInTab = false;
   srvStack = []; $('#srvFilter').value = ''; openModal('#mServer'); srvOpen(conn.opds);
 };
 $('#srvBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } else closeModals(); };
 $('#srvFilter').oninput = srvRender;
 $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
+function orbitTabEnsure(force = false) {
+  if (!conn.opds) { $('#orbBody').innerHTML = '<p class="note">Bağlantı bölümünden BookOrbit (OPDS) adresini gir.</p>'; return; }
+  srvInTab = true;
+  if (!force && $('#orbBody').children.length && srvStack.length) return;
+  srvStack = []; if ($('#orbFilter')) $('#orbFilter').value = '';
+  srvOpen(conn.opds);
+}
+if ($('#oPdf')) $('#oPdf').onclick = () => $('#hPdf').onclick();
+if ($('#oSync')) $('#oSync').onclick = () => syncNow();
+if ($('#oConn')) $('#oConn').onclick = () => $('#btnSettings').click();
+if ($('#oBackup')) $('#oBackup').onclick = () => { openModal('#mBackup'); };
+if ($('#orbBack')) $('#orbBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } };
+if ($('#orbRefresh')) $('#orbRefresh').onclick = () => orbitTabEnsure(true);
+if ($('#orbFilter')) $('#orbFilter').oninput = srvRender;
+if ($('#orbFilter')) $('#orbFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#orbFilter').value.trim()) { srvInTab = true; srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#orbFilter').value.trim()))); } };
 
 /* ---------- BookOrbit'e kitap gönder ---------- */
 let orbitToken = null, orbitTokenKey = '';
@@ -2474,40 +2600,40 @@ if ($('#btnExportMd')) $('#btnExportMd').onclick = async () => {
   toast('Markdown indirildi');
 };
 
-let metaPendingCover = null, metaPendingSeriesBooks = null;
+let metaPendingCover = null, metaPendingSeriesBooks = null, metaTarget = null;
 async function renderMetaPreview() {
-  if (!cur) return;
+  const b = metaTarget || cur; if (!b) return;
   const chips = $('#metaChips'); chips.innerHTML = '';
   const addChip = t => { if (!t) return; const sp = document.createElement('span'); sp.className = 'metaChip'; sp.textContent = t; chips.append(sp); };
   if ($('#metaIsbn').value.trim()) addChip('ISBN: ' + $('#metaIsbn').value.trim());
   if ($('#metaYear').value.trim()) addChip($('#metaYear').value.trim());
   if ($('#metaPub').value.trim()) addChip($('#metaPub').value.trim());
-  if (cur.pages) addChip(cur.pages + ' sayfa');
-  if (cur.readSec) addChip('Okundu: ' + fmtDur(cur.readSec));
+  if (b.pages) addChip(b.pages + ' sayfa');
+  if (b.readSec) addChip('Okundu: ' + fmtDur(b.readSec));
   for (const g of $('#metaGenres').value.split(',').map(x => x.trim()).filter(Boolean).slice(0, 4)) addChip(g);
 
   const sBox = $('#metaSeriesBox'), sName = $('#metaSeries').value.trim();
   if (!sName) { sBox.hidden = true; return; }
   const allBooks = await DB.all('books');
   const sk = sName.toLocaleLowerCase('tr');
-  const ownedInSeries = allBooks.filter(b => (b.series || '').trim().toLocaleLowerCase('tr') === sk || b.id === cur.id);
-  const seriesSec = ownedInSeries.reduce((sum, b) => sum + (b.readSec || 0), 0);
-  const sBooks = (metaPendingSeriesBooks || cur.seriesBooks || []);
+  const ownedInSeries = allBooks.filter(x => (x.series || '').trim().toLocaleLowerCase('tr') === sk || x.id === b.id);
+  const seriesSec = ownedInSeries.reduce((sum, x) => sum + (x.readSec || 0), 0);
+  const sBooks = (metaPendingSeriesBooks || b.seriesBooks || []);
   const sIdx = $('#metaSeriesIdx').value.trim();
   const totalCount = Math.max(sBooks.length, ownedInSeries.length);
   sBox.hidden = false;
   sBox.innerHTML = `<div class="seriesHead"><b>${sName}${sIdx ? ' #' + sIdx : ''}</b><small>Seride toplam: ${fmtDur(seriesSec)} · ${ownedInSeries.length}/${totalCount} kitap</small></div><div class="seriesList"></div>`;
   const listEl = sBox.querySelector('.seriesList');
-  const merged = sBooks.length ? sBooks : ownedInSeries.map(b => ({ title: b.title, year: b.year || '', index: parseFloat(b.seriesIndex) || 0, id: b.id }));
+  const merged = sBooks.length ? sBooks : ownedInSeries.map(x => ({ title: x.title, year: x.year || '', index: parseFloat(x.seriesIndex) || 0, id: x.id }));
   for (const sb of merged) {
-    const match = allBooks.find(b => b.id === sb.id || (b.title || '').toLocaleLowerCase('tr') === (sb.title || '').toLocaleLowerCase('tr') || (sIdx && String(b.seriesIndex) === String(sb.index) && (b.series || '').toLocaleLowerCase('tr') === sk));
-    const isCur = (match && match.id === cur.id) || (sIdx && String(sb.index) === String(sIdx));
+    const match = allBooks.find(x => x.id === sb.id || (x.title || '').toLocaleLowerCase('tr') === (sb.title || '').toLocaleLowerCase('tr') || (sIdx && String(x.seriesIndex) === String(sb.index) && (x.series || '').toLocaleLowerCase('tr') === sk));
+    const isCur = (match && match.id === b.id) || (sIdx && String(sb.index) === String(sIdx));
     const row = document.createElement('div');
     row.className = 'seriesRow' + (isCur ? ' cur' : '') + (match && !isCur ? ' own' : '');
     const left = document.createElement('span');
     left.textContent = (sb.index ? `#${sb.index} ` : '') + sb.title + (sb.year ? ` (${sb.year})` : '');
     const right = document.createElement('small');
-    if (isCur) right.textContent = `Okuduğun · %${Math.round((cur.pct || 0) * 100)}`;
+    if (isCur) right.textContent = `Bu kitap · %${Math.round((b.pct || 0) * 100)}`;
     else if (match) right.textContent = `Kitaplıkta · %${Math.round((match.pct || 0) * 100)}`;
     else if (sIdx && sb.index && Number(sb.index) < Number(sIdx)) right.textContent = 'Önceki kitap';
     else if (sIdx && sb.index && Number(sb.index) > Number(sIdx)) right.textContent = 'Sonraki kitap';
@@ -2517,23 +2643,25 @@ async function renderMetaPreview() {
     listEl.append(row);
   }
 }
-function openMetaModal() {
-  if (!cur) return;
+function openMetaModal(targetBook) {
+  metaTarget = targetBook || cur;
+  const b = metaTarget;
+  if (!b) return;
   metaPendingCover = null;
-  metaPendingSeriesBooks = cur.seriesBooks || null;
-  $('#metaTitle').value = cur.title || '';
-  $('#metaAuthor').value = cur.author || '';
-  $('#metaIsbn').value = cur.isbn || '';
-  $('#metaYear').value = cur.year || '';
-  $('#metaPub').value = cur.publisher || '';
-  $('#metaGenres').value = Array.isArray(cur.genres) ? cur.genres.join(', ') : (cur.genres || '');
-  $('#metaSeries').value = cur.series || '';
-  $('#metaSeriesIdx').value = cur.seriesIndex || '';
-  $('#metaDesc').value = cur.description || '';
+  metaPendingSeriesBooks = b.seriesBooks || null;
+  $('#metaTitle').value = b.title || '';
+  $('#metaAuthor').value = b.author || '';
+  $('#metaIsbn').value = b.isbn || '';
+  $('#metaYear').value = b.year || '';
+  $('#metaPub').value = b.publisher || '';
+  $('#metaGenres').value = Array.isArray(b.genres) ? b.genres.join(', ') : (b.genres || '');
+  $('#metaSeries').value = b.series || '';
+  $('#metaSeriesIdx').value = b.seriesIndex || '';
+  $('#metaDesc').value = b.description || '';
   $('#metaMsg').textContent = '';
   $('#metaResults').innerHTML = '';
   const pv = $('#metaCovPrev');
-  const cu = coverCache.get(cur.id);
+  const cu = coverCache.get(b.id);
   pv.style.backgroundImage = cu ? `url(${cu})` : '';
   renderMetaPreview();
   openModal('#mMeta');
@@ -2610,26 +2738,31 @@ if ($('#metaLookup')) $('#metaLookup').onclick = async () => {
   }
 };
 if ($('#metaSave')) $('#metaSave').onclick = async () => {
-  if (!cur) return;
-  cur.title = $('#metaTitle').value.trim() || cur.title;
-  cur.author = $('#metaAuthor').value.trim();
-  cur.isbn = $('#metaIsbn').value.trim();
-  cur.year = $('#metaYear').value.trim();
-  cur.publisher = $('#metaPub').value.trim();
-  cur.genres = $('#metaGenres').value.split(',').map(x => x.trim()).filter(Boolean);
-  cur.series = $('#metaSeries').value.trim();
-  cur.seriesIndex = $('#metaSeriesIdx').value.trim();
-  cur.description = $('#metaDesc').value.trim();
-  if (metaPendingSeriesBooks) cur.seriesBooks = metaPendingSeriesBooks;
+  const b = metaTarget || cur;
+  if (!b) return;
+  b.title = $('#metaTitle').value.trim() || b.title;
+  b.author = $('#metaAuthor').value.trim();
+  b.isbn = $('#metaIsbn').value.trim();
+  b.year = $('#metaYear').value.trim();
+  b.publisher = $('#metaPub').value.trim();
+  b.genres = $('#metaGenres').value.split(',').map(x => x.trim()).filter(Boolean);
+  b.series = $('#metaSeries').value.trim();
+  b.seriesIndex = $('#metaSeriesIdx').value.trim();
+  b.description = $('#metaDesc').value.trim();
+  if (metaPendingSeriesBooks) b.seriesBooks = metaPendingSeriesBooks;
   if (metaPendingCover) {
-    cur.cover = metaPendingCover;
-    cur.spineColor = await extractCoverColor(metaPendingCover);
-    if (coverCache.has(cur.id)) { URL.revokeObjectURL(coverCache.get(cur.id)); coverCache.delete(cur.id); }
+    b.cover = metaPendingCover;
+    b.spineColor = await extractCoverColor(metaPendingCover);
+    if (coverCache.has(b.id)) { URL.revokeObjectURL(coverCache.get(b.id)); coverCache.delete(b.id); }
   }
-  await DB.put('books', cur);
-  $('#barTitle').textContent = cur.title;
-  $('#barAuthor').textContent = cur.author;
+  await DB.put('books', b);
+  if (cur && cur.id === b.id) {
+    Object.assign(cur, b);
+    $('#barTitle').textContent = cur.title;
+    $('#barAuthor').textContent = cur.author;
+  }
   renderBooks();
+  if (!cur) renderHome();
   closeModals();
   toast('Kitap künyesi güncellendi');
 };

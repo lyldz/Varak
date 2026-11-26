@@ -40,40 +40,92 @@
 
 <section id="home">
   <div class="homeInner">
-    <div class="hHead"><h1>Varak <small class="ver">v100.11</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
-    <div id="hCont"></div>
-    <div id="hStats"></div>
-    <div class="hSec" id="hShelfHead">
-      <h3>Kitaplığın</h3>
-      <div class="hTools">
-        <div class="hViewSeg" id="hViewSeg" role="group" aria-label="Kitaplık görünümü">
-          <button type="button" data-v="spine" class="on">Raf</button>
-          <button type="button" data-v="cover">Kapak</button>
-        </div>
-        <select id="hSort" aria-label="Sırala">
-          <option value="recent">Son okunan</option>
-          <option value="added">Yeni eklenen</option>
-          <option value="title">Başlık (A-Z)</option>
-          <option value="author">Yazar</option>
-        </select>
-        <button id="hAll" class="link">Tümü</button>
+    <!-- Sekme 1: Ana Sayfa (Konsept A — Sıcak Kütüphane) -->
+    <div id="paneHome" class="hPane">
+      <div class="hHead"><h1>Varak <small class="ver">v100.12</small></h1><p>Sessiz, çevrimdışı okuyucu.</p></div>
+      <div id="hCont"></div>
+      <div id="hStats"></div>
+      <div class="hSec" id="hQuickHead" hidden>
+        <h3>Son kitapların</h3>
+        <button type="button" id="hGoLib" class="link">Kitaplığa git →</button>
+      </div>
+      <div id="hQuickShelf" class="spineMode"></div>
+      <div class="hActions">
+        <button id="emptyImport" class="primary"><span data-ic="plus"></span>Kitap yükle</button>
+        <button id="hPdf"><span data-ic="file"></span>PDF çevir</button>
+        <button id="hServer"><span data-ic="cloud"></span>Orbit'ten al</button>
       </div>
     </div>
-    <input id="hFilter" class="hFilter" placeholder="Kitaplıkta ara (başlık veya yazar)…" hidden>
-    <div id="hTabs" class="hTabs" hidden>
-      <button data-st="all" class="on">Tümü</button>
-      <button data-st="reading">Okunuyor</button>
-      <button data-st="unread">Okunacak</button>
-      <button data-st="done">Bitirildi</button>
+
+    <!-- Sekme 2: Kitaplık (Raflar / Kapaklar / Koleksiyonlar) -->
+    <div id="paneLib" class="hPane" hidden>
+      <div class="hSec" id="hShelfHead">
+        <h3>Kitaplığın</h3>
+        <div class="hTools">
+          <select id="hSort" aria-label="Sırala">
+            <option value="recent">Son okunan</option>
+            <option value="added">Yeni eklenen</option>
+            <option value="title">Başlık (A-Z)</option>
+            <option value="author">Yazar</option>
+          </select>
+          <button id="hAll" class="link">Liste</button>
+        </div>
+      </div>
+      <div class="hViewSeg full" id="hViewSeg" role="group" aria-label="Kitaplık görünümü">
+        <button type="button" data-v="spine" class="on">Raflar</button>
+        <button type="button" data-v="cover">Kapaklar</button>
+        <button type="button" data-v="collections">Koleksiyonlar</button>
+      </div>
+      <input id="hFilter" class="hFilter" placeholder="Kitaplıkta ara (başlık, yazar, seri)…" hidden>
+      <div id="hTabs" class="hTabs" hidden>
+        <button data-st="all" class="on">Tümü</button>
+        <button data-st="reading">Okunuyor</button>
+        <button data-st="unread">Okunacak</button>
+        <button data-st="done">Bitirildi</button>
+      </div>
+      <div id="colWrap" hidden>
+        <div class="hTabs" id="colTabs">
+          <button data-c="series" class="on">Seriler</button>
+          <button data-c="authors">Yazarlar</button>
+          <button data-c="genres">Türler</button>
+        </div>
+        <div id="colBody"></div>
+      </div>
+      <div id="hShelf"></div>
     </div>
-    <div id="hShelf"></div>
-    <div class="hActions">
-      <button id="emptyImport" class="primary"><span data-ic="plus"></span>Kitap yükle</button>
-      <button id="hPdf"><span data-ic="file"></span>PDF çevir</button>
-      <button id="hServer"><span data-ic="cloud"></span>Sunucudan al</button>
+
+    <!-- Sekme 3: Orbit (Tüm Sunucu Özellikleri) -->
+    <div id="paneOrbit" class="hPane" hidden>
+      <div class="hHead"><h1>Orbit & Sunucu</h1><p>BookOrbit kütüphanen, PDF çevirici ve senkron.</p></div>
+      <div class="orbTools">
+        <button type="button" id="oPdf"><span data-ic="file"></span>PDF çevir</button>
+        <button type="button" id="oSync"><span data-ic="sync"></span>Senkronla</button>
+        <button type="button" id="oConn"><span data-ic="more"></span>Bağlantı</button>
+        <button type="button" id="oBackup"><span data-ic="upload"></span>Yedekle</button>
+      </div>
+      <div class="orbCatHead">
+        <button type="button" id="orbBack" class="ib" aria-label="Geri" data-ic="back" hidden></button>
+        <input id="orbFilter" class="hFilter" style="margin:0;flex:1" placeholder="Orbit'te ara (Enter) ya da listeyi süz…">
+        <button type="button" id="orbRefresh" class="ib" aria-label="Yenile" data-ic="sync"></button>
+      </div>
+      <div id="orbBody" class="orbBody"></div>
+    </div>
+
+    <!-- Sekme 4: İstatistikler -->
+    <div id="paneStats" class="hPane" hidden>
+      <div class="hHead"><h1>İstatistikler</h1><p>Okuma alışkanlığın, kitap ve seri sürelerin.</p></div>
+      <div id="paneStatsBody"></div>
     </div>
   </div>
 </section>
+
+<!-- Yüzen 4 Sekmeli Alt Navigasyon Çubuğu (Yalnızca Ana Ekranda) -->
+<nav id="bnav" aria-label="Ana gezinme">
+  <button type="button" data-p="home" class="on"><span data-ic="home"></span><small>Ana Sayfa</small></button>
+  <button type="button" data-p="lib"><span data-ic="sidebar"></span><small>Kitaplık</small></button>
+  <button type="button" data-p="orbit"><span data-ic="cloud"></span><small>Orbit</small></button>
+  <button type="button" data-p="stats"><span data-ic="chart"></span><small>İstatistik</small></button>
+</nav>
 
 <footer id="foot">
   <div id="scrubWrap">
@@ -327,15 +379,26 @@
     </div>
   </div>
 </section>
-<!-- Raf Kitap Hızlı Menü (Uzun basma) -->
+<!-- Kitap Detay Sayfası (Bulanık Kapaklı) -->
 <section id="mBookAct" class="modal" role="dialog" aria-modal="true" hidden>
-  <div class="card">
-    <div class="mHead"><h2 id="baTitle">Kitap</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
-    <div class="mBody list">
-      <div id="baStat" class="moreStat"></div>
-      <button type="button" id="baOpen"><span data-ic="home"></span>Kitabı aç</button>
-      <button type="button" id="baOrbit"><span data-ic="upload"></span>Orbit'e gönder</button>
-      <button type="button" id="baDel" class="danger"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
+  <div class="card tall detailCard">
+    <div id="baHero" class="baHero">
+      <div id="baBlur" class="baBlur"></div>
+      <button class="ib mClose baClose" aria-label="Kapat" data-ic="close"></button>
+      <div id="baCov" class="baCov"></div>
+      <h2 id="baTitle">Kitap</h2>
+      <div id="baAuthor" class="baAuthor"></div>
+      <button type="button" id="baOpen" class="primary baPlay">Okumaya devam et</button>
+    </div>
+    <div class="mBody">
+      <div id="baMetrics" class="baMetrics"></div>
+      <div id="baDesc" class="baDesc" hidden></div>
+      <div id="baChips" class="metaChips"></div>
+      <div class="mRow2" style="margin-top:8px">
+        <button type="button" id="baEdit"><span data-ic="file"></span>Künye & Seri</button>
+        <button type="button" id="baOrbit"><span data-ic="upload"></span>Orbit'e gönder</button>
+      </div>
+      <button type="button" id="baDel" class="danger" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
     </div>
   </div>
 </section>

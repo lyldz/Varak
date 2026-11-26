@@ -421,8 +421,8 @@ let curlVer = 0, curlCache = null, lastTapFrac = 0.8;
 function curlLayers() {
   const rd = $('#reader');
   let wrap = $('#curlClone'), fx = $('#curlFx');
-  if (!wrap) { wrap = document.createElement('div'); wrap.id = 'curlClone'; wrap.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;visibility:hidden;z-index:1'; rd.appendChild(wrap); }
-  if (!fx) { fx = document.createElement('div'); fx.id = 'curlFx'; fx.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;visibility:hidden;z-index:6'; rd.appendChild(fx); }
+  if (!wrap) { wrap = document.createElement('div'); wrap.id = 'curlClone'; wrap.className = 'off'; wrap.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;z-index:1'; rd.appendChild(wrap); }
+  if (!fx) { fx = document.createElement('div'); fx.id = 'curlFx'; fx.className = 'off'; fx.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;z-index:6'; rd.appendChild(fx); }
   return { wrap, fx };
 }
 function curlDrop() { if (curlCache) { try { curlCache.fr.remove(); } catch {} curlCache = null; } }
@@ -431,6 +431,8 @@ async function curlClone(live) {
   if (curlCache && curlCache.doc === doc && curlCache.ver === curlVer && curlCache.fr.isConnected) return curlCache;
   curlDrop();
   const { wrap } = curlLayers();
+  const wasOff = wrap.classList.contains('off');
+  if (wasOff) wrap.className = 'warming';
   const fr = document.createElement('iframe');
   fr.setAttribute('sandbox', 'allow-same-origin'); // kopyada betik çalışmasın
   fr.setAttribute('scrolling', 'no'); fr.tabIndex = -1; fr.setAttribute('aria-hidden', 'true');
@@ -439,6 +441,7 @@ async function curlClone(live) {
   wrap.appendChild(fr);
   await new Promise(res => { fr.onload = () => res(); setTimeout(res, 700); });
   try { await Promise.race([fr.contentDocument.fonts.ready, sleep(300)]); } catch {}
+  if (wasOff && !turning) wrap.className = 'off';
   curlCache = { doc, ver: curlVer, fr, wrap };
   return curlCache;
 }
@@ -458,21 +461,37 @@ function clipHalf(poly, g) {
   return out;
 }
 const polyCss = (pts, ox, oy) => pts.length < 3 ? 'inset(100%)' : 'polygon(' + pts.map(q => `${(q[0] - ox).toFixed(1)}px ${(q[1] - oy).toFixed(1)}px`).join(',') + ')';
+async function safeNext() {
+  const m = rendition && rendition.manager, c = m && m.container;
+  if (m && c && m.isPaginated && m.settings.axis === 'horizontal' && (!m.settings.direction || m.settings.direction === 'ltr')) {
+    const delta = (m.layout && m.layout.delta) || c.offsetWidth;
+    const rem = c.scrollWidth - (c.scrollLeft + c.offsetWidth);
+    // Sub-pixel yuvarlama nedeniyle epub.js'in katı <= scrollWidth kontrolü son sayfayı atlayabilir
+    if (rem > 4 && c.scrollLeft + c.offsetWidth + delta > c.scrollWidth) {
+      m.scrollTo(Math.max(0, c.scrollWidth - c.offsetWidth), 0, true);
+      await rendition.reportLocation();
+      return;
+    }
+  }
+  await rendition.next();
+}
 async function curlTurn(dir) {
   const p = P(), v = $('#viewer'), rd = $('#reader');
   const c = rendition.manager && rendition.manager.container, live = v.querySelector('iframe');
   if (!c || !live || !live.contentDocument || !live.contentDocument.body || p.pageDir === 'rtl') return false;
   const delta = (rendition.manager.layout && rendition.manager.layout.delta) || c.offsetWidth;
-  const S = c.scrollLeft, St = dir === 'n' ? S + delta : S - delta;
-  if (St < -1 || St > c.scrollWidth - c.offsetWidth + 1) return false; // bölüm sınırı → klasik efekt
+  const S = c.scrollLeft, maxS = Math.max(0, c.scrollWidth - c.offsetWidth);
+  if (dir === 'n' && S >= maxS - 4) return false; // bölüm sınırı → klasik efekt
+  if (dir === 'p' && S <= 4) return false;
+  const St = dir === 'n' ? Math.min(S + delta, maxS) : Math.max(0, S - delta);
   turning = true;
   let moved = false;
   const { wrap, fx } = curlLayers();
   const flap = document.createElement('div'), sUnder = document.createElement('div'), sEdge = document.createElement('div'), fShade = document.createElement('div');
   const cleanup = () => {
     v.style.clipPath = ''; v.style.position = ''; v.style.zIndex = '';
-    wrap.style.clipPath = ''; wrap.style.visibility = 'hidden'; wrap.style.zIndex = '1';
-    fx.style.visibility = 'hidden'; fx.textContent = '';
+    wrap.style.clipPath = ''; wrap.className = 'off'; wrap.style.zIndex = '1';
+    fx.className = 'off'; fx.textContent = '';
   };
   try {
     const cl = await curlClone(live);
@@ -486,6 +505,7 @@ async function curlTurn(dir) {
     // kağıt rengi
     let paper = getComputedStyle(rd).backgroundColor;
     if (!paper || /rgba\(0, 0, 0, 0\)|transparent/.test(paper)) paper = getComputedStyle(document.body).backgroundColor;
+    wrap.style.background = paper;
     // köşe: dokunulan yarıya göre üst/alt
     const top = lastTapFrac < 0.5, K = 0.32;
     const Cx = RW, Cy = top ? 0 : RH;
@@ -530,7 +550,7 @@ async function curlTurn(dir) {
     v.style.position = 'relative'; v.style.zIndex = '3';
     wrap.style.zIndex = isN ? '1' : '4';
     frame(isN ? 0 : 1);
-    wrap.style.visibility = 'visible'; fx.style.visibility = 'visible';
+    wrap.className = ''; fx.className = '';
     const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
     const t0 = performance.now(), D = P().curlDurationMs || 480;
     await new Promise(res => {
@@ -538,14 +558,14 @@ async function curlTurn(dir) {
       requestAnimationFrame(step);
     });
     moved = true;
-    try { isN ? await rendition.next() : await rendition.prev(); } catch {}
+    try { isN ? await safeNext() : await rendition.prev(); } catch {}
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     v.style.clipPath = ''; // yeni sayfa canlı görünümde; kopya bir kare daha altta kalsın
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   } catch (e) {
     console.warn('curl hata', e);
     cleanup();
-    if (!moved) { try { dir === 'n' ? await rendition.next() : await rendition.prev(); } catch {} }
+    if (!moved) { try { dir === 'n' ? await safeNext() : await rendition.prev(); } catch {} }
     turning = false;
     return true;
   }
@@ -567,11 +587,11 @@ async function turn(dir) {
   let fx = p.fx === 'flip' ? 'curl' : p.fx;
   if (fx !== 'curl' && curlCache) curlDrop();
   if (fx === 'curl') { if (p.view === 'paged' && await curlTurn(dir)) return; fx = 'slide'; }
-  if (fx === 'none') { dir === 'n' ? rendition.next() : rendition.prev(); return; }
+  if (fx === 'none') { dir === 'n' ? safeNext() : rendition.prev(); return; }
   turning = true;
   v.className = `fx out-${dir} ${fx}`;
   await sleep(150);
-  try { dir === 'n' ? await rendition.next() : await rendition.prev(); } catch {}
+  try { dir === 'n' ? await safeNext() : await rendition.prev(); } catch {}
   v.className = ''; void v.offsetWidth;
   v.className = `in-${dir} ${fx}`;
   setTimeout(() => { v.className = ''; turning = false; }, 280);

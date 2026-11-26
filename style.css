@@ -65,7 +65,7 @@ body.focus #bar,body.chromeOff #bar{transform:translateY(-110%);pointer-events:n
 /* Okuma alanı */
 #reader{position:fixed;left:0;right:0;top:var(--sat);bottom:var(--sab);
   padding:max(18px,var(--pt)) var(--pr) max(20px,var(--pb)) var(--pl);perspective:1600px;overflow:hidden;height:var(--rh);width:var(--rw)}
-#viewer{height:100%;max-width:var(--mw);margin:0 auto;overflow:hidden;transform-origin:left center}
+#viewer{height:100%;max-width:var(--mw);margin:0 auto;overflow:hidden;transform-origin:left center;background:var(--bg)}
 #readerLoad{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--mute);font-size:14px;background:var(--bg);z-index:5}
 .spin{width:28px;height:28px;border:2.5px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
@@ -348,7 +348,9 @@ body:not(.hasBook) #barMid{visibility:hidden}
 #syncBannerTxt{font-size:13.5px;font-weight:600;line-height:1.3}
 .sbActs{display:flex;gap:6px;flex:none}
 .sbActs button{padding:7px 12px;font-size:13px;border-radius:10px}
-#curlClone[style*="visibility: hidden"] iframe{visibility:hidden!important}
+#curlClone{background:var(--bg)}
+#curlClone.off,#curlFx.off{display:none!important}
+#curlClone.warming{position:fixed!important;left:-99999px!important;top:0!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;z-index:-1!important}
 
 .dflt{font-size:11px;font-weight:500;color:var(--mute);margin-left:8px;opacity:.85}
 button.dflt{background:transparent;border:0;padding:2px 6px;border-radius:8px;color:var(--accent);font-weight:600;opacity:1}

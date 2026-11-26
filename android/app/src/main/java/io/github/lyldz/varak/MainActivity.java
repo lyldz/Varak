@@ -1,11 +1,15 @@
 package io.github.lyldz.varak;
 
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.view.KeyEvent;
 import android.view.View;
-import android.webkit.JavascriptInterface;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
@@ -16,16 +20,47 @@ import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
 
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+
 /**
- * Tam ekran (immersive sticky): durum ve gezinme çubukları gizli; ekranın kenarından kaydırınca
- * çubuklar geçici olarak ÜSTÜNE biner, pencere küçülmez → sayfa yeniden dizilmez, titremez.
+ * Tam ekran (immersive sticky), ses tuşuyla sayfa çevirme, geri tuşu yönetimi,
+ * ekran parlaklığı ayarı, yerel paylaşım ve .epub/.pdf "Varak ile Aç" köprüsü.
  */
 public class MainActivity extends BridgeActivity {
     // 0 = kapalı, 1 = ses kısma ileri, 2 = ses açma ileri
     private volatile int volMode = 0;
+    private volatile String pendingFileJson = null;
 
     private class Native {
         @JavascriptInterface public void setVolKeys(String m) { volMode = "down".equals(m) ? 1 : ("up".equals(m) ? 2 : 0); }
+
+        @JavascriptInterface public void setBrightness(float val) {
+            runOnUiThread(() -> {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.screenBrightness = val < 0f ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : Math.max(0.02f, Math.min(1f, val));
+                getWindow().setAttributes(lp);
+            });
+        }
+
+        @JavascriptInterface public void shareText(String title, String text) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                if (title != null && !title.isEmpty()) i.putExtra(Intent.EXTRA_SUBJECT, title);
+                i.putExtra(Intent.EXTRA_TEXT, text != null ? text : "");
+                startActivity(Intent.createChooser(i, title != null && !title.isEmpty() ? title : "Paylaş"));
+            });
+        }
+
+        @JavascriptInterface public String pollPendingFile() {
+            String out = pendingFileJson;
+            pendingFileJson = null;
+            return out != null ? out : "";
+        }
     }
 
     @Override
@@ -50,7 +85,6 @@ public class MainActivity extends BridgeActivity {
             getWindow().getAttributes().layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
-        // Klavye açılınca içerik klavyenin üstüne otursun (ayarlardaki giriş alanları için).
         View content = findViewById(android.R.id.content);
         ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
@@ -70,6 +104,68 @@ public class MainActivity extends BridgeActivity {
             }
         });
         hideSystemBars();
+        handleIncomingIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingIntent(intent);
+    }
+
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        Uri uri = null;
+        if (Intent.ACTION_VIEW.equals(action)) {
+            uri = intent.getData();
+        } else if (Intent.ACTION_SEND.equals(action)) {
+            uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        }
+        if (uri == null) return;
+        final Uri targetUri = uri;
+        final String mime = intent.getType() != null ? intent.getType() : getContentResolver().getType(targetUri);
+        new Thread(() -> {
+            try {
+                String name = queryDisplayName(targetUri);
+                if (name == null || name.trim().isEmpty()) {
+                    name = (mime != null && mime.contains("pdf")) ? "kitap.pdf" : "kitap.epub";
+                }
+                String safe = name.replaceAll("[^a-zA-Z0-9._\\-\\u00C0-\\u024F ]", "_");
+                File dir = new File(getCacheDir(), "incoming");
+                if (!dir.exists()) dir.mkdirs();
+                // Eski geçici dosyaları temizle
+                File[] old = dir.listFiles();
+                if (old != null) for (File f : old) f.delete();
+                File out = new File(dir, System.currentTimeMillis() + "_" + safe);
+                try (InputStream in = getContentResolver().openInputStream(targetUri);
+                     FileOutputStream fos = new FileOutputStream(out)) {
+                    if (in == null) return;
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                }
+                JSONObject j = new JSONObject();
+                j.put("url", "/_capacitor_file_" + out.getAbsolutePath());
+                j.put("name", name);
+                j.put("mime", mime != null ? mime : "");
+                pendingFileJson = j.toString();
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().post(() ->
+                        getBridge().getWebView().evaluateJavascript("window.varakCheckIncoming&&window.varakCheckIncoming()", null)
+                    );
+                }
+            } catch (Exception ignored) {}
+        }).start();
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception ignored) {}
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "";
     }
 
     @Override

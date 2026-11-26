@@ -684,17 +684,30 @@ function hookContent(contents) {
     }).catch(() => {});
   }
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => doc.addEventListener(ev, touch, { passive: true }));
-  let sx = 0, sy = 0, swiped = false, edgeG = false, tStart = 0;
+  let sx = 0, sy = 0, swiped = false, edgeG = false, tStart = 0, brDrag = false, brStart = 0;
   doc.addEventListener('touchstart', e => {
     const t = e.changedTouches[0];
     const fe = win.frameElement, fr = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 };
     const gy = fr.top + t.clientY, gx = fr.left + t.clientX;
     sx = t.screenX; sy = t.screenY; swiped = false; tStart = Date.now();
+    brDrag = false;
+    brStart = (window.VarakNative && window.VarakNative.setBrightness && gx < window.innerWidth * 0.16 && gy > 56 && gy < window.innerHeight - 64) ? (curBright ?? 0.6) : -1;
     lastTapFrac = gy / window.innerHeight;
     edgeG = gy > window.innerHeight - 56 || gy < 36 || gx < 20 || gx > window.innerWidth - 20;
   }, { passive: true });
-  doc.addEventListener('touchcancel', () => { swiped = true; edgeG = true; }, { passive: true });
+  doc.addEventListener('touchmove', e => {
+    if (brStart < 0 || !e.changedTouches.length) return;
+    const t = e.changedTouches[0], dx = t.screenX - sx, dy = t.screenY - sy;
+    if (!brDrag && Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.6) brDrag = true;
+    if (brDrag) {
+      swiped = true;
+      const v = Math.max(0.04, Math.min(1, brStart - dy / Math.max(220, window.innerHeight * 0.45)));
+      setAppBrightness(v);
+    }
+  }, { passive: true });
+  doc.addEventListener('touchcancel', () => { swiped = true; edgeG = true; brDrag = false; }, { passive: true });
   doc.addEventListener('touchend', e => {
+    if (brDrag) { brDrag = false; swiped = true; return; }
     if (P().view === 'scroll') return;
     const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
     if (edgeG || Math.abs(dy) > 24 || Date.now() - lastResizeAt < 600 || Date.now() - tStart > 500 || String(win.getSelection()).trim()) { swiped = true; return; }
@@ -1475,6 +1488,7 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'toc') openDrawer('toc');
   if (a === 'marks') openDrawer('saved');
   if (a === 'search') { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); }
+  if (a === 'meta') { if (cur) openMetaModal(); else toast('Açık kitap yok'); }
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
   if (a === 'sync') syncNow();
   if (a === 'orbit') { if (cur) sendBookToOrbit(cur.id); else toast('Açık kitap yok'); }
@@ -1494,7 +1508,13 @@ $('#btnBackup').onclick = async () => {
   const books = (await DB.all('books')).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, ...safeConn } = conn;
   const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await DB.all('saved'), stats: await DB.all('stats') };
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const jsonStr = JSON.stringify(data, null, 2);
+  if (window.VarakNative && window.VarakNative.shareText) {
+    window.VarakNative.shareText(`varak-yedek-${dayKey(new Date())}.json`, jsonStr);
+    toast('Yedek paylaşım menüsü açıldı');
+    return;
+  }
+  const blob = new Blob([jsonStr], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = `varak-yedek-${dayKey(new Date())}.json`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -2244,6 +2264,150 @@ async function sendBookToOrbit(id) {
   return sendBlobToOrbit(file.blob, meta.filename || (meta.title + '.epub'), meta.title);
 }
 
+/* ---------- Parlaklık Jesti, Markdown Dışa Aktarma, Metadata & Android Dosya Aç ---------- */
+let curBright = null, brightHudT = null;
+function setAppBrightness(v) {
+  curBright = v;
+  try { window.VarakNative && window.VarakNative.setBrightness(v); } catch {}
+  const hud = $('#brightHud');
+  if (hud) {
+    hud.textContent = `☀ %${Math.round(v * 100)}`;
+    hud.hidden = false;
+    clearTimeout(brightHudT);
+    brightHudT = setTimeout(() => { hud.hidden = true; }, 900);
+  }
+}
+
+if ($('#btnExportMd')) $('#btnExportMd').onclick = async () => {
+  const books = Object.fromEntries((await DB.all('books')).map(b => [b.id, b]));
+  const items = (await DB.all('saved')).filter(s => !cur || s.bookId === cur.id).sort((a, b) => (a.pct || 0) - (b.pct || 0));
+  if (!items.length) { toast('Dışa aktarılacak not veya vurgu yok'); return; }
+  const title = cur ? cur.title : 'Varak Notlarım';
+  const lines = [`# ${title}`, ''];
+  for (const s of items) {
+    const bName = !cur && books[s.bookId] ? `**${books[s.bookId].title}** · ` : '';
+    const pct = s.pct ? `%${Math.round(s.pct * 100)}` : '';
+    if (s.text) lines.push(`> ${s.text.replace(/\n+/g, ' ')}`);
+    if (s.note) lines.push(`- **Not:** ${s.note}`);
+    lines.push(`- *${bName}${pct} · ${new Date(s.date).toLocaleDateString('tr-TR')}*`, '');
+  }
+  const md = lines.join('\n');
+  if (window.VarakNative && window.VarakNative.shareText) {
+    window.VarakNative.shareText(title + ' — Notlar', md);
+    return;
+  }
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `${title.replace(/[\\/:*?"<>|]/g, '_')}-notlar.md`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('Markdown indirildi');
+};
+
+let metaPendingCover = null;
+function openMetaModal() {
+  if (!cur) return;
+  metaPendingCover = null;
+  $('#metaTitle').value = cur.title || '';
+  $('#metaAuthor').value = cur.author || '';
+  $('#metaMsg').textContent = '';
+  $('#metaResults').innerHTML = '';
+  const pv = $('#metaCovPrev');
+  const cu = coverCache.get(cur.id);
+  pv.style.backgroundImage = cu ? `url(${cu})` : '';
+  openModal('#mMeta');
+}
+if ($('#metaCovPick')) $('#metaCovPick').onclick = () => $('#metaCovFile').click();
+if ($('#metaCovFile')) $('#metaCovFile').onchange = e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  metaPendingCover = f;
+  $('#metaCovPrev').style.backgroundImage = `url(${URL.createObjectURL(f)})`;
+};
+if ($('#metaLookup')) $('#metaLookup').onclick = async () => {
+  const q = ($('#metaTitle').value + ' ' + $('#metaAuthor').value).trim();
+  if (!q) { toast('Aramak için kitap veya yazar adı gir'); return; }
+  const box = $('#metaResults'), msg = $('#metaMsg');
+  box.innerHTML = ''; msg.textContent = 'Google Books / Open Library aranıyor…';
+  const hits = [];
+  try {
+    const r = await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=5&q=' + encodeURIComponent(q));
+    if (r.ok) {
+      const d = await r.json();
+      for (const it of (d.items || [])) {
+        const v = it.volumeInfo || {};
+        const thumb = (v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail) || '').replace(/^http:/, 'https:');
+        if (v.title) hits.push({ title: v.title, author: (v.authors || []).join(', '), thumb });
+      }
+    }
+  } catch {}
+  if (!hits.length) {
+    try {
+      const r = await fetch('https://openlibrary.org/search.json?limit=5&q=' + encodeURIComponent(q));
+      if (r.ok) {
+        const d = await r.json();
+        for (const doc of (d.docs || [])) {
+          const thumb = doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : '';
+          if (doc.title) hits.push({ title: doc.title, author: (doc.author_name || []).join(', '), thumb });
+        }
+      }
+    } catch {}
+  }
+  msg.textContent = hits.length ? 'Uygulamak için bir sonuca dokun:' : 'Sonuç bulunamadı.';
+  for (const h of hits) {
+    const el = document.createElement('div'); el.className = 'metaHit';
+    if (h.thumb) { const im = document.createElement('img'); im.src = h.thumb; el.append(im); }
+    const info = document.createElement('div');
+    info.innerHTML = '<div class="mhT"></div><div class="mhA"></div>';
+    info.children[0].textContent = h.title; info.children[1].textContent = h.author;
+    el.append(info);
+    el.onclick = async () => {
+      $('#metaTitle').value = h.title;
+      if (h.author) $('#metaAuthor').value = h.author;
+      if (h.thumb) {
+        try {
+          const b = await (await fetch(h.thumb)).blob();
+          metaPendingCover = b;
+          $('#metaCovPrev').style.backgroundImage = `url(${URL.createObjectURL(b)})`;
+        } catch {}
+      }
+      toast('Bilgiler dolduruldu — Kaydet ile onayla');
+    };
+    box.append(el);
+  }
+};
+if ($('#metaSave')) $('#metaSave').onclick = async () => {
+  if (!cur) return;
+  cur.title = $('#metaTitle').value.trim() || cur.title;
+  cur.author = $('#metaAuthor').value.trim();
+  if (metaPendingCover) {
+    cur.cover = metaPendingCover;
+    if (coverCache.has(cur.id)) { URL.revokeObjectURL(coverCache.get(cur.id)); coverCache.delete(cur.id); }
+  }
+  await DB.put('books', cur);
+  $('#barTitle').textContent = cur.title;
+  $('#barAuthor').textContent = cur.author;
+  renderBooks();
+  closeModals();
+  toast('Kitap bilgileri güncellendi');
+};
+
+window.varakCheckIncoming = async () => {
+  if (!window.VarakNative || !window.VarakNative.pollPendingFile) return;
+  const raw = window.VarakNative.pollPendingFile();
+  if (!raw) return;
+  try {
+    const info = JSON.parse(raw);
+    if (!info.url) return;
+    const r = await fetch(info.url);
+    if (!r.ok) return;
+    const blob = await r.blob();
+    const name = info.name || 'kitap.epub';
+    const isPdf = /\.pdf$/i.test(name) || /pdf/i.test(info.mime || '');
+    const file = new File([blob], name, { type: isPdf ? 'application/pdf' : 'application/epub+zip' });
+    if (isPdf) { openModal('#mPdf'); convertPdf(file); }
+    else await importFiles([file]);
+  } catch (e) { console.error(e); toast('Dosya açılamadı'); }
+};
+
 /* ---------- Başlangıç ---------- */
 window.addEventListener('error', e => { console.error(e.error || e.message); });
 window.addEventListener('unhandledrejection', e => {
@@ -2260,7 +2424,8 @@ if ('serviceWorker' in navigator) {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await Promise.all([loadCatalogFonts(), loadCustomFonts()]).catch(() => {});
   renderHome();
-  const lastId = gp.autoResume ? localStorage.getItem('varak.last') : null;
+  if (window.varakCheckIncoming) await window.varakCheckIncoming();
+  const lastId = !cur && gp.autoResume ? localStorage.getItem('varak.last') : null;
   if (lastId) openBook(lastId).catch(() => {});
   const savedJob = loadJ('varak.pdfJob', null);
   if (savedJob && savedJob.jid) pollPdfJob(savedJob);

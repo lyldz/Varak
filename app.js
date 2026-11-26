@@ -464,6 +464,8 @@ const polyCss = (pts, ox, oy) => pts.length < 3 ? 'inset(100%)' : 'polygon(' + p
 async function safeNext() {
   const m = rendition && rendition.manager, c = m && m.container;
   if (m && c && m.isPaginated && m.settings.axis === 'horizontal' && (!m.settings.direction || m.settings.direction === 'ltr')) {
+    const view = m.views && m.views.first && m.views.first();
+    if (view && view.expand) try { view.expand(); } catch {}
     const delta = (m.layout && m.layout.delta) || c.offsetWidth;
     const rem = c.scrollWidth - (c.scrollLeft + delta);
     // Gerçek bir sonraki sayfa varsa (en az yarım sayfa genişliğinde içerik kalmışsa)
@@ -475,6 +477,29 @@ async function safeNext() {
     }
   }
   await rendition.next();
+}
+async function safePrev() {
+  const m = rendition && rendition.manager, c = m && m.container;
+  const oldSec = m && m.views && m.views.first && m.views.first() && m.views.first().section;
+  await rendition.prev();
+  if (!m || !c || !m.isPaginated || m.settings.axis !== 'horizontal' || (m.settings.direction && m.settings.direction !== 'ltr')) return;
+  const view = m.views && m.views.first && m.views.first();
+  if (!view || (oldSec && view.section === oldSec)) return;
+  // Bölüm değişti: fontlar ve çok sütunlu genişlik oturduktan sonra gerçek son sayfaya hizala
+  try {
+    const doc = view.document || (view.iframe && view.iframe.contentDocument);
+    if (doc && doc.fonts && doc.fonts.ready) await Promise.race([doc.fonts.ready, sleep(250)]);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (view.expand) view.expand();
+    const delta = (m.layout && m.layout.delta) || c.offsetWidth;
+    if (delta > 0 && c.scrollWidth > delta) {
+      const lastLeft = Math.floor(Math.max(0, c.scrollWidth - 2) / delta) * delta;
+      if (Math.abs(c.scrollLeft - lastLeft) > 2) {
+        m.scrollTo(lastLeft, 0, true);
+        await rendition.reportLocation();
+      }
+    }
+  } catch {}
 }
 async function curlTurn(dir) {
   const p = P(), v = $('#viewer'), rd = $('#reader');
@@ -559,14 +584,14 @@ async function curlTurn(dir) {
       requestAnimationFrame(step);
     });
     moved = true;
-    try { isN ? await safeNext() : await rendition.prev(); } catch {}
+    try { isN ? await safeNext() : await safePrev(); } catch {}
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     v.style.clipPath = ''; // yeni sayfa canlı görünümde; kopya bir kare daha altta kalsın
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   } catch (e) {
     console.warn('curl hata', e);
     cleanup();
-    if (!moved) { try { dir === 'n' ? await safeNext() : await rendition.prev(); } catch {} }
+    if (!moved) { try { dir === 'n' ? await safeNext() : await safePrev(); } catch {} }
     turning = false;
     return true;
   }
@@ -588,18 +613,40 @@ async function turn(dir) {
   let fx = p.fx === 'flip' ? 'curl' : p.fx;
   if (fx !== 'curl' && curlCache) curlDrop();
   if (fx === 'curl') { if (p.view === 'paged' && await curlTurn(dir)) return; fx = 'slide'; }
-  if (fx === 'none') { dir === 'n' ? safeNext() : rendition.prev(); return; }
+  if (fx === 'none') { dir === 'n' ? safeNext() : safePrev(); return; }
   turning = true;
   v.className = `fx out-${dir} ${fx}`;
   await sleep(150);
-  try { dir === 'n' ? await safeNext() : await rendition.prev(); } catch {}
+  try { dir === 'n' ? await safeNext() : await safePrev(); } catch {}
   v.className = ''; void v.offsetWidth;
   v.className = `in-${dir} ${fx}`;
   setTimeout(() => { v.className = ''; turning = false; }, 280);
 }
 function hookContent(contents) {
+  // Chromium multi-column'da Range.getBoundingClientRect().width sık sık 1 sütun eksik
+  // (veya ortalanmış başlıkta left>0 yüzünden dar) ölçer; gerçek sağ kenarı kullan.
+  contents.textWidth = function () {
+    const d = this.document, b = this.content || d.body;
+    if (!b) return 0;
+    const r = d.createRange();
+    r.selectNodeContents(b);
+    let maxRight = r.getBoundingClientRect().right;
+    const last = b.lastElementChild;
+    if (last) { const lr = last.getBoundingClientRect(); if (lr.right > maxRight) maxRight = lr.right; }
+    const de = d.documentElement;
+    if (de && de.scrollWidth > (de.clientWidth || 0) + 2 && de.scrollWidth > maxRight) maxRight = de.scrollWidth;
+    return Math.ceil(maxRight);
+  };
   styleContents(contents);
   const doc = contents.document, win = contents.window;
+  if (doc.fonts && doc.fonts.ready) {
+    doc.fonts.ready.then(() => {
+      try {
+        const v = rendition && rendition.manager && rendition.manager.views && rendition.manager.views.first && rendition.manager.views.first();
+        if (v && v.document === doc && v.expand) v.expand();
+      } catch {}
+    }).catch(() => {});
+  }
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => doc.addEventListener(ev, touch, { passive: true }));
   let sx = 0, sy = 0, swiped = false, edgeG = false, tStart = 0;
   doc.addEventListener('touchstart', e => {

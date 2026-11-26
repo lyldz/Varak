@@ -86,7 +86,7 @@ let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
 
 const PAGE_CHARS = 1800;
-let fv = null, cur = null, locReady = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
+let fv = null, cur = null, locReady = false, bookDirty = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
 async function waitForFoliate() {
   if (window.VarakFoliate) return window.VarakFoliate;
   await new Promise(res => window.addEventListener('varak-foliate-ready', res, { once: true }));
@@ -289,7 +289,7 @@ function closeBook(keepHome) {
   syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
   if (fv) try { fv.destroy(); } catch {}
-  fv = cur = null; locReady = false; tocFlat = []; lastW = 0; lastH = 0;
+  fv = cur = null; locReady = false; bookDirty = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
   if ($('#jumpBack')) $('#jumpBack').hidden = true;
   if ($('#scrubTip')) $('#scrubTip').hidden = true;
@@ -331,8 +331,12 @@ async function openBook(id) {
     const p = P();
     fv.applyPrefs(p, fontFaceCSS() + contentCSS(p));
     tocFlat = flattenToc(fv.toc || []);
+    bookDirty = false;
     await fv.init(meta.cfi || undefined);
     if (cur !== my) return;
+    if (!meta.cfi && typeof meta.pct === 'number' && meta.pct > 0.005) {
+      try { await fv.goToFraction(meta.pct); } catch {}
+    }
     locReady = true;
     await restoreHighlights();
     $('#readerLoad').hidden = true;
@@ -376,7 +380,8 @@ async function onRelocated(loc) {
   $('#barProgTxt').textContent = [(pi ? `Sayfa ${pi.x} / ${pi.total}` : ''), pc, spentStr].filter(Boolean).join(' · ');
   $('#syncDot').hidden = !syncOn();
   try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
-  queueMeta(); scheduleSync();
+  queueMeta();
+  if (locReady) { bookDirty = true; scheduleSync(); }
 }
 function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, 800); }
 function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
@@ -2189,8 +2194,9 @@ function ks(path, opts = {}) {
   });
 }
 function scheduleSync() { if (!syncOn() || !P().autoSync) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), P().syncDebounceMs || 4000); }
-async function syncPush(keep) {
+async function syncPush(keep, force = false) {
   if (!syncOn() || !cur || !cur.cfi) return;
+  if (!force && !bookDirty) return;
   const metadata = { title: cur.title || undefined, authors: cur.author || undefined, filename: cur.filename || undefined };
   try {
     const r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: cur.cfi, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata }) });
@@ -2280,19 +2286,45 @@ async function syncPull(manual = false) {
       return;
     }
     const diff = j.percentage - (cur.pct || 0);
-    if (diff > 0.005 || (manual && Math.abs(diff) > 0.005)) {
+    if (Math.abs(diff) > 0.005) {
       pendingSyncTarget = (j.progress && j.progress.startsWith('epubcfi(')) ? j.progress : { fraction: j.percentage };
       $('#syncBannerTxt').textContent = `${j.device || 'Diğer cihaz'}: %${Math.round(j.percentage * 100)} konumunda`;
       $('#syncBanner').hidden = false;
+      if (manual) toast(`${j.device || 'Diğer cihaz'}: %${Math.round(j.percentage * 100)} bulundu`);
     } else if (manual) {
-      await syncPush(false);
+      await syncPush(false, true);
       toast('Senkron güncel ✓');
     }
   } catch { if (manual) toast('Senkron sunucusuna ulaşılamadı'); }
 }
-async function syncNow() {
-  if (!cur) { toast('Önce bir kitap aç'); return; }
+async function syncAllBooks() {
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
+  const all = await DB.all('books');
+  if (!all.length) { toast('Kitaplık boş'); return; }
+  toast('Kitaplık senkronlanıyor…', 15000);
+  let updated = 0;
+  for (const b of all) {
+    try {
+      const r = await ks('/syncs/progress/' + docHash(b));
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (!j || typeof j.percentage !== 'number' || j.device_id === deviceId) continue;
+      if (Math.abs(j.percentage - (b.pct || 0)) > 0.005) {
+        b.pct = j.percentage;
+        b.cfi = (j.progress && j.progress.startsWith('epubcfi(')) ? j.progress : '';
+        b.last = Math.max(b.last || 0, (j.timestamp || Math.floor(Date.now() / 1000)) * 1000);
+        await DB.put('books', b);
+        updated++;
+      }
+    } catch {}
+  }
+  await renderBooks();
+  if (!cur) await renderHome();
+  toast(updated ? `${updated} kitabın konumu güncellendi ✓` : 'Tüm kitaplar güncel ✓', 3500);
+}
+async function syncNow() {
+  if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
+  if (!cur) { await syncAllBooks(); return; }
   toast('Senkronlanıyor…', 1500);
   await syncPull(true);
 }

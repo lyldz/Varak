@@ -1,8 +1,8 @@
 {
-  "version": "101.20",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.20.apk",
+  "version": "101.21",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.21.apk",
   "notes": [
-    "Sayfa çevirme efektlerinin (Kıvrım, Kart, 3D Çevir, Solma) sütun düzenini bozmasına yol açan ResizeObserver/transform hatası giderildi",
-    "Tüm sayfa çevirme efektleri okuyucu metnine hiç dokunmayan ayrı bir üst katmana (#pageTurnFx) taşındı; harf ve sütun kayması tamamen düzeltildi"
+    "Kitap içi '…' menüsü baştan tasarlandı: kapak ve ilerleme çubuklu modern alt sheet, 3 hızlı kare (Bölümler, Notlar, Ara) ve 2×2 yönetim kartları",
+    "Gereksiz 'Odak modu' satırı kaldırıldı; Sync sıfırla ve Kitabı kaldır işlemleri en alttaki sade şeride alındı"
   ]
 }

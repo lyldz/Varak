@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=61">
+<link rel="stylesheet" href="style.css?v=62">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.20<i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.21<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -234,28 +234,41 @@
   </div>
 </aside>
 
-<!-- "…" menüsü -->
-<section id="mMore" class="modal" hidden>
-  <div class="card">
-    <div class="mHead"><h2 id="moreTitle">Seçenekler</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
-    <div class="mBody list">
-      <div id="moreBookStat" class="moreStat" data-book-only></div>
-      <button data-act="toc" data-book-only><span data-ic="list"></span>İçindekiler</button>
-      <button data-act="marks" data-book-only><span data-ic="bookmark"></span>Yer işaretleri ve vurgular</button>
-      <button data-act="search" data-book-only><span data-ic="search"></span>Kitapta ara</button>
-      <button data-act="meta" data-book-only><span data-ic="file"></span>Kitap künyesi & seri</button>
-      <button data-act="focus" data-book-only><span data-ic="focus"></span>Odak modu</button>
-      <button id="moreDoneBtn" data-act="done" data-book-only><span data-ic="bookmark"></span>Bitirildi olarak işaretle</button>
-      <div class="mRow2" data-book-only>
-        <button data-act="sync"><span data-ic="sync"></span>Senkronla</button>
-        <button data-act="orbit"><span data-ic="upload"></span>Orbit'e gönder</button>
+<!-- "…" menüsü (Modern Bottom Sheet) -->
+<section id="mMore" class="modal sheet" hidden>
+  <div class="card moreSheet">
+    <div class="aaGrab"></div>
+    <div class="moreHero">
+      <div id="moreCov" class="moreCov" data-book-only></div>
+      <div class="moreHeroMeta">
+        <h2 id="moreTitle">Seçenekler</h2>
+        <div id="moreBookStat" class="moreSub" data-book-only></div>
+        <div class="moreProg" data-book-only><i id="moreProgFill"></i></div>
       </div>
-      <button data-act="syncReset" data-book-only class="outline"><span data-ic="sync"></span>Sunucu Sync kaydını sıfırla</button>
-      <button data-act="remove" data-book-only class="danger"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
-      <button data-act="stats" data-home-only><span data-ic="chart"></span>İstatistikler</button>
-      <button data-act="conn" data-home-only><span data-ic="cloud"></span>Bağlantı ayarları</button>
-      <button data-act="backup" data-home-only><span data-ic="file"></span>Yedekle / Geri yükle</button>
-      <button data-act="install" data-home-only><span data-ic="phone"></span>Ana Ekrana Ekle</button>
+      <button class="ib mClose" aria-label="Kapat" data-ic="close"></button>
+    </div>
+    <div class="moreBody">
+      <div class="moreQuick" data-book-only>
+        <button type="button" data-act="toc"><span data-ic="list"></span><b>Bölümler</b></button>
+        <button type="button" data-act="marks"><span data-ic="bookmark"></span><b>Notlar</b></button>
+        <button type="button" data-act="search"><span data-ic="search"></span><b>Ara</b></button>
+      </div>
+      <div class="moreGrid2" data-book-only>
+        <button type="button" data-act="meta"><span data-ic="file"></span><span>Künye & Seri</span></button>
+        <button type="button" id="moreDoneBtn" class="moreDone" data-act="done"><span data-ic="bookmark"></span><span>Bitirildi Yap</span></button>
+        <button type="button" data-act="sync"><span data-ic="sync"></span><span>Senkronla</span></button>
+        <button type="button" data-act="orbit"><span data-ic="upload"></span><span>Orbit'e Gönder</span></button>
+      </div>
+      <div class="moreDangerRow" data-book-only>
+        <button type="button" data-act="syncReset"><span data-ic="sync"></span>Sync kaydını sıfırla</button>
+        <button type="button" class="danger" data-act="remove"><span data-ic="trash"></span>Kitabı kaldır</button>
+      </div>
+      <div class="moreHomeList" data-home-only>
+        <button type="button" data-act="stats"><span data-ic="chart"></span>İstatistikler</button>
+        <button type="button" data-act="conn"><span data-ic="cloud"></span>Bağlantı ayarları</button>
+        <button type="button" data-act="backup"><span data-ic="file"></span>Yedekle / Geri yükle</button>
+        <button type="button" data-act="install"><span data-ic="phone"></span>Ana Ekrana Ekle</button>
+      </div>
     </div>
   </div>
 </section>
@@ -561,7 +574,7 @@
         <img src="icon.svg" alt="" width="38" height="38">
         <div>
           <div class="updTitle">Varak Güncellemesi</div>
-          <div class="updVerRow"><span id="updCurVer">v101.20</span><i>→</i><b id="updVer"></b></div>
+          <div class="updVerRow"><span id="updCurVer">v101.21</span><i>→</i><b id="updVer"></b></div>
         </div>
       </div>
       <span class="updBadge">Yeni</span>
@@ -581,8 +594,8 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=61"></script>
-<script type="module" src="foliate-bridge.js?v=61"></script>
-<script src="app.js?v=61"></script>
+<script src="settings-core.js?v=62"></script>
+<script type="module" src="foliate-bridge.js?v=62"></script>
+<script src="app.js?v=62"></script>
 </body>
 </html>

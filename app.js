@@ -2204,18 +2204,28 @@ $('#btnMore').onclick = () => {
   $('#moreTitle').textContent = cur ? cur.title : 'Seçenekler';
   const inst = $('#mMore [data-act="install"]');
   if (inst) inst.hidden = !!window.VarakNative;
-  if (cur && $('#moreBookStat')) {
-    const spent = fmtDur(cur.readSec || 0);
-    const pct = '%' + Math.round((cur.pct || 0) * 100);
-    const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
-    const remPages = cur.pages ? Math.max(0, Math.round(cur.pages * (1 - (cur.pct || 0)))) : 0;
-    const remMin = remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0;
-    const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk kaldı`) : '';
-    $('#moreBookStat').innerHTML = `<small>Bu kitaba ayrılan süre</small><b>${[spent, pct, remStr].filter(Boolean).join(' · ')}</b>`;
-  }
-  if (cur && $('#moreDoneBtn')) {
-    const done = isBookDone(cur);
-    $('#moreDoneBtn').innerHTML = `<span data-ic="bookmark">${ic('bookmark')}</span>${done ? 'Bitirildi ✓ (okunuyor yap)' : 'Bitirildi olarak işaretle'}`;
+  if (cur) {
+    const covEl = $('#moreCov');
+    if (covEl) {
+      const u = coverCache.get(cur.id) || (cur.cover ? (() => { const o = URL.createObjectURL(cur.cover); coverCache.set(cur.id, o); return o; })() : '');
+      covEl.style.backgroundImage = u ? `url(${u})` : '';
+      covEl.style.backgroundColor = u ? '' : (cur.spineColor || 'var(--accent)');
+    }
+    const pctNum = Math.round((cur.pct || 0) * 100);
+    if ($('#moreProgFill')) $('#moreProgFill').style.width = (isBookDone(cur) ? 100 : pctNum) + '%';
+    if ($('#moreBookStat')) {
+      const spent = fmtDur(cur.readSec || 0);
+      const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
+      const remPages = cur.pages ? Math.max(0, Math.round(cur.pages * (1 - (cur.pct || 0)))) : 0;
+      const remMin = remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0;
+      const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk kaldı`) : '';
+      $('#moreBookStat').textContent = [spent, '%' + pctNum, remStr].filter(Boolean).join(' · ');
+    }
+    if ($('#moreDoneBtn')) {
+      const done = isBookDone(cur);
+      $('#moreDoneBtn').classList.toggle('isDone', done);
+      $('#moreDoneBtn').innerHTML = `<span data-ic="bookmark">${ic('bookmark')}</span><span>${done ? 'Bitirildi ✓' : 'Bitirildi Yap'}</span>`;
+    }
   }
   openModal('#mMore');
 };
@@ -3568,7 +3578,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.20';
+const APP_VERSION = '101.21';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

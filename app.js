@@ -2200,8 +2200,12 @@ async function syncPush(keep, force = false) {
   if (!force && !bookDirty) return false;
   const prog = cur.cfi || ('pct:' + (cur.pct || 0).toFixed(4));
   const metadata = { title: cur.title || undefined, authors: cur.author || undefined, filename: cur.filename || undefined };
+  const payload = JSON.stringify({ document: docHash(cur), progress: prog, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata });
   try {
-    const r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: prog, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata }) });
+    let r = await ks(force ? '/api/v1/progress' : '/syncs/progress', { method: 'PUT', keepalive: !!keep, body: payload });
+    if (force && r.status === 404) {
+      r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: payload });
+    }
     $('#syncDot').className = r.ok ? 'ok' : 'err';
     return r.ok;
   } catch { $('#syncDot').className = 'err'; return false; }

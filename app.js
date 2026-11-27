@@ -86,7 +86,12 @@ let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
 
 const PAGE_CHARS = 1800;
-let book = null, rendition = null, cur = null, locReady = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
+let fv = null, cur = null, locReady = false, bookDirty = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
+async function waitForFoliate() {
+  if (window.VarakFoliate) return window.VarakFoliate;
+  await new Promise(res => window.addEventListener('varak-foliate-ready', res, { once: true }));
+  return window.VarakFoliate;
+}
 const coverCache = new Map();
 const fontUrls = new Map();
 const P = () => (cur && cur.prefs) || gp;
@@ -190,7 +195,7 @@ function contentCSS(p) {
   const stack = fontStack(p), imp = p.publisher ? '' : '!important';
   const th = resolvedTheme(p.theme), dark = isDarkTheme(th);
   let css = `html{background:${bg}!important}
-body{background:transparent!important;color:${fg}!important;margin:0!important;${p.textSel ? '' : '-webkit-user-select:none!important;user-select:none!important;'}${stack ? `font-family:${stack}!important;` : ''}font-size:${p.size}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align] || 'start'};hyphens:${HYPH[p.hyphens] || 'auto'};-webkit-hyphens:${HYPH[p.hyphens] || 'auto'};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures] || 'common-ligatures'};${p.dir !== 'book' ? `direction:${p.dir};` : ''}}
+body{background:transparent!important;color:${fg}!important;margin:0;${p.textSel ? '' : '-webkit-user-select:none!important;user-select:none!important;'}${stack ? `font-family:${stack}!important;` : ''}font-size:${p.size}px!important;font-weight:${p.weight};line-height:${p.line};text-align:${ALIGN[p.align] || 'start'};hyphens:${HYPH[p.hyphens] || 'auto'};-webkit-hyphens:${HYPH[p.hyphens] || 'auto'};letter-spacing:${p.letter}em;word-spacing:${p.word}em;font-kerning:${p.kerning};font-variant-ligatures:${LIG[p.ligatures] || 'common-ligatures'};${p.dir !== 'book' ? `direction:${p.dir};` : ''}}
 p{widows:1;orphans:1}
 a{color:inherit}
 img,svg,video{max-width:100%!important;height:auto!important}
@@ -202,15 +207,16 @@ h1,h2,h3,h4,h5,h6{font-size:1.3em!important;font-weight:700!important;text-align
   if (dark && p.nightImg === 'invert') css += `\nimg{filter:invert(1) hue-rotate(180deg);mix-blend-mode:screen}`;
   return css;
 }
-function styleContents(contents) {
-  const doc = contents.document, p = P();
-  let st = doc.getElementById('varak-style');
-  if (!st) { st = doc.createElement('style'); st.id = 'varak-style'; doc.head.appendChild(st); }
-  curlVer++;
-  st.textContent = fontFaceCSS() + contentCSS(p);
-  if (p.lang !== 'book') doc.documentElement.setAttribute('lang', p.lang);
+function restyleAll() {
+  if (!fv) return;
+  const p = P();
+  fv.applyPrefs(p, fontFaceCSS() + contentCSS(p));
+  if (p.lang !== 'book') {
+    for (const d of fv.getLoadedDocs()) {
+      try { d.documentElement.setAttribute('lang', p.lang); } catch {}
+    }
+  }
 }
-const restyleAll = () => { if (rendition) rendition.getContents().forEach(styleContents); };
 
 // Okuma alanını piksel olarak sabitle: ana ekrana kaydırma/sistem çubuğu sırasında pencere geçici
 // değişse bile yerleşim hiç oynamaz. Boyut gerçekten değişip oturunca yeniden sabitlenir.
@@ -228,26 +234,20 @@ let reflowT, lastW = 0, lastH = 0, lastResizeAt = 0;
 function reflow(delay = 140, force = false) {
   clearTimeout(reflowT);
   reflowT = setTimeout(() => {
-    if (!rendition || !cur) return;
+    if (!fv || !cur) return;
     if (!force && document.visibilityState !== 'visible') return;
-    if (!force && Date.now() - lastResizeAt < 500) { reflow(500); return; }
     pinReader();
     const b = $('#viewer').getBoundingClientRect();
     const w = Math.round(b.width), h = Math.round(b.height);
-    if (w <= 0 || h <= 0) return;
-    if (!force && Math.abs(w - lastW) <= 2 && Math.abs(h - lastH) <= 2) return;
-    lastW = w; lastH = h;
-    try { rendition.resize(w, h, cur.cfi || undefined); } catch (e) { console.warn(e); }
+    if (w > 0 && h > 0) { lastW = w; lastH = h; }
+    restyleAll();
   }, delay);
 }
-// Ana ekrana kaydırma hareketinde (veya çubuk gelip gidince) pencere geçici küçülüp geri büyür.
-// Hemen yeniden dizmeyiz (yazı küçülür, sayfa kayar): boyut ~1,5 sn sabit kalırsa dizilir.
-// Yalnızca yön değişimi (dikey↔yatay) hızlı dizilir. Ekran gizliyse hiç dizilmez.
 window.addEventListener('resize', () => {
   lastResizeAt = Date.now();
-  if (!rendition || !cur) return;
+  if (!fv || !cur) return;
   const flip = (window.innerWidth > window.innerHeight) !== (lastW > lastH);
-  reflow(flip ? 600 : 1500);
+  reflow(flip ? 350 : 900);
 });
 
 /* ---------- Odak modu + Ekranı açık tut (Wake Lock) ---------- */
@@ -288,41 +288,16 @@ function closeBook(keepHome) {
   setTimeout(() => syncVol(), 0);
   syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
-  if (rendition) try { rendition.destroy(); } catch {}
-  if (book) try { book.destroy(); } catch {}
-  book = rendition = cur = null; locReady = false; tocFlat = []; lastW = 0; lastH = 0;
+  if (fv) try { fv.destroy(); } catch {}
+  fv = cur = null; locReady = false; bookDirty = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
   if ($('#jumpBack')) $('#jumpBack').hidden = true;
   if ($('#scrubTip')) $('#scrubTip').hidden = true;
   if ($('#mImg')) $('#mImg').hidden = true;
-  curlDrop();
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
   document.body.classList.remove('hasBook', 'focus', 'chromeOff');
   resetHeader(); applyLayout();
   if (!keepHome) renderHome();
-}
-
-async function createRendition(cfi) {
-  const p = P(), scroll = p.view === 'scroll';
-  // Genişlik/yükseklik SAYI verilirse epub.js kendi window-resize dinleyicisini kurmaz;
-  // yeniden dizmeyi yalnızca reflow() yapar. ('100%' verilince epub.js her boyut değişiminde
-  // sayfayı silip yeniden çiziyordu → titreme.)
-  pinReader();
-  const vb = $('#viewer').getBoundingClientRect();
-  const vw = Math.round(vb.width), vh = Math.round(vb.height), fixed = vw > 0 && vh > 0;
-  const W = fixed ? vw : '100%', H = fixed ? vh : '100%';
-  if (fixed) { lastW = vw; lastH = vh; }
-  rendition = book.renderTo('viewer', scroll
-    ? { manager: 'continuous', flow: 'scrolled', width: W, height: H, resizeOnOrientationChange: false }
-    : { manager: 'default', flow: 'paginated', width: W, height: H, spread: p.view === 'spread' ? 'auto' : 'none', minSpreadWidth: 560, gap: p.view === 'spread' ? 40 : 0, resizeOnOrientationChange: false });
-  rendition.hooks.content.register(hookContent);
-  rendition.on('relocated', onRelocated);
-  rendition.on('rendered', () => { if (P().fx === 'curl') setTimeout(curlWarm, 700); });
-  rendition.on('selected', (cfiRange, contents) => { if (!P().textSel) return; pendingSel = { cfiRange, contents }; $('#selBar').hidden = false; });
-  if (p.pageDir === 'ltr' || p.pageDir === 'rtl') try { rendition.direction(p.pageDir); } catch {}
-  try { await rendition.display(cfi || undefined); }
-  catch (e) { if (cfi) await rendition.display(); else throw e; }
-  restoreHighlights();
 }
 
 async function openBook(id) {
@@ -330,9 +305,9 @@ async function openBook(id) {
   closeBook(true);
   const meta = await DB.get('books', id), file = await DB.get('files', id);
   if (!meta || !file) { toast('Kitap bulunamadı'); renderHome(); return; }
-    cur = meta; const my = meta;
+  cur = meta; const my = meta;
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; if (!meta.prefs.volKeys) meta.prefs.volKeys = gp.volKeys; }
-  if (meta.prefs && meta.prefs.fx === 'flip') meta.prefs.fx = 'curl';
+  if (meta.prefs && meta.prefs.fx === 'flip') meta.prefs.fx = 'slide';
   syncVol();
   reqWakeLock();
   readSess = { id: uid().replace(/-/g, ''), bookId: meta.id, doc: docHash(meta), startedAt: Math.floor(Date.now() / 1000), sec: 0 };
@@ -342,56 +317,62 @@ async function openBook(id) {
   $('#barTitle').textContent = meta.title; $('#barAuthor').textContent = meta.author;
   $('#footTitle').textContent = meta.title; $('#footAuthor').textContent = meta.author;
   applyLayout();
+  pinReader();
   try {
-    book = ePub(await file.blob.arrayBuffer());
-    await createRendition(meta.cfi);
+    const VF = await waitForFoliate();
+    const fname = meta.filename || ((meta.title || 'kitap') + '.epub');
+    const fileObj = new File([file.blob], fname, { type: file.blob.type || 'application/epub+zip' });
+    fv = await VF.createView($('#viewer'), fileObj, {
+      onLoad: (doc, index) => hookFoliateDoc(doc, index),
+      onRelocate: loc => onRelocated(loc),
+      onShowAnnotation: item => { if (item) openNoteModal(item); },
+    });
+    if (cur !== my) { if (fv) { fv.destroy(); fv = null; } return; }
+    const p = P();
+    fv.applyPrefs(p, fontFaceCSS() + contentCSS(p));
+    tocFlat = flattenToc(fv.toc || []);
+    bookDirty = false;
+    await fv.init(meta.cfi || undefined);
     if (cur !== my) return;
+    if (!meta.cfi && typeof meta.pct === 'number' && meta.pct > 0.005) {
+      try { await fv.goToFraction(meta.pct); } catch {}
+    }
+    locReady = true;
+    await restoreHighlights();
     $('#readerLoad').hidden = true;
     meta.last = Date.now(); queueMeta();
-    book.loaded.navigation.then(nav => { tocFlat = flattenToc(nav.toc); });
-    book.ready.then(async () => {
-      if (cur !== my) return;
-      if (my.locs && my.locsN === PAGE_CHARS) book.locations.load(my.locs);
-      else { await book.locations.generate(PAGE_CHARS); if (cur !== my) return; my.locs = book.locations.save(); my.locsN = PAGE_CHARS; }
-      my.pages = book.locations.length(); queueMeta();
-      locReady = true; prevPage = null;
-      const loc = rendition && rendition.currentLocation();
-      if (loc && loc.start) onRelocated(loc);
-      syncPull();
-    });
+    syncPull();
   } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
 }
 
-const flattenToc = (items, d = 0) => items.flatMap(i => [{ label: i.label.trim(), href: i.href, d }, ...flattenToc(i.subitems || [], d + 1)]);
+const flattenToc = (items, d = 0) => (items || []).flatMap(i => [{ label: (i.label || '').trim(), href: i.href || '', d }, ...flattenToc(i.subitems || [], d + 1)]);
 const pageInfo = loc => {
-  if (!locReady || !book.locations.length()) {
-    return cur && cur.pages ? { x: Math.min(cur.pages, Math.floor((cur.pct || 0) * cur.pages) + 1), total: cur.pages } : null;
+  if (loc && loc.location && loc.location.total > 0) {
+    return { x: Math.min(loc.location.total, (loc.location.current || 0) + 1), total: loc.location.total };
   }
-  const x = book.locations.locationFromCfi(loc.start.cfi);
-  return { x: (x < 0 ? 0 : x) + 1, total: book.locations.length() };
+  return cur && cur.pages ? { x: Math.min(cur.pages, Math.floor((cur.pct || 0) * cur.pages) + 1), total: cur.pages } : null;
 };
 
 async function onRelocated(loc) {
   if (!cur || !loc || !loc.start) return;
   pendingSel = null; $('#selBar').hidden = true;
-  let p = book.spine.length ? loc.start.index / book.spine.length : 0;
-  if (locReady && book.locations.length()) p = book.locations.percentageFromCfi(loc.start.cfi) || 0;
-  cur.cfi = loc.start.cfi; cur.pct = p; cur.last = Date.now();
+  const p = typeof loc.fraction === 'number' ? loc.fraction : 0;
+  if (loc.start.cfi) cur.cfi = loc.start.cfi;
+  cur.pct = p; cur.last = Date.now();
+  const pi = pageInfo(loc);
+  if (pi && pi.total > 0 && cur.pages !== pi.total) cur.pages = pi.total;
   const pct = Math.round(p * 100);
-  const pi = pageInfo(loc), pc = '%' + pct;
+  const pc = '%' + pct;
   touch(); countPage(pi);
-  const sec = `Bölüm ${loc.start.index + 1} / ${book.spine.length}`;
-  const disp = loc.start.displayed;
+  const secTotal = fv ? fv.sections.length : 0;
+  const sec = (loc.tocItem && loc.tocItem.label) ? loc.tocItem.label.trim() : (secTotal ? `Bölüm ${loc.start.index + 1} / ${secTotal}` : cur.title);
   const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
-  const chapLeft = disp && disp.total >= disp.page ? disp.total - disp.page : null;
-  const chapMin = chapLeft ? Math.max(1, Math.round(chapLeft * minPerPage)) : 0;
   const remMin = pi && pi.total > pi.x ? Math.max(1, Math.round((pi.total - pi.x) * minPerPage)) : 0;
   const showEta = P().showEta !== false;
-  const chapStr = !showEta || chapLeft === null ? '' : (chapLeft === 0 ? 'Bölüm sonu' : `Bölümde ${chapLeft} syf (~${chapMin} dk)`);
   const remStr = showEta && remMin ? (remMin < 60 ? `Kitapta ~${remMin} dk` : `Kitapta ~${Math.floor(remMin / 60)} sa ${remMin % 60} dk`) : '';
   const spentStr = cur.readSec ? fmtDur(cur.readSec) : '';
   $('#footTitle').textContent = sec || cur.title;
-  $('#footAuthor').textContent = [chapStr, remStr].filter(Boolean).join(' · ') || cur.author;
+  $('#footAuthor').textContent = remStr || cur.author;
   $('#footPage').textContent = [pi ? `${pi.x} / ${pi.total}` : '', spentStr].filter(Boolean).join(' · ');
   $('#footPct').textContent = pc;
   $('#progLine i').style.width = (p * 100).toFixed(1) + '%';
@@ -399,7 +380,8 @@ async function onRelocated(loc) {
   $('#barProgTxt').textContent = [(pi ? `Sayfa ${pi.x} / ${pi.total}` : ''), pc, spentStr].filter(Boolean).join(' · ');
   $('#syncDot').hidden = !syncOn();
   try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
-  queueMeta(); scheduleSync();
+  queueMeta();
+  if (locReady) { bookDirty = true; scheduleSync(); }
 }
 function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, 800); }
 function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
@@ -419,15 +401,16 @@ function pushJumpBack() {
 if ($('#jumpBack')) $('#jumpBack').onclick = () => {
   $('#jumpBack').hidden = true;
   clearTimeout(jumpT);
-  if (jumpCfi && rendition) { const t = jumpCfi; jumpCfi = null; rendition.display(t); }
+  if (jumpCfi && fv) { const t = jumpCfi; jumpCfi = null; fv.goTo(t); }
 };
 function chapterAtPct(pct) {
-  if (!book || !book.spine || !book.spine.length) return '';
-  const idx = Math.min(book.spine.length - 1, Math.max(0, Math.floor(pct * book.spine.length)));
-  const item = book.spine.get(idx);
-  const href = item && item.href ? item.href.split('#')[0] : '';
+  const secs = fv ? fv.sections : [];
+  if (!secs.length) return '';
+  const idx = Math.min(secs.length - 1, Math.max(0, Math.floor(pct * secs.length)));
+  const item = secs[idx];
+  const href = item && item.id ? String(item.id).split('#')[0] : '';
   const hit = href && tocFlat.find(t => t.href.split('#')[0].endsWith(href) || href.endsWith(t.href.split('#')[0]));
-  return hit ? hit.label : `Bölüm ${idx + 1} / ${book.spine.length}`;
+  return hit ? hit.label : `Bölüm ${idx + 1} / ${secs.length}`;
 }
 $('#scrubber').oninput = e => {
   if (!cur) return;
@@ -443,257 +426,48 @@ $('#scrubber').oninput = e => {
 };
 $('#scrubber').onchange = e => {
   if ($('#scrubTip')) $('#scrubTip').hidden = true;
-  if (!rendition || !book) return;
+  if (!fv) return;
   pushJumpBack();
-  const pct = +e.target.value / 1000;
-  if (locReady && book.locations.length()) rendition.display(book.locations.cfiFromPercentage(pct));
-  else if (book.spine.length) rendition.display(Math.min(book.spine.length - 1, Math.floor(pct * book.spine.length)));
+  fv.goToFraction(+e.target.value / 1000);
 };
 
-/* Kıvrım (kitap) efekti — sağ köşeden yukarı/aşağı kıvrılan sayfa.
-   Sayfanın resmi alınamadığı için, aynı bölümün gizli bir kopyası (iframe) komşu sayfayı gösterir;
-   köşe katlanması clip-path + yansıtma matrisi + gölge şeritleriyle çizilir. Bölüm sınırında klasik efekte döner. */
-let curlVer = 0, curlCache = null, lastTapFrac = 0.8;
-function curlLayers() {
-  const rd = $('#reader');
-  let wrap = $('#curlClone'), fx = $('#curlFx');
-  if (!wrap) { wrap = document.createElement('div'); wrap.id = 'curlClone'; wrap.className = 'off'; wrap.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;z-index:1'; rd.appendChild(wrap); }
-  if (!fx) { fx = document.createElement('div'); fx.id = 'curlFx'; fx.className = 'off'; fx.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;z-index:6'; rd.appendChild(fx); }
-  return { wrap, fx };
-}
-function curlDrop() { if (curlCache) { try { curlCache.fr.remove(); } catch {} curlCache = null; } }
-async function curlClone(live) {
-  const doc = live.contentDocument;
-  if (curlCache && curlCache.doc === doc && curlCache.ver === curlVer && curlCache.fr.isConnected) return curlCache;
-  curlDrop();
-  const { wrap } = curlLayers();
-  const wasOff = wrap.classList.contains('off');
-  if (wasOff) wrap.className = 'warming';
-  const fr = document.createElement('iframe');
-  fr.setAttribute('sandbox', 'allow-same-origin'); // kopyada betik çalışmasın
-  fr.setAttribute('scrolling', 'no'); fr.tabIndex = -1; fr.setAttribute('aria-hidden', 'true');
-  fr.style.cssText = live.style.cssText + ';position:absolute;border:0;pointer-events:none;max-width:none;background:transparent';
-  fr.srcdoc = '<!DOCTYPE html>' + doc.documentElement.outerHTML;
-  wrap.appendChild(fr);
-  await new Promise(res => { fr.onload = () => res(); setTimeout(res, 700); });
-  try { await Promise.race([fr.contentDocument.fonts.ready, sleep(300)]); } catch {}
-  if (wasOff && !turning) wrap.className = 'off';
-  curlCache = { doc, ver: curlVer, fr, wrap };
-  return curlCache;
-}
-function curlWarm() {
-  const p = P();
-  if (p.fx !== 'curl' || p.view !== 'paged' || !rendition || turning) return;
-  const live = $('#viewer iframe');
-  if (live && live.contentDocument && live.contentDocument.body) curlClone(live).catch(() => {});
-}
-function clipHalf(poly, g) {
-  const out = [];
-  for (let i = 0; i < poly.length; i++) {
-    const A = poly[i], B = poly[(i + 1) % poly.length], ga = g(A), gb = g(B);
-    if (ga >= 0) out.push(A);
-    if ((ga >= 0) !== (gb >= 0)) { const t = ga / (ga - gb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
-  }
-  return out;
-}
-const polyCss = (pts, ox, oy) => pts.length < 3 ? 'inset(100%)' : 'polygon(' + pts.map(q => `${(q[0] - ox).toFixed(1)}px ${(q[1] - oy).toFixed(1)}px`).join(',') + ')';
-async function safeNext() {
-  const m = rendition && rendition.manager, c = m && m.container;
-  if (m && c && m.isPaginated && m.settings.axis === 'horizontal' && (!m.settings.direction || m.settings.direction === 'ltr')) {
-    const view = m.views && m.views.first && m.views.first();
-    if (view && view.expand) try { view.expand(); } catch {}
-    const delta = (m.layout && m.layout.delta) || c.offsetWidth;
-    const rem = c.scrollWidth - (c.scrollLeft + delta);
-    // Gerçek bir sonraki sayfa varsa (en az yarım sayfa genişliğinde içerik kalmışsa)
-    // epub.js'in sub-pixel <= scrollWidth kontrolü son sayfayı atlamasın diye tam 1 delta ileri kaydır.
-    if (rem >= delta * 0.5 && c.scrollLeft + c.offsetWidth + delta > c.scrollWidth) {
-      m.scrollBy(delta, 0, true);
-      await rendition.reportLocation();
-      return;
-    }
-  }
-  await rendition.next();
-}
-async function safePrev() {
-  const m = rendition && rendition.manager, c = m && m.container;
-  const oldSec = m && m.views && m.views.first && m.views.first() && m.views.first().section;
-  await rendition.prev();
-  if (!m || !c || !m.isPaginated || m.settings.axis !== 'horizontal' || (m.settings.direction && m.settings.direction !== 'ltr')) return;
-  const view = m.views && m.views.first && m.views.first();
-  if (!view || (oldSec && view.section === oldSec)) return;
-  // Bölüm değişti: fontlar ve çok sütunlu genişlik oturduktan sonra gerçek son sayfaya hizala
-  try {
-    const doc = view.document || (view.iframe && view.iframe.contentDocument);
-    if (doc && doc.fonts && doc.fonts.ready) await Promise.race([doc.fonts.ready, sleep(250)]);
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    if (view.expand) view.expand();
-    const delta = (m.layout && m.layout.delta) || c.offsetWidth;
-    if (delta > 0 && c.scrollWidth > delta) {
-      const lastLeft = Math.floor(Math.max(0, c.scrollWidth - 2) / delta) * delta;
-      if (Math.abs(c.scrollLeft - lastLeft) > 2) {
-        m.scrollTo(lastLeft, 0, true);
-        await rendition.reportLocation();
-      }
-    }
-  } catch {}
-}
-async function curlTurn(dir) {
-  const p = P(), v = $('#viewer'), rd = $('#reader');
-  const c = rendition.manager && rendition.manager.container, live = v.querySelector('iframe');
-  if (!c || !live || !live.contentDocument || !live.contentDocument.body || p.pageDir === 'rtl') return false;
-  const delta = (rendition.manager.layout && rendition.manager.layout.delta) || c.offsetWidth;
-  const S = c.scrollLeft;
-  if (dir === 'n' && c.scrollWidth - (S + delta) < delta * 0.5) return false; // bölüm sınırı → klasik efekt
-  if (dir === 'p' && S < delta * 0.5) return false;
-  const St = dir === 'n' ? S + delta : Math.max(0, S - delta);
-  turning = true;
-  let moved = false;
-  const { wrap, fx } = curlLayers();
-  const flap = document.createElement('div'), sUnder = document.createElement('div'), sEdge = document.createElement('div'), fShade = document.createElement('div');
-  const cleanup = () => {
-    v.style.clipPath = ''; v.style.position = ''; v.style.zIndex = '';
-    wrap.style.clipPath = ''; wrap.className = 'off'; wrap.style.zIndex = '1';
-    fx.className = 'off'; fx.textContent = '';
-  };
-  try {
-    const cl = await curlClone(live);
-    const vr = v.getBoundingClientRect(), rr = rd.getBoundingClientRect(), lr = live.getBoundingClientRect();
-    const RW = rd.clientWidth, RH = rd.clientHeight;
-    const vx = vr.left - rr.left, vy = vr.top - rr.top;
-    for (const el of [wrap, fx]) Object.assign(el.style, { left: '0px', top: '0px', width: RW + 'px', height: RH + 'px' });
-    wrap.style.clipPath = `inset(${vy}px ${Math.max(0, RW - vx - vr.width)}px ${Math.max(0, RH - vy - vr.height)}px ${vx}px)`;
-    cl.fr.style.left = (lr.left - rr.left + S - St) + 'px';
-    cl.fr.style.top = (lr.top - rr.top) + 'px';
-    // kağıt rengi
-    let paper = getComputedStyle(rd).backgroundColor;
-    if (!paper || /rgba\(0, 0, 0, 0\)|transparent/.test(paper)) paper = getComputedStyle(document.body).backgroundColor;
-    wrap.style.background = paper;
-    // köşe: dokunulan yarıya göre üst/alt
-    const top = lastTapFrac < 0.5, K = 0.32;
-    const Cx = RW, Cy = top ? 0 : RH;
-    const ul = Math.hypot(1, K), ux = -1 / ul, uy = (top ? K : -K) / ul, px = -uy, py = ux;
-    const rect = [[0, 0], [RW, 0], [RW, RH], [0, RH]];
-    const A = q => (q[0] - Cx) * ux + (q[1] - Cy) * uy;
-    const fmax = Math.max(...rect.map(A)) + 2, L = 2 * (RW + RH), th = Math.atan2(uy, ux);
-    flap.style.cssText = `position:absolute;left:0;top:0;width:${RW}px;height:${RH}px;transform-origin:0 0;background:${paper}`;
-    fShade.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;background:linear-gradient(to right,rgba(0,0,0,.03) 0,rgba(0,0,0,.07) calc(100% - 46px),rgba(0,0,0,.24) 100%)';
-    flap.appendChild(fShade);
-    for (const s of [sUnder, sEdge]) s.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0';
-    sUnder.style.background = 'linear-gradient(to right,rgba(0,0,0,0),rgba(0,0,0,.17))';
-    sEdge.style.background = 'linear-gradient(to right,rgba(0,0,0,.20),rgba(0,0,0,0))';
-    fx.append(flap, sUnder, sEdge);
-    const strip = (el, a0, a1) => {
-      if (a1 - a0 < 1) { el.style.display = 'none'; return; }
-      el.style.display = '';
-      const ox = Cx + a0 * ux - (L / 2) * px, oy = Cy + a0 * uy - (L / 2) * py;
-      el.style.width = (a1 - a0) + 'px'; el.style.height = L + 'px';
-      el.style.transform = `translate(${ox}px,${oy}px) rotate(${th}rad)`;
-    };
-    const isN = dir === 'n', topEl = isN ? v : wrap;
-    const frame = t => {
-      const f = fmax * t;
-      const flat = clipHalf(rect, q => A(q) - f), peel = clipHalf(rect, q => f - A(q));
-      const ox = isN ? vx : 0, oy = isN ? vy : 0;
-      topEl.style.clipPath = polyCss(flat, ox, oy);
-      const k0 = (Cx + f * ux) * ux + (Cy + f * uy) * uy;
-      flap.style.clipPath = polyCss(peel, 0, 0);
-      flap.style.transform = `matrix(${1 - 2 * ux * ux},${-2 * ux * uy},${-2 * ux * uy},${1 - 2 * uy * uy},${2 * k0 * ux},${2 * k0 * uy})`;
-      // kıvrılan yüzün (kağıdın arkası) gölgesi: yansıtmadan önceki koordinatlarda, kıvrım yerine doğru koyulaşır
-      if (f < 1) fShade.style.display = 'none';
-      else {
-        fShade.style.display = '';
-        fShade.style.width = f + 'px'; fShade.style.height = L + 'px';
-        fShade.style.transform = `translate(${Cx - (L / 2) * px}px,${Cy - (L / 2) * py}px) rotate(${th}rad)`;
-      }
-      strip(sUnder, f - 34, f);
-      strip(sEdge, 2 * f, Math.min(2 * f + 30, fmax + 60));
-    };
-    // başlangıç durumu (ilk karede yanıp sönme olmasın)
-    v.style.position = 'relative'; v.style.zIndex = '3';
-    wrap.style.zIndex = isN ? '1' : '4';
-    frame(isN ? 0 : 1);
-    wrap.className = ''; fx.className = '';
-    const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-    const t0 = performance.now(), D = P().curlDurationMs || 480;
-    await new Promise(res => {
-      const step = now => { const x = Math.min(1, (now - t0) / D); frame(isN ? ease(x) : 1 - ease(x)); x < 1 ? requestAnimationFrame(step) : res(); };
-      requestAnimationFrame(step);
-    });
-    moved = true;
-    try { isN ? await safeNext() : await safePrev(); } catch {}
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    v.style.clipPath = ''; // yeni sayfa canlı görünümde; kopya bir kare daha altta kalsın
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-  } catch (e) {
-    console.warn('curl hata', e);
-    cleanup();
-    if (!moved) { try { dir === 'n' ? await safeNext() : await safePrev(); } catch {} }
-    turning = false;
-    return true;
-  }
-  cleanup();
-  turning = false;
-  setTimeout(curlWarm, 400);
-  return true;
-}
-
-/* Sayfa çevirme + dokunma */
+/* Sayfa çevirme + dokunma (foliate-js) */
+let lastTapFrac = 0.8;
 async function turn(dir) {
-  if (!rendition || turning) return;
+  if (!fv || turning) return;
   const p = P(), v = $('#viewer');
-  if (p.view === 'scroll') {
-    const c = rendition.manager && rendition.manager.container;
-    if (c) c.scrollBy({ top: (dir === 'n' ? 1 : -1) * Math.max(80, c.clientHeight - p.overlap), behavior: 'smooth' });
+  const step = async () => { dir === 'n' ? await fv.next() : await fv.prev(); };
+  if (p.view === 'scroll' || p.fx === 'none' || p.fx === 'slide' || p.fx === 'curl' || p.fx === 'flip') {
+    turning = true;
+    try { await step(); } catch {}
+    turning = false;
     return;
   }
-  let fx = p.fx === 'flip' ? 'curl' : p.fx;
-  if (fx !== 'curl' && curlCache) curlDrop();
-  if (fx === 'curl') { if (p.view === 'paged' && await curlTurn(dir)) return; fx = 'slide'; }
-  if (fx === 'none') { dir === 'n' ? safeNext() : safePrev(); return; }
   turning = true;
-  v.className = `fx out-${dir} ${fx}`;
-  await sleep(150);
-  try { dir === 'n' ? await safeNext() : await safePrev(); } catch {}
+  v.className = `fx out-${dir} fade`;
+  await sleep(120);
+  try { await step(); } catch {}
   v.className = ''; void v.offsetWidth;
-  v.className = `in-${dir} ${fx}`;
-  setTimeout(() => { v.className = ''; turning = false; }, 280);
+  v.className = `in-${dir} fade`;
+  setTimeout(() => { v.className = ''; turning = false; }, 220);
 }
-function hookContent(contents) {
-  // Chromium multi-column'da Range.getBoundingClientRect().width sık sık 1 sütun eksik
-  // (veya ortalanmış başlıkta left>0 yüzünden dar) ölçer; gerçek sağ kenarı kullan.
-  contents.textWidth = function () {
-    const d = this.document, b = this.content || d.body;
-    if (!b) return 0;
-    const r = d.createRange();
-    r.selectNodeContents(b);
-    let maxRight = r.getBoundingClientRect().right;
-    const last = b.lastElementChild;
-    if (last) { const lr = last.getBoundingClientRect(); if (lr.right > maxRight) maxRight = lr.right; }
-    const de = d.documentElement;
-    if (de && de.scrollWidth > (de.clientWidth || 0) + 2 && de.scrollWidth > maxRight) maxRight = de.scrollWidth;
-    return Math.ceil(maxRight);
-  };
-  styleContents(contents);
-  const doc = contents.document, win = contents.window;
-  if (doc.fonts && doc.fonts.ready) {
-    doc.fonts.ready.then(() => {
-      try {
-        const v = rendition && rendition.manager && rendition.manager.views && rendition.manager.views.first && rendition.manager.views.first();
-        if (v && v.document === doc && v.expand) v.expand();
-      } catch {}
-    }).catch(() => {});
-  }
+function hookFoliateDoc(doc, index) {
+  if (!doc || doc.__varakHooked) return;
+  doc.__varakHooked = true;
+  const win = doc.defaultView;
+  if (P().lang !== 'book') try { doc.documentElement.setAttribute('lang', P().lang); } catch {}
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => doc.addEventListener(ev, touch, { passive: true }));
-  let sx = 0, sy = 0, swiped = false, edgeG = false, tStart = 0, brDrag = false, brStart = 0;
+  let sx = 0, sy = 0, lastTouchX = -1, lastTouchY = -1, swiped = false, edgeG = false, tStart = 0, brDrag = false, brStart = 0;
   doc.addEventListener('touchstart', e => {
     const t = e.changedTouches[0];
-    const fe = win.frameElement, fr = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 };
-    const gy = fr.top + t.clientY, gx = fr.left + t.clientX;
-    sx = t.screenX; sy = t.screenY; swiped = false; tStart = Date.now();
+    const gx = t.screenX - (window.screenX || 0);
+    const gy = t.screenY - (window.screenY || 0);
+    sx = t.screenX; sy = t.screenY; lastTouchX = gx; lastTouchY = gy;
+    swiped = false; tStart = Date.now();
     brDrag = false;
     brStart = (window.VarakNative && window.VarakNative.setBrightness && gx < window.innerWidth * 0.16 && gy > 56 && gy < window.innerHeight - 64) ? (curBright ?? 0.6) : -1;
-    lastTapFrac = gy / window.innerHeight;
-    edgeG = gy > window.innerHeight - 56 || gy < 36 || gx < 20 || gx > window.innerWidth - 20;
+    lastTapFrac = gy / Math.max(1, window.innerHeight);
+    edgeG = gy > window.innerHeight - 52 || gy < 28;
   }, { passive: true });
   doc.addEventListener('touchmove', e => {
     if (brStart < 0 || !e.changedTouches.length) return;
@@ -708,10 +482,8 @@ function hookContent(contents) {
   doc.addEventListener('touchcancel', () => { swiped = true; edgeG = true; brDrag = false; }, { passive: true });
   doc.addEventListener('touchend', e => {
     if (brDrag) { brDrag = false; swiped = true; return; }
-    if (P().view === 'scroll') return;
     const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
-    if (edgeG || Math.abs(dy) > 24 || Date.now() - lastResizeAt < 600 || Date.now() - tStart > 500 || String(win.getSelection()).trim()) { swiped = true; return; }
-    if (P().swipe && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; turn(dx < 0 ? 'n' : 'p'); }
+    if (Math.abs(dx) > 12 || Math.abs(dy) > 12) swiped = true;
   }, { passive: true });
   doc.addEventListener('click', async e => {
     const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
@@ -723,20 +495,17 @@ function hookContent(contents) {
       const href = a.getAttribute('href') || '';
       if (/^https?:/i.test(href)) { e.preventDefault(); window.open(href, '_blank', 'noopener'); return; }
       const hashIdx = href.indexOf('#');
-      if (P().footnotePopup && hashIdx >= 0 && book) {
+      if (P().footnotePopup && hashIdx >= 0 && fv) {
         const frag = href.slice(hashIdx + 1);
         const path = href.slice(0, hashIdx);
-        let targetEl = null, targetHref = href;
+        let targetEl = null;
         try {
-          if (!path) {
-            targetEl = doc.getElementById(frag);
-          } else {
-            const sec = book.spine.get(path) || book.spine.spineItems.find(s => s.href.endsWith(path));
-            if (sec) {
-              targetHref = sec.href + '#' + frag;
-              const xml = await book.load(sec.href);
-              if (xml && xml.getElementById) targetEl = xml.getElementById(frag);
-              else if (xml && xml.querySelector) targetEl = xml.querySelector(`[id="${CSS.escape(frag)}"]`);
+          if (!path) targetEl = doc.getElementById(frag);
+          else {
+            const sec = fv.sections.find(s => s.id && (s.id === path || s.id.endsWith(path)));
+            if (sec && sec.createDocument) {
+              const xdoc = await sec.createDocument();
+              if (xdoc && xdoc.getElementById) targetEl = xdoc.getElementById(frag);
             }
           }
         } catch {}
@@ -744,27 +513,41 @@ function hookContent(contents) {
         if (fnText && fnText.length <= 1600) {
           e.preventDefault(); e.stopPropagation();
           $('#fnBody').textContent = fnText;
-          $('#fnGo').onclick = () => { closeModals(); rendition.display(targetHref); };
+          $('#fnGo').onclick = () => { closeModals(); fv.goTo(href); };
           openModal('#fnPop');
           return;
         }
       }
+      if (href && fv) { e.preventDefault(); pushJumpBack(); fv.goTo(href); return; }
     }
-    const fe = win.frameElement, vr = $('#viewer').getBoundingClientRect(), fr = fe ? fe.getBoundingClientRect() : { left: 0, top: 0 };
-    if (swiped || edgeG || Date.now() - lastResizeAt < 600 || (fr.top + e.clientY) > window.innerHeight - 52) return;
+    const vr = $('#viewer').getBoundingClientRect();
+    const gx = lastTouchX >= 0 ? lastTouchX : (e.screenX - (window.screenX || 0));
+    const gy = lastTouchY >= 0 ? lastTouchY : (e.screenY - (window.screenY || 0));
+    lastTouchX = -1; lastTouchY = -1;
+    if (swiped || edgeG || Date.now() - lastResizeAt < 600 || gy > window.innerHeight - 52) return;
     $('#selBar').hidden = true;
-    if (String(win.getSelection()).length) return;
-    const x = e.clientX + (fe && P().view !== 'scroll' ? fr.left : 0);
-    const r = (x - vr.left) / vr.width;
+    if (String(win && win.getSelection()).length) return;
+    const r = Math.max(0, Math.min(1, (gx - vr.left) / Math.max(1, vr.width)));
     const zn = (P().zone || 28) / 100;
     if (P().edgeTap && r < zn) turn('p');
     else if (P().edgeTap && r > 1 - zn) turn('n');
     else if (document.body.classList.contains('focus')) setFocus(false);
     else document.body.classList.toggle('chromeOff');
   });
-  doc.addEventListener('selectionchange', () => {
-    if (!String(win.getSelection()).trim()) { pendingSel = null; $('#selBar').hidden = true; }
-  });
+  let selT = null;
+  const checkSel = () => {
+    if (!P().textSel || !win || !fv) return;
+    const sel = win.getSelection();
+    const txt = sel ? sel.toString().trim() : '';
+    if (!txt || !sel.rangeCount) { pendingSel = null; $('#selBar').hidden = true; return; }
+    const range = sel.getRangeAt(0);
+    const cfiRange = fv.getCFI(index, range);
+    if (cfiRange) {
+      pendingSel = { cfiRange, text: txt, win };
+      $('#selBar').hidden = false;
+    }
+  };
+  doc.addEventListener('selectionchange', () => { clearTimeout(selT); selT = setTimeout(checkSel, 160); });
   doc.addEventListener('keyup', e => {
     if (e.key === 'Escape') { closeUiOnEsc(); return; }
     if (!P().keyNav) return;
@@ -1798,14 +1581,14 @@ function renderToc() {
   const box = $('#tocList'); box.innerHTML = '';
   if (!cur) { box.innerHTML = '<p class="note">Önce bir kitap aç.</p>'; return; }
   if (!tocFlat.length) { box.innerHTML = '<p class="note">İçindekiler yok.</p>'; return; }
-  const loc = rendition && rendition.currentLocation();
+  const loc = fv && fv.currentLocation();
   const curHref = loc && loc.start && loc.start.href ? loc.start.href.split('#')[0] : '';
   for (const t of tocFlat) {
     const el = document.createElement('div');
     const isAct = curHref && t.href.split('#')[0] === curHref;
     el.className = 'item' + (isAct ? ' act' : '');
     el.textContent = t.label; el.style.paddingLeft = 8 + t.d * 18 + 'px';
-    el.onclick = () => { closeDrawer(); pushJumpBack(); rendition.display(t.href); };
+    el.onclick = () => { closeDrawer(); pushJumpBack(); if (fv) fv.goTo(t.href); };
     box.append(el);
   }
 }
@@ -1813,34 +1596,29 @@ function renderToc() {
 /* ---------- Yer işaretleri, vurgular & notlar ---------- */
 function paint(cfi, color, item) {
   const col = color || P().hlColor || '#e0b84a';
-  if (!rendition || !cfi || !cfi.startsWith('epubcfi(')) return;
-  const th = resolvedTheme(P().theme), dark = isDarkTheme(th);
-  try {
-    rendition.annotations.highlight(cfi, {}, () => { if (item) openNoteModal(item); }, 'hl', {
-      fill: col,
-      'fill-opacity': dark ? '0.32' : '0.36',
-      'mix-blend-mode': dark ? 'screen' : 'multiply',
-    });
-  } catch {}
+  if (!fv || !cfi || !cfi.startsWith('epubcfi(')) return;
+  fv.addAnnotation(cfi, col, item);
 }
 async function restoreHighlights() { for (const s of await DB.all('saved')) if (cur && s.bookId === cur.id && s.type !== 'mark') paint(s.cfi, s.color, s); }
 async function repaintHighlights() {
-  if (!rendition || !cur) return;
-  for (const s of await DB.all('saved')) if (s.bookId === cur.id && s.type !== 'mark') {
-    try { rendition.annotations.remove(s.cfi, 'highlight'); } catch {}
-    paint(s.cfi, s.color, s);
-  }
+  if (!fv || !cur) return;
+  fv.clearAnnotations();
+  await restoreHighlights();
 }
 async function marksOnPage(loc) {
-  const cmp = new ePub.CFI();
-  return (await DB.all('saved')).filter(s => s.type === 'mark' && s.bookId === cur.id && cmp.compare(s.cfi, loc.start.cfi) >= 0 && cmp.compare(s.cfi, loc.end.cfi) <= 0);
+  const VF = window.VarakFoliate;
+  return (await DB.all('saved')).filter(s => {
+    if (s.type !== 'mark' || s.bookId !== cur.id) return false;
+    if (s.cfi && loc.start.cfi && VF && VF.isCFI(s.cfi) && VF.isCFI(loc.start.cfi)) {
+      return VF.compareCFI(s.cfi, loc.start.cfi) === 0;
+    }
+    return typeof s.pct === 'number' && Math.abs(s.pct - (cur.pct || 0)) < 0.004;
+  });
 }
-async function excerptAt(cfi) {
-  try { const r = await book.getRange(cfi), n = r.startContainer; const t = (n.textContent || '').slice(n.nodeType === 3 ? r.startOffset : 0).trim().replace(/\s+/g, ' '); return t.slice(0, 120); } catch { return ''; }
-}
+async function excerptAt() { return fv ? fv.getExcerpt() : ''; }
 $('#btnMark').onclick = async () => {
-  if (!cur || !rendition) return;
-  const loc = rendition.currentLocation(); if (!loc || !loc.start) return;
+  if (!cur || !fv) return;
+  const loc = fv.currentLocation(); if (!loc || !loc.start) return;
   const ex = await marksOnPage(loc);
   if (ex.length) { for (const m of ex) { await DB.del('saved', m.id); syncBookmarkPush(m, true); } $('#btnMark').classList.remove('on'); toast('Yer işareti kaldırıldı'); return; }
   const item = { id: uid(), type: 'mark', bookId: cur.id, cfi: loc.start.cfi, text: await excerptAt(loc.start.cfi), pct: cur.pct, spine: loc.start.index, date: Date.now() };
@@ -1876,8 +1654,8 @@ $('#noteSave').onclick = async () => {
     s.note = note; s.color = noteCtx.color;
     await DB.put('saved', s);
     syncClippingPush(s, false);
-    if (colorChanged && rendition && s.cfi) {
-      try { rendition.annotations.remove(s.cfi, 'highlight'); } catch {}
+    if (colorChanged && fv && s.cfi) {
+      fv.removeAnnotation(s.cfi);
       paint(s.cfi, s.color, s);
     }
     if (!$('#tabSaved').hidden) renderSaved();
@@ -1890,24 +1668,23 @@ $('#noteDel').onclick = async () => {
   const s = noteCtx.item;
   await DB.del('saved', s.id);
   syncClippingPush(s, true);
-  if (rendition && s.cfi) try { rendition.annotations.remove(s.cfi, 'highlight'); } catch {}
+  if (fv && s.cfi) fv.removeAnnotation(s.cfi);
   if (!$('#tabSaved').hidden) renderSaved();
   noteCtx = null; closeModals(); toast('Vurgu silindi');
 };
 
 async function saveSelection(color, askNote) {
   if (!pendingSel || !cur) return;
-  const { cfiRange, contents } = pendingSel; let text = '';
-  try { text = (await book.getRange(cfiRange)).toString().trim(); } catch {}
-  if (!text) try { text = contents.window.getSelection().toString().trim(); } catch {}
+  const { cfiRange, text: selText, win } = pendingSel;
+  const text = (selText || (win && String(win.getSelection())) || '').trim();
   if (!text) return;
   const commit = async (col, note) => {
-    const loc = rendition && rendition.currentLocation();
+    const loc = fv && fv.currentLocation();
     const item = { id: uid(), type: 'hl', bookId: cur.id, cfi: cfiRange, text, color: col || '#e0b84a', note, pct: cur.pct, spine: loc && loc.start ? loc.start.index : 0, date: Date.now() };
     await DB.put('saved', item);
     syncClippingPush(item, false);
     paint(cfiRange, col, item);
-    try { contents.window.getSelection().removeAllRanges(); } catch {}
+    try { win && win.getSelection().removeAllRanges(); } catch {}
     pendingSel = null; $('#selBar').hidden = true; toast(note ? 'Not ile kaydedildi' : 'Vurgulandı');
   };
   if (askNote) openNoteModal({ text, color: color || '#e0b84a', note: '' }, commit);
@@ -1938,16 +1715,17 @@ async function renderSaved() {
       e.preventDefault(); e.stopPropagation();
       await DB.del('saved', s.id);
       if (s.type === 'mark') syncBookmarkPush(s, true); else syncClippingPush(s, true);
-      if (rendition && s.type !== 'mark') try { rendition.annotations.remove(s.cfi, 'highlight'); } catch {}
-      renderSaved(); if (rendition) { const l = rendition.currentLocation(); if (l && l.start) onRelocated(l); }
+      if (fv && s.type !== 'mark') fv.removeAnnotation(s.cfi);
+      renderSaved(); if (fv) { const l = fv.currentLocation(); if (l && l.start) onRelocated(l); }
     };
     sm.append(del); el.append(sm);
     el.onclick = async () => {
       closeDrawer();
       if (!cur || cur.id !== s.bookId) await openBook(s.bookId);
-      if (s.cfi && s.cfi.startsWith('epubcfi(')) rendition.display(s.cfi);
-      else if (typeof s.pct === 'number' && locReady && book.locations.length()) rendition.display(book.locations.cfiFromPercentage(s.pct));
-      else if (typeof s.spine === 'number' && book.spine.get(s.spine)) rendition.display(book.spine.get(s.spine).href);
+      if (!fv) return;
+      if (s.cfi && s.cfi.startsWith('epubcfi(')) fv.goTo(s.cfi);
+      else if (typeof s.pct === 'number') fv.goToFraction(s.pct);
+      else if (typeof s.spine === 'number') fv.goTo(s.spine);
     };
     box.append(el);
   }
@@ -2111,28 +1889,19 @@ function searchSectionTr(item, qNorm) {
   return hits;
 }
 async function doSearch(q) {
-  if (!q || !book) return;
+  if (!q || !fv) return;
   const qNorm = q.replace(/\u00AD/g, '').toLocaleLowerCase('tr');
   const tok = ++searchTok, out = $('#qList'), msg = $('#qMsg'); out.innerHTML = ''; msg.textContent = 'Aranıyor…';
   let n = 0;
-  for (const item of book.spine.spineItems) {
-    if (tok !== searchTok) return;
-    try {
-      await item.load(book.load.bind(book));
-      const res = searchSectionTr(item, qNorm);
-      item.unload();
-      for (const r of res) {
-        if (n >= 200) break; n++;
-        const el = document.createElement('div'); el.className = 'hit';
-        const ex = (r.excerpt || '').replace(/\u00AD/g, ''), i = ex.toLocaleLowerCase('tr').indexOf(qNorm);
-        if (i >= 0) { el.append(ex.slice(0, i)); const b = document.createElement('b'); b.textContent = ex.slice(i, i + qNorm.length); el.append(b, ex.slice(i + qNorm.length)); } else el.textContent = ex;
-        el.onclick = () => { closeModals(); pushJumpBack(); rendition.display(r.cfi); paint(r.cfi); setTimeout(() => { try { rendition.annotations.remove(r.cfi, 'highlight'); } catch {} }, 4000); };
-        out.append(el);
-      }
-    } catch {}
+  await fv.searchTr(qNorm, (r, count) => {
+    n = count;
+    const el = document.createElement('div'); el.className = 'hit';
+    const ex = (r.excerpt || '').replace(/\u00AD/g, ''), i = ex.toLocaleLowerCase('tr').indexOf(qNorm);
+    if (i >= 0) { el.append(ex.slice(0, i)); const b = document.createElement('b'); b.textContent = ex.slice(i, i + qNorm.length); el.append(b, ex.slice(i + qNorm.length)); } else el.textContent = ex;
+    el.onclick = () => { closeModals(); pushJumpBack(); if (fv) { fv.goTo(r.cfi); paint(r.cfi); setTimeout(() => { if (fv) fv.removeAnnotation(r.cfi); }, 4000); } };
+    out.append(el);
     msg.textContent = n + ' sonuç…';
-    if (n >= 200) break;
-  }
+  }, () => tok !== searchTok);
   if (tok === searchTok) msg.textContent = n ? n + ' sonuç' + (n >= 200 ? ' (ilk 200)' : '') : 'Sonuç yok';
 }
 
@@ -2380,17 +2149,14 @@ function setPref(k, v, live) {
   savePrefs(); syncVol();
   applyLayout(); restyleAll(); paintPreview();
   if (k === 'theme') repaintHighlights();
-  if (k === 'showEta' && rendition && cur) { const l = rendition.currentLocation(); if (l && l.start) onRelocated(l); }
+  if (k === 'showEta' && fv && cur) { const l = fv.currentLocation(); if (l && l.start) onRelocated(l); }
   if (REBUILD.has(k)) { clearTimeout(rebuildT); rebuildT = setTimeout(rebuild, 150); }
   else if (RELAYOUT.has(k)) reflow(live ? 200 : 60, true);
   if (RERENDER_AA.has(k)) renderAa();
 }
 async function rebuild() {
-  if (!book || !cur) return;
-  const cfi = cur.cfi;
-  try { rendition.destroy(); } catch {}
-  $('#viewer').innerHTML = ''; $('#viewer').className = '';
-  await createRendition(cfi);
+  if (!fv || !cur) return;
+  restyleAll();
 }
 $$('#aaTabs button').forEach(b => (b.onclick = () => { aaTab = b.dataset.t; renderAa(); $('#aaBody').scrollTop = 0; }));
 $('#btnAa').onclick = () => { renderAa(); openModal('#mAa'); };
@@ -2429,13 +2195,16 @@ function ks(path, opts = {}) {
   });
 }
 function scheduleSync() { if (!syncOn() || !P().autoSync) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), P().syncDebounceMs || 4000); }
-async function syncPush(keep) {
-  if (!syncOn() || !cur || !cur.cfi) return;
+async function syncPush(keep, force = false) {
+  if (!syncOn() || !cur) return false;
+  if (!force && !bookDirty) return false;
+  const prog = cur.cfi || ('pct:' + (cur.pct || 0).toFixed(4));
   const metadata = { title: cur.title || undefined, authors: cur.author || undefined, filename: cur.filename || undefined };
   try {
-    const r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: cur.cfi, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata }) });
+    const r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: prog, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata }) });
     $('#syncDot').className = r.ok ? 'ok' : 'err';
-  } catch { $('#syncDot').className = 'err'; }
+    return r.ok;
+  } catch { $('#syncDot').className = 'err'; return false; }
 }
 async function syncSessionPush(keep) {
   if (!syncOn() || !readSess || readSess.sec < 10) return;
@@ -2516,27 +2285,62 @@ async function syncPull(manual = false) {
     if (!r.ok) { if (manual) toast('Senkron hatası (' + r.status + ')'); return; }
     const j = await r.json();
     if (!j || typeof j.percentage !== 'number' || j.device_id === deviceId) {
-      if (manual) { await syncPush(false); toast('Senkron güncel ✓'); }
+      if (manual) {
+        const ok = await syncPush(false, true);
+        toast(ok ? `Sunucuya gönderildi (%${Math.round((cur.pct || 0) * 100)}) ✓` : 'Sunucuya gönderilemedi');
+      }
       return;
     }
     const diff = j.percentage - (cur.pct || 0);
-    if (diff > 0.005 || (manual && Math.abs(diff) > 0.005)) {
-      pendingSyncTarget = (j.progress && j.progress.startsWith('epubcfi(')) ? j.progress : book.locations.cfiFromPercentage(j.percentage);
+    if (Math.abs(diff) > 0.005) {
+      pendingSyncTarget = (j.progress && j.progress.startsWith('epubcfi(')) ? j.progress : { fraction: j.percentage };
       $('#syncBannerTxt').textContent = `${j.device || 'Diğer cihaz'}: %${Math.round(j.percentage * 100)} konumunda`;
       $('#syncBanner').hidden = false;
+      if (manual) toast(`${j.device || 'Diğer cihaz'}: %${Math.round(j.percentage * 100)} bulundu`);
     } else if (manual) {
-      await syncPush(false);
-      toast('Senkron güncel ✓');
+      const ok = await syncPush(false, true);
+      toast(ok ? `Senkron güncel (%${Math.round((cur.pct || 0) * 100)}) ✓` : 'Sunucuya gönderilemedi');
     }
   } catch { if (manual) toast('Senkron sunucusuna ulaşılamadı'); }
 }
-async function syncNow() {
-  if (!cur) { toast('Önce bir kitap aç'); return; }
+async function syncAllBooks() {
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
+  const all = await DB.all('books');
+  if (!all.length) { toast('Kitaplık boş'); return; }
+  toast('Kitaplık senkronlanıyor…', 15000);
+  let updated = 0;
+  for (const b of all) {
+    try {
+      const r = await ks('/syncs/progress/' + docHash(b));
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (!j || typeof j.percentage !== 'number' || j.device_id === deviceId) continue;
+      if (Math.abs(j.percentage - (b.pct || 0)) > 0.005) {
+        b.pct = j.percentage;
+        b.cfi = (j.progress && j.progress.startsWith('epubcfi(')) ? j.progress : '';
+        b.last = Math.max(b.last || 0, (j.timestamp || Math.floor(Date.now() / 1000)) * 1000);
+        await DB.put('books', b);
+        updated++;
+      }
+    } catch {}
+  }
+  await renderBooks();
+  if (!cur) await renderHome();
+  toast(updated ? `${updated} kitabın konumu güncellendi ✓` : 'Tüm kitaplar güncel ✓', 3500);
+}
+async function syncNow() {
+  if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
+  if (!cur) { await syncAllBooks(); return; }
   toast('Senkronlanıyor…', 1500);
   await syncPull(true);
 }
-$('#syncGo').onclick = () => { if (pendingSyncTarget && rendition) rendition.display(pendingSyncTarget); $('#syncBanner').hidden = true; };
+$('#syncGo').onclick = () => {
+  if (pendingSyncTarget && fv) {
+    if (typeof pendingSyncTarget === 'string') fv.goTo(pendingSyncTarget);
+    else if (typeof pendingSyncTarget.fraction === 'number') fv.goToFraction(pendingSyncTarget.fraction);
+  }
+  $('#syncBanner').hidden = true;
+};
 $('#syncDismiss').onclick = () => { $('#syncBanner').hidden = true; };
 $('#btnSyncNow').onclick = () => { closeDrawer(); syncNow(); };
 document.addEventListener('visibilitychange', () => {

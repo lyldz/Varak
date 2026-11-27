@@ -1,9 +1,8 @@
 {
-  "version": "101.12",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.12.apk",
+  "version": "101.13",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.13.apk",
   "notes": [
-    "Ana Sayfa hızlı rafı artık yalnızca aktif ve sıradaki kitapları gösterir",
-    "Kitaplıkta biten kitaplar rafların altında katlanabilir 'Bitirilenler (N kitap)' arşivine taşındı",
-    "Bitirilenler arşivi ve Bitirildi sekmesi kitapları bitirme yılına göre gruplar"
+    "Ana sayfadaki süre kutuları ve 'Okumaya devam et' alt satırı tek satır, sans-serif ve göz yormayan dengeli düzene alındı",
+    "Ana sayfanın üst bölümü aktif kitabın kapak rengine göre dinamik ambiyans tonuyla uyumlu hale getirildi"
   ]
 }

@@ -1010,6 +1010,26 @@ async function renderHome() {
   const recent = [...homeBooks].sort((a, b) => (b.last || b.added) - (a.last || a.added));
   const m = recent.find(b => b.last && !isBookDone(b)) || recent.find(b => !isBookDone(b)) || recent[0];
   const mDone = isBookDone(m);
+  const applyHomeTint = col => {
+    if (col) { document.documentElement.style.setProperty('--home-tint', col); document.body.classList.add('hasHomeTint'); }
+    else { document.documentElement.style.removeProperty('--home-tint'); document.body.classList.remove('hasHomeTint'); }
+  };
+  if (m.spineColor) applyHomeTint(m.spineColor);
+  else if (m.cover) {
+    extractCoverColor(m.cover).then(col => {
+      if (!col) return;
+      m.spineColor = col; DB.put('books', m).catch(() => {});
+      applyHomeTint(col);
+    }).catch(() => {});
+  } else applyHomeTint('');
+  const fmtDurShort = sec => {
+    const s = Math.max(0, Math.round(sec || 0));
+    if (s < 60) return s ? '<1 dk' : '0 dk';
+    const mins = Math.round(s / 60);
+    if (mins < 60) return `${mins} dk`;
+    const h = Math.floor(mins / 60), rm = mins % 60;
+    return rm ? `${h}s ${rm}d` : `${h} sa`;
+  };
   const c = document.createElement('div'); c.className = 'cont';
   const cBlur = document.createElement('div'); cBlur.className = 'contBlur';
   const mCovUrl = coverCache.get(m.id) || (m.cover ? (() => { const u = URL.createObjectURL(m.cover); coverCache.set(m.id, u); return u; })() : '');
@@ -1022,8 +1042,8 @@ async function renderHome() {
   const minPerPage = (m.readSec >= 120 && m.readPages >= 5) ? Math.min(3, Math.max(0.25, (m.readSec / 60) / m.readPages)) : 0.7;
   const remPages = m.pages ? Math.max(0, Math.round(m.pages * (1 - (m.pct || 0)))) : 0;
   const remMin = remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0;
-  const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk`) : '';
-  cm.children[4].children[0].textContent = [mDone ? 'Bitti ✓' : ('%' + Math.round((m.pct || 0) * 100)), m.readSec ? fmtDur(m.readSec) : '', mDone ? (m.pages ? m.pages + ' syf' : '') : (remStr || (m.pages ? m.pages + ' syf' : ''))].filter(Boolean).join(' · ');
+  const remStr = remMin ? (remMin < 60 ? `~${remMin} dk` : `~${Math.floor(remMin / 60)}s ${remMin % 60}d`) : '';
+  cm.children[4].children[0].textContent = [mDone ? 'Bitti ✓' : ('%' + Math.round((m.pct || 0) * 100)), mDone ? (m.pages ? m.pages + ' syf' : '') : (remStr || (m.readSec ? fmtDurShort(m.readSec) : (m.pages ? m.pages + ' syf' : '')))].filter(Boolean).join(' · ');
   cm.children[4].children[1].textContent = rel(m.last);
   c.append(cBlur, coverEl(m), cm); c.onclick = () => openBook(m.id); cont.append(c);
   if (gp.showHomeStats !== false && S) {
@@ -1032,12 +1052,12 @@ async function renderHome() {
       const goalMin = getDailyGoalMin();
       const ratio = Math.min(1, (S.today || 0) / (goalMin * 60));
       const circ = 2 * Math.PI * 11;
-      const tGoal = document.createElement('div'); tGoal.className = 'tile';
-      tGoal.innerHTML = `<div class="tileGoalRow"><svg class="goalRing" viewBox="0 0 28 28"><circle class="grBg" cx="14" cy="14" r="11"/><circle class="grFg" cx="14" cy="14" r="11" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - ratio)).toFixed(1)}"/></svg><div><b></b><span></span></div></div>`;
-      tGoal.querySelector('b').textContent = fmtDur(S.today);
+      const tGoal = document.createElement('div'); tGoal.className = 'tile goalTile';
+      tGoal.innerHTML = `<b></b><span></span><svg class="goalRing" viewBox="0 0 28 28"><circle class="grBg" cx="14" cy="14" r="11"/><circle class="grFg" cx="14" cy="14" r="11" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - ratio)).toFixed(1)}"/></svg>`;
+      tGoal.querySelector('b').textContent = fmtDurShort(S.today);
       tGoal.querySelector('span').textContent = `/ ${goalMin} dk`;
       tGoal.onclick = () => switchHomePane('stats');
-      $('#hStats').className = 'tiles'; $('#hStats').append(tGoal, tl(S.streak + ' gün', 'Seri'), tl(fmtDur(S.week), '7 gün'));
+      $('#hStats').className = 'tiles'; $('#hStats').append(tGoal, tl(S.streak + ' gün', 'Seri'), tl(fmtDurShort(S.week), 'Son 7 gün'));
     } catch {}
   }
   if ($('#hSort') && gp.homeSort) $('#hSort').value = gp.homeSort;
@@ -3039,7 +3059,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.12';
+const APP_VERSION = '101.13';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 let latestUpdate = null;
 function cmpVer(a, b) {

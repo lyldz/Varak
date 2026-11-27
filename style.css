@@ -281,18 +281,35 @@ body[data-pane]:not([data-pane="home"]) #homeMeta{display:none}
 #homeMeta .hmDur{color:var(--accent);font-weight:700}
 #paneHome .cont{padding:16px;gap:15px;border-radius:22px;margin-top:4px}
 #paneHome .cont .cv{width:88px;height:128px}
-#paneHome .cont .ct{font-size:21px;margin:4px 0 2px}
+#paneHome .cont .ct{font-size:20px;margin:4px 0 2px}
 #paneHome .cont .ca{font-size:13.5px}
 #paneHome .cont .pb{margin:10px 0 6px}
-#paneHome .contCta{margin-top:7px;padding:7px 14px;font-size:12.5px}
+#paneHome .cont .cs{font-size:12px;gap:8px;align-items:center;font-variant-numeric:tabular-nums}
+#paneHome .cont .cs span{white-space:nowrap}
+#paneHome .cont .cs span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#paneHome .contCta{margin-top:8px;padding:7px 14px;font-size:12.5px}
 #paneHome .tiles{margin:12px 0 4px;gap:8px}
-#paneHome .tile{padding:11px 12px 10px;border-radius:16px;position:relative;overflow:hidden}
-#paneHome .tile b{font-size:21px}
-.tileGoalRow{display:flex;align-items:center;gap:8px}
-.goalRing{width:30px;height:30px;flex:none;transform:rotate(-90deg)}
+#paneHome .tile{padding:11px 11px 10px;border-radius:16px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:center;min-height:66px}
+#paneHome .tile b{font-family:var(--ui);font-size:clamp(14.5px,4.1vw,17px);font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#paneHome .tile span{display:block;font-size:11.5px;color:var(--mute);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#paneHome .tile.goalTile{padding-right:36px}
+#paneHome .tile.goalTile .goalRing{position:absolute;right:9px;top:50%;transform:translateY(-50%) rotate(-90deg);width:22px;height:22px}
+.goalRing{width:24px;height:24px;flex:none;transform:rotate(-90deg)}
 .goalRing circle{fill:none;stroke-width:3.4}
 .goalRing .grBg{stroke:var(--line)}
 .goalRing .grFg{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset .5s ease}
+body.hasHomeTint:not(.hasBook)[data-pane="home"] #bar{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--home-tint) 34%,var(--bg)) 0%,color-mix(in srgb,var(--home-tint) 22%,var(--bg)) 100%);
+  border-bottom-color:transparent;
+}
+body.hasHomeTint:not(.hasBook)[data-pane="home"] #home{
+  background:
+    radial-gradient(125% 230px at 26% -20px,color-mix(in srgb,var(--home-tint) 30%,transparent) 0%,transparent 72%),
+    linear-gradient(180deg,color-mix(in srgb,var(--home-tint) 22%,var(--bg)) 0%,var(--bg) 230px);
+}
+body.hasHomeTint:not(.hasBook)[data-pane="home"] #paneHome .cont{
+  border-color:color-mix(in srgb,var(--home-tint) 36%,var(--line));
+}
 #paneHome .hSec{margin:14px 2px 8px}
 #hQuickShelf .rackBooks{min-height:178px;padding:12px 10px 0}
 .libAddBtn{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 16px;border-radius:16px;background:var(--accent);color:#fff;border:0;font-size:15px;font-weight:700;margin:4px 0 10px;box-shadow:0 6px 16px rgba(145,58,32,.22);cursor:pointer;transition:transform .14s,opacity .14s}

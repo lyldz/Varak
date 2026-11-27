@@ -1,9 +1,8 @@
 {
-  "version": "101.19",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.19.apk",
+  "version": "101.20",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.20.apk",
   "notes": [
-    "E-kitap okuyucu hissi veren dokulu, mat 'E-Kâğıt' teması eklendi",
-    "6 gerçek sayfa çevirme efekti: Kaydır, Kıvrım (3D yaprak + gölge), Kart (üst üste), 3D Çevir, yumuşak Solma ve Yok",
-    "Okuma ayarları (Aa) paneli ferahlatıldı: taşmayan 4 sekme (Metin, Düzen, Tema, Sistem) ve sadeleştirilmiş etiketler"
+    "Sayfa çevirme efektlerinin (Kıvrım, Kart, 3D Çevir, Solma) sütun düzenini bozmasına yol açan ResizeObserver/transform hatası giderildi",
+    "Tüm sayfa çevirme efektleri okuyucu metnine hiç dokunmayan ayrı bir üst katmana (#pageTurnFx) taşındı; harf ve sütun kayması tamamen düzeltildi"
   ]
 }

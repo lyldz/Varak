@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=61">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.19<i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.20<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -37,6 +37,7 @@
 <main id="reader">
   <button id="navPrev" class="navEdge prev" aria-label="Önceki sayfa" data-ic="back"></button>
   <div id="viewer"></div>
+  <div id="pageTurnFx" aria-hidden="true"></div>
   <div id="readerLoad" hidden><div class="spin"></div><span>Kitap açılıyor…</span></div>
   <button id="navNext" class="navEdge next" aria-label="Sonraki sayfa" data-ic="chev"></button>
 </main>
@@ -560,7 +561,7 @@
         <img src="icon.svg" alt="" width="38" height="38">
         <div>
           <div class="updTitle">Varak Güncellemesi</div>
-          <div class="updVerRow"><span id="updCurVer">v101.19</span><i>→</i><b id="updVer"></b></div>
+          <div class="updVerRow"><span id="updCurVer">v101.20</span><i>→</i><b id="updVer"></b></div>
         </div>
       </div>
       <span class="updBadge">Yeni</span>
@@ -580,8 +581,8 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=60"></script>
-<script type="module" src="foliate-bridge.js?v=60"></script>
-<script src="app.js?v=60"></script>
+<script src="settings-core.js?v=61"></script>
+<script type="module" src="foliate-bridge.js?v=61"></script>
+<script src="app.js?v=61"></script>
 </body>
 </html>

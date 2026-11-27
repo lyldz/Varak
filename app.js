@@ -484,17 +484,30 @@ async function turn(dir) {
     return;
   }
   const fx = p.fx || 'fade';
-  const dur = fx === 'curl' ? Math.max(180, Math.min(900, p.curlDurationMs || 420)) : fx === 'fade' ? 220 : fx === 'flip' ? 320 : 280;
-  const outMs = Math.round(dur * 0.48), inMs = Math.round(dur * 0.56);
-  v.style.setProperty('--fx-out', outMs + 'ms');
-  v.style.setProperty('--fx-in', inMs + 'ms');
   turning = true;
-  v.className = `fx out-${dir} ${fx}`;
-  await sleep(outMs);
+  if (fx === 'fade') {
+    v.className = 'fx-fade-out';
+    await sleep(110);
+    try { await step(); } catch {}
+    v.className = ''; void v.offsetWidth;
+    v.className = 'fx-fade-in';
+    setTimeout(() => { v.className = ''; turning = false; checkEnd(); }, 200);
+    return;
+  }
+  const ov = $('#pageTurnFx');
+  const dur = fx === 'curl' ? Math.max(180, Math.min(800, p.curlDurationMs || 360)) : fx === 'flip' ? 320 : 280;
+  if (ov) {
+    ov.style.setProperty('--pt-dur', dur + 'ms');
+    ov.className = ''; void ov.offsetWidth;
+    ov.className = `run ${fx}-${dir}`;
+  }
+  await sleep(Math.round(dur * 0.44));
   try { await step(); } catch {}
-  v.className = ''; void v.offsetWidth;
-  v.className = `in-${dir} ${fx}`;
-  setTimeout(() => { v.className = ''; turning = false; checkEnd(); }, inMs + 20);
+  setTimeout(() => {
+    if (ov) ov.className = '';
+    turning = false;
+    checkEnd();
+  }, Math.round(dur * 0.58));
 }
 function hookFoliateDoc(doc, index) {
   if (!doc || doc.__varakHooked) return;
@@ -3555,7 +3568,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.19';
+const APP_VERSION = '101.20';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

@@ -1493,6 +1493,7 @@ function renderCollections() {
       localStorage.setItem('varak.homeView', 'spine');
       $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === 'spine'));
       $('#hFilter').value = g.name;
+      libDrawerOpen = true;
       renderShelf();
     };
     wrap.append(it);
@@ -1621,13 +1622,22 @@ function appendYearlyDone(target, doneBooks) {
     appendBooksTo(target, grp, true);
   }
 }
+let libDrawerOpen = false;
 function renderShelf() {
   const shelf = $('#hShelf'); shelf.innerHTML = '';
   const isCol = homeView === 'collections';
+  if ($('#libCount')) $('#libCount').textContent = homeBooks.length ? String(homeBooks.length) : '';
   if ($('#colWrap')) $('#colWrap').hidden = !isCol;
   $('#hShelf').hidden = isCol;
+  const hasFilter = !!(($('#hFilter').value || '').trim() || homeStatus !== 'all');
+  if ($('#libToolsDrawer')) $('#libToolsDrawer').hidden = isCol || !homeBooks.length || !libDrawerOpen;
+  if ($('#btnLibSearch')) {
+    $('#btnLibSearch').hidden = isCol || !homeBooks.length;
+    $('#btnLibSearch').classList.toggle('on', libDrawerOpen || hasFilter);
+    $('#btnLibSearch').classList.toggle('hasDot', !libDrawerOpen && hasFilter);
+  }
   $('#hTabs').hidden = isCol || !homeBooks.length;
-  $('#hFilter').hidden = isCol || homeBooks.length < 2;
+  $('#hFilter').hidden = isCol || !homeBooks.length;
   const doneTotal = homeBooks.filter(isBookDone).length;
   const doneTabBtn = $('#hTabs button[data-st="done"]');
   if (doneTabBtn) doneTabBtn.textContent = doneTotal ? `Bitirildi (${doneTotal})` : 'Bitirildi';
@@ -1677,6 +1687,11 @@ function renderShelf() {
   }
   appendBooksTo(shelf, list, false);
 }
+if ($('#btnLibSearch')) $('#btnLibSearch').onclick = () => {
+  libDrawerOpen = !libDrawerOpen;
+  renderShelf();
+  if (libDrawerOpen && $('#hFilter')) setTimeout(() => $('#hFilter').focus(), 40);
+};
 $$('#hTabs button').forEach(b => (b.onclick = () => {
   homeStatus = b.dataset.st;
   $$('#hTabs button').forEach(x => x.classList.toggle('on', x === b));
@@ -3533,7 +3548,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.17';
+const APP_VERSION = '101.18';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

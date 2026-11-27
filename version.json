@@ -1,9 +1,9 @@
 {
-  "version": "101.17",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.17.apk",
+  "version": "101.18",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.18.apk",
   "notes": [
-    "İstatistikler bölümü sonsuz dikey listeden kurtarılıp 3 kompakt sekmeye (Özet, Takvim, Kitaplar) ayrıldı",
-    "Tekrarlayan 30 günlük ısı haritası ve uzun gün listesi yerine Takvim sekmesi, Kitaplar sekmesine ise görsel okuma çubukları eklendi",
-    "Alt gezinme çubuğundaki 4 sekmeye (Ana Sayfa, Kitaplık, Orbit, İstatistik) kendi özgün renk kimlikleri kazandırıldı"
+    "Kitaplık üst bölümü 5 karmaşık satırdan 2 temiz satıra sadeleştirildi; ahşap raflar çok daha yukarıdan ve ferah başlar",
+    "Arama, sıralama ve durum filtreleri üstteki büyüteç simgesiyle açılıp kapanan kompakt çekmeceye alındı",
+    "Kitaplık sekmesi kendi orman yeşili kimliğiyle uyumlu hale getirildi"
   ]
 }

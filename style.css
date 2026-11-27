@@ -771,6 +771,31 @@ body[data-theme=dark] #paneStats,body[data-theme=black] #paneStats,body[data-the
 .statBookTop span{font-size:11.5px;color:var(--mute);white-space:nowrap;flex:none;font-variant-numeric:tabular-nums}
 .statBookTrack{height:6px;border-radius:999px;background:var(--soft);overflow:hidden}
 .statBookTrack i{display:block;height:100%;border-radius:999px}
+/* Kitaplık Kompakt 2 Satır + Orman Yeşili Kimlik */
+#paneLib{--lib-accent:#277052}
+body[data-theme=dark] #paneLib,body[data-theme=black] #paneLib,body[data-theme=navy] #paneLib,body[data-theme=forest] #paneLib{--lib-accent:#6cc99c}
+.libTop{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 2px 10px}
+.libTitleWrap{display:flex;align-items:baseline;gap:8px;min-width:0}
+.libTitleWrap h1{margin:0;font-size:30px;line-height:1.05}
+.libTitleWrap small{font-size:13px;font-weight:700;color:var(--mute);font-variant-numeric:tabular-nums}
+.libTopActs{display:flex;align-items:center;gap:6px;flex:none}
+.libIcBtn{position:relative;width:36px;height:36px;padding:0;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--fg);display:grid;place-items:center}
+.libIcBtn svg.i{width:17px;height:17px}
+.libIcBtn.on{border-color:var(--lib-accent);color:var(--lib-accent);background:color-mix(in srgb,var(--lib-accent) 12%,var(--card))}
+.libIcBtn.hasDot::after{content:'';position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--lib-accent)}
+.libGhostBtn{height:36px;padding:0 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--fg);font-size:12.5px;font-weight:600}
+.libAddPill{height:36px;padding:0 13px;border-radius:999px;border:0;background:var(--lib-accent);color:#fff;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:5px;box-shadow:0 4px 12px color-mix(in srgb,var(--lib-accent) 26%,transparent)}
+.libAddPill svg.i{width:15px;height:15px}
+body[data-theme=dark] .libAddPill,body[data-theme=black] .libAddPill,body[data-theme=navy] .libAddPill,body[data-theme=forest] .libAddPill{color:#11231a}
+#paneLib .hViewSeg.full{margin:0 0 12px}
+#paneLib .hViewSeg button.on{color:var(--lib-accent)}
+.libDrawer{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px;margin:0 0 12px;display:flex;flex-direction:column;gap:8px;animation:rise .18s ease-out}
+.libDrawerTop{display:flex;align-items:center;gap:6px}
+.libDrawerTop .hFilter{padding:9px 12px;font-size:13px;border-radius:11px;background:var(--soft);border-color:transparent}
+.libSortSel{width:auto;margin:0;padding:8px 28px 8px 10px;font-size:12px;font-weight:600;border-radius:11px;background-position:right 8px center;flex:none}
+#paneLib .hTabs button.on{background:var(--lib-accent);border-color:var(--lib-accent);color:#fff}
+body[data-theme=dark] #paneLib .hTabs button.on,body[data-theme=black] #paneLib .hTabs button.on,body[data-theme=navy] #paneLib .hTabs button.on,body[data-theme=forest] #paneLib .hTabs button.on{color:#11231a}
+
 
 
 

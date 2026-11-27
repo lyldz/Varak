@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=58">
+<link rel="stylesheet" href="style.css?v=59">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.17<i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.18<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -57,30 +57,40 @@
 
     <!-- Sekme 2: Kitaplık (Raflar / Kapaklar / Koleksiyonlar) -->
     <div id="paneLib" class="hPane" hidden>
-      <div class="hSec" id="hShelfHead">
-        <h3>Kitaplığın</h3>
-        <div class="hTools">
-          <select id="hSort" aria-label="Sırala">
-            <option value="recent">Son okunan</option>
-            <option value="added">Yeni eklenen</option>
-            <option value="title">Başlık (A-Z)</option>
-            <option value="author">Yazar</option>
-          </select>
-          <button id="hAll" class="link">Liste</button>
+      <div class="libTop" id="hShelfHead">
+        <div class="libTitleWrap">
+          <h1>Kitaplık</h1>
+          <small id="libCount"></small>
+        </div>
+        <div class="libTopActs">
+          <button type="button" id="btnLibSearch" class="libIcBtn" aria-label="Ara ve filtrele">
+            <svg viewBox="0 0 24 24" class="i" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+          <button type="button" id="hAll" class="libGhostBtn">Liste</button>
+          <button type="button" id="btnLibAdd" class="libAddPill"><span data-ic="plus"></span>Ekle</button>
         </div>
       </div>
-      <button type="button" id="btnLibAdd" class="libAddBtn"><span data-ic="plus"></span>Kitap Ekle</button>
       <div class="hViewSeg full" id="hViewSeg" role="group" aria-label="Kitaplık görünümü">
         <button type="button" data-v="spine" class="on">Raflar</button>
         <button type="button" data-v="cover">Kapaklar</button>
         <button type="button" data-v="collections">Koleksiyonlar</button>
       </div>
-      <input id="hFilter" class="hFilter" placeholder="Kitaplıkta ara (başlık, yazar, seri)…" hidden>
-      <div id="hTabs" class="hTabs" hidden>
-        <button data-st="all" class="on">Tümü</button>
-        <button data-st="reading">Okunuyor</button>
-        <button data-st="unread">Okunacak</button>
-        <button data-st="done">Bitirildi</button>
+      <div id="libToolsDrawer" class="libDrawer" hidden>
+        <div class="libDrawerTop">
+          <input id="hFilter" class="hFilter" style="margin:0;flex:1" placeholder="Kitaplıkta ara (başlık, yazar, seri)…">
+          <select id="hSort" class="libSortSel" aria-label="Sırala">
+            <option value="recent">Son okunan</option>
+            <option value="added">Yeni eklenen</option>
+            <option value="title">Başlık (A-Z)</option>
+            <option value="author">Yazar</option>
+          </select>
+        </div>
+        <div id="hTabs" class="hTabs" style="margin:0">
+          <button data-st="all" class="on">Tümü</button>
+          <button data-st="reading">Okunuyor</button>
+          <button data-st="unread">Okunacak</button>
+          <button data-st="done">Bitirildi</button>
+        </div>
       </div>
       <div id="colWrap" hidden>
         <div class="hTabs" id="colTabs">
@@ -549,7 +559,7 @@
         <img src="icon.svg" alt="" width="38" height="38">
         <div>
           <div class="updTitle">Varak Güncellemesi</div>
-          <div class="updVerRow"><span id="updCurVer">v101.17</span><i>→</i><b id="updVer"></b></div>
+          <div class="updVerRow"><span id="updCurVer">v101.18</span><i>→</i><b id="updVer"></b></div>
         </div>
       </div>
       <span class="updBadge">Yeni</span>
@@ -569,8 +579,8 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=58"></script>
-<script type="module" src="foliate-bridge.js?v=58"></script>
-<script src="app.js?v=58"></script>
+<script src="settings-core.js?v=59"></script>
+<script type="module" src="foliate-bridge.js?v=59"></script>
+<script src="app.js?v=59"></script>
 </body>
 </html>

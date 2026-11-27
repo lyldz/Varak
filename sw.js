@@ -1,4 +1,4 @@
-const CACHE = 'varak-v77';
+const CACHE = 'varak-v78';
 const SHELL = ['./', 'index.html', 'style.css', 'settings-core.js', 'foliate-bridge.js', 'app.js', 'md5.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-badge.png', 'apple-touch-icon.png', 'lib/epub.min.js', 'lib/jszip.min.js', 'lib/foliate/view.js', 'lib/foliate/epub.js', 'lib/foliate/epubcfi.js', 'lib/foliate/paginator.js', 'lib/foliate/fixed-layout.js', 'lib/foliate/overlayer.js', 'lib/foliate/progress.js', 'lib/foliate/search.js', 'lib/foliate/text-walker.js', 'lib/foliate/footnotes.js', 'lib/foliate/mobi.js', 'lib/foliate/fb2.js', 'lib/foliate/comic-book.js', 'lib/foliate/vendor/zip.js', 'lib/foliate/vendor/fflate.js', 'fonts/catalog.css', 'fonts/dm-sans-latin-ext-wght-normal.woff2', 'fonts/dm-sans-latin-wght-normal.woff2', 'fonts/fraunces-latin-ext-wght-normal.woff2', 'fonts/fraunces-latin-wght-normal.woff2'];
 
 self.addEventListener('install', e => {

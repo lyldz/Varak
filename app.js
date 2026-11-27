@@ -1041,12 +1041,14 @@ async function renderHome() {
     } catch {}
   }
   if ($('#hSort') && gp.homeSort) $('#hSort').value = gp.homeSort;
-  // Ana sayfa hızlı ahşap raf önizlemesi (en son 6 kitap)
+  // Ana sayfa hızlı ahşap raf önizlemesi (yalnızca aktif/sıradaki en son 6 kitap)
   const qShelf = $('#hQuickShelf'), qHead = $('#hQuickHead');
   if (qShelf && qHead) {
     qShelf.innerHTML = '';
-    qHead.hidden = !recent.length;
-    if (recent.length) qShelf.append(buildRackEl(recent.slice(0, 6), true));
+    const qActive = recent.filter(b => !isBookDone(b));
+    const qItems = (qActive.length ? qActive : recent).slice(0, 6);
+    qHead.hidden = !qItems.length;
+    if (qItems.length) qShelf.append(buildRackEl(qItems, true));
   }
   renderShelf();
 }
@@ -1274,6 +1276,64 @@ function buildRackEl(chunk, compact = false) {
   rack.append(row, plank);
   return rack;
 }
+let doneArchOpen = false;
+function buildCoverCard(b) {
+  const el = document.createElement('div'); el.className = 'shelf-b';
+  const cv = coverEl(b);
+  const orb = document.createElement('button'); orb.className = 'cv-act orb'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
+  orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(b.id); };
+  const del = document.createElement('button'); del.className = 'cv-act del'; del.setAttribute('aria-label', 'Kitabı sil'); del.title = 'Kitabı sil'; del.innerHTML = ic('trash');
+  del.onclick = e => { e.stopPropagation(); removeBook(b.id); };
+  cv.append(orb, del);
+  if (b.seriesIndex) { const sb = document.createElement('span'); sb.className = 'cv-ser'; sb.textContent = '#' + b.seriesIndex; cv.append(sb); }
+  const done = isBookDone(b);
+  if (done || b.pct > 0) {
+    const pb = document.createElement('div'); pb.className = 'cv-p' + (done ? ' done' : ''); pb.innerHTML = '<i></i>'; pb.firstChild.style.width = (done ? 100 : Math.round(b.pct * 100)) + '%'; cv.append(pb);
+    const pc = document.createElement('span'); pc.className = 'cv-pct' + (done ? ' done' : ''); pc.textContent = done ? 'Bitti ✓' : ('%' + Math.round(b.pct * 100)); cv.append(pc);
+  }
+  el.append(cv);
+  const t = document.createElement('div'); t.className = 'st'; t.textContent = b.title;
+  const a = document.createElement('div'); a.className = 'sa'; a.textContent = [b.readSec ? fmtDur(b.readSec) : '', b.author || (b.pct ? '%' + Math.round(b.pct * 100) : '')].filter(Boolean).join(' · ');
+  el.append(t, a); el.onclick = () => openBook(b.id);
+  return el;
+}
+function appendBooksTo(target, books, wrapGrid = false) {
+  if (homeView === 'spine') {
+    const grouped = [], usedSeries = new Set();
+    for (const b of books) {
+      const sk = (b.series || '').trim().toLocaleLowerCase('tr');
+      if (sk) {
+        if (usedSeries.has(sk)) continue;
+        usedSeries.add(sk);
+        const members = books.filter(x => (x.series || '').trim().toLocaleLowerCase('tr') === sk)
+          .sort((a, c) => (parseFloat(a.seriesIndex) || 999) - (parseFloat(c.seriesIndex) || 999));
+        grouped.push(...members);
+      } else grouped.push(b);
+    }
+    const perRack = 6;
+    for (let i = 0; i < grouped.length; i += perRack) target.append(buildRackEl(grouped.slice(i, i + perRack)));
+    return;
+  }
+  const dest = wrapGrid ? (() => { const g = document.createElement('div'); g.className = 'doneCoverGrid'; target.append(g); return g; })() : target;
+  for (const b of books) dest.append(buildCoverCard(b));
+}
+function appendYearlyDone(target, doneBooks) {
+  const byYear = new Map();
+  const sorted = [...doneBooks].sort((a, b) => (b.finishedAt || b.last || b.added || 0) - (a.finishedAt || a.last || a.added || 0));
+  for (const b of sorted) {
+    const y = new Date(b.finishedAt || b.last || b.added || Date.now()).getFullYear();
+    if (!byYear.has(y)) byYear.set(y, []);
+    byYear.get(y).push(b);
+  }
+  const years = [...byYear.keys()].sort((a, b) => b - a);
+  for (const y of years) {
+    const grp = byYear.get(y);
+    const yh = document.createElement('div'); yh.className = 'doneYearHead';
+    yh.innerHTML = `<span>${y}</span><small>${grp.length} kitap</small>`;
+    target.append(yh);
+    appendBooksTo(target, grp, true);
+  }
+}
 function renderShelf() {
   const shelf = $('#hShelf'); shelf.innerHTML = '';
   const isCol = homeView === 'collections';
@@ -1281,6 +1341,9 @@ function renderShelf() {
   $('#hShelf').hidden = isCol;
   $('#hTabs').hidden = isCol || !homeBooks.length;
   $('#hFilter').hidden = isCol || homeBooks.length < 2;
+  const doneTotal = homeBooks.filter(isBookDone).length;
+  const doneTabBtn = $('#hTabs button[data-st="done"]');
+  if (doneTabBtn) doneTabBtn.textContent = doneTotal ? `Bitirildi (${doneTotal})` : 'Bitirildi';
   if (isCol) { renderCollections(); return; }
   shelf.classList.toggle('spineMode', homeView === 'spine');
   const q = ($('#hFilter').value || '').trim().toLocaleLowerCase('tr');
@@ -1299,41 +1362,33 @@ function renderShelf() {
   else if (sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title, 'tr'));
   else if (sort === 'author') list.sort((a, b) => (a.author || '').localeCompare(b.author || '', 'tr'));
   if (!list.length) { shelf.innerHTML = '<p class="note">Eşleşen kitap yok.</p>'; return; }
-  if (homeView === 'spine') {
-    const grouped = [], usedSeries = new Set();
-    for (const b of list) {
-      const sk = (b.series || '').trim().toLocaleLowerCase('tr');
-      if (sk) {
-        if (usedSeries.has(sk)) continue;
-        usedSeries.add(sk);
-        const members = list.filter(x => (x.series || '').trim().toLocaleLowerCase('tr') === sk)
-          .sort((a, c) => (parseFloat(a.seriesIndex) || 999) - (parseFloat(c.seriesIndex) || 999));
-        grouped.push(...members);
-      } else grouped.push(b);
-    }
-    const perRack = 6;
-    for (let i = 0; i < grouped.length; i += perRack) shelf.append(buildRackEl(grouped.slice(i, i + perRack)));
+  if (homeStatus === 'done') {
+    const wrap = document.createElement('div'); wrap.className = 'doneArchBody';
+    appendYearlyDone(wrap, list);
+    shelf.append(wrap);
     return;
   }
-  for (const b of list) {
-    const el = document.createElement('div'); el.className = 'shelf-b';
-    const cv = coverEl(b);
-    const orb = document.createElement('button'); orb.className = 'cv-act orb'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
-    orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(b.id); };
-    const del = document.createElement('button'); del.className = 'cv-act del'; del.setAttribute('aria-label', 'Kitabı sil'); del.title = 'Kitabı sil'; del.innerHTML = ic('trash');
-    del.onclick = e => { e.stopPropagation(); removeBook(b.id); };
-    cv.append(orb, del);
-    if (b.seriesIndex) { const sb = document.createElement('span'); sb.className = 'cv-ser'; sb.textContent = '#' + b.seriesIndex; cv.append(sb); }
-    const done = isBookDone(b);
-    if (done || b.pct > 0) {
-      const pb = document.createElement('div'); pb.className = 'cv-p' + (done ? ' done' : ''); pb.innerHTML = '<i></i>'; pb.firstChild.style.width = (done ? 100 : Math.round(b.pct * 100)) + '%'; cv.append(pb);
-      const pc = document.createElement('span'); pc.className = 'cv-pct' + (done ? ' done' : ''); pc.textContent = done ? 'Bitti ✓' : ('%' + Math.round(b.pct * 100)); cv.append(pc);
+  if (homeStatus === 'all') {
+    const activeList = list.filter(b => !isBookDone(b));
+    const doneList = list.filter(b => isBookDone(b));
+    if (activeList.length) appendBooksTo(shelf, activeList, false);
+    else if (doneList.length) { const p = document.createElement('p'); p.className = 'note doneAllNote'; p.textContent = 'Aktif kitap yok — tüm kitaplar bitirildi ✓'; shelf.append(p); }
+    if (doneList.length) {
+      const arch = document.createElement('div'); arch.className = 'doneArch' + (doneArchOpen ? ' open' : '');
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'doneArchHead';
+      btn.innerHTML = `<span class="doneArchBadge">✓</span><b>Bitirilenler</b><span class="doneArchCnt">${doneList.length} kitap</span><span class="doneArchChev">${doneArchOpen ? '▴' : '▾'}</span>`;
+      btn.onclick = () => { doneArchOpen = !doneArchOpen; renderShelf(); };
+      arch.append(btn);
+      if (doneArchOpen) {
+        const body = document.createElement('div'); body.className = 'doneArchBody';
+        appendYearlyDone(body, doneList);
+        arch.append(body);
+      }
+      shelf.append(arch);
     }
-    el.append(cv);
-    const t = document.createElement('div'); t.className = 'st'; t.textContent = b.title;
-    const a = document.createElement('div'); a.className = 'sa'; a.textContent = [b.readSec ? fmtDur(b.readSec) : '', b.author || (b.pct ? '%' + Math.round(b.pct * 100) : '')].filter(Boolean).join(' · ');
-    el.append(t, a); el.onclick = () => openBook(b.id); shelf.append(el);
+    return;
   }
+  appendBooksTo(shelf, list, false);
 }
 $$('#hTabs button').forEach(b => (b.onclick = () => {
   homeStatus = b.dataset.st;
@@ -2984,7 +3039,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.11';
+const APP_VERSION = '101.12';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 let latestUpdate = null;
 function cmpVer(a, b) {

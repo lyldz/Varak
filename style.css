@@ -507,6 +507,19 @@ body[data-theme=dark] .rackPlank,body[data-theme=black] .rackPlank,body[data-the
 .finishBody h3{margin:2px 0 0;font-family:var(--disp);font-size:20px;line-height:1.25}
 .finAuthor{font-size:13.5px;color:var(--mute)}
 .finStat{font-size:13px;color:var(--mute);margin-top:2px}
+.doneAllNote{grid-column:1 / -1;margin:8px 0 4px}
+.doneArch{grid-column:1 / -1;margin-top:8px}
+.doneArchHead{width:100%;display:flex;align-items:center;gap:9px;padding:12px 14px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:var(--fg);font-size:14.5px;cursor:pointer;transition:border-color .15s,background .15s}
+.doneArchHead:hover{border-color:var(--accent)}
+.doneArchBadge{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#2f9e52;color:#fff;font-size:12px;font-weight:900;flex:none}
+.doneArchHead b{font-weight:700}
+.doneArchCnt{font-size:12.5px;color:var(--mute);margin-left:auto}
+.doneArchChev{font-size:13px;color:var(--mute);margin-left:4px}
+.doneArchBody{grid-column:1 / -1;display:flex;flex-direction:column;gap:14px;padding-top:12px}
+.doneYearHead{display:flex;align-items:baseline;justify-content:space-between;padding:0 4px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.doneYearHead span{font-family:var(--disp);font-size:17px;font-weight:600;color:var(--fg)}
+.doneYearHead small{font-size:12px;color:var(--mute)}
+.doneCoverGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:14px 12px}
 .colLeft{display:flex;align-items:center;gap:12px;min-width:0}
 .colStack{position:relative;width:46px;height:44px;flex:none}
 .colThumb{position:absolute;top:2px;width:28px;height:40px;border-radius:5px;background:var(--line) center/cover;border:1.5px solid var(--card);box-shadow:0 2px 6px rgba(0,0,0,.2)}

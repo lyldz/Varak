@@ -2196,13 +2196,15 @@ function ks(path, opts = {}) {
 }
 function scheduleSync() { if (!syncOn() || !P().autoSync) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), P().syncDebounceMs || 4000); }
 async function syncPush(keep, force = false) {
-  if (!syncOn() || !cur || !cur.cfi) return;
-  if (!force && !bookDirty) return;
+  if (!syncOn() || !cur) return false;
+  if (!force && !bookDirty) return false;
+  const prog = cur.cfi || ('pct:' + (cur.pct || 0).toFixed(4));
   const metadata = { title: cur.title || undefined, authors: cur.author || undefined, filename: cur.filename || undefined };
   try {
-    const r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: cur.cfi, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata }) });
+    const r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ document: docHash(cur), progress: prog, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata }) });
     $('#syncDot').className = r.ok ? 'ok' : 'err';
-  } catch { $('#syncDot').className = 'err'; }
+    return r.ok;
+  } catch { $('#syncDot').className = 'err'; return false; }
 }
 async function syncSessionPush(keep) {
   if (!syncOn() || !readSess || readSess.sec < 10) return;
@@ -2283,7 +2285,10 @@ async function syncPull(manual = false) {
     if (!r.ok) { if (manual) toast('Senkron hatası (' + r.status + ')'); return; }
     const j = await r.json();
     if (!j || typeof j.percentage !== 'number' || j.device_id === deviceId) {
-      if (manual) { await syncPush(false); toast('Senkron güncel ✓'); }
+      if (manual) {
+        const ok = await syncPush(false, true);
+        toast(ok ? `Sunucuya gönderildi (%${Math.round((cur.pct || 0) * 100)}) ✓` : 'Sunucuya gönderilemedi');
+      }
       return;
     }
     const diff = j.percentage - (cur.pct || 0);
@@ -2293,8 +2298,8 @@ async function syncPull(manual = false) {
       $('#syncBanner').hidden = false;
       if (manual) toast(`${j.device || 'Diğer cihaz'}: %${Math.round(j.percentage * 100)} bulundu`);
     } else if (manual) {
-      await syncPush(false, true);
-      toast('Senkron güncel ✓');
+      const ok = await syncPush(false, true);
+      toast(ok ? `Senkron güncel (%${Math.round((cur.pct || 0) * 100)}) ✓` : 'Sunucuya gönderilemedi');
     }
   } catch { if (manual) toast('Senkron sunucusuna ulaşılamadı'); }
 }

@@ -1,8 +1,8 @@
 {
-  "version": "101.13",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.13.apk",
+  "version": "101.14",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.14.apk",
   "notes": [
-    "Ana sayfadaki süre kutuları ve 'Okumaya devam et' alt satırı tek satır, sans-serif ve göz yormayan dengeli düzene alındı",
-    "Ana sayfanın üst bölümü aktif kitabın kapak rengine göre dinamik ambiyans tonuyla uyumlu hale getirildi"
+    "Ana ekran üst ambiyansı seçili kitabın kapağından çıkarılan 3 temel renkle çok katmanlı aurora geçişine kavuştu; devam kartı ve vurgular paletle uyumlu hale getirildi",
+    "Ana sayfadaki hızlı kitaplık rafının altına Toplam Okuma ve Son Bitirilen kitap özet şeridi eklendi"
   ]
 }

@@ -299,19 +299,50 @@ body[data-pane]:not([data-pane="home"]) #homeMeta{display:none}
 .goalRing .grBg{stroke:var(--line)}
 .goalRing .grFg{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset .5s ease}
 body.hasHomeTint:not(.hasBook)[data-pane="home"] #bar{
-  background:linear-gradient(180deg,color-mix(in srgb,var(--home-tint) 34%,var(--bg)) 0%,color-mix(in srgb,var(--home-tint) 22%,var(--bg)) 100%);
+  background:
+    radial-gradient(95% 150% at 14% 0%,color-mix(in srgb,var(--home-tint) 42%,transparent) 0%,transparent 70%),
+    radial-gradient(85% 150% at 88% 12%,color-mix(in srgb,var(--home-tint-2,var(--home-tint)) 34%,transparent) 0%,transparent 72%),
+    linear-gradient(180deg,color-mix(in srgb,var(--home-tint) 24%,var(--bg)) 0%,color-mix(in srgb,var(--home-tint-3,var(--home-tint)) 14%,var(--bg)) 100%);
   border-bottom-color:transparent;
 }
 body.hasHomeTint:not(.hasBook)[data-pane="home"] #home{
   background:
-    radial-gradient(125% 230px at 26% -20px,color-mix(in srgb,var(--home-tint) 30%,transparent) 0%,transparent 72%),
-    linear-gradient(180deg,color-mix(in srgb,var(--home-tint) 22%,var(--bg)) 0%,var(--bg) 230px);
+    radial-gradient(95% 250px at 14% -18px,color-mix(in srgb,var(--home-tint) 40%,transparent) 0%,transparent 70%),
+    radial-gradient(88% 240px at 88% 8px,color-mix(in srgb,var(--home-tint-2,var(--home-tint)) 34%,transparent) 0%,transparent 68%),
+    radial-gradient(76% 210px at 52% 118px,color-mix(in srgb,var(--home-tint-3,var(--home-tint)) 22%,transparent) 0%,transparent 74%),
+    linear-gradient(180deg,color-mix(in srgb,var(--home-tint) 18%,var(--bg)) 0%,color-mix(in srgb,var(--home-tint-2,var(--home-tint)) 8%,var(--bg)) 155px,var(--bg) 340px);
 }
 body.hasHomeTint:not(.hasBook)[data-pane="home"] #paneHome .cont{
-  border-color:color-mix(in srgb,var(--home-tint) 36%,var(--line));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--home-tint) 16%,var(--card)) 0%,color-mix(in srgb,var(--home-tint-2,var(--home-tint)) 11%,var(--card)) 56%,color-mix(in srgb,var(--home-tint-3,var(--home-tint)) 8%,var(--card)) 100%);
+  border-color:color-mix(in srgb,var(--home-tint) 40%,var(--line));
+  box-shadow:0 12px 30px color-mix(in srgb,var(--home-tint) 16%,rgba(0,0,0,.07)),0 2px 8px rgba(0,0,0,.04);
+}
+body.hasHomeTint:not(.hasBook)[data-pane="home"] #paneHome .cont .contBlur{
+  opacity:.28;
+  filter:blur(26px) saturate(1.25);
+}
+body.hasHomeTint:not(.hasBook)[data-pane="home"] #paneHome .cont .lab,
+body.hasHomeTint:not(.hasBook)[data-pane="home"] #homeMeta .hmDur{
+  color:var(--home-accent,var(--accent));
+}
+body.hasHomeTint:not(.hasBook)[data-pane="home"] #paneHome .cont .pb i{
+  background:linear-gradient(90deg,var(--home-accent,var(--accent)),var(--home-tint-2,var(--accent)));
+}
+body.hasHomeTint:not(.hasBook)[data-pane="home"] #paneHome .contCta{
+  background:linear-gradient(135deg,var(--home-accent,var(--accent)),color-mix(in srgb,var(--home-accent,var(--accent)) 76%,var(--home-tint-2,var(--accent))));
+}
+body.hasHomeTint:not(.hasBook)[data-pane="home"] #paneHome .tile.goalTile .grFg{
+  stroke:var(--home-accent,var(--accent));
 }
 #paneHome .hSec{margin:14px 2px 8px}
 #hQuickShelf .rackBooks{min-height:178px;padding:12px 10px 0}
+.hFoot{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.hFootCard{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:11px 13px;min-width:0;cursor:pointer;transition:transform .14s,border-color .14s}
+.hFootCard:hover{border-color:var(--accent);transform:translateY(-1px)}
+.hFootCard small{display:block;font-size:11.5px;color:var(--mute);line-height:1.2}
+.hFootCard b{display:block;font-family:var(--ui);font-size:14.5px;font-weight:700;line-height:1.25;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.hFootCard b span{font-weight:500;font-size:12px;color:var(--mute)}
+body.hasHomeTint:not(.hasBook)[data-pane="home"] .hFootCard.isDone b{color:var(--home-accent,var(--accent))}
 .libAddBtn{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 16px;border-radius:16px;background:var(--accent);color:#fff;border:0;font-size:15px;font-weight:700;margin:4px 0 10px;box-shadow:0 6px 16px rgba(145,58,32,.22);cursor:pointer;transition:transform .14s,opacity .14s}
 .libAddBtn:active{transform:scale(.98)}
 .libAddBtn svg.i{width:19px;height:19px}

@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=48">
+<link rel="stylesheet" href="style.css?v=49">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.07<i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.08<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -145,29 +145,18 @@
   <div class="fr"><div id="footPage"></div><div id="footPct"></div></div>
 </footer>
 
-<!-- Kütüphane çekmecesi -->
+<!-- Kitap çekmecesi (İçindekiler / Kaydedilenler / Kitap listesi) -->
 <div id="scrim" hidden></div>
 <aside id="drawer" aria-hidden="true">
-  <div class="dHead"><h2>Kütüphane</h2><div class="dHeadActs"><button id="btnHome" class="ib sq" aria-label="Ana sayfa" data-ic="home"></button><button id="btnAdd" class="ib sq" aria-label="Kitap yükle" data-ic="plus"></button></div></div>
+  <div class="dHead"><h2 id="drawerTitle">İçindekiler</h2><button id="btnDrawerClose" class="ib" aria-label="Kapat" data-ic="close"></button></div>
   <nav class="seg tabs" id="tabs">
-    <button data-tab="books" class="on">Kitaplar</button>
-    <button data-tab="toc">İçindekiler</button>
+    <button data-tab="toc" class="on">İçindekiler</button>
     <button data-tab="saved">Kaydedilenler</button>
   </nav>
   <div class="dBody">
-    <div id="tabBooks"><div class="cap"><span>Tüm kitaplar</span><span id="bookCount">00</span></div><div id="bookList"></div></div>
-    <div id="tabToc" hidden><div id="tocList"></div></div>
+    <div id="tabBooks" hidden><div class="cap"><span>Tüm kitaplar</span><span id="bookCount">00</span></div><div id="bookList"></div></div>
+    <div id="tabToc"><div id="tocList"></div></div>
     <div id="tabSaved" hidden><div class="cap"><span>Notlar & vurgular</span><button id="btnExportMd" class="link" type="button">Markdown paylaş</button></div><div id="savedList"></div></div>
-  </div>
-  <div class="dFoot">
-    <button id="btnImport" class="dash"><span data-ic="plus"></span>Kitap yükle</button>
-    <div class="dRow">
-      <button id="btnPdf" class="dBtn"><span data-ic="file"></span>PDF çevir</button>
-      <button id="btnServer" class="dBtn"><span data-ic="cloud"></span>Sunucudan al</button>
-      <button id="btnSyncNow" class="dBtn"><span data-ic="sync"></span>Senkronla</button>
-      <button id="btnSettings" class="dBtn"><span data-ic="more"></span>Bağlantı</button>
-    </div>
-    <div class="note"><span data-ic="phone"></span>Bu cihazda saklanıyor</div>
   </div>
 </aside>
 
@@ -472,8 +461,8 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=48"></script>
-<script type="module" src="foliate-bridge.js?v=48"></script>
-<script src="app.js?v=48"></script>
+<script src="settings-core.js?v=49"></script>
+<script type="module" src="foliate-bridge.js?v=49"></script>
+<script src="app.js?v=49"></script>
 </body>
 </html>

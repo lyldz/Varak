@@ -1106,7 +1106,7 @@ if ($('#mAddBook')) $('#mAddBook').addEventListener('click', e => {
     return;
   }
   closeModals();
-  if (a === 'pdf') $('#btnPdf').onclick();
+  if (a === 'pdf') openPdfModal();
   if (a === 'orbit') switchHomePane('orbit');
   if (a === 'backup') openModal('#mBackup');
   if (a === 'enrich') enrichLibraryMetadata();
@@ -1298,7 +1298,7 @@ $('#hSort').onchange = () => { gp.homeSort = $('#hSort').value; localStorage.set
 $('#hFilter').oninput = renderShelf;
 $('#hAll').onclick = () => openDrawer('books');
 if ($('#hServer')) $('#hServer').onclick = () => switchHomePane('orbit');
-$('#btnPdf').onclick = () => {
+function openPdfModal() {
   closeDrawer();
   pdfSourceFile = null;
   updatePdfSourceUi();
@@ -1308,7 +1308,7 @@ $('#btnPdf').onclick = () => {
     openModal('#mPdf'); pollPdfJob(savedJob); return;
   }
   $('#pdfProg').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; openModal('#mPdf');
-};
+}
 
 /* ---------- PDF → epub (VPS dönüştürücü) ---------- */
 let pdfAbort = false, pdfPolling = false;
@@ -1571,11 +1571,14 @@ async function removeBook(id) {
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
   renderBooks(); renderHome();
 }
-function openDrawer(tab = 'books') {
+function openDrawer(tab = 'toc') {
+  const isBooks = tab === 'books';
+  if ($('#drawerTitle')) $('#drawerTitle').textContent = isBooks ? 'Kitaplık' : ((cur && cur.title) || 'İçindekiler');
+  if ($('#tabs')) $('#tabs').hidden = isBooks;
   $('#scrim').hidden = false; requestAnimationFrame(() => { $('#scrim').classList.add('on'); $('#drawer').classList.add('on'); syncVol(); });
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  $('#tabBooks').hidden = tab !== 'books'; $('#tabToc').hidden = tab !== 'toc'; $('#tabSaved').hidden = tab !== 'saved';
-  if (tab === 'books') renderBooks(); if (tab === 'toc') renderToc(); if (tab === 'saved') renderSaved();
+  $('#tabBooks').hidden = !isBooks; $('#tabToc').hidden = tab !== 'toc'; $('#tabSaved').hidden = tab !== 'saved';
+  if (isBooks) renderBooks(); if (tab === 'toc') renderToc(); if (tab === 'saved') renderSaved();
 }
 function closeDrawer() {
   $('#scrim').classList.remove('on'); $('#drawer').classList.remove('on');
@@ -1583,10 +1586,9 @@ function closeDrawer() {
   setTimeout(() => { if (!$('#drawer').classList.contains('on')) $('#scrim').hidden = true; }, 240);
 }
 $('#scrim').onclick = closeDrawer;
-$('#btnLib').onclick = () => openDrawer('books');
-$('#btnHome').onclick = () => { closeDrawer(); closeBook(); };
+if ($('#btnDrawerClose')) $('#btnDrawerClose').onclick = closeDrawer;
+$('#btnLib').onclick = () => openDrawer(cur ? 'toc' : 'books');
 $$('#tabs button').forEach(b => (b.onclick = () => openDrawer(b.dataset.tab)));
-$('#btnAdd').onclick = $('#btnImport').onclick = () => $('#file').click();
 $('#file').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
 
 function renderToc() {
@@ -1788,7 +1790,7 @@ $('#mMore').addEventListener('click', e => {
   const a = b.dataset.act; closeModals();
   if (a === 'home') { closeBook(); localStorage.removeItem('varak.last'); }
   if (a === 'stats') showStats();
-  if (a === 'conn') $('#btnSettings').click();
+  if (a === 'conn') openConnModal();
   if (a === 'toc') openDrawer('toc');
   if (a === 'marks') openDrawer('saved');
   if (a === 'search') { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); }
@@ -2374,7 +2376,6 @@ $('#syncGo').onclick = () => {
   $('#syncBanner').hidden = true;
 };
 $('#syncDismiss').onclick = () => { $('#syncBanner').hidden = true; };
-$('#btnSyncNow').onclick = () => { closeDrawer(); syncNow(); };
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { relWakeLock(); flushMeta(); flushStats(); if (P().autoSync) { syncPush(true); syncSessionPush(true); } }
   else if (document.visibilityState === 'visible' && cur) { lastResizeAt = Date.now(); reqWakeLock(); if (locReady && P().autoSync) syncPull(false); }
@@ -2385,7 +2386,7 @@ window.addEventListener('pagehide', () => { flushMeta(); flushStats(); syncPush(
 const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass' };
 const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) conn[k] = $('#' + id).value.trim(); };
 $$('.passEye').forEach(b => (b.onclick = () => { const i = $('#' + b.dataset.for); i.type = i.type === 'password' ? 'text' : 'password'; }));
-$('#btnSettings').onclick = () => { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; $('#sSyncMsg').textContent = ''; openModal('#mConn'); };
+function openConnModal() { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; $('#sSyncMsg').textContent = ''; openModal('#mConn'); }
 $('#sSave').onclick = () => { readFields(); saveConn(); closeModals(); toast('Kaydedildi'); };
 $('#sTestSync').onclick = async () => {
   readFields(); const m = $('#sSyncMsg');
@@ -2548,11 +2549,11 @@ function srvRender() {
     box.append(m);
   }
 }
-$('#btnServer').onclick = () => {
+function openServerModal() {
   if (!conn.opds) { closeDrawer(); toast('Önce Bağlantı bölümünden OPDS adresini gir', 3200); return; }
   srvInTab = false;
   srvStack = []; $('#srvFilter').value = ''; openModal('#mServer'); srvOpen(conn.opds);
-};
+}
 $('#srvBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } else closeModals(); };
 $('#srvFilter').oninput = srvRender;
 $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
@@ -2563,7 +2564,7 @@ function renderOrbitStatus() {
     b.className = 'orbPill' + (ok ? ' on' : '');
     b.innerHTML = `<i></i><span></span>`;
     b.children[1].textContent = name;
-    b.onclick = () => $('#btnSettings').click();
+    b.onclick = openConnModal;
     return b;
   };
   st.innerHTML = '';
@@ -2581,9 +2582,9 @@ function orbitTabEnsure(force = false) {
   srvStack = []; if ($('#orbFilter')) $('#orbFilter').value = '';
   srvOpen(conn.opds);
 }
-if ($('#oPdf')) $('#oPdf').onclick = () => $('#btnPdf').onclick();
+if ($('#oPdf')) $('#oPdf').onclick = openPdfModal;
 if ($('#oSync')) $('#oSync').onclick = () => syncNow();
-if ($('#oConn')) $('#oConn').onclick = () => $('#btnSettings').click();
+if ($('#oConn')) $('#oConn').onclick = openConnModal;
 if ($('#oBackup')) $('#oBackup').onclick = () => { openModal('#mBackup'); };
 if ($('#orbBack')) $('#orbBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } };
 if ($('#orbRefresh')) $('#orbRefresh').onclick = () => orbitTabEnsure(true);
@@ -2932,7 +2933,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.07';
+const APP_VERSION = '101.08';
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 let latestUpdate = null;
 function cmpVer(a, b) {

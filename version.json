@@ -1,9 +1,9 @@
 {
-  "version": "101.07",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.07.apk",
+  "version": "101.08",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.08.apk",
   "notes": [
-    "Uygulama içi güncelleyici: yeni sürümde versiyon yanında yanıp sönen nokta",
-    "Logonun hemen altında sürüm numarası ve değişiklik listesi bildirimi",
-    "Tek dokunuşla yeni APK'yı indirip güncelleme"
+    "İçindekiler & Kaydedilenler çekmecesinden eski sürüm kalıntıları (Kitap yükle, PDF çevir, Bağlantı alt menüsü ve Kütüphane başlığı) temizlendi",
+    "Çekmecede kitap başlığı ve tek kapat butonu ile sade 2 sekmeli görünüm",
+    "Uygulama içi güncelleyici: yeni sürüm bildirimi ve tek dokunuşla APK indirme"
   ]
 }

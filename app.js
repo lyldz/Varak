@@ -1059,133 +1059,132 @@ function buildStatsCalendar(S, books, goalMin) {
   renderCal();
   return wrap;
 }
+let statsTab = 'sum';
 async function showStats(targetBox) {
   const isEl = targetBox instanceof Element;
   const S = await statSummary(), books = (await DB.all('books')).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
-  const titleMap = Object.fromEntries(books.map(b => [b.id, b.title]));
   const box = isEl ? targetBox : $('#statsBody'); box.innerHTML = '';
-  // Günlük hedef kartı ve Okuma Takvimi
   const goalMin = getDailyGoalMin();
-  box.append(buildStatsCalendar(S, books, goalMin));
-  const goalPct = Math.min(100, Math.round(((S.today || 0) / (goalMin * 60)) * 100));
-  const gc = document.createElement('div'); gc.className = 'goalCard';
-  gc.innerHTML = `<div class="goalTop"><div><b>Günlük hedef</b><div class="note" style="margin:2px 0 0;justify-content:flex-start">Bugün ${fmtDur(S.today)} / ${goalMin} dk (%${goalPct})</div></div><div class="goalCtrls"><button type="button" data-g="-5" aria-label="Azalt">−</button><span>${goalMin} dk</span><button type="button" data-g="5" aria-label="Artır">+</button></div></div><div class="pbar"><i style="width:${goalPct}%"></i></div>`;
-  gc.querySelectorAll('button[data-g]').forEach(btn => {
-    btn.onclick = () => {
-      setDailyGoalMin(getDailyGoalMin() + parseInt(btn.dataset.g, 10));
-      showStats(isEl ? targetBox : undefined);
-      renderHome();
-    };
-  });
-  box.append(gc);
-  const tile = (v, l, sub) => {
-    const t = document.createElement('div'); t.className = 'tile';
-    t.innerHTML = '<b></b><span></span>' + (sub ? '<small></small>' : '');
-    t.children[0].textContent = v; t.children[1].textContent = l;
-    if (sub) t.children[2].textContent = sub;
-    return t;
-  };
-  const g = document.createElement('div'); g.className = 'sgrid';
-  g.append(
-    tile(fmtDur(S.today), 'Bugün', `${nf(S.todayPages)} sayfa`),
-    tile(S.streak + ' gün', 'Seri', `günlük ≥${fmtDur(P().streakMinSec || 60)}`),
-    tile(fmtDur(S.week), 'Son 7 gün', `${nf(S.weekPages)} sayfa`),
-    tile(fmtDur(S.total), 'Toplam', `${nf(S.pages)} sayfa`)
-  );
-  box.append(g);
-  const max = Math.max(60, ...S.days.map(x => x.sec)), ch = document.createElement('div'); ch.className = 'chart';
-  for (const x of S.days) {
-    const c = document.createElement('div'); c.className = 'col' + (x.today ? ' today' : '');
-    c.innerHTML = '<span class="val"></span><div class="bar"></div><span></span>';
-    c.children[0].textContent = x.sec ? (x.sec < 60 ? '<1' : Math.round(x.sec / 60)) : ''; c.children[1].style.height = Math.max(4, x.sec / max * 100) + '%'; c.children[2].textContent = x.wd;
-    ch.append(c);
-  }
-  box.append(ch);
-  // 30 günlük okuma ısı haritası
-  const hmCap = document.createElement('div'); hmCap.className = 'cap'; hmCap.innerHTML = '<span>Son 30 gün ısı haritası</span><span></span>'; box.append(hmCap);
-  const hw = document.createElement('div'); hw.className = 'heatWrap';
-  const hg = document.createElement('div'); hg.className = 'heatGrid';
-  const goalSec = goalMin * 60;
-  for (let i = 29; i >= 0; i--) {
-    const dd = new Date(); dd.setDate(dd.getDate() - i);
-    const k = dayKey(dd), sec = (S.map[k] && S.map[k].sec) || 0;
-    const lv = sec <= 0 ? 0 : sec < goalSec * 0.35 ? 1 : sec < goalSec * 0.7 ? 2 : sec < goalSec ? 3 : 4;
-    const cell = document.createElement('div');
-    cell.className = 'heatCell' + (i === 0 ? ' today' : '');
-    cell.dataset.lv = String(lv);
-    cell.title = `${dd.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })}: ${fmtDur(sec)}`;
-    hg.append(cell);
-  }
-  const hl = document.createElement('div'); hl.className = 'heatLeg';
-  hl.innerHTML = '<span>30 gün önce</span><span class="heatLegDots">Az <i class="heatCell" data-lv="0"></i><i class="heatCell" data-lv="1"></i><i class="heatCell" data-lv="2"></i><i class="heatCell" data-lv="3"></i><i class="heatCell" data-lv="4"></i> Çok</span><span>Bugün</span>';
-  hw.append(hg, hl);
-  box.append(hw);
   const row = (a, b) => { const r = document.createElement('div'); r.className = 'srow'; r.innerHTML = '<span></span><span></span>'; r.children[0].textContent = a; r.children[1].textContent = b; return r; };
-  box.append(
-    row('Okuma hızı', S.total >= 300 && S.pages ? nf(S.pages / (S.total / 3600), 0) + ' sayfa/saat' : '—'),
-    row('Bitirilen kitap', String(books.filter(b => (b.pct || 0) >= (P().donePct || 97) / 100).length)),
-    row('Kitaplık', books.length + ' kitap')
-  );
 
-  const dayList = Object.values(S.map).filter(d => (d.sec || 0) > 0 || (d.pages || 0) > 0).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14);
-  if (dayList.length) {
-    const dh = document.createElement('div'); dh.className = 'cap'; dh.innerHTML = '<span>Gün gün okuma</span><span></span>'; box.append(dh);
-    for (const d of dayList) {
-      const card = document.createElement('div'); card.className = 'sday';
-      const dt = new Date(d.day + 'T12:00:00');
-      const label = dt.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'short' });
-      const head = document.createElement('div'); head.className = 'sday-h';
-      head.innerHTML = '<span></span><span></span>';
-      head.children[0].textContent = label;
-      head.children[1].textContent = `${fmtDur(d.sec || 0)} · ${nf(d.pages || 0)} sayfa`;
-      card.append(head);
-      const bIds = [...new Set([...Object.keys(d.books || {}), ...Object.keys(d.bookPages || {})])];
-      bIds.sort((x, y) => ((d.books && d.books[y]) || 0) - ((d.books && d.books[x]) || 0));
-      for (const bid of bIds) {
-        const bs = (d.books && d.books[bid]) || 0, bp = (d.bookPages && d.bookPages[bid]) || 0;
-        const br = document.createElement('div'); br.className = 'sday-b';
-        br.innerHTML = '<span></span><span></span>';
-        br.children[0].textContent = titleMap[bid] || 'Silinen kitap';
-        br.children[1].textContent = `${fmtDur(bs)}${bp ? ` · ${bp} syf` : ''}`;
-        card.append(br);
+  // 3'lü segment sekme çubuğu
+  const seg = document.createElement('div');
+  seg.className = 'statsSeg';
+  for (const [id, lab] of [['sum', 'Özet'], ['cal', 'Takvim'], ['books', 'Kitaplar']]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = statsTab === id ? 'on' : '';
+    btn.textContent = lab;
+    btn.onclick = () => { statsTab = id; showStats(isEl ? targetBox : undefined); };
+    seg.append(btn);
+  }
+  box.append(seg);
+
+  if (statsTab === 'cal') {
+    box.append(buildStatsCalendar(S, books, goalMin));
+  } else if (statsTab === 'books') {
+    const readBooks = books.filter(b => b.readSec || b.readPages);
+    const bCard = document.createElement('div'); bCard.className = 'statCard';
+    const bCap = document.createElement('div'); bCap.className = 'statCardCap'; bCap.textContent = 'En Çok Okunan Kitaplar';
+    bCard.append(bCap);
+    if (!readBooks.length) {
+      const emp = document.createElement('div'); emp.className = 'calDetEmpty'; emp.textContent = 'Henüz okuma kaydı yok.';
+      bCard.append(emp);
+    } else {
+      const maxSec = Math.max(60, ...readBooks.map(b => b.readSec || 0));
+      for (const b of readBooks.slice(0, 15)) {
+        const item = document.createElement('div'); item.className = 'statBookItem';
+        const w = Math.max(5, Math.round(((b.readSec || 0) / maxSec) * 100));
+        const pctStr = `%${Math.round((b.pct || 0) * 100)}`;
+        const sub = [fmtDur(b.readSec || 0), b.readPages ? `${nf(b.readPages)} syf` : '', pctStr].filter(Boolean).join(' · ');
+        item.innerHTML = `<div class="statBookTop"><b></b><span></span></div><div class="statBookTrack"><i style="width:${w}%"></i></div>`;
+        item.querySelector('b').textContent = b.title;
+        item.querySelector('span').textContent = sub;
+        item.querySelector('i').style.background = b.spineColor || 'var(--stats-accent,var(--accent))';
+        item.onclick = () => openBookAct(b);
+        bCard.append(item);
       }
-      box.append(card);
     }
-  }
+    box.append(bCard);
 
-  // Seri başına okuma süresi
-  const seriesMap = new Map();
-  for (const b of books) {
-    const s = (b.series || '').trim();
-    if (!s) continue;
-    const prev = seriesMap.get(s) || { sec: 0, count: 0 };
-    prev.sec += (b.readSec || 0); prev.count += 1;
-    seriesMap.set(s, prev);
-  }
-  if (seriesMap.size) {
-    const sh = document.createElement('div'); sh.className = 'cap'; sh.innerHTML = '<span>Seri başına okuma</span><span></span>'; box.append(sh);
-    for (const [sn, sv] of [...seriesMap.entries()].sort((a, b) => b[1].sec - a[1].sec)) {
-      box.append(row(`${sn} (${sv.count} kitap)`, fmtDur(sv.sec)));
+    const seriesMap = new Map();
+    for (const b of books) {
+      const s = (b.series || '').trim();
+      if (!s) continue;
+      const prev = seriesMap.get(s) || { sec: 0, count: 0 };
+      prev.sec += (b.readSec || 0); prev.count += 1;
+      seriesMap.set(s, prev);
     }
-  }
-  const h = document.createElement('div'); h.className = 'cap'; h.innerHTML = '<span>Kitap başına</span><span></span>'; box.append(h);
-  if (!books.some(b => b.readSec || b.readPages)) box.append(row('Henüz okuma kaydı yok', ''));
-  for (const b of books.filter(b => b.readSec || b.readPages).slice(0, 15)) {
-    box.append(row(b.title, `${fmtDur(b.readSec || 0)}${b.readPages ? ` · ${nf(b.readPages)} syf` : ''} · %${Math.round((b.pct || 0) * 100)}`));
-  }
-  if (syncOn()) {
-    const sc = document.createElement('div'); sc.className = 'cap'; sc.innerHTML = '<span>CrossPoint Sync (Tüm Cihazlar)</span><span></span>'; box.append(sc);
-    const sbox = document.createElement('div'); sbox.innerHTML = '<p class="note" style="justify-content:flex-start">Yükleniyor…</p>'; box.append(sbox);
-    ks('/api/v1/stats/summary').then(r => r.ok ? r.json() : null).then(j => {
-      if (!j) { sbox.innerHTML = '<p class="note" style="justify-content:flex-start">Alınamadı.</p>'; return; }
-      sbox.innerHTML = '';
-      sbox.append(
-        row('Toplam süre', fmtDur(j.seconds || 0)),
-        row('Oturum sayısı', nf(j.sessions || 0)),
-        row('Senkron seri', (j.current_streak ?? j.streak ?? 0) + ' gün'),
-        row('Okunan sayfa', nf(j.pages || 0))
-      );
-    }).catch(() => { sbox.innerHTML = '<p class="note" style="justify-content:flex-start">Ulaşılamadı.</p>'; });
+    const readSeries = [...seriesMap.entries()].filter(([, sv]) => sv.sec > 0).sort((a, b) => b[1].sec - a[1].sec);
+    if (readSeries.length) {
+      const sCard = document.createElement('div'); sCard.className = 'statCard';
+      const sCap = document.createElement('div'); sCap.className = 'statCardCap'; sCap.textContent = 'Seri Başına Okuma';
+      sCard.append(sCap);
+      for (const [sn, sv] of readSeries) {
+        sCard.append(row(`${sn} (${sv.count} kitap)`, fmtDur(sv.sec)));
+      }
+      box.append(sCard);
+    }
+  } else {
+    // Özet sekmesi
+    const goalPct = Math.min(100, Math.round(((S.today || 0) / (goalMin * 60)) * 100));
+    const gc = document.createElement('div'); gc.className = 'goalCard';
+    gc.innerHTML = `<div class="goalTop"><div><b>Günlük hedef</b><div class="note" style="margin:2px 0 0;justify-content:flex-start">Bugün ${fmtDur(S.today)} / ${goalMin} dk (%${goalPct})</div></div><div class="goalCtrls"><button type="button" data-g="-5" aria-label="Azalt">−</button><span>${goalMin} dk</span><button type="button" data-g="5" aria-label="Artır">+</button></div></div><div class="pbar"><i style="width:${goalPct}%"></i></div>`;
+    gc.querySelectorAll('button[data-g]').forEach(btn => {
+      btn.onclick = () => {
+        setDailyGoalMin(getDailyGoalMin() + parseInt(btn.dataset.g, 10));
+        showStats(isEl ? targetBox : undefined);
+        renderHome();
+      };
+    });
+    box.append(gc);
+
+    const tile = (v, l, sub) => {
+      const t = document.createElement('div'); t.className = 'tile';
+      t.innerHTML = '<b></b><span></span>' + (sub ? '<small></small>' : '');
+      t.children[0].textContent = v; t.children[1].textContent = l;
+      if (sub) t.children[2].textContent = sub;
+      return t;
+    };
+    const g = document.createElement('div'); g.className = 'sgrid';
+    g.append(
+      tile(fmtDur(S.today), 'Bugün', `${nf(S.todayPages)} sayfa`),
+      tile(S.streak + ' gün', 'Seri', `günlük ≥${fmtDur(P().streakMinSec || 60)}`),
+      tile(fmtDur(S.week), 'Son 7 gün', `${nf(S.weekPages)} sayfa`),
+      tile(fmtDur(S.total), 'Toplam', `${nf(S.pages)} sayfa`)
+    );
+    box.append(g);
+
+    const max = Math.max(60, ...S.days.map(x => x.sec)), ch = document.createElement('div'); ch.className = 'chart';
+    for (const x of S.days) {
+      const c = document.createElement('div'); c.className = 'col' + (x.today ? ' today' : '');
+      c.innerHTML = '<span class="val"></span><div class="bar"></div><span></span>';
+      c.children[0].textContent = x.sec ? (x.sec < 60 ? '<1' : Math.round(x.sec / 60)) : ''; c.children[1].style.height = Math.max(4, x.sec / max * 100) + '%'; c.children[2].textContent = x.wd;
+      ch.append(c);
+    }
+    box.append(ch);
+
+    const speed = S.total >= 300 && S.pages ? nf(S.pages / (S.total / 3600), 0) + ' syf/sa' : '—';
+    const doneCnt = books.filter(b => isBookDone(b)).length;
+    const mini = document.createElement('div'); mini.className = 'statMiniStrip';
+    mini.innerHTML = `<div><small>Okuma hızı</small><b>${speed}</b></div><div><small>Bitirilen</small><b>${doneCnt} kitap</b></div><div><small>Kitaplık</small><b>${books.length} kitap</b></div>`;
+    box.append(mini);
+
+    if (syncOn()) {
+      const sCard = document.createElement('div'); sCard.className = 'statCard';
+      sCard.innerHTML = '<div class="statCardCap">CrossPoint Sync (Tüm Cihazlar)</div><div class="statSyncBox"><p class="note" style="justify-content:flex-start;margin:4px 0 0">Yükleniyor…</p></div>';
+      box.append(sCard);
+      const sbox = sCard.querySelector('.statSyncBox');
+      ks('/api/v1/stats/summary').then(r => r.ok ? r.json() : null).then(j => {
+        if (!j) { sbox.innerHTML = '<p class="note" style="justify-content:flex-start;margin:4px 0 0">Alınamadı.</p>'; return; }
+        sbox.innerHTML = '';
+        sbox.append(
+          row('Toplam süre', fmtDur(j.seconds || 0)),
+          row('Oturum · Seri', `${nf(j.sessions || 0)} oturum · ${j.current_streak ?? j.streak ?? 0} gün`),
+          row('Okunan sayfa', nf(j.pages || 0) + ' sayfa')
+        );
+      }).catch(() => { sbox.innerHTML = '<p class="note" style="justify-content:flex-start;margin:4px 0 0">Ulaşılamadı.</p>'; });
+    }
   }
   if (!isEl) openModal('#mStats');
 }
@@ -2164,6 +2163,7 @@ $('#btnStats').onclick = () => showStats();
 if ($('#homeMeta')) $('#homeMeta').onclick = () => {
   const now = new Date();
   calViewY = now.getFullYear(); calViewM = now.getMonth(); calSelDay = dayKey(now);
+  statsTab = 'cal';
   switchHomePane('stats');
   if ($('#home')) $('#home').scrollTo({ top: 0, behavior: 'smooth' });
 };
@@ -3533,7 +3533,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.16';
+const APP_VERSION = '101.17';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

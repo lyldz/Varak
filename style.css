@@ -735,5 +735,42 @@ body[data-theme=dark] .orbMiniTag.on,body[data-theme=black] .orbMiniTag.on,body[
 .orbActRow{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:12px 13px;border-radius:16px;background:var(--card);border:1px solid var(--line);cursor:pointer;transition:border-color .15s}
 .orbActRow:hover{border-color:var(--accent)}
 .orbActGo{flex:none;font-size:12.5px;font-weight:700;color:var(--accent)}
+/* 4 Sekmeye Özgün Alt Menü Renkleri */
+#bnav button[data-p="home"].on{color:#9b4a33;background:color-mix(in srgb,#9b4a33 14%,var(--card))}
+#bnav button[data-p="lib"].on{color:#277052;background:color-mix(in srgb,#277052 14%,var(--card))}
+#bnav button[data-p="orbit"].on{color:#2b5d8c;background:color-mix(in srgb,#2b5d8c 14%,var(--card))}
+#bnav button[data-p="stats"].on{color:#6e4b9e;background:color-mix(in srgb,#6e4b9e 14%,var(--card))}
+body[data-theme=dark] #bnav button[data-p="home"].on,body[data-theme=black] #bnav button[data-p="home"].on,body[data-theme=navy] #bnav button[data-p="home"].on,body[data-theme=forest] #bnav button[data-p="home"].on{color:#e69676;background:color-mix(in srgb,#e69676 18%,var(--card))}
+body[data-theme=dark] #bnav button[data-p="lib"].on,body[data-theme=black] #bnav button[data-p="lib"].on,body[data-theme=navy] #bnav button[data-p="lib"].on,body[data-theme=forest] #bnav button[data-p="lib"].on{color:#6cc99c;background:color-mix(in srgb,#6cc99c 18%,var(--card))}
+body[data-theme=dark] #bnav button[data-p="orbit"].on,body[data-theme=black] #bnav button[data-p="orbit"].on,body[data-theme=navy] #bnav button[data-p="orbit"].on,body[data-theme=forest] #bnav button[data-p="orbit"].on{color:#7cb4ec;background:color-mix(in srgb,#7cb4ec 18%,var(--card))}
+body[data-theme=dark] #bnav button[data-p="stats"].on,body[data-theme=black] #bnav button[data-p="stats"].on,body[data-theme=navy] #bnav button[data-p="stats"].on,body[data-theme=forest] #bnav button[data-p="stats"].on{color:#b998eb;background:color-mix(in srgb,#b998eb 18%,var(--card))}
+/* İstatistikler 3 Sekmeli Kompakt Görünüm */
+#paneStats{--stats-accent:#6e4b9e}
+body[data-theme=dark] #paneStats,body[data-theme=black] #paneStats,body[data-theme=navy] #paneStats,body[data-theme=forest] #paneStats{--stats-accent:#b998eb}
+#paneStats .hHead{padding:4px 2px 12px}
+#paneStats .hHead h1{font-size:32px}
+.statsSeg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:15px;background:var(--soft);border:1px solid var(--line);margin-bottom:12px}
+.statsSeg button{border:0;background:transparent;border-radius:11px;padding:8px 6px;font-size:13px;font-weight:600;color:var(--mute);cursor:pointer;transition:background .16s,color .16s,box-shadow .16s}
+.statsSeg button.on{background:var(--card);color:var(--stats-accent,var(--accent));box-shadow:0 2px 8px rgba(0,0,0,.07)}
+#paneStats .goalCard .pbar i,#paneStats .chart .col.today .bar,#paneStats .calDay.sel{background:var(--stats-accent,var(--accent));border-color:var(--stats-accent,var(--accent))}
+#paneStats .calEyebrow,#paneStats .calSumDays,#paneStats .calBookR b{color:var(--stats-accent,var(--accent))}
+#paneStats .calDay[data-lv="1"]{background:color-mix(in srgb,var(--stats-accent,var(--accent)) 16%,var(--card))}
+#paneStats .calDay[data-lv="2"]{background:color-mix(in srgb,var(--stats-accent,var(--accent)) 34%,var(--card))}
+#paneStats .calDay[data-lv="3"]{background:color-mix(in srgb,var(--stats-accent,var(--accent)) 66%,var(--card));color:#fff}
+#paneStats .calDay.today:not(.sel){border-color:var(--stats-accent,var(--accent))}
+.statMiniStrip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.statMiniStrip>div{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:10px 10px;text-align:center}
+.statMiniStrip small{display:block;font-size:11px;color:var(--mute)}
+.statMiniStrip b{display:block;font-size:14px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.statCard{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:13px 14px;margin-bottom:10px}
+.statCardCap{font-size:11px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+.statBookItem{padding:8px 0;border-top:1px solid var(--line);cursor:pointer}
+.statBookItem:first-of-type{border-top:0;padding-top:2px}
+.statBookTop{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}
+.statBookTop b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.statBookTop span{font-size:11.5px;color:var(--mute);white-space:nowrap;flex:none;font-variant-numeric:tabular-nums}
+.statBookTrack{height:6px;border-radius:999px;background:var(--soft);overflow:hidden}
+.statBookTrack i{display:block;height:100%;border-radius:999px}
+
 
 

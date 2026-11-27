@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=46">
+<link rel="stylesheet" href="style.css?v=47">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.05</small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.06</small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -176,6 +176,7 @@
         <button data-act="sync"><span data-ic="sync"></span>Senkronla</button>
         <button data-act="orbit"><span data-ic="upload"></span>Orbit'e gönder</button>
       </div>
+      <button data-act="syncReset" data-book-only class="outline"><span data-ic="sync"></span>Sunucu Sync kaydını sıfırla</button>
       <button data-act="remove" data-book-only class="danger"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
       <button data-act="stats" data-home-only><span data-ic="chart"></span>İstatistikler</button>
       <button data-act="conn" data-home-only><span data-ic="cloud"></span>Bağlantı ayarları</button>
@@ -416,6 +417,7 @@
         <button type="button" id="baOrbit"><span data-ic="upload"></span>Orbit'e gönder</button>
       </div>
       <button type="button" id="baConvert" class="outline" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="sync"></span>Cihaz formatına çevir (Xteink / Kobo)</button>
+      <button type="button" id="baSyncReset" class="outline" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="sync"></span>Sunucu Sync kaydını sıfırla</button>
       <button type="button" id="baDel" class="danger" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
     </div>
   </div>
@@ -460,8 +462,8 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=46"></script>
-<script type="module" src="foliate-bridge.js?v=46"></script>
-<script src="app.js?v=46"></script>
+<script src="settings-core.js?v=47"></script>
+<script type="module" src="foliate-bridge.js?v=47"></script>
+<script src="app.js?v=47"></script>
 </body>
 </html>

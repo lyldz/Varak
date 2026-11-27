@@ -1065,6 +1065,7 @@ if ($('#baConvert')) $('#baConvert').onclick = async () => {
   $('#pdfProg').hidden = true; $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true;
   openModal('#mPdf');
 };
+if ($('#baSyncReset')) $('#baSyncReset').onclick = () => { const b = bookActTarget; closeModals(); if (b) resetBookSync(b); };
 if ($('#baDel')) $('#baDel').onclick = () => { const b = bookActTarget; closeModals(); if (b) removeBook(b.id); };
 function switchHomePane(p) {
   homePane = p;
@@ -1783,6 +1784,7 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'meta') { if (cur) openMetaModal(); else toast('Açık kitap yok'); }
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
   if (a === 'sync') syncNow();
+  if (a === 'syncReset') { if (cur) resetBookSync(cur); else toast('Açık kitap yok'); }
   if (a === 'orbit') { if (cur) sendBookToOrbit(cur.id); else toast('Açık kitap yok'); }
   if (a === 'backup') {
     $('#storageNote').textContent = '';
@@ -2331,6 +2333,21 @@ async function syncAllBooks() {
   await renderBooks();
   if (!cur) await renderHome();
   toast(updated ? `${updated} kitabın konumu güncellendi ✓` : 'Tüm kitaplar güncel ✓', 3500);
+}
+async function resetBookSync(b) {
+  if (!b) return;
+  if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
+  if (!confirm(`"${b.title}" kitabının sunucudaki (CrossPoint Sync) ilerleme kaydı sıfırlansın mı?\n\nCihazındaki kitap ve yerel notların silinmez.`)) return;
+  toast('Sunucu senkron kaydı sıfırlanıyor…', 10000);
+  try {
+    const r = await ks('/api/v1/progress/' + encodeURIComponent(docHash(b)), { method: 'DELETE' });
+    if (r.ok || r.status === 404) {
+      if (cur && cur.id === b.id) { $('#syncBanner').hidden = true; $('#syncDot').className = ''; }
+      toast('Sunucu Sync kaydı sıfırlandı ✓', 3500);
+    } else {
+      toast('Sıfırlanamadı (' + r.status + ')', 3500);
+    }
+  } catch { toast('Senkron sunucusuna ulaşılamadı', 3500); }
 }
 async function syncNow() {
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }

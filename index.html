@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=50">
+<link rel="stylesheet" href="style.css?v=51">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.09<i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.10<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -171,6 +171,7 @@
       <button data-act="search" data-book-only><span data-ic="search"></span>Kitapta ara</button>
       <button data-act="meta" data-book-only><span data-ic="file"></span>Kitap künyesi & seri</button>
       <button data-act="focus" data-book-only><span data-ic="focus"></span>Odak modu</button>
+      <button id="moreDoneBtn" data-act="done" data-book-only><span data-ic="bookmark"></span>Bitirildi olarak işaretle</button>
       <div class="mRow2" data-book-only>
         <button data-act="sync"><span data-ic="sync"></span>Senkronla</button>
         <button data-act="orbit"><span data-ic="upload"></span>Orbit'e gönder</button>
@@ -415,9 +416,28 @@
         <button type="button" id="baEdit"><span data-ic="file"></span>Künye & Seri</button>
         <button type="button" id="baOrbit"><span data-ic="upload"></span>Orbit'e gönder</button>
       </div>
+      <button type="button" id="baDone" class="outline" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px">Bitirildi olarak işaretle ✓</button>
       <button type="button" id="baConvert" class="outline" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="sync"></span>Cihaz formatına çevir (Xteink / Kobo)</button>
       <button type="button" id="baSyncReset" class="outline" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="sync"></span>Sunucu Sync kaydını sıfırla</button>
       <button type="button" id="baDel" class="danger" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
+    </div>
+  </div>
+</section>
+
+<!-- Kitap Bitti Kutlama Modalı -->
+<section id="mFinish" class="modal" role="dialog" aria-modal="true" hidden>
+  <div class="card finishCard">
+    <div class="mHead"><h2>Kitap bitti</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody finishBody">
+      <div id="finCov" class="finCov"></div>
+      <div class="finBadge">Tebrikler ✓</div>
+      <h3 id="finTitle"></h3>
+      <div id="finAuthor" class="finAuthor"></div>
+      <div id="finStat" class="finStat"></div>
+    </div>
+    <div class="mFoot row">
+      <button type="button" class="outline mClose">Kitapta kal</button>
+      <button type="button" id="finDone" class="primary">Bitirildi olarak işaretle ✓</button>
     </div>
   </div>
 </section>
@@ -461,8 +481,8 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=50"></script>
-<script type="module" src="foliate-bridge.js?v=50"></script>
-<script src="app.js?v=50"></script>
+<script src="settings-core.js?v=51"></script>
+<script type="module" src="foliate-bridge.js?v=51"></script>
+<script src="app.js?v=51"></script>
 </body>
 </html>

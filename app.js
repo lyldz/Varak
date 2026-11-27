@@ -433,14 +433,51 @@ $('#scrubber').onchange = e => {
 
 /* Sayfa çevirme + dokunma (foliate-js) */
 let lastTapFrac = 0.8;
+const isBookDone = b => !!(b && (b.done === true || (b.done !== false && (b.pct || 0) >= (gp.donePct || 97) / 100)));
+async function setBookDone(b, done) {
+  if (!b) return;
+  b.done = !!done;
+  b.finishedAt = done ? (b.finishedAt || Date.now()) : null;
+  if (done) b.pct = 1;
+  await DB.put('books', b);
+  if (cur && cur.id === b.id) Object.assign(cur, { done: b.done, finishedAt: b.finishedAt, pct: b.pct });
+  renderBooks();
+  renderHome();
+  toast(done ? 'Kitap bitirildi olarak işaretlendi ✓' : 'Okunuyor durumuna alındı');
+}
+function openFinishModal(b) {
+  if (!b || !$('#mFinish')) return;
+  const covUrl = coverCache.get(b.id) || (b.cover ? (() => { const u = URL.createObjectURL(b.cover); coverCache.set(b.id, u); return u; })() : '');
+  $('#finCov').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
+  $('#finCov').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--line)');
+  $('#finTitle').textContent = b.title || '';
+  $('#finAuthor').textContent = b.author || '';
+  $('#finStat').textContent = [b.pages ? `${b.pages} sayfa` : '', b.readSec ? `${fmtDur(b.readSec)} okundu` : ''].filter(Boolean).join(' · ') || 'Son sayfaya ulaştın';
+  $('#finDone').textContent = isBookDone(b) ? 'Bitirildi ✓ · Kitaplığa dön' : 'Bitirildi olarak işaretle ✓';
+  $('#finDone').onclick = async () => {
+    closeModals();
+    await setBookDone(b, true);
+    if (cur && cur.id === b.id) { closeBook(); localStorage.removeItem('varak.last'); }
+  };
+  openModal('#mFinish');
+}
 async function turn(dir) {
   if (!fv || turning) return;
   const p = P(), v = $('#viewer');
+  const beforeLoc = dir === 'n' ? fv.currentLocation() : null;
+  const beforeCfi = beforeLoc && beforeLoc.start ? (beforeLoc.start.cfi || '') : '';
   const step = async () => { dir === 'n' ? await fv.next() : await fv.prev(); };
+  const checkEnd = () => {
+    if (dir !== 'n' || !cur || !fv || !beforeCfi) return;
+    const afterLoc = fv.currentLocation();
+    const afterCfi = afterLoc && afterLoc.start ? (afterLoc.start.cfi || '') : '';
+    if (afterCfi === beforeCfi && (cur.pct || 0) >= 0.9) openFinishModal(cur);
+  };
   if (p.view === 'scroll' || p.fx === 'none' || p.fx === 'slide' || p.fx === 'curl' || p.fx === 'flip') {
     turning = true;
     try { await step(); } catch {}
     turning = false;
+    checkEnd();
     return;
   }
   turning = true;
@@ -449,7 +486,7 @@ async function turn(dir) {
   try { await step(); } catch {}
   v.className = ''; void v.offsetWidth;
   v.className = `in-${dir} fade`;
-  setTimeout(() => { v.className = ''; turning = false; }, 220);
+  setTimeout(() => { v.className = ''; turning = false; checkEnd(); }, 220);
 }
 function hookFoliateDoc(doc, index) {
   if (!doc || doc.__varakHooked) return;
@@ -736,7 +773,7 @@ async function renderBooks() {
     const meta = document.createElement('div'); meta.className = 'meta';
     meta.innerHTML = '<div class="t"></div><div class="a"></div><div class="p"></div>';
     meta.children[0].textContent = m.title; meta.children[1].textContent = m.author;
-    meta.children[2].textContent = [m.pct ? '%' + Math.round(m.pct * 100) : '', m.readSec ? fmtDur(m.readSec) : ''].filter(Boolean).join(' · ');
+    meta.children[2].textContent = [isBookDone(m) ? 'Bitti ✓' : (m.pct ? '%' + Math.round(m.pct * 100) : ''), m.readSec ? fmtDur(m.readSec) : ''].filter(Boolean).join(' · ');
     const orb = document.createElement('button'); orb.className = 'x'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
     orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(m.id); };
     const del = document.createElement('button'); del.className = 'x'; del.setAttribute('aria-label', 'Sil'); del.innerHTML = ic('trash');
@@ -971,21 +1008,22 @@ async function renderHome() {
   $('#hTabs').hidden = false;
   $('#hFilter').hidden = homeBooks.length < 4;
   const recent = [...homeBooks].sort((a, b) => (b.last || b.added) - (a.last || a.added));
-  const m = recent.find(b => b.last && (b.pct || 0) < 0.99) || recent[0];
+  const m = recent.find(b => b.last && !isBookDone(b)) || recent.find(b => !isBookDone(b)) || recent[0];
+  const mDone = isBookDone(m);
   const c = document.createElement('div'); c.className = 'cont';
   const cBlur = document.createElement('div'); cBlur.className = 'contBlur';
   const mCovUrl = coverCache.get(m.id) || (m.cover ? (() => { const u = URL.createObjectURL(m.cover); coverCache.set(m.id, u); return u; })() : '');
   if (mCovUrl) cBlur.style.backgroundImage = `url(${mCovUrl})`;
   else if (m.spineColor) cBlur.style.background = m.spineColor;
   const cm = document.createElement('div'); cm.className = 'cm';
-  cm.innerHTML = '<div class="lab">Okumaya devam et</div><div class="ct"></div><div class="ca"></div><div class="pb"><i></i></div><div class="cs"><span></span><span></span></div><span class="contCta">Okumaya devam et →</span>';
+  cm.innerHTML = `<div class="lab">${mDone ? 'Son bitirilen' : 'Okumaya devam et'}</div><div class="ct"></div><div class="ca"></div><div class="pb"><i></i></div><div class="cs"><span></span><span></span></div><span class="contCta">${mDone ? 'Tekrar oku →' : 'Okumaya devam et →'}</span>`;
   cm.children[1].textContent = m.title; cm.children[2].textContent = m.author;
-  cm.children[3].firstChild.style.width = Math.round((m.pct || 0) * 100) + '%';
+  cm.children[3].firstChild.style.width = (mDone ? 100 : Math.round((m.pct || 0) * 100)) + '%';
   const minPerPage = (m.readSec >= 120 && m.readPages >= 5) ? Math.min(3, Math.max(0.25, (m.readSec / 60) / m.readPages)) : 0.7;
   const remPages = m.pages ? Math.max(0, Math.round(m.pages * (1 - (m.pct || 0)))) : 0;
   const remMin = remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0;
   const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk`) : '';
-  cm.children[4].children[0].textContent = ['%' + Math.round((m.pct || 0) * 100), m.readSec ? fmtDur(m.readSec) : '', remStr || (m.pages ? m.pages + ' syf' : '')].filter(Boolean).join(' · ');
+  cm.children[4].children[0].textContent = [mDone ? 'Bitti ✓' : ('%' + Math.round((m.pct || 0) * 100)), m.readSec ? fmtDur(m.readSec) : '', mDone ? (m.pages ? m.pages + ' syf' : '') : (remStr || (m.pages ? m.pages + ' syf' : ''))].filter(Boolean).join(' · ');
   cm.children[4].children[1].textContent = rel(m.last);
   c.append(cBlur, coverEl(m), cm); c.onclick = () => openBook(m.id); cont.append(c);
   if (gp.showHomeStats !== false && S) {
@@ -1029,7 +1067,9 @@ function openBookAct(b) {
   bookActTarget = b;
   $('#baTitle').textContent = b.title;
   $('#baAuthor').textContent = b.author || '';
-  $('#baOpen').textContent = b.pct > 0 ? `Okumaya devam et (%${Math.round(b.pct * 100)})` : 'Okumaya başla';
+  const bDone = isBookDone(b);
+  $('#baOpen').textContent = bDone ? 'Tekrar oku (Bitti ✓)' : (b.pct > 0 ? `Okumaya devam et (%${Math.round(b.pct * 100)})` : 'Okumaya başla');
+  if ($('#baDone')) $('#baDone').textContent = bDone ? 'Bitirildi ✓ (okunuyor yap)' : 'Bitirildi olarak işaretle ✓';
   const covUrl = coverCache.get(b.id) || (b.cover ? (() => { const u = URL.createObjectURL(b.cover); coverCache.set(b.id, u); return u; })() : '');
   $('#baCov').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
   $('#baCov').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--line)');
@@ -1044,7 +1084,8 @@ function openBookAct(b) {
   if (b.description) { descEl.textContent = b.description; descEl.hidden = false; }
   else descEl.hidden = true;
   const chips = $('#baChips'); chips.innerHTML = '';
-  const addC = t => { if (!t) return; const s = document.createElement('span'); s.className = 'metaChip'; s.textContent = t; chips.append(s); };
+  const addC = (t, cls = '') => { if (!t) return; const s = document.createElement('span'); s.className = 'metaChip' + (cls ? ' ' + cls : ''); s.textContent = t; chips.append(s); };
+  if (bDone) addC(b.finishedAt ? `Bitirildi ✓ · ${new Date(b.finishedAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })}` : 'Bitirildi ✓', 'done');
   if (b.series) addC(`Seri: ${b.series}${b.seriesIndex ? ' #' + b.seriesIndex : ''}`);
   if (b.isbn) addC('ISBN: ' + b.isbn);
   if (b.publisher) addC(b.publisher);
@@ -1054,6 +1095,7 @@ function openBookAct(b) {
 if ($('#baOpen')) $('#baOpen').onclick = () => { const b = bookActTarget; closeModals(); if (b) openBook(b.id); };
 if ($('#baEdit')) $('#baEdit').onclick = () => { const b = bookActTarget; closeModals(); if (b) openMetaModal(b); };
 if ($('#baOrbit')) $('#baOrbit').onclick = () => { const b = bookActTarget; closeModals(); if (b) sendBookToOrbit(b.id); };
+if ($('#baDone')) $('#baDone').onclick = async () => { const b = bookActTarget; if (!b) return; await setBookDone(b, !isBookDone(b)); openBookAct(b); };
 if ($('#baConvert')) $('#baConvert').onclick = async () => {
   const b = bookActTarget; closeModals(); if (!b) return;
   const f = await DB.get('files', b.id);
@@ -1190,8 +1232,9 @@ function buildRackEl(chunk, compact = false) {
     const bw = Math.round(Math.max(32, Math.min(78, 26 + pg * 0.085)));
     const hh = b.series ? spineHash(b.series.toLocaleLowerCase('tr')) : h;
     const bh = compact ? (142 + (hh % 28)) : (182 + (hh % 40));
+    const done = isBookDone(b);
     const sp = document.createElement('div');
-    sp.className = 'spine';
+    sp.className = 'spine' + (done ? ' done' : '');
     sp.style.cssText = `width:${bw}px;height:${bh}px;background:${bgc};color:${fgc}`;
     if (!b.spineColor && b.cover) {
       extractCoverColor(b.cover).then(col => {
@@ -1202,7 +1245,10 @@ function buildRackEl(chunk, compact = false) {
         DB.put('books', b).catch(() => {});
       }).catch(() => {});
     }
-    if (b.seriesIndex) {
+    if (done) {
+      const db = document.createElement('span'); db.className = 'sp-done'; db.textContent = '✓'; db.title = 'Bitirildi';
+      sp.append(db);
+    } else if (b.seriesIndex) {
       const idxBadge = document.createElement('span'); idxBadge.className = 'sp-idx'; idxBadge.textContent = b.seriesIndex;
       sp.append(idxBadge);
     }
@@ -1211,9 +1257,9 @@ function buildRackEl(chunk, compact = false) {
     txt.append(st);
     if (b.author && bw >= 44) { const sa = document.createElement('span'); sa.className = 'sp-a'; sa.textContent = b.author; txt.append(sa); }
     sp.append(txt);
-    if (b.pct > 0) {
+    if (done || b.pct > 0) {
       const pb = document.createElement('div'); pb.className = 'sp-p'; pb.innerHTML = '<i></i>';
-      pb.firstChild.style.width = Math.round(b.pct * 100) + '%';
+      pb.firstChild.style.width = (done ? 100 : Math.round(b.pct * 100)) + '%';
       sp.append(pb);
     }
     let lpT = null, lpFired = false;
@@ -1239,14 +1285,13 @@ function renderShelf() {
   shelf.classList.toggle('spineMode', homeView === 'spine');
   const q = ($('#hFilter').value || '').trim().toLocaleLowerCase('tr');
   const sort = $('#hSort').value;
-  const doneMin = (gp.donePct || 97) / 100;
   let list = homeBooks.filter(b => {
     const hay = (b.title + ' ' + b.author + ' ' + (b.series || '') + ' ' + (Array.isArray(b.genres) ? b.genres.join(' ') : '')).toLocaleLowerCase('tr');
     if (q && !hay.includes(q)) return false;
-    const p = b.pct || 0;
-    if (homeStatus === 'reading') return p > 0 && p < doneMin;
-    if (homeStatus === 'unread') return p <= 0;
-    if (homeStatus === 'done') return p >= doneMin;
+    const p = b.pct || 0, done = isBookDone(b);
+    if (homeStatus === 'reading') return !done && p > 0;
+    if (homeStatus === 'unread') return !done && p <= 0;
+    if (homeStatus === 'done') return done;
     return true;
   });
   if (sort === 'recent') list.sort((a, b) => (b.last || b.added) - (a.last || a.added));
@@ -1279,9 +1324,10 @@ function renderShelf() {
     del.onclick = e => { e.stopPropagation(); removeBook(b.id); };
     cv.append(orb, del);
     if (b.seriesIndex) { const sb = document.createElement('span'); sb.className = 'cv-ser'; sb.textContent = '#' + b.seriesIndex; cv.append(sb); }
-    if (b.pct > 0) {
-      const pb = document.createElement('div'); pb.className = 'cv-p'; pb.innerHTML = '<i></i>'; pb.firstChild.style.width = Math.round(b.pct * 100) + '%'; cv.append(pb);
-      const pc = document.createElement('span'); pc.className = 'cv-pct'; pc.textContent = '%' + Math.round(b.pct * 100); cv.append(pc);
+    const done = isBookDone(b);
+    if (done || b.pct > 0) {
+      const pb = document.createElement('div'); pb.className = 'cv-p' + (done ? ' done' : ''); pb.innerHTML = '<i></i>'; pb.firstChild.style.width = (done ? 100 : Math.round(b.pct * 100)) + '%'; cv.append(pb);
+      const pc = document.createElement('span'); pc.className = 'cv-pct' + (done ? ' done' : ''); pc.textContent = done ? 'Bitti ✓' : ('%' + Math.round(b.pct * 100)); cv.append(pc);
     }
     el.append(cv);
     const t = document.createElement('div'); t.className = 'st'; t.textContent = b.title;
@@ -1783,6 +1829,10 @@ $('#btnMore').onclick = () => {
     const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk kaldı`) : '';
     $('#moreBookStat').innerHTML = `<small>Bu kitaba ayrılan süre</small><b>${[spent, pct, remStr].filter(Boolean).join(' · ')}</b>`;
   }
+  if (cur && $('#moreDoneBtn')) {
+    const done = isBookDone(cur);
+    $('#moreDoneBtn').innerHTML = `<span data-ic="bookmark">${ic('bookmark')}</span>${done ? 'Bitirildi ✓ (okunuyor yap)' : 'Bitirildi olarak işaretle'}`;
+  }
   openModal('#mMore');
 };
 $('#mMore').addEventListener('click', e => {
@@ -1796,6 +1846,7 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'search') { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); }
   if (a === 'meta') { if (cur) openMetaModal(); else toast('Açık kitap yok'); }
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
+  if (a === 'done') { if (cur) setBookDone(cur, !isBookDone(cur)); else toast('Açık kitap yok'); }
   if (a === 'sync') syncNow();
   if (a === 'syncReset') { if (cur) resetBookSync(cur); else toast('Açık kitap yok'); }
   if (a === 'orbit') { if (cur) sendBookToOrbit(cur.id); else toast('Açık kitap yok'); }
@@ -2933,7 +2984,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.09';
+const APP_VERSION = '101.10';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 let latestUpdate = null;
 function cmpVer(a, b) {

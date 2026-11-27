@@ -1,9 +1,8 @@
 {
-  "version": "101.10",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.10.apk",
+  "version": "101.11",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.11.apk",
   "notes": [
-    "Son sayfadan sonra ileri gidince 'Kitap bitti' penceresi açılır ve tek dokunuşla Bitirildi olarak işaretlenir",
-    "Kitap detayında ve okuyucu (…) menüsünde elle 'Bitirildi olarak işaretle / geri al' butonu eklendi",
-    "Bitirilen kitaplarda ahşap raflarda yeşil ✓ rozeti, kapaklarda 'Bitti ✓' etiketi ve yeşil ilerleme çubuğu gösterilir"
+    "Gerçek uygulama içi güncelleme: 'Güncelle' butonuna basınca APK doğrudan uygulama içinden ilerleme çubuğuyla iner ve kurulum ekranı açılır",
+    "Tarayıcıya çıkmadan tek dokunuşla güncelleme (kendi sunucun üzerinden)"
   ]
 }

@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.KeyEvent;
 import android.view.View;
@@ -16,6 +17,7 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -30,6 +32,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /**
  * Tam ekran (immersive sticky), ses tuşuyla sayfa çevirme, geri tuşu yönetimi,
@@ -71,6 +75,78 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
+        @JavascriptInterface public void downloadAndInstallApk(String urlStr) {
+            if (urlStr == null || urlStr.trim().isEmpty()) return;
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    notifyUpdate(0, "downloading", "İndiriliyor…");
+                    String target = urlStr.trim();
+                    for (int hop = 0; hop < 5; hop++) {
+                        URL u = new URL(target);
+                        conn = (HttpURLConnection) u.openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(30000);
+                        int code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (loc == null || loc.isEmpty()) throw new Exception("Yönlendirme hatası");
+                            target = new URL(u, loc).toString();
+                            continue;
+                        }
+                        if (code != 200) throw new Exception("HTTP " + code);
+                        break;
+                    }
+                    long total = conn.getContentLengthLong();
+                    File out = new File(getCacheDir(), "varak-update.apk");
+                    if (out.exists()) out.delete();
+                    try (InputStream in = conn.getInputStream();
+                         FileOutputStream fos = new FileOutputStream(out)) {
+                        byte[] buf = new byte[16384];
+                        long read = 0;
+                        int n, lastPct = -1;
+                        while ((n = in.read(buf)) > 0) {
+                            fos.write(buf, 0, n);
+                            read += n;
+                            if (total > 0) {
+                                int pct = (int) Math.min(99, (read * 100L) / total);
+                                if (pct != lastPct) {
+                                    lastPct = pct;
+                                    notifyUpdate(pct, "downloading", "İndiriliyor… %" + pct);
+                                }
+                            }
+                        }
+                    }
+                    notifyUpdate(100, "installing", "Kurulum açılıyor…");
+                    runOnUiThread(() -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+                                Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                                perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(perm);
+                                notifyUpdate(100, "perm", "İzni açtıktan sonra tekrar Güncelle'ye dokun");
+                                return;
+                            }
+                            Uri apkUri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", out);
+                            Intent install = new Intent(Intent.ACTION_VIEW);
+                            install.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(install);
+                            notifyUpdate(100, "done", "");
+                        } catch (Exception e) {
+                            notifyUpdate(-1, "error", "Kurulum başlatılamadı: " + e.getMessage());
+                        }
+                    });
+                } catch (Exception e) {
+                    notifyUpdate(-1, "error", "İndirme başarısız: " + e.getMessage());
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }).start();
+        }
+
         @JavascriptInterface public String pollPendingFile() {
             String out = pendingFileJson;
             pendingFileJson = null;
@@ -106,6 +182,12 @@ public class MainActivity extends BridgeActivity {
                 return "err:" + e.getMessage();
             }
         }
+    }
+
+    private void notifyUpdate(int pct, String state, String msg) {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        final String js = "window.varakUpdateProgress&&window.varakUpdateProgress(" + pct + "," + JSONObject.quote(state != null ? state : "") + "," + JSONObject.quote(msg != null ? msg : "") + ")";
+        getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(js, null));
     }
 
     @Override

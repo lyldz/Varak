@@ -2984,7 +2984,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.10';
+const APP_VERSION = '101.11';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 let latestUpdate = null;
 function cmpVer(a, b) {
@@ -2995,6 +2995,28 @@ function cmpVer(a, b) {
   }
   return 0;
 }
+window.varakUpdateProgress = (pct, state, msg) => {
+  const prog = $('#updProg'), fill = $('#updFill'), txt = $('#updMsg'), btn = $('#updGo');
+  if (!prog) return;
+  if (state === 'downloading' || state === 'installing') {
+    prog.hidden = false;
+    if (fill) fill.style.width = Math.max(0, Math.min(100, pct || 0)) + '%';
+    if (txt) txt.textContent = msg || `İndiriliyor… %${pct || 0}`;
+    if (btn) { btn.disabled = true; btn.textContent = state === 'installing' ? 'Açılıyor…' : `İndiriliyor %${pct || 0}`; }
+  } else if (state === 'done') {
+    prog.hidden = true;
+    if (btn) { btn.disabled = false; btn.textContent = 'Güncelle'; }
+  } else if (state === 'perm') {
+    prog.hidden = false;
+    if (fill) fill.style.width = '100%';
+    if (txt) txt.textContent = msg || 'Kurulum iznini açtıktan sonra tekrar Güncelle’ye dokun';
+    if (btn) { btn.disabled = false; btn.textContent = 'Güncelle'; }
+  } else if (state === 'error') {
+    prog.hidden = true;
+    if (btn) { btn.disabled = false; btn.textContent = 'Güncelle'; }
+    toast(msg || 'Güncelleme indirilemedi', 3500);
+  }
+};
 function showUpdateBanner(info) {
   if (!info) return;
   const bn = $('#updBanner'); if (!bn) return;
@@ -3002,10 +3024,17 @@ function showUpdateBanner(info) {
   const ul = $('#updNotes'); ul.innerHTML = '';
   const notes = Array.isArray(info.notes) && info.notes.length ? info.notes : ['Yeni sürüm indirilebilir durumda.'];
   for (const n of notes.slice(0, 6)) { const li = document.createElement('li'); li.textContent = n; ul.append(li); }
+  if ($('#updProg')) $('#updProg').hidden = true;
+  if ($('#updGo')) { $('#updGo').disabled = false; $('#updGo').textContent = 'Güncelle'; }
   $('#updGo').onclick = () => {
-    const u = info.apkUrl || `https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v${info.version}.apk`;
-    if (window.VarakNative && window.VarakNative.openUrl) window.VarakNative.openUrl(u);
-    else window.open(u, '_blank', 'noopener');
+    const u = info.apkUrl || `https://varak.202-92-21-171.sslip.io/Varak-v${info.version}.apk`;
+    if (window.VarakNative && window.VarakNative.downloadAndInstallApk) {
+      window.VarakNative.downloadAndInstallApk(u);
+    } else if (window.VarakNative && window.VarakNative.openUrl) {
+      window.VarakNative.openUrl(u);
+    } else {
+      window.open(u, '_blank', 'noopener');
+    }
   };
   bn.hidden = false;
 }

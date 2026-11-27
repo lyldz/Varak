@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=47">
+<link rel="stylesheet" href="style.css?v=48">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.06</small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.07<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -42,6 +42,16 @@
 
 <section id="home">
   <div class="homeInner">
+    <div id="updBanner" class="updBanner" hidden>
+      <div class="updHead">
+        <div><span class="updBadge">Yeni sürüm</span><b id="updVer"></b></div>
+        <button type="button" id="updClose" class="ib" aria-label="Kapat" data-ic="close"></button>
+      </div>
+      <ul id="updNotes" class="updNotes"></ul>
+      <div class="updActs">
+        <button type="button" id="updGo" class="primary">İndir ve güncelle</button>
+      </div>
+    </div>
     <!-- Sekme 1: Ana Sayfa (Konsept A — Sıcak Kütüphane) -->
     <div id="paneHome" class="hPane">
       <div id="hCont"></div>
@@ -462,8 +472,8 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=47"></script>
-<script type="module" src="foliate-bridge.js?v=47"></script>
-<script src="app.js?v=47"></script>
+<script src="settings-core.js?v=48"></script>
+<script type="module" src="foliate-bridge.js?v=48"></script>
+<script src="app.js?v=48"></script>
 </body>
 </html>

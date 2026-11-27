@@ -1,0 +1,9 @@
+{
+  "version": "101.07",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.07.apk",
+  "notes": [
+    "Uygulama içi güncelleyici: yeni sürümde versiyon yanında yanıp sönen nokta",
+    "Logonun hemen altında sürüm numarası ve değişiklik listesi bildirimi",
+    "Tek dokunuşla yeni APK'yı indirip güncelleme"
+  ]
+}

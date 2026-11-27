@@ -61,6 +61,16 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
+        @JavascriptInterface public void openUrl(String url) {
+            if (url == null || url.trim().isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+        }
+
         @JavascriptInterface public String pollPendingFile() {
             String out = pendingFileJson;
             pendingFileJson = null;

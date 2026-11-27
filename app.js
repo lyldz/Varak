@@ -1083,7 +1083,18 @@ if ($('#homeBrand')) {
   let hbT = null, hbLp = false;
   $('#homeBrand').addEventListener('touchstart', () => { hbLp = false; hbT = setTimeout(() => { hbLp = true; openDrawer('books'); }, 520); }, { passive: true });
   $('#homeBrand').addEventListener('touchend', () => clearTimeout(hbT), { passive: true });
-  $('#homeBrand').onclick = () => { if (hbLp) { hbLp = false; return; } switchHomePane('home'); };
+  $('#homeBrand').onclick = e => {
+    if (hbLp) { hbLp = false; return; }
+    if (e.target && e.target.closest && e.target.closest('.ver')) {
+      if (latestUpdate) {
+        const bn = $('#updBanner');
+        if (bn && !bn.hidden) bn.hidden = true;
+        else showUpdateBanner(latestUpdate);
+      } else checkAppUpdate(true);
+      return;
+    }
+    switchHomePane('home');
+  };
 }
 if ($('#btnLibAdd')) $('#btnLibAdd').onclick = () => openModal('#mAddBook');
 if ($('#mAddBook')) $('#mAddBook').addEventListener('click', e => {
@@ -2921,6 +2932,54 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
+const APP_VERSION = '101.07';
+const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
+let latestUpdate = null;
+function cmpVer(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+function showUpdateBanner(info) {
+  if (!info) return;
+  const bn = $('#updBanner'); if (!bn) return;
+  $('#updVer').textContent = 'v' + String(info.version || '').replace(/^v/i, '');
+  const ul = $('#updNotes'); ul.innerHTML = '';
+  const notes = Array.isArray(info.notes) && info.notes.length ? info.notes : ['Yeni sürüm indirilebilir durumda.'];
+  for (const n of notes.slice(0, 6)) { const li = document.createElement('li'); li.textContent = n; ul.append(li); }
+  $('#updGo').onclick = () => {
+    const u = info.apkUrl || `https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v${info.version}.apk`;
+    if (window.VarakNative && window.VarakNative.openUrl) window.VarakNative.openUrl(u);
+    else window.open(u, '_blank', 'noopener');
+  };
+  bn.hidden = false;
+}
+async function checkAppUpdate(manual = false) {
+  try {
+    const r = await fetch(UPD_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) { if (manual) toast('Güncelleme kontrol edilemedi'); return; }
+    const d = await r.json();
+    if (!d || !d.version) return;
+    if (cmpVer(d.version, APP_VERSION) > 0) {
+      latestUpdate = d;
+      if ($('#updDot')) $('#updDot').hidden = false;
+      const dismissed = localStorage.getItem('varak.updDismiss');
+      if (manual || dismissed !== String(d.version)) showUpdateBanner(d);
+    } else {
+      if ($('#updDot')) $('#updDot').hidden = true;
+      if ($('#updBanner')) $('#updBanner').hidden = true;
+      if (manual) toast(`Varak güncel (v${APP_VERSION}) ✓`);
+    }
+  } catch { if (manual) toast('Güncelleme sunucusuna ulaşılamadı'); }
+}
+if ($('#updClose')) $('#updClose').onclick = () => {
+  $('#updBanner').hidden = true;
+  if (latestUpdate && latestUpdate.version) localStorage.setItem('varak.updDismiss', String(latestUpdate.version));
+};
+
 window.varakCheckIncoming = async () => {
   if (!window.VarakNative || !window.VarakNative.pollPendingFile) return;
   const raw = window.VarakNative.pollPendingFile();
@@ -2960,4 +3019,5 @@ if ('serviceWorker' in navigator) {
   if (lastId) openBook(lastId).catch(() => {});
   const savedJob = loadJ('varak.pdfJob', null);
   if (savedJob && savedJob.jid) pollPdfJob(savedJob);
+  setTimeout(() => checkAppUpdate(false), 1800);
 })();

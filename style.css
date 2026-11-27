@@ -662,4 +662,78 @@ button.dflt{background:transparent;border:0;padding:2px 6px;border-radius:8px;co
 .calBookR{text-align:right;flex:none;font-variant-numeric:tabular-nums}
 .calBookR b{display:block;font-size:12.5px;font-weight:700;color:var(--accent)}
 .calBookR small{display:block;font-size:11px;color:var(--mute);margin-top:1px}
+/* Orbit Merkezi (2x2 Hub + 4 Alt Menü) */
+.orbHubTop{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:4px 2px 14px}
+.orbHubTop h1{margin:0;font-size:32px;line-height:1.08}
+.orbHubTop p{margin:5px 0 0;font-size:13.5px;color:var(--mute);line-height:1.35}
+.orbHubBadge{flex:none;margin-top:4px;font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.orbHubBadge.all{background:color-mix(in srgb,#2ea043 16%,var(--card));border-color:color-mix(in srgb,#2ea043 38%,var(--line));color:#238636}
+body[data-theme=dark] .orbHubBadge.all,body[data-theme=black] .orbHubBadge.all,body[data-theme=navy] .orbHubBadge.all,body[data-theme=forest] .orbHubBadge.all{color:#56d364}
+.orbHubGrid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.orbHubCard{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:15px 14px;display:flex;flex-direction:column;justify-content:space-between;min-height:142px;box-shadow:0 6px 18px rgba(0,0,0,.04);transition:transform .15s,border-color .15s,box-shadow .15s}
+.orbHubCard:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 10px 24px rgba(0,0,0,.08)}
+.orbHubCardTop{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%}
+.orbHubIc{width:50px;height:50px;border-radius:16px;display:grid;place-items:center;flex:none;box-shadow:0 6px 14px rgba(0,0,0,.14)}
+.orbHubIc svg{width:34px;height:34px}
+.orbHubIc.sm{width:38px;height:38px;border-radius:12px}
+.orbHubIc.sm svg{width:24px;height:24px}
+.orbIcOrbit{background:linear-gradient(145deg,#2b5876,#4e4376)}
+.orbIcSync{background:linear-gradient(145deg,#1f7a6e,#2f9e8f)}
+.orbIcPdf{background:linear-gradient(145deg,#b84a32,#d97a4a)}
+.orbIcBackup{background:linear-gradient(145deg,#5c4b3b,#8a6d52)}
+.orbCardPill{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--soft);color:var(--mute)}
+.orbCardPill i{width:6px;height:6px;border-radius:50%;background:var(--mute);display:inline-block}
+.orbCardPill.on{background:color-mix(in srgb,#2ea043 15%,var(--card));color:var(--fg)}
+.orbCardPill.on i{background:#2ea043}
+.orbHubMeta{margin-top:14px}
+.orbHubMeta strong{display:block;font-size:15.5px;font-weight:700;color:var(--fg);line-height:1.2}
+.orbHubMeta small{display:block;font-size:11.5px;color:var(--mute);margin-top:3px}
+.orbSubHead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 0 14px}
+.orbSubHeadL{display:flex;align-items:center;gap:10px;min-width:0}
+.orbSubBackBtn{width:36px;height:36px;padding:0;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:17px;font-weight:700;display:grid;place-items:center;flex:none}
+.orbSubTitles{min-width:0}
+.orbSubTitles strong{display:block;font-size:17px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbSubTitles small{display:block;font-size:11.5px;color:var(--mute);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbSubActBtn{flex:none;padding:7px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--fg)}
+.orbCatGrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px}
+.orbCatCard{display:flex;align-items:center;gap:10px;text-align:left;padding:11px 11px;border-radius:16px;background:var(--card);border:1px solid var(--line);cursor:pointer;min-width:0;transition:border-color .15s,transform .12s}
+.orbCatCard:hover{border-color:var(--accent);transform:translateY(-1px)}
+.orbCatIc{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:none;font-size:18px}
+.orbCatIc svg{width:20px;height:20px}
+.orbCatTxt{min-width:0;flex:1}
+.orbCatTxt b{display:block;font-size:13px;font-weight:700;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbCatTxt small{display:block;font-size:11px;color:var(--mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbPanelCard{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:13px 14px;margin-bottom:10px}
+.orbSyncHero{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.orbHeroSt{display:flex;align-items:center;gap:7px;font-size:14px}
+.orbHeroSt i{width:8px;height:8px;border-radius:50%;background:var(--mute);display:inline-block}
+.orbHeroSt i.on{background:#2ea043}
+.orbSyncHero small{display:block;font-size:11.5px;color:var(--mute);margin-top:3px;line-height:1.35}
+.orbPrimaryBtn{flex:none;padding:9px 15px;border-radius:999px;border:0;background:var(--accent);color:#fff;font-size:12.5px;font-weight:700}
+.orbSecLabel{font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+.orbDevRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.orbDevRow:first-of-type{border-top:0;padding-top:2px}
+.orbDevL{display:flex;align-items:center;gap:10px;min-width:0}
+.orbDevIc{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;font-size:16px}
+.orbDevL b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbDevL small{display:block;font-size:11px;color:var(--mute);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbMiniTag{flex:none;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--soft);color:var(--mute)}
+.orbMiniTag.on{background:color-mix(in srgb,#2ea043 16%,var(--card));color:#238636}
+body[data-theme=dark] .orbMiniTag.on,body[data-theme=black] .orbMiniTag.on,body[data-theme=navy] .orbMiniTag.on,body[data-theme=forest] .orbMiniTag.on{color:#56d364}
+.orbSyncGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.orbSyncChip{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;font-size:12.5px;font-weight:600}
+.orbSyncChip b{color:var(--accent)}
+.orbRowBtn{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer}
+.orbRowBtn b{display:block;font-size:13.5px;font-weight:700}
+.orbRowBtn small{display:block;font-size:11.5px;color:var(--mute);margin-top:2px}
+.orbDropCard{background:var(--card);border:2px dashed color-mix(in srgb,var(--accent) 42%,var(--line));border-radius:20px;padding:20px 16px;text-align:center}
+.orbDropIc{width:48px;height:48px;border-radius:15px;margin:0 auto 10px;background:var(--accentSoft);color:var(--accent);display:grid;place-items:center}
+.orbDropIc svg{width:24px;height:24px}
+.orbDropCard b{display:block;font-size:15px}
+.orbDropCard small{display:block;font-size:12px;color:var(--mute);margin:4px auto 12px;max-width:260px;line-height:1.4}
+.orbActionList{display:flex;flex-direction:column;gap:9px}
+.orbActRow{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:12px 13px;border-radius:16px;background:var(--card);border:1px solid var(--line);cursor:pointer;transition:border-color .15s}
+.orbActRow:hover{border-color:var(--accent)}
+.orbActGo{flex:none;font-size:12.5px;font-weight:700;color:var(--accent)}
+
 

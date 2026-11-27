@@ -1,9 +1,9 @@
 {
-  "version": "101.15",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.15.apk",
+  "version": "101.16",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.16.apk",
   "notes": [
-    "Ana ekran üst çubuğu sadeleştirildi; tarih rozetine dokunulduğunda İstatistikler'deki Okuma Takvimi açılır",
-    "İstatistiklere aylık özetli ve gün seçildiğinde kitap bazlı süre, sayfa ve saat aralığı gösteren Okuma Takvimi eklendi",
-    "Uygulama içi güncelleme ekranı alttan açılan modern sheet tasarımına kavuştu; 'Sonra' seçilse de üstte kalıcı bildirim rozeti durur, 24 saatte bir veya yeni sürüm geldiğinde yeniden hatırlatır"
+    "Orbit & Sunucu sekmesi baştan tasarlandı: 4 büyük ikonlu modern Orbit Merkezi (BookOrbit, CrossPoint Sync, PDF Çevirici, Yedek & Ayar)",
+    "BookOrbit alt menüsüne renkli ikonlu 2x2 Türkçe kategori kartları ve kolay kitap indirme görünümü eklendi",
+    "CrossPoint Sync alt menüsüne bağlı cihaz bilgisi, son eşitleme zamanı, eşitlenen veri rozetleri ve tek dokunuşla otomatik senkron ayarı eklendi"
   ]
 }

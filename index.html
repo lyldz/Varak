@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=56">
+<link rel="stylesheet" href="style.css?v=57">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.15<i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.16<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -93,22 +93,93 @@
       <div id="hShelf"></div>
     </div>
 
-    <!-- Sekme 3: Orbit (Tüm Sunucu Özellikleri) -->
+    <!-- Sekme 3: Orbit Merkezi (2x2 Hub + 4 Alt Menü) -->
     <div id="paneOrbit" class="hPane" hidden>
-      <div class="hHead"><h1>Orbit & Sunucu</h1><p>BookOrbit kütüphanen, PDF çevirici ve senkron.</p></div>
-      <div id="orbStatus" class="orbStatus"></div>
-      <div class="orbTools">
-        <button type="button" id="oPdf"><span data-ic="file"></span>PDF çevir</button>
-        <button type="button" id="oSync"><span data-ic="sync"></span>Senkronla</button>
-        <button type="button" id="oConn"><span data-ic="more"></span>Bağlantı</button>
-        <button type="button" id="oBackup"><span data-ic="upload"></span>Yedekle</button>
+      <!-- Ana 2x2 Hub -->
+      <div id="orbHubView">
+        <div class="orbHubTop">
+          <div>
+            <h1>Orbit Merkezi</h1>
+            <p>Kütüphanen, senkron cihazların ve sunucu araçların.</p>
+          </div>
+          <span id="orbHubBadge" class="orbHubBadge">● 0/3 Bağlı</span>
+        </div>
+        <div class="orbHubGrid">
+          <button type="button" class="orbHubCard" data-osub="orbit">
+            <div class="orbHubCardTop">
+              <div class="orbHubIc orbIcOrbit">
+                <svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="13" stroke="white" stroke-width="2.4" opacity=".95"/><ellipse cx="24" cy="24" rx="20" ry="7.5" transform="rotate(-22 24 24)" stroke="#ffd394" stroke-width="2.4"/><path d="M18 19.5c2.2-1 4.2-.8 6 .6 1.8-1.4 3.8-1.6 6-.6v9.5c-2.2-1-4.2-.8-6 .6-1.8-1.4-3.8-1.6-6-.6v-9.5Z" fill="white" fill-opacity=".92"/></svg>
+              </div>
+              <span id="orbStOrbit" class="orbCardPill"><i></i><b>Kapalı</b></span>
+            </div>
+            <div class="orbHubMeta"><strong>BookOrbit</strong><small>Kütüphane & İndirme</small></div>
+          </button>
+
+          <button type="button" class="orbHubCard" data-osub="sync">
+            <div class="orbHubCardTop">
+              <div class="orbHubIc orbIcSync">
+                <svg viewBox="0 0 48 48" fill="none"><path d="M35 19a12 12 0 0 0-21-5" stroke="white" stroke-width="2.8" stroke-linecap="round"/><path d="M36 12v7h-7" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 29a12 12 0 0 0 21 5" stroke="#c8f7ec" stroke-width="2.8" stroke-linecap="round"/><path d="M12 36v-7h7" stroke="#c8f7ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="24" r="3.5" fill="white"/></svg>
+              </div>
+              <span id="orbStSync" class="orbCardPill"><i></i><b>Kapalı</b></span>
+            </div>
+            <div class="orbHubMeta"><strong>CrossPoint Sync</strong><small>Cihazlar & İlerleme</small></div>
+          </button>
+
+          <button type="button" class="orbHubCard" data-osub="pdf">
+            <div class="orbHubCardTop">
+              <div class="orbHubIc orbIcPdf">
+                <svg viewBox="0 0 48 48" fill="none"><rect x="10" y="10" width="15" height="20" rx="3" fill="white" fill-opacity=".92"/><rect x="23" y="18" width="15" height="20" rx="3" fill="#ffe1c6" stroke="white" stroke-width="2"/><path d="M27 14h6m0 0-2.5-2.5M33 14l-2.5 2.5" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 17h7M14 22h5" stroke="#b84a32" stroke-width="2" stroke-linecap="round"/></svg>
+              </div>
+              <span id="orbStPdf" class="orbCardPill"><i></i><b>Kapalı</b></span>
+            </div>
+            <div class="orbHubMeta"><strong>PDF Çevirici</strong><small>PDF → EPUB Dönüştür</small></div>
+          </button>
+
+          <button type="button" class="orbHubCard" data-osub="backup">
+            <div class="orbHubCardTop">
+              <div class="orbHubIc orbIcBackup">
+                <svg viewBox="0 0 48 48" fill="none"><path d="M15 32h18a7 7 0 0 0 1.4-13.8A10 10 0 0 0 15.2 16 6.5 6.5 0 0 0 15 32Z" fill="white" fill-opacity=".92"/><path d="M24 20v11m0-11-3.5 3.5M24 20l3.5 3.5" stroke="#5c4b3b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <span id="orbStBackup" class="orbCardPill on"><i></i><b>Hazır</b></span>
+            </div>
+            <div class="orbHubMeta"><strong>Yedek & Ayar</strong><small>Sunucu · JSON Yedek</small></div>
+          </button>
+        </div>
       </div>
-      <div class="orbCatHead">
-        <button type="button" id="orbBack" class="ib" aria-label="Geri" data-ic="back" hidden></button>
-        <input id="orbFilter" class="hFilter" style="margin:0;flex:1" placeholder="Orbit'te ara (Enter) ya da listeyi süz…">
-        <button type="button" id="orbRefresh" class="ib" aria-label="Yenile" data-ic="sync"></button>
+
+      <!-- Alt Menü Detay Görünümü -->
+      <div id="orbSubView" hidden>
+        <div class="orbSubHead">
+          <div class="orbSubHeadL">
+            <button type="button" id="orbSubBack" class="orbSubBackBtn" aria-label="Orbit Merkezine dön">←</button>
+            <div id="orbSubIcon" class="orbHubIc sm"></div>
+            <div class="orbSubTitles">
+              <strong id="orbSubTitle">BookOrbit</strong>
+              <small id="orbSubSub"></small>
+            </div>
+          </div>
+          <button type="button" id="orbSubAct" class="orbSubActBtn">Ayar</button>
+        </div>
+
+        <!-- Alt Menü 1: BookOrbit -->
+        <div id="orbSubOrbit" class="orbSubPanel" hidden>
+          <div class="orbCatHead">
+            <button type="button" id="orbBack" class="ib" aria-label="Üst klasör" data-ic="back" hidden></button>
+            <input id="orbFilter" class="hFilter" style="margin:0;flex:1" placeholder="Orbit'te ara (Enter) ya da listeyi süz…">
+            <button type="button" id="orbRefresh" class="ib" aria-label="Yenile" data-ic="sync"></button>
+          </div>
+          <div id="orbBody" class="orbBody"></div>
+        </div>
+
+        <!-- Alt Menü 2: CrossPoint Sync -->
+        <div id="orbSubSync" class="orbSubPanel" hidden></div>
+
+        <!-- Alt Menü 3: PDF Çevirici -->
+        <div id="orbSubPdf" class="orbSubPanel" hidden></div>
+
+        <!-- Alt Menü 4: Yedek & Ayarlar -->
+        <div id="orbSubBackup" class="orbSubPanel" hidden></div>
       </div>
-      <div id="orbBody" class="orbBody"></div>
     </div>
 
     <!-- Sekme 4: İstatistikler -->
@@ -478,7 +549,7 @@
         <img src="icon.svg" alt="" width="38" height="38">
         <div>
           <div class="updTitle">Varak Güncellemesi</div>
-          <div class="updVerRow"><span id="updCurVer">v101.15</span><i>→</i><b id="updVer"></b></div>
+          <div class="updVerRow"><span id="updCurVer">v101.16</span><i>→</i><b id="updVer"></b></div>
         </div>
       </div>
       <span class="updBadge">Yeni</span>
@@ -498,8 +569,8 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=56"></script>
-<script type="module" src="foliate-bridge.js?v=56"></script>
-<script src="app.js?v=56"></script>
+<script src="settings-core.js?v=57"></script>
+<script type="module" src="foliate-bridge.js?v=57"></script>
+<script src="app.js?v=57"></script>
 </body>
 </html>

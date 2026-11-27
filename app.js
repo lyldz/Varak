@@ -1845,7 +1845,7 @@ async function convertPdf(file, force = false) {
       const bOrb = document.createElement('button');
       bOrb.type = 'button'; bOrb.className = 'primary'; bOrb.style.cssText = 'padding:8px 14px;font-size:13px;border-radius:10px';
       bOrb.textContent = "Orbit'te aç";
-      bOrb.onclick = () => { closeModals(); switchHomePane('orbit'); if ($('#orbFilter') && a.title) { $('#orbFilter').value = a.title; srvRender(); } };
+      bOrb.onclick = () => { closeModals(); switchHomePane('orbit'); openOrbitSub('orbit'); if ($('#orbFilter') && a.title) { $('#orbFilter').value = a.title; srvRender(); } };
       const bForce = document.createElement('button');
       bForce.type = 'button'; bForce.className = 'outline'; bForce.style.cssText = 'padding:8px 14px;font-size:13px;border-radius:10px';
       bForce.textContent = 'Yine de çevir';
@@ -2147,6 +2147,10 @@ window.varakBack = () => {
   if ($$('.modal').some(m => !m.hidden)) { closeModals(); return '1'; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return '1'; }
   if (cur) { closeBook(); localStorage.removeItem('varak.last'); return '1'; }
+  if (homePane === 'orbit' && orbitSub) {
+    if (orbitSub === 'orbit' && srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); return '1'; }
+    closeOrbitSub(); return '1';
+  }
   if (homePane !== 'home') { switchHomePane('home'); return '1'; }
   const now = Date.now();
   if (now - lastBackAt < 2000) return '0';
@@ -2763,9 +2767,16 @@ async function resetBookSync(b) {
 }
 async function syncNow() {
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
-  if (!cur) { await syncAllBooks(); return; }
+  if (!cur) {
+    await syncAllBooks();
+    localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+    if (orbitSub === 'sync') renderOrbitSubSync();
+    return;
+  }
   toast('Senkronlanıyor…', 1500);
   await syncPull(true);
+  localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+  if (orbitSub === 'sync') renderOrbitSubSync();
 }
 $('#syncGo').onclick = () => {
   if (pendingSyncTarget && fv) {
@@ -2896,12 +2907,42 @@ async function fetchWithProgress(url, headers, onProg) {
 }
 const srvBlobUrls = [];
 function clearSrvBlobs() { while (srvBlobUrls.length) { try { URL.revokeObjectURL(srvBlobUrls.pop()); } catch {} } }
+function orbCatMeta(title, desc) {
+  const low = (title || '').toLowerCase();
+  if (low.includes('all book')) return { t: 'Tüm Kitaplar', s: 'Tam katalog', bg: '#e8f0f6', fg: '#2b5876', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>' };
+  if (low.includes('recent')) return { t: 'Son Eklenenler', s: 'Yeni gelenler', bg: '#f5ebe2', fg: '#9b4a33', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' };
+  if (low.includes('random')) return { t: 'Keşfet', s: 'Rastgele seçki', bg: '#f0eaf7', fg: '#5b3d82', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/></svg>' };
+  if (low.includes('librar')) return { t: 'Kitaplıklar', s: 'Raf & klasör', bg: '#e6f2ec', fg: '#276749', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>' };
+  if (low.includes('collect') || low.includes('shelf') || low.includes('shelves')) return { t: 'Koleksiyonlar', s: 'Özel listeler', bg: '#fdf2e3', fg: '#9a6324', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' };
+  if (low.includes('author')) return { t: 'Yazarlar', s: 'Yazar dizini', bg: '#edf2f7', fg: '#3c5268', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>' };
+  if (low.includes('series')) return { t: 'Seriler', s: 'Kitap serileri', bg: '#f6e8ec', fg: '#8c354c', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="6" height="16" rx="1.5"/><rect x="10" y="6" width="5" height="14" rx="1.5"/><rect x="16" y="3" width="5" height="17" rx="1.5"/></svg>' };
+  return { t: title, s: desc || 'Klasörü aç', bg: '#f0ebe2', fg: '#6b5b49', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' };
+}
 function srvRender() {
   clearSrvBlobs();
   const q = (srvFilt().value || '').trim().toLowerCase(), box = srvBox(); box.innerHTML = '';
   const list = srvEntries.filter(e => !q || (e.title + ' ' + e.author).toLowerCase().includes(q));
-  if (!list.length) box.innerHTML = '<p class="note">Sonuç yok.</p>';
-  for (const e of list) {
+  if (!list.length) { box.innerHTML = '<p class="note">Sonuç yok.</p>'; return; }
+  const navOnly = list.filter(e => !e.epub && e.nav);
+  const bookItems = list.filter(e => e.epub || !e.nav);
+  if (srvInTab && navOnly.length) {
+    const cg = document.createElement('div'); cg.className = 'orbCatGrid';
+    for (const e of navOnly) {
+      const m = orbCatMeta(e.title, e.desc || e.author);
+      const card = document.createElement('button');
+      card.type = 'button'; card.className = 'orbCatCard';
+      card.innerHTML = `<span class="orbCatIc"></span><div class="orbCatTxt"><b></b><small></small></div>`;
+      const ic = card.querySelector('.orbCatIc');
+      ic.style.background = m.bg; ic.style.color = m.fg; ic.innerHTML = m.ic;
+      card.querySelector('b').textContent = m.t;
+      card.querySelector('small').textContent = m.s;
+      card.onclick = () => { srvFilt().value = ''; srvOpen(e.nav.href); };
+      cg.append(card);
+    }
+    box.append(cg);
+  }
+  const rest = srvInTab ? bookItems : list;
+  for (const e of rest) {
     const el = document.createElement('div'); el.className = 'book';
     if (e.thumb) {
       const cv = document.createElement('div'); cv.className = 'cv';
@@ -2928,7 +2969,7 @@ function srvRender() {
         row.append(ob); el.append(row);
         el.onclick = () => { closeModals(); openBook(localBook.id); };
       } else {
-        const b = document.createElement('button'); b.textContent = owned ? '✓ Kitaplıkta' : 'İndir'; el.append(b);
+        const b = document.createElement('button'); b.textContent = owned ? '✓ Kitaplıkta' : '↓ İndir'; el.append(b);
         el.onclick = async () => {
           b.textContent = '…'; toast('İndiriliyor…', 60000);
           try {
@@ -2936,7 +2977,7 @@ function srvRender() {
             const res = await importBlob(blob, e.title.replace(/[\\/:*?"<>|]/g, '') + '.epub');
             toast(res.dup ? 'Zaten kitaplıkta' : 'Eklendi: ' + e.title); b.textContent = '✓';
             srvOwned.add(key); await renderBooks(); if (!cur) await renderHome(); srvRender();
-          } catch { toast('İndirilemedi'); b.textContent = 'İndir'; }
+          } catch { toast('İndirilemedi'); b.textContent = '↓ İndir'; }
         };
       }
     } else if (e.nav) el.onclick = () => { srvFilt().value = ''; srvOpen(e.nav.href); };
@@ -2956,35 +2997,194 @@ function openServerModal() {
 $('#srvBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } else closeModals(); };
 $('#srvFilter').oninput = srvRender;
 $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
+
+let orbitSub = null;
+const ORB_SUB_META = {
+  orbit: { title: 'BookOrbit', sub: 'OPDS Kütüphane & İndirme', cls: 'orbIcOrbit', act: '⚙ Ayar', onAct: () => openConnModal() },
+  sync: { title: 'CrossPoint Sync', sub: 'Eşitleme & Bağlı Cihazlar', cls: 'orbIcSync', act: '⚙ Ayar', onAct: () => openConnModal() },
+  pdf: { title: 'PDF Çevirici', sub: 'PDF / CBZ → Temiz EPUB', cls: 'orbIcPdf', act: '⚙ Ayar', onAct: () => openConnModal() },
+  backup: { title: 'Yedek & Ayarlar', sub: 'JSON Yedekleme · Sunucular', cls: 'orbIcBackup', act: '↻ Test', onAct: () => testOrbitServices() }
+};
 function renderOrbitStatus() {
-  const st = $('#orbStatus'); if (!st) return;
-  const pill = (name, ok) => {
-    const b = document.createElement('button'); b.type = 'button';
-    b.className = 'orbPill' + (ok ? ' on' : '');
-    b.innerHTML = `<i></i><span></span>`;
-    b.children[1].textContent = name;
-    b.onclick = openConnModal;
-    return b;
+  const opdsOk = !!conn.opds, syncOk = syncOn(), pdfOk = !!conn.pdfSvc;
+  const cnt = (opdsOk ? 1 : 0) + (syncOk ? 1 : 0) + (pdfOk ? 1 : 0);
+  const badge = $('#orbHubBadge');
+  if (badge) {
+    badge.textContent = `● ${cnt}/3 Bağlı`;
+    badge.classList.toggle('all', cnt === 3);
+  }
+  const setPill = (id, ok, onTxt, offTxt = 'Kapalı') => {
+    const el = $(id); if (!el) return;
+    el.classList.toggle('on', !!ok);
+    const b = el.querySelector('b'); if (b) b.textContent = ok ? onTxt : offTxt;
   };
-  st.innerHTML = '';
-  st.append(
-    pill('BookOrbit', !!conn.opds),
-    pill('PDF Çevirici', !!conn.pdfSvc),
-    pill('CrossPoint Sync', syncOn())
-  );
+  setPill('#orbStOrbit', opdsOk, 'Bağlı');
+  setPill('#orbStSync', syncOk, 'Aktif');
+  setPill('#orbStPdf', pdfOk, 'Hazır');
+  if (orbitSub === 'sync') renderOrbitSubSync();
+  if (orbitSub === 'pdf') renderOrbitSubPdf();
+  if (orbitSub === 'backup') renderOrbitSubBackup();
+}
+function renderOrbitSubSync() {
+  const box = $('#orbSubSync'); if (!box) return;
+  const on = syncOn();
+  const lastAt = parseInt(localStorage.getItem('varak.lastSyncAt') || '0', 10) || 0;
+  const host = (conn.sync || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'Tanımlı değil';
+  const devName = conn.device || 'Varak';
+  const shortId = (deviceId || '').slice(0, 10);
+  const autoOn = P().autoSync !== false;
+  box.innerHTML = `
+    <div class="orbPanelCard orbSyncHero">
+      <div>
+        <div class="orbHeroSt"><i class="${on ? 'on' : ''}"></i><b>${on ? 'Senkron Bağlı' : 'Senkron Kapalı'}</b></div>
+        <small>${on ? (lastAt ? 'Son eşitleme: ' + rel(lastAt) : 'Henüz elle eşitlenmedi') : 'Bağlantı ayarlarından sunucu bilgilerini gir'} · ${autoOn ? 'Otomatik açık' : 'Otomatik kapalı'}</small>
+      </div>
+      <button type="button" id="orbDoSync" class="orbPrimaryBtn">${on ? '↻ Eşitle' : 'Bağlan'}</button>
+    </div>
+    <div class="orbPanelCard">
+      <div class="orbSecLabel">Bağlı Cihazlar & Sunucu</div>
+      <div class="orbDevRow">
+        <div class="orbDevL"><span class="orbDevIc" style="background:#e6f4f1;color:#1f7a6e">📱</span><div><b>${devName}</b><small>Kimlik: ${shortId}</small></div></div>
+        <span class="orbMiniTag ${on ? 'on' : ''}">${on ? 'Aktif' : 'Yerel'}</span>
+      </div>
+      <div class="orbDevRow">
+        <div class="orbDevL"><span class="orbDevIc" style="background:#f3ede3;color:#6f5c43">📖</span><div><b>CrossPoint / KOSync</b><small>${host}${conn.syncUser ? ' · ' + conn.syncUser : ''}</small></div></div>
+        <span class="orbMiniTag">${on ? 'Bağlı' : 'Yok'}</span>
+      </div>
+    </div>
+    <div class="orbSyncGrid">
+      <div class="orbSyncChip"><span>🔖 İlerleme</span><b>${on ? '✓' : '—'}</b></div>
+      <div class="orbSyncChip"><span>🖍 Not & Vurgu</span><b>${on ? '✓' : '—'}</b></div>
+      <div class="orbSyncChip"><span>📌 Yer İşareti</span><b>${on ? '✓' : '—'}</b></div>
+      <div class="orbSyncChip"><span>⏱ Oturumlar</span><b>${on ? '✓' : '—'}</b></div>
+    </div>
+    <div class="orbPanelCard orbRowBtn" id="orbSyncAutoRow">
+      <div><b>Otomatik Senkronizasyon</b><small>Sayfa çevirdikçe ve uygulamaya dönünce otomatik eşitle</small></div>
+      <span class="orbMiniTag ${autoOn ? 'on' : ''}">${autoOn ? 'Açık' : 'Kapalı'}</span>
+    </div>`;
+  $('#orbDoSync').onclick = () => { if (on) syncNow(); else openConnModal(); };
+  $('#orbSyncAutoRow').onclick = () => {
+    gp.autoSync = !autoOn; saveP(); renderOrbitSubSync();
+    toast(gp.autoSync ? 'Otomatik senkron açıldı' : 'Otomatik senkron kapatıldı');
+  };
+}
+function renderOrbitSubPdf() {
+  const box = $('#orbSubPdf'); if (!box) return;
+  const ok = !!conn.pdfSvc;
+  const host = (conn.pdfSvc || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'Tanımlı değil';
+  box.innerHTML = `
+    <div class="orbDropCard">
+      <div class="orbDropIc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+      <b>PDF veya CBZ Seç</b>
+      <small>Sunucuda temiz EPUB'a dönüştürülüp doğrudan kitaplığına eklenir.</small>
+      <button type="button" id="orbPdfGo" class="orbPrimaryBtn">${ok ? 'Dosya Seç ve Çevir' : 'Sunucu Adresi Gir'}</button>
+    </div>
+    <div class="orbSecLabel" style="margin:12px 2px 6px">Hızlı Dönüşüm Profili</div>
+    <div class="orbCatGrid">
+      <button type="button" class="orbCatCard" data-pt="epub"><span class="orbCatIc" style="background:#f5e5dd;color:#9b4a33">📱</span><div class="orbCatTxt"><b>Varak (EPUB)</b><small>Akışkan telefon metni</small></div></button>
+      <button type="button" class="orbCatCard" data-pt="xtch"><span class="orbCatIc" style="background:#e8f0f6;color:#2b5876">📖</span><div class="orbCatTxt"><b>E-Mürekkep</b><small>Yüksek kontrast XTCH</small></div></button>
+    </div>
+    <div class="orbPanelCard orbRowBtn" id="orbPdfSrvRow" style="margin-top:10px">
+      <div><b>Çevirici Sunucu</b><small>${host}</small></div>
+      <span class="orbMiniTag ${ok ? 'on' : ''}">${ok ? '● Hazır' : 'Kapalı'}</span>
+    </div>`;
+  $('#orbPdfGo').onclick = () => { if (ok) openPdfModal(); else openConnModal(); };
+  $('#orbPdfSrvRow').onclick = openConnModal;
+  box.querySelectorAll('[data-pt]').forEach(btn => {
+    btn.onclick = () => {
+      if (!ok) { openConnModal(); return; }
+      if (typeof setPdfTarget === 'function') setPdfTarget(btn.dataset.pt);
+      openPdfModal();
+    };
+  });
+}
+function renderOrbitSubBackup(testNote = '') {
+  const box = $('#orbSubBackup'); if (!box) return;
+  const cnt = (conn.opds ? 1 : 0) + (syncOn() ? 1 : 0) + (conn.pdfSvc ? 1 : 0);
+  box.innerHTML = `
+    <div class="orbActionList">
+      <button type="button" class="orbActRow" id="orbBkExp">
+        <span class="orbCatIc" style="background:#f0e2d8;color:#9b4a33"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
+        <div class="orbCatTxt"><b>Tam Yedek Al (JSON)</b><small>Ayarlar, notlar, vurgular ve istatistikler</small></div>
+        <span class="orbActGo">İndir</span>
+      </button>
+      <button type="button" class="orbActRow" id="orbBkImp">
+        <span class="orbCatIc" style="background:#e6f2ec;color:#276749"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
+        <div class="orbCatTxt"><b>Yedekten Geri Yükle</b><small>Daha önce alınmış JSON dosyasını seç</small></div>
+        <span class="orbActGo">Yükle</span>
+      </button>
+      <button type="button" class="orbActRow" id="orbBkConn">
+        <span class="orbCatIc" style="background:#e8f0f6;color:#2b5876"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg></span>
+        <div class="orbCatTxt"><b>Sunucu Bağlantıları</b><small>BookOrbit · CrossPoint · PDF adresleri</small></div>
+        <span class="orbActGo">Düzenle →</span>
+      </button>
+      <div class="orbPanelCard orbRowBtn" id="orbBkTest">
+        <div><b>Servis Durumu</b><small>${testNote || `BookOrbit ${conn.opds ? '✓' : '—'} · Sync ${syncOn() ? '✓' : '—'} · PDF ${conn.pdfSvc ? '✓' : '—'}`}</small></div>
+        <span class="orbMiniTag ${cnt === 3 ? 'on' : ''}">${cnt}/3 Aktif</span>
+      </div>
+    </div>`;
+  $('#orbBkExp').onclick = () => { if ($('#btnBackup')) $('#btnBackup').click(); else openModal('#mBackup'); };
+  $('#orbBkImp').onclick = () => { if ($('#btnRestore')) $('#btnRestore').click(); else openModal('#mBackup'); };
+  $('#orbBkConn').onclick = openConnModal;
+  $('#orbBkTest').onclick = testOrbitServices;
+}
+async function testOrbitServices() {
+  toast('Servisler kontrol ediliyor…', 1500);
+  const res = [];
+  if (conn.opds) {
+    try { const r = await fetch(conn.opds, { headers: opdsAuth(conn.opds) }); res.push('BookOrbit ' + (r.ok ? '✓' : '✕')); } catch { res.push('BookOrbit ✕'); }
+  } else res.push('BookOrbit —');
+  res.push('Sync ' + (syncOn() ? '✓' : '—'));
+  res.push('PDF ' + (conn.pdfSvc ? '✓' : '—'));
+  renderOrbitSubBackup(res.join(' · '));
+  toast('Bağlantı testi tamamlandı');
+}
+function openOrbitSub(id) {
+  orbitSub = id;
+  const meta = ORB_SUB_META[id];
+  if (!meta) return;
+  if ($('#orbHubView')) $('#orbHubView').hidden = true;
+  if ($('#orbSubView')) $('#orbSubView').hidden = false;
+  const srcIc = document.querySelector(`.orbHubCard[data-osub="${id}"] .orbHubIc`);
+  const dstIc = $('#orbSubIcon');
+  if (dstIc && srcIc) { dstIc.className = 'orbHubIc sm ' + meta.cls; dstIc.innerHTML = srcIc.innerHTML; }
+  if ($('#orbSubTitle')) $('#orbSubTitle').textContent = meta.title;
+  if ($('#orbSubSub')) $('#orbSubSub').textContent = meta.sub;
+  const act = $('#orbSubAct');
+  if (act) { act.textContent = meta.act; act.onclick = meta.onAct; }
+  $$('.orbSubPanel').forEach(p => { p.hidden = true; });
+  const panel = $('#orbSub' + id[0].toUpperCase() + id.slice(1));
+  if (panel) panel.hidden = false;
+  if (id === 'orbit') {
+    if (!conn.opds) { $('#orbBody').innerHTML = '<p class="note">Önce Bağlantı ayarlarından BookOrbit (OPDS) adresini gir.</p>'; }
+    else {
+      srvInTab = true;
+      if (!$('#orbBody').children.length || !srvStack.length) {
+        srvStack = []; if ($('#orbFilter')) $('#orbFilter').value = '';
+        srvOpen(conn.opds);
+      }
+    }
+  } else if (id === 'sync') renderOrbitSubSync();
+  else if (id === 'pdf') renderOrbitSubPdf();
+  else if (id === 'backup') renderOrbitSubBackup();
+  if ($('#home')) $('#home').scrollTop = 0;
+}
+function closeOrbitSub() {
+  orbitSub = null;
+  if ($('#orbSubView')) $('#orbSubView').hidden = true;
+  if ($('#orbHubView')) $('#orbHubView').hidden = false;
+  renderOrbitStatus();
 }
 function orbitTabEnsure(force = false) {
   renderOrbitStatus();
-  if (!conn.opds) { $('#orbBody').innerHTML = '<p class="note">Bağlantı bölümünden BookOrbit (OPDS) adresini gir.</p>'; return; }
-  srvInTab = true;
-  if (!force && $('#orbBody').children.length && srvStack.length) return;
-  srvStack = []; if ($('#orbFilter')) $('#orbFilter').value = '';
-  srvOpen(conn.opds);
+  if (force && orbitSub === 'orbit') {
+    if (!conn.opds) { $('#orbBody').innerHTML = '<p class="note">Bağlantı bölümünden BookOrbit (OPDS) adresini gir.</p>'; return; }
+    srvInTab = true; srvStack = []; if ($('#orbFilter')) $('#orbFilter').value = '';
+    srvOpen(conn.opds);
+  }
 }
-if ($('#oPdf')) $('#oPdf').onclick = openPdfModal;
-if ($('#oSync')) $('#oSync').onclick = () => syncNow();
-if ($('#oConn')) $('#oConn').onclick = openConnModal;
-if ($('#oBackup')) $('#oBackup').onclick = () => { openModal('#mBackup'); };
+$$('.orbHubCard[data-osub]').forEach(btn => { btn.onclick = () => openOrbitSub(btn.dataset.osub); });
+if ($('#orbSubBack')) $('#orbSubBack').onclick = closeOrbitSub;
 if ($('#orbBack')) $('#orbBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } };
 if ($('#orbRefresh')) $('#orbRefresh').onclick = () => orbitTabEnsure(true);
 if ($('#orbFilter')) $('#orbFilter').oninput = srvRender;
@@ -3333,7 +3533,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.15';
+const APP_VERSION = '101.16';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

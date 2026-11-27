@@ -858,9 +858,10 @@ async function loadToday() {
   const k = dayKey(new Date());
   if (stat && stat.day === k) return;
   await flushStats();
-  stat = (await DB.get('stats', k)) || { day: k, sec: 0, pages: 0, books: {}, bookPages: {} };
+  stat = (await DB.get('stats', k)) || { day: k, sec: 0, pages: 0, books: {}, bookPages: {}, bookSpans: {} };
   if (!stat.books) stat.books = {};
   if (!stat.bookPages) stat.bookPages = {};
+  if (!stat.bookSpans) stat.bookSpans = {};
 }
 async function flushStats() { if (stat && statDirty) { statDirty = false; await DB.put('stats', stat).catch(() => {}); } }
 async function countPage(pi) {
@@ -882,7 +883,15 @@ async function countPage(pi) {
 setInterval(async () => {
   const idleMs = (P().idleTimeoutSec || 90) * 1000;
   if (!cur || document.visibilityState !== 'visible' || Date.now() - lastAct > idleMs) return;
-  await loadToday(); stat.sec += 5; stat.books[cur.id] = (stat.books[cur.id] || 0) + 5; cur.readSec = (cur.readSec || 0) + 5; statDirty = true;
+  await loadToday();
+  stat.sec += 5;
+  stat.books[cur.id] = (stat.books[cur.id] || 0) + 5;
+  const nowD = new Date();
+  const hhmm = `${String(nowD.getHours()).padStart(2, '0')}:${String(nowD.getMinutes()).padStart(2, '0')}`;
+  const sp = stat.bookSpans[cur.id];
+  stat.bookSpans[cur.id] = sp ? [sp[0], hhmm] : [hhmm, hhmm];
+  cur.readSec = (cur.readSec || 0) + 5;
+  statDirty = true;
   if (readSess && readSess.bookId === cur.id) {
     readSess.sec += 5;
     if (readSess.sec % 60 === 0) syncSessionPush(false);
@@ -911,13 +920,153 @@ async function statSummary() {
 }
 const getDailyGoalMin = () => Math.max(5, Math.min(240, parseInt(localStorage.getItem('varak.dailyGoalMin') || '30', 10) || 30));
 const setDailyGoalMin = m => localStorage.setItem('varak.dailyGoalMin', String(Math.max(5, Math.min(240, m))));
+let calViewY = null, calViewM = null, calSelDay = null;
+function buildStatsCalendar(S, books, goalMin) {
+  const now = new Date(), todayKey = dayKey(now);
+  if (calViewY == null || calViewM == null) { calViewY = now.getFullYear(); calViewM = now.getMonth(); }
+  if (!calSelDay) calSelDay = todayKey;
+  const bookMap = Object.fromEntries(books.map(b => [b.id, b]));
+  const goalSec = Math.max(300, goalMin * 60);
+  const fmtS = sec => {
+    const s = Math.max(0, Math.round(sec || 0));
+    if (!s) return '0 dk';
+    if (s < 60) return '<1 dk';
+    const m = Math.round(s / 60);
+    if (m < 60) return m + ' dk';
+    const h = Math.floor(m / 60), r = m % 60;
+    return r ? `${h}s ${r}d` : `${h} sa`;
+  };
+
+  const wrap = document.createElement('div');
+  wrap.className = 'calWrap';
+  wrap.id = 'statsCal';
+
+  const renderCal = () => {
+    wrap.innerHTML = '';
+    const card = document.createElement('div');
+    card.className = 'calCard';
+
+    const first = new Date(calViewY, calViewM, 1);
+    const daysInMonth = new Date(calViewY, calViewM + 1, 0).getDate();
+    const firstDow = (first.getDay() + 6) % 7; // Pzt=0..Paz=6
+    const mTitle = first.toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
+    const titleCap = mTitle.charAt(0).toLocaleUpperCase('tr') + mTitle.slice(1);
+    const isCurMonth = calViewY === now.getFullYear() && calViewM === now.getMonth();
+
+    const head = document.createElement('div');
+    head.className = 'calHead';
+    head.innerHTML = `<div><div class="calEyebrow">Okuma Takvimi</div><div class="calMonth"></div></div><div class="calNav"><button type="button" class="calBtn" data-dir="-1" aria-label="Önceki ay">‹</button><button type="button" class="calBtn" data-dir="1" aria-label="Sonraki ay"${isCurMonth ? ' disabled' : ''}>›</button></div>`;
+    head.querySelector('.calMonth').textContent = titleCap;
+    head.querySelectorAll('.calBtn').forEach(btn => {
+      btn.onclick = () => {
+        const dir = parseInt(btn.dataset.dir, 10);
+        const nd = new Date(calViewY, calViewM + dir, 1);
+        if (nd > new Date(now.getFullYear(), now.getMonth(), 1)) return;
+        calViewY = nd.getFullYear(); calViewM = nd.getMonth();
+        const prefix = `${calViewY}-${String(calViewM + 1).padStart(2, '0')}-`;
+        const monthKeys = Object.keys(S.map).filter(k => k.startsWith(prefix) && ((S.map[k].sec || 0) > 0 || (S.map[k].pages || 0) > 0)).sort();
+        calSelDay = (calViewY === now.getFullYear() && calViewM === now.getMonth()) ? todayKey : (monthKeys[monthKeys.length - 1] || `${prefix}01`);
+        renderCal();
+      };
+    });
+    card.append(head);
+
+    const dow = document.createElement('div');
+    dow.className = 'calDow';
+    dow.innerHTML = '<span>Pzt</span><span>Sal</span><span>Çar</span><span>Per</span><span>Cum</span><span>Cmt</span><span>Paz</span>';
+    card.append(dow);
+
+    const grid = document.createElement('div');
+    grid.className = 'calGrid';
+    for (let i = 0; i < firstDow; i++) grid.append(document.createElement('div'));
+
+    let mSec = 0, mPages = 0, mDays = 0;
+    for (let d = 1; d <= daysInMonth; d++) {
+      const k = `${calViewY}-${String(calViewM + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const rec = S.map[k];
+      const sec = (rec && rec.sec) || 0, pgs = (rec && rec.pages) || 0;
+      if (sec > 0 || pgs > 0) { mSec += sec; mPages += pgs; mDays++; }
+      const lv = sec <= 0 && pgs <= 0 ? 0 : sec >= goalSec ? 3 : sec >= goalSec * 0.45 ? 2 : 1;
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'calDay' + (k === calSelDay ? ' sel' : '') + (k === todayKey ? ' today' : '');
+      cell.dataset.lv = String(lv);
+      cell.textContent = String(d);
+      cell.onclick = () => { calSelDay = k; renderCal(); };
+      grid.append(cell);
+    }
+    card.append(grid);
+
+    const sum = document.createElement('div');
+    sum.className = 'calSum';
+    sum.innerHTML = `<span>Bu ay: <b>${fmtS(mSec)}</b>${mPages ? ` · <b>${nf(mPages)} sayfa</b>` : ''}</span><span class="calSumDays">${mDays} gün</span>`;
+    card.append(sum);
+    wrap.append(card);
+
+    // Seçili gün kitap bazlı detay kartı
+    const det = document.createElement('div');
+    det.className = 'calDetail';
+    const selDate = new Date(calSelDay + 'T12:00:00');
+    const selLabel = selDate.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'short' });
+    const rec = S.map[calSelDay];
+    const hasRec = rec && ((rec.sec || 0) > 0 || (rec.pages || 0) > 0);
+    const dHead = document.createElement('div');
+    dHead.className = 'calDetHead';
+    dHead.innerHTML = `<b></b><span></span>`;
+    dHead.children[0].textContent = selLabel;
+    dHead.children[1].textContent = hasRec
+      ? [rec.sec ? fmtS(rec.sec) : '', rec.pages ? `${nf(rec.pages)} syf` : ''].filter(Boolean).join(' · ')
+      : 'Okuma kaydı yok';
+    det.append(dHead);
+
+    if (!hasRec) {
+      const emp = document.createElement('div');
+      emp.className = 'calDetEmpty';
+      emp.textContent = 'İşaretli bir güne dokunarak o gün hangi kitapları ne kadar okuduğunu görebilirsin.';
+      det.append(emp);
+    } else {
+      const ids = [...new Set([...Object.keys(rec.books || {}), ...Object.keys(rec.bookPages || {})])];
+      const rows = ids
+        .map(id => ({ id, sec: (rec.books && rec.books[id]) || 0, pages: (rec.bookPages && rec.bookPages[id]) || 0, span: rec.bookSpans && rec.bookSpans[id] }))
+        .filter(x => x.sec > 0 || x.pages > 0)
+        .sort((a, b) => b.sec - a.sec || b.pages - a.pages);
+      if (!rows.length) {
+        const emp = document.createElement('div');
+        emp.className = 'calDetEmpty';
+        emp.textContent = 'Bu gün için kitap bazlı detay kaydedilmemiş.';
+        det.append(emp);
+      } else {
+        for (const r of rows) {
+          const bk = bookMap[r.id];
+          const rowEl = document.createElement('div');
+          rowEl.className = 'calBookRow' + (bk ? ' click' : '');
+          const col = (bk && bk.spineColor) || 'var(--accent)';
+          const spanTxt = r.span ? (r.span[0] === r.span[1] ? r.span[0] : `${r.span[0]} – ${r.span[1]}`) : '';
+          rowEl.innerHTML = `<div class="calBookL"><i class="calBookBar"></i><div class="calBookMeta"><b></b>${spanTxt ? '<small></small>' : ''}</div></div><div class="calBookR"><b></b>${r.pages ? '<small></small>' : ''}</div>`;
+          rowEl.querySelector('.calBookBar').style.background = col;
+          rowEl.querySelector('.calBookMeta b').textContent = (bk && bk.title) || 'Silinmiş kitap';
+          if (spanTxt) rowEl.querySelector('.calBookMeta small').textContent = spanTxt;
+          rowEl.querySelector('.calBookR b').textContent = r.sec ? fmtS(r.sec) : `${nf(r.pages)} syf`;
+          if (r.pages) rowEl.querySelector('.calBookR small').textContent = r.sec ? `${nf(r.pages)} sayfa` : '';
+          if (bk) rowEl.onclick = () => openBookAct(bk);
+          det.append(rowEl);
+        }
+      }
+    }
+    wrap.append(det);
+  };
+
+  renderCal();
+  return wrap;
+}
 async function showStats(targetBox) {
   const isEl = targetBox instanceof Element;
   const S = await statSummary(), books = (await DB.all('books')).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
   const titleMap = Object.fromEntries(books.map(b => [b.id, b.title]));
   const box = isEl ? targetBox : $('#statsBody'); box.innerHTML = '';
-  // Günlük hedef kartı
+  // Günlük hedef kartı ve Okuma Takvimi
   const goalMin = getDailyGoalMin();
+  box.append(buildStatsCalendar(S, books, goalMin));
   const goalPct = Math.min(100, Math.round(((S.today || 0) / (goalMin * 60)) * 100));
   const gc = document.createElement('div'); gc.className = 'goalCard';
   gc.innerHTML = `<div class="goalTop"><div><b>Günlük hedef</b><div class="note" style="margin:2px 0 0;justify-content:flex-start">Bugün ${fmtDur(S.today)} / ${goalMin} dk (%${goalPct})</div></div><div class="goalCtrls"><button type="button" data-g="-5" aria-label="Azalt">−</button><span>${goalMin} dk</span><button type="button" data-g="5" aria-label="Artır">+</button></div></div><div class="pbar"><i style="width:${goalPct}%"></i></div>`;
@@ -1048,15 +1197,14 @@ const rel = ts => {
   const d = Math.round(m / 1440); return d < 30 ? d + ' gün önce' : new Date(ts).toLocaleDateString('tr-TR');
 };
 let homeBooks = [], homeStatus = 'all';
-function updateHomeMeta(todaySec = 0) {
+function updateHomeMeta() {
   const el = $('#homeMeta');
   if (!el) return;
   const now = new Date();
   const dateStr = now.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', weekday: 'short' });
-  const durStr = fmtDur(todaySec || 0);
-  el.innerHTML = `<span class="hmDate"></span><span class="hmSep">·</span><span class="hmDur"></span>`;
+  el.innerHTML = `<span class="hmDate"></span>`;
   el.children[0].textContent = dateStr;
-  el.children[2].textContent = `Bugün ${durStr}`;
+  el.setAttribute('aria-label', 'Okuma takvimi');
 }
 async function renderHome() {
   homeBooks = await DB.all('books');
@@ -2009,7 +2157,12 @@ window.varakBack = () => {
 
 $('#btnBackHome').onclick = () => { closeBook(); localStorage.removeItem('varak.last'); };
 $('#btnStats').onclick = () => showStats();
-if ($('#homeMeta')) $('#homeMeta').onclick = () => switchHomePane('stats');
+if ($('#homeMeta')) $('#homeMeta').onclick = () => {
+  const now = new Date();
+  calViewY = now.getFullYear(); calViewM = now.getMonth(); calSelDay = dayKey(now);
+  switchHomePane('stats');
+  if ($('#home')) $('#home').scrollTo({ top: 0, behavior: 'smooth' });
+};
 $('#barMid').onclick = () => { if (cur) openDrawer('toc'); };
 $('#btnMore').onclick = () => {
   $('#moreTitle').textContent = cur ? cur.title : 'Seçenekler';
@@ -3180,9 +3333,10 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.14';
+const APP_VERSION = '101.15';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
-let latestUpdate = null;
+const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
+let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;
 function cmpVer(a, b) {
   const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
   const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
@@ -3191,37 +3345,53 @@ function cmpVer(a, b) {
   }
   return 0;
 }
+function setUpdateIndicators(hasUpd) {
+  if ($('#updDot')) $('#updDot').hidden = !hasUpd;
+  if ($('#btnUpdBadge')) $('#btnUpdBadge').hidden = !hasUpd;
+}
 window.varakUpdateProgress = (pct, state, msg) => {
-  const prog = $('#updProg'), fill = $('#updFill'), txt = $('#updMsg'), btn = $('#updGo');
+  const prog = $('#updProg'), fill = $('#updFill'), txt = $('#updMsg'), pctEl = $('#updPct'), btn = $('#updGo');
   if (!prog) return;
+  const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
   if (state === 'downloading' || state === 'installing') {
+    updDownloading = true;
     prog.hidden = false;
-    if (fill) fill.style.width = Math.max(0, Math.min(100, pct || 0)) + '%';
-    if (txt) txt.textContent = msg || `İndiriliyor… %${pct || 0}`;
-    if (btn) { btn.disabled = true; btn.textContent = state === 'installing' ? 'Açılıyor…' : `İndiriliyor %${pct || 0}`; }
+    if (fill) fill.style.width = p + '%';
+    if (pctEl) pctEl.textContent = '%' + p;
+    if (txt) txt.textContent = msg || (state === 'installing' ? 'Kurulum ekranı açılıyor…' : 'APK indiriliyor…');
+    if (btn) { btn.disabled = true; btn.textContent = state === 'installing' ? 'Açılıyor…' : `İndiriliyor %${p}`; }
   } else if (state === 'done') {
+    updDownloading = false;
     prog.hidden = true;
-    if (btn) { btn.disabled = false; btn.textContent = 'Güncelle'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Şimdi Güncelle'; }
   } else if (state === 'perm') {
+    updDownloading = false;
     prog.hidden = false;
     if (fill) fill.style.width = '100%';
-    if (txt) txt.textContent = msg || 'Kurulum iznini açtıktan sonra tekrar Güncelle’ye dokun';
-    if (btn) { btn.disabled = false; btn.textContent = 'Güncelle'; }
+    if (pctEl) pctEl.textContent = '%100';
+    if (txt) txt.textContent = msg || 'Kurulum iznini açtıktan sonra tekrar Şimdi Güncelle’ye dokun';
+    if (btn) { btn.disabled = false; btn.textContent = 'Şimdi Güncelle'; }
   } else if (state === 'error') {
+    updDownloading = false;
     prog.hidden = true;
-    if (btn) { btn.disabled = false; btn.textContent = 'Güncelle'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Şimdi Güncelle'; }
     toast(msg || 'Güncelleme indirilemedi', 3500);
   }
 };
 function showUpdateBanner(info) {
   if (!info) return;
   const bn = $('#updBanner'); if (!bn) return;
+  if ($('#updCurVer')) $('#updCurVer').textContent = 'v' + APP_VERSION;
   $('#updVer').textContent = 'v' + String(info.version || '').replace(/^v/i, '');
   const ul = $('#updNotes'); ul.innerHTML = '';
   const notes = Array.isArray(info.notes) && info.notes.length ? info.notes : ['Yeni sürüm indirilebilir durumda.'];
   for (const n of notes.slice(0, 6)) { const li = document.createElement('li'); li.textContent = n; ul.append(li); }
-  if ($('#updProg')) $('#updProg').hidden = true;
-  if ($('#updGo')) { $('#updGo').disabled = false; $('#updGo').textContent = 'Güncelle'; }
+  if (!updDownloading) {
+    if ($('#updProg')) $('#updProg').hidden = true;
+    if ($('#updPct')) $('#updPct').textContent = '%0';
+    if ($('#updFill')) $('#updFill').style.width = '0%';
+    if ($('#updGo')) { $('#updGo').disabled = false; $('#updGo').textContent = 'Şimdi Güncelle'; }
+  }
   $('#updGo').onclick = () => {
     const u = info.apkUrl || `https://varak.202-92-21-171.sslip.io/Varak-v${info.version}.apk`;
     if (window.VarakNative && window.VarakNative.downloadAndInstallApk) {
@@ -3234,7 +3404,18 @@ function showUpdateBanner(info) {
   };
   bn.hidden = false;
 }
+function dismissUpdateSheet() {
+  if (updDownloading) return;
+  const bn = $('#updBanner');
+  if (bn) bn.hidden = true;
+  if (latestUpdate && latestUpdate.version) {
+    localStorage.setItem('varak.updDismissVer', String(latestUpdate.version));
+    localStorage.setItem('varak.updDismissAt', String(Date.now()));
+    setUpdateIndicators(true);
+  }
+}
 async function checkAppUpdate(manual = false) {
+  lastUpdCheckAt = Date.now();
   try {
     const r = await fetch(UPD_URL + '?t=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) { if (manual) toast('Güncelleme kontrol edilemedi'); return; }
@@ -3242,20 +3423,26 @@ async function checkAppUpdate(manual = false) {
     if (!d || !d.version) return;
     if (cmpVer(d.version, APP_VERSION) > 0) {
       latestUpdate = d;
-      if ($('#updDot')) $('#updDot').hidden = false;
-      const dismissed = localStorage.getItem('varak.updDismiss');
-      if (manual || dismissed !== String(d.version)) showUpdateBanner(d);
+      setUpdateIndicators(true);
+      const disVer = localStorage.getItem('varak.updDismissVer') || localStorage.getItem('varak.updDismiss') || '';
+      const disAt = parseInt(localStorage.getItem('varak.updDismissAt') || '0', 10) || 0;
+      const newerDrop = !disVer || cmpVer(d.version, disVer) > 0;
+      const snoozeOver = !disAt || (Date.now() - disAt >= UPD_SNOOZE_MS);
+      if (manual || newerDrop || snoozeOver) showUpdateBanner(d);
     } else {
-      if ($('#updDot')) $('#updDot').hidden = true;
+      latestUpdate = null;
+      setUpdateIndicators(false);
       if ($('#updBanner')) $('#updBanner').hidden = true;
       if (manual) toast(`Varak güncel (v${APP_VERSION}) ✓`);
     }
   } catch { if (manual) toast('Güncelleme sunucusuna ulaşılamadı'); }
 }
-if ($('#updClose')) $('#updClose').onclick = () => {
-  $('#updBanner').hidden = true;
-  if (latestUpdate && latestUpdate.version) localStorage.setItem('varak.updDismiss', String(latestUpdate.version));
-};
+if ($('#updClose')) $('#updClose').onclick = dismissUpdateSheet;
+if ($('#updBanner')) $('#updBanner').addEventListener('click', e => { if (e.target === $('#updBanner')) dismissUpdateSheet(); });
+if ($('#btnUpdBadge')) $('#btnUpdBadge').onclick = () => { if (latestUpdate) showUpdateBanner(latestUpdate); else checkAppUpdate(true); };
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastUpdCheckAt >= 60 * 60 * 1000) checkAppUpdate(false);
+});
 
 window.varakCheckIncoming = async () => {
   if (!window.VarakNative || !window.VarakNative.pollPendingFile) return;

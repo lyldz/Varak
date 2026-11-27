@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=55">
+<link rel="stylesheet" href="style.css?v=56">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.14<i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.15<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -26,7 +26,8 @@
     <div id="barAuthor"></div>
     <div id="barProg"><span id="syncDot" hidden></span><span id="barProgTxt"></span></div>
   </div>
-  <button type="button" id="homeMeta" aria-label="Bugünkü okuma"></button>
+  <button type="button" id="btnUpdBadge" class="updTopBadge" aria-label="Yeni güncelleme mevcut" hidden><i class="updTopDot"></i><span>Güncelle</span></button>
+  <button type="button" id="homeMeta" aria-label="Okuma takvimi"></button>
   <button id="btnStats" class="ib" aria-label="İstatistikler" data-ic="chart"></button>
   <button id="btnAa" class="ib aa" aria-label="Okuma ayarları">Aa</button>
   <button id="btnMark" class="ib" aria-label="Yer işareti" data-ic="bookmark"></button>
@@ -42,20 +43,6 @@
 
 <section id="home">
   <div class="homeInner">
-    <div id="updBanner" class="updBanner" hidden>
-      <div class="updHead">
-        <div><span class="updBadge">Yeni sürüm</span><b id="updVer"></b></div>
-        <button type="button" id="updClose" class="ib" aria-label="Kapat" data-ic="close"></button>
-      </div>
-      <ul id="updNotes" class="updNotes"></ul>
-      <div id="updProg" class="updProg" hidden>
-        <div class="pbar"><i id="updFill"></i></div>
-        <span id="updMsg"></span>
-      </div>
-      <div class="updActs">
-        <button type="button" id="updGo" class="primary">Güncelle</button>
-      </div>
-    </div>
     <!-- Sekme 1: Ana Sayfa (Konsept A — Sıcak Kütüphane) -->
     <div id="paneHome" class="hPane">
       <div id="hCont"></div>
@@ -483,11 +470,36 @@
 <input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
 <input id="backupFile" type="file" accept=".json,application/json,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
 
+<div id="updBanner" class="updOverlay" hidden>
+  <div class="updSheet" role="dialog" aria-modal="true" aria-label="Varak Güncellemesi">
+    <div class="updGrab"></div>
+    <div class="updHead">
+      <div class="updBrand">
+        <img src="icon.svg" alt="" width="38" height="38">
+        <div>
+          <div class="updTitle">Varak Güncellemesi</div>
+          <div class="updVerRow"><span id="updCurVer">v101.15</span><i>→</i><b id="updVer"></b></div>
+        </div>
+      </div>
+      <span class="updBadge">Yeni</span>
+    </div>
+    <ul id="updNotes" class="updNotes"></ul>
+    <div id="updProg" class="updProg" hidden>
+      <div class="updProgTop"><span id="updMsg">İndiriliyor…</span><b id="updPct">%0</b></div>
+      <div class="pbar"><i id="updFill"></i></div>
+    </div>
+    <div class="updActs">
+      <button type="button" id="updClose" class="updLater">Sonra</button>
+      <button type="button" id="updGo" class="updNow">Şimdi Güncelle</button>
+    </div>
+  </div>
+</div>
+
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=55"></script>
-<script type="module" src="foliate-bridge.js?v=55"></script>
-<script src="app.js?v=55"></script>
+<script src="settings-core.js?v=56"></script>
+<script type="module" src="foliate-bridge.js?v=56"></script>
+<script src="app.js?v=56"></script>
 </body>
 </html>

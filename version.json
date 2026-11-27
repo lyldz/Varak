@@ -1,9 +1,9 @@
 {
-  "version": "101.18",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.18.apk",
+  "version": "101.19",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.19.apk",
   "notes": [
-    "Kitaplık üst bölümü 5 karmaşık satırdan 2 temiz satıra sadeleştirildi; ahşap raflar çok daha yukarıdan ve ferah başlar",
-    "Arama, sıralama ve durum filtreleri üstteki büyüteç simgesiyle açılıp kapanan kompakt çekmeceye alındı",
-    "Kitaplık sekmesi kendi orman yeşili kimliğiyle uyumlu hale getirildi"
+    "E-kitap okuyucu hissi veren dokulu, mat 'E-Kâğıt' teması eklendi",
+    "6 gerçek sayfa çevirme efekti: Kaydır, Kıvrım (3D yaprak + gölge), Kart (üst üste), 3D Çevir, yumuşak Solma ve Yok",
+    "Okuma ayarları (Aa) paneli ferahlatıldı: taşmayan 4 sekme (Metin, Düzen, Tema, Sistem) ve sadeleştirilmiş etiketler"
   ]
 }

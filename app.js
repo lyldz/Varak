@@ -311,7 +311,6 @@ async function openBook(id) {
   if (!meta || !file) { toast('Kitap bulunamadı'); renderHome(); return; }
   cur = meta; const my = meta;
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; if (!meta.prefs.volKeys) meta.prefs.volKeys = gp.volKeys; }
-  if (meta.prefs && meta.prefs.fx === 'flip') meta.prefs.fx = 'slide';
   syncVol();
   reqWakeLock();
   readSess = { id: uid().replace(/-/g, ''), bookId: meta.id, doc: docHash(meta), startedAt: Math.floor(Date.now() / 1000), sec: 0 };
@@ -477,20 +476,25 @@ async function turn(dir) {
     const afterCfi = afterLoc && afterLoc.start ? (afterLoc.start.cfi || '') : '';
     if (afterCfi === beforeCfi && (cur.pct || 0) >= 0.9) openFinishModal(cur);
   };
-  if (p.view === 'scroll' || p.fx === 'none' || p.fx === 'slide' || p.fx === 'curl' || p.fx === 'flip') {
+  if (p.view === 'scroll' || p.fx === 'none' || p.fx === 'slide') {
     turning = true;
     try { await step(); } catch {}
     turning = false;
     checkEnd();
     return;
   }
+  const fx = p.fx || 'fade';
+  const dur = fx === 'curl' ? Math.max(180, Math.min(900, p.curlDurationMs || 420)) : fx === 'fade' ? 220 : fx === 'flip' ? 320 : 280;
+  const outMs = Math.round(dur * 0.48), inMs = Math.round(dur * 0.56);
+  v.style.setProperty('--fx-out', outMs + 'ms');
+  v.style.setProperty('--fx-in', inMs + 'ms');
   turning = true;
-  v.className = `fx out-${dir} fade`;
-  await sleep(120);
+  v.className = `fx out-${dir} ${fx}`;
+  await sleep(outMs);
   try { await step(); } catch {}
   v.className = ''; void v.offsetWidth;
-  v.className = `in-${dir} fade`;
-  setTimeout(() => { v.className = ''; turning = false; checkEnd(); }, 220);
+  v.className = `in-${dir} ${fx}`;
+  setTimeout(() => { v.className = ''; turning = false; checkEnd(); }, inMs + 20);
 }
 function hookFoliateDoc(doc, index) {
   if (!doc || doc.__varakHooked) return;
@@ -2370,6 +2374,7 @@ const px = v => nf(v, v % 1 ? 1 : 0) + ' piksel';
 const em = v => nf(v, 2) + ' em';
 const THEME_SWATCHES = [
   ['cream', 'Krem', '#f7f4ed', '#2b2a27'],
+  ['eink', 'E-Kâğıt', 'linear-gradient(145deg,#ecebe6,#dfded7)', '#1a1a18'],
   ['white', 'Beyaz', '#ffffff', '#2b2a27'],
   ['sepia', 'Sepya', '#f1e4c8', '#3b2f1e'],
   ['sage', 'Adaçayı', '#e6eee4', '#223026'],
@@ -2396,7 +2401,7 @@ const SCHEMA = {
   ],
   layout: p => [
     { k: 'view', t: 'seg', lab: 'Okuma görünümü', opts: [['paged', 'Sayfalı'], ['spread', 'Çift sayfa'], ['scroll', 'Kaydırmalı']] },
-    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['fade', 'Solma'], ['curl', 'Kıvrım'], ['none', 'Yok']], show: p.view !== 'scroll' },
+    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['curl', 'Kıvrım'], ['cover', 'Kart'], ['flip', '3D Çevir'], ['fade', 'Solma'], ['none', 'Yok']], show: p.view !== 'scroll' },
     { k: 'align', t: 'seg', lab: 'Hizalama', opts: [['start', 'Sola'], ['justify', 'Yasla'], ['center', 'Ortala']] },
     { k: 'line', t: 'range', lab: 'Satır aralığı', min: 1, max: 2.2, step: 0.05, fmt: v => nf(v, 2) },
     { k: 'para', t: 'range', lab: 'Paragraf aralığı', min: 0, max: 150, step: 5, fmt: v => '%' + v },
@@ -2457,11 +2462,13 @@ function defName(it) {
 }
 function defTag(it, p) {
   if (!it.k || DEF[it.k] === undefined) return null;
-  const same = String(p[it.k]) === String(DEF[it.k]);
-  const el = document.createElement(same ? 'span' : 'button');
-  el.className = 'dflt' + (same ? ' same' : '');
-  if (same) { el.textContent = 'varsayılan'; return el; }
-  el.textContent = '↺ varsayılan: ' + defName(it); el.type = 'button';
+  if (String(p[it.k]) === String(DEF[it.k])) return null;
+  const el = document.createElement('button');
+  el.className = 'dflt';
+  el.type = 'button';
+  el.textContent = '↺';
+  el.title = 'Varsayılana dön: ' + defName(it);
+  el.setAttribute('aria-label', 'Varsayılana dön');
   el.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); setPref(it.k, DEF[it.k]); renderAa(); };
   return el;
 }
@@ -3548,7 +3555,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.18';
+const APP_VERSION = '101.19';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

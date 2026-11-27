@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=59">
+<link rel="stylesheet" href="style.css?v=60">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.18<i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.19<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -262,17 +262,18 @@
 <!-- Okuma ayarları -->
 <section id="mAa" class="modal sheet" hidden>
   <div class="card tall">
+    <div class="aaGrab"></div>
     <div class="mHead"><h2>Okuma ayarları</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <nav class="seg tabs" id="aaTabs">
-      <button data-t="font" class="on">Yazı Tipi</button>
-      <button data-t="layout">Düzen & Aralık</button>
-      <button data-t="view">Görünüm</button>
+      <button data-t="font" class="on">Metin</button>
+      <button data-t="layout">Düzen</button>
+      <button data-t="view">Tema</button>
       <button data-t="sys">Sistem</button>
     </nav>
     <div class="mBody" id="aaBody"></div>
     <div class="mFoot">
-      <label class="chk"><input type="checkbox" id="perBook"><span>Bu kitap için özel ayarlar kullan</span></label>
-      <button id="aaReset" class="outline">Ayarları sıfırla</button>
+      <label class="chk"><input type="checkbox" id="perBook"><span>Bu kitap için özel</span></label>
+      <button id="aaReset" class="outline">Sıfırla</button>
     </div>
   </div>
 </section>
@@ -559,7 +560,7 @@
         <img src="icon.svg" alt="" width="38" height="38">
         <div>
           <div class="updTitle">Varak Güncellemesi</div>
-          <div class="updVerRow"><span id="updCurVer">v101.18</span><i>→</i><b id="updVer"></b></div>
+          <div class="updVerRow"><span id="updCurVer">v101.19</span><i>→</i><b id="updVer"></b></div>
         </div>
       </div>
       <span class="updBadge">Yeni</span>
@@ -579,8 +580,8 @@
 <script src="lib/jszip.min.js"></script>
 <script src="lib/epub.min.js"></script>
 <script src="md5.js"></script>
-<script src="settings-core.js?v=59"></script>
-<script type="module" src="foliate-bridge.js?v=59"></script>
-<script src="app.js?v=59"></script>
+<script src="settings-core.js?v=60"></script>
+<script type="module" src="foliate-bridge.js?v=60"></script>
+<script src="app.js?v=60"></script>
 </body>
 </html>

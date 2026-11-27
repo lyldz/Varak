@@ -4,7 +4,7 @@
 })(typeof self !== 'undefined' ? self : globalThis, function () {
   'use strict';
 
-  const THEMES = new Set(['cream', 'white', 'sepia', 'sage', 'sky', 'dark', 'navy', 'forest', 'black', 'auto']);
+  const THEMES = new Set(['cream', 'eink', 'white', 'sepia', 'sage', 'sky', 'dark', 'navy', 'forest', 'black', 'auto']);
   const ALIGNS = new Set(['start', 'justify', 'center']);
   const HYPHS = new Set(['auto', 'manual', 'none']);
   const KERNS = new Set(['auto', 'normal', 'none']);
@@ -12,7 +12,7 @@
   const LANGS = new Set(['book', 'tr', 'en']);
   const DIRS = new Set(['book', 'ltr', 'rtl']);
   const VIEWS = new Set(['paged', 'spread', 'scroll']);
-  const FXS = new Set(['slide', 'fade', 'curl', 'none']);
+  const FXS = new Set(['slide', 'curl', 'cover', 'flip', 'fade', 'none']);
   const NIGHT_IMGS = new Set(['original', 'dim', 'invert']);
   const VOL_KEYS = new Set(['off', 'down', 'up']);
   const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);
@@ -65,7 +65,7 @@
   function sanitizePrefs(raw, isNative) {
     const def = createDefaults(!!isNative);
     const src = (raw && typeof raw === 'object') ? raw : {};
-    const fxRaw = src.fx === 'flip' ? 'curl' : src.fx;
+    const fxRaw = src.fx;
     const fontRaw = typeof src.font === 'string' && src.font.trim() ? src.font.trim() : def.font;
     return {
       font: fontRaw,

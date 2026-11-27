@@ -58,7 +58,9 @@ test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallba
   assert.equal(safe.font, def.font);
   assert.equal(safe.size, 12);
   assert.equal(safe.weight, 300);
-  assert.equal(safe.fx, 'curl'); // legacy 'flip' migration
+  assert.equal(safe.fx, 'flip'); // 'flip' is now a first-class 3D page-turn effect
+  assert.equal(sanitizePrefs({ theme: 'eink', fx: 'cover' }, false).theme, 'eink');
+  assert.equal(sanitizePrefs({ theme: 'eink', fx: 'cover' }, false).fx, 'cover');
   assert.equal(safe.line, 1);
   assert.equal(safe.para, 150);
   assert.equal(safe.maxw, 400);

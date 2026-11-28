@@ -361,7 +361,7 @@ const pageInfo = loc => {
 
 async function onRelocated(loc) {
   if (!cur || !loc || !loc.start) return;
-  b3L('relocate');
+  b3L('relocate'); b3RelocN++;
   if (!b3.active) book3dIdleCapture();
   pendingSel = null; $('#selBar').hidden = true;
   const p = typeof loc.fraction === 'number' ? loc.fraction : 0;
@@ -543,7 +543,7 @@ function book3dCapture() {
   const key = book3dKey();
   return new Promise(res => {
     const id = ++b3.seq, t0 = performance.now();
-    const r = $('#viewer').getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    const r = book3dRect(), d = window.devicePixelRatio || 1;
     const to = setTimeout(() => { delete b3.pend[id]; res(null); }, 900);
     b3.pend[id] = (url, ms) => {
       clearTimeout(to);
@@ -573,6 +573,8 @@ function book3dIdleCapture() {
   if (!book3dOn()) return;
   b3IdleT = setTimeout(() => { if (!(b3.img && b3.key === book3dKey())) book3dCapture(); }, 450);
 }
+// Play Kitaplar gibi tüm ekran çevrilir: kenar boşlukları ve sayfa altı/üstü dahil, kesik kalmaz.
+function book3dRect() { return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }; }
 function book3dCanvas() {
   if (!b3.cv) {
     b3.cv = document.createElement('canvas');
@@ -581,7 +583,7 @@ function book3dCanvas() {
     // #reader'daki perspective, fixed konumu #reader'a göre yapar (kayma); bu yüzden body'ye eklenir
     document.body.append(b3.cv);
   }
-  const r = $('#viewer').getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const r = book3dRect(), d = window.devicePixelRatio || 1;
   Object.assign(b3.cv.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
   // boyut değişmedikçe yeniden ayırma: yeni tampon ilk karede boş görünebiliyor
   const cw = Math.round(r.width * d), ch = Math.round(r.height * d);
@@ -622,13 +624,28 @@ function book3dAnim(s, to, ms) {
 }
 const raf2 = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 // Canvas sayfayı örterken asıl sayfa değişimi; yeni sayfa çizilince "ready" olur ve boşluktan görünür.
+// Bölüm değişince Foliate yeni sayfayı birkaç kez yeniden konumlar (relocate art arda gelir; bitişten
+// sonra ek relocate ve kayma olabilir). Sayfa 160 ms boyunca kıpırdamayana dek alttaki
+// sayfa gösterilmez; yoksa sayfa gözün önünde zıplar (göz kırpma).
+let b3RelocN = 0;
+async function book3dSettle(quietMs = 160, maxMs = 1200) {
+  const t0 = performance.now();
+  let last = '', since = t0;
+  while (performance.now() - t0 < maxMs) {
+    await new Promise(r => requestAnimationFrame(r));
+    const now = performance.now(), sig = b3RelocN + '|' + b3FrameLeft() + '|' + book3dKey();
+    if (sig !== last) { last = sig; since = now; }
+    else if (now - since >= quietMs) { b3L('sayfa durdu (' + Math.round(now - t0) + ' ms)'); return; }
+  }
+  b3L('sayfa durmadı, süre doldu');
+}
 async function book3dNavigate(s, step) {
   // Canvas ekrana gerçekten çıkmadan sayfa değişirse yeni sayfa bir kare görünür (göz kırpma)
   await raf2();
   b3L('sayfa değişimi başlıyor');
   try { await step(); } catch {}
   b3L('sayfa değişimi bitti');
-  await raf2();
+  await book3dSettle();
   const moved = book3dKey() !== s.startKey;
   s.ready = moved;
   if (s.ready) book3dDraw(s);

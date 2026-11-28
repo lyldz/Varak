@@ -35,12 +35,17 @@
     }
 
     // alttaki sayfaya düşen gölge
-    if (L + R < W) {
-      const g = ctx.createLinearGradient(L + R, 0, L + R + R * 1.6, 0);
-      g.addColorStop(0, `rgba(0,0,0,${0.32 * shade})`);
+    // Play Kitaplar'daki gibi geniş ve belirgin
+    // Kıvrım sol kenara varınca gölge yumuşakça söner; yoksa canvas gizlenirken gölge birden kaybolur.
+    const fade = Math.max(0, Math.min(1, (L + R) / (W * 0.15)));
+    if (L + R < W && fade > 0) {
+      const sw = Math.max(R * 1.6, W * 0.1);
+      const g = ctx.createLinearGradient(L + R, 0, L + R + sw, 0);
+      g.addColorStop(0, `rgba(0,0,0,${0.4 * shade * fade})`);
+      g.addColorStop(0.35, `rgba(0,0,0,${0.18 * shade * fade})`);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
-      ctx.fillRect(L + R, 0, R * 1.6, H);
+      ctx.fillRect(L + R, 0, sw, H);
     }
 
     // silindirin ön yüzü (θ 0..π/2), x' = L + R·sinθ

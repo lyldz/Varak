@@ -62,7 +62,7 @@ jobs:
           fi
           printf 'storeFile=keystore/varak.jks\nstorePassword=%s\nkeyAlias=varak\nkeyPassword=%s\n' "$PASS" "$PASS" > android/app/keystore.properties
       - run: npm install
-      - run: node --test tests/settings.test.js
+      - run: npm test
       - run: npm run sync
       - name: APK derle
         working-directory: android

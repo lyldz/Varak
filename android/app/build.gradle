@@ -30,6 +30,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // deneme kurulumu: asıl uygulamanın yanına ayrı kurulur, verisine dokunmaz
+            applicationIdSuffix ".deneme"
+            versionNameSuffix "-deneme"
+        }
         release {
             signingConfig signingConfigs.release
             minifyEnabled false

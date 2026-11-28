@@ -181,6 +181,7 @@ function applyLayout() {
   const p = P(), b = document.body, root = document.documentElement.style;
   b.dataset.theme = resolvedTheme(p.theme);
   b.classList.toggle('noTop', !p.showTop); b.classList.toggle('noBot', !p.showBot);
+  b.classList.toggle('fullRead', !!p.fullRead);
   root.setProperty('--pl', p.marginL + 'px'); root.setProperty('--pr', p.marginL + 'px');
   root.setProperty('--pt', (p.marginV || 0) + 'px'); root.setProperty('--pb', (p.marginV || 0) + 'px');
   root.setProperty('--mw', (p.view === 'spread' ? Math.max(p.maxw, 1080) : p.maxw) + 'px');
@@ -318,6 +319,7 @@ async function openBook(id) {
   readSess = { id: uid().replace(/-/g, ''), bookId: meta.id, doc: docHash(meta), startedAt: Math.floor(Date.now() / 1000), sec: 0 };
   localStorage.setItem('varak.last', id);
   document.body.classList.add('hasBook');
+  if (P().fullRead) document.body.classList.add('chromeOff'); // tam ekran: çubuklar sayfayı kesmesin
   $('#readerLoad').hidden = false;
   $('#barTitle').textContent = meta.title; $('#barAuthor').textContent = meta.author;
   $('#footTitle').textContent = meta.title; $('#footAuthor').textContent = meta.author;
@@ -2722,6 +2724,7 @@ const SCHEMA = {
   view: p => [
     { k: 'theme', t: 'swatches', lab: 'Sayfa teması', desc: 'Okuma yüzeyi ve arayüz renk paletini belirler.' },
     { k: 'nightImg', t: 'seg', lab: 'Gece modundaki görseller', desc: 'Koyu temada kitap içi görsellerin parlaklık davranışını seçer.', opts: [['original', 'Orijinal'], ['dim', 'Karart'], ['invert', 'Ters çevir']] },
+    { k: 'fullRead', t: 'check', lab: 'Tam ekran okuma', desc: 'Sayfa ekranın tamamını kaplar; üst ve alt çubuklar kitap açılınca gizli gelir, ortaya dokununca görünür.' },
     { k: 'showTop', t: 'check', lab: 'Üst çubukta ilerleme durumunu göster', desc: 'Üst çubukta sayfa ve yüzde bilgisini görüntüler.' },
     { k: 'showBot', t: 'check', lab: 'Alttaki durum çubuğunu göster', desc: 'Alt çubukta bölüm, kalan süre ve ilerleme kaydırıcısını gösterir.' },
     { k: 'showEta', t: 'check', lab: 'Tahmini kalan süreyi göster', desc: 'Bölüm ve kitap için tahmini dakika bilgisini hesaplar.' },
@@ -2863,7 +2866,7 @@ function paintPreview() {
 }
 const REBUILD = new Set(['view', 'pageDir']);
 const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning',
-  'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel']);
+  'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead']);
 const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'edgeTap', 'autoSync', 'hlColor', 'homeSort']);
 let rebuildT;
 function syncVol() {

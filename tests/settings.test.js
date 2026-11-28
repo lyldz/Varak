@@ -3,14 +3,14 @@ const assert = require('node:assert/strict');
 const { createDefaults, sanitizePrefs } = require('../settings-core.js');
 
 const BOOL_KEYS = [
-  'publisher', 'showTop', 'showBot', 'edgeTap', 'swipe', 'textSel',
+  'publisher', 'showTop', 'showBot', 'fullRead', 'edgeTap', 'swipe', 'textSel',
   'wakeLock', 'autoSync', 'footnotePopup', 'keyNav', 'showEta',
   'showHomeStats', 'autoResume', 'autoOpenImport', 'confirmDelete', 'pdfSendOrbit',
 ];
 
-test('all 49 settings are present with valid defaults', () => {
+test('all 50 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 49);
+  assert.equal(Object.keys(def).length, 50);
   assert.deepEqual(sanitizePrefs(def, false), def);
   assert.equal(createDefaults(true).volKeys, 'down');
 });

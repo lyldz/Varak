@@ -28,7 +28,7 @@
       line: 1.5, para: 0, indent: 0, maxw: 690, marginL: 12, marginV: 0,
       hyphens: 'auto', lang: 'book', dir: 'book', publisher: true,
       // Görünüm & etkileşim
-      theme: 'cream', nightImg: 'original', showTop: true, showBot: true,
+      theme: 'cream', nightImg: 'original', showTop: true, showBot: true, fullRead: true,
       edgeTap: true, swipe: true, zone: 28, volKeys: isNative ? 'down' : 'off', textSel: true,
       // Sistem & davranış (yeni dinamik ayarlar)
       wakeLock: true,
@@ -94,6 +94,7 @@
       nightImg: pickEnum(src.nightImg, NIGHT_IMGS, def.nightImg),
       showTop: typeof src.showTop === 'boolean' ? src.showTop : def.showTop,
       showBot: typeof src.showBot === 'boolean' ? src.showBot : def.showBot,
+      fullRead: typeof src.fullRead === 'boolean' ? src.fullRead : def.fullRead,
       edgeTap: typeof src.edgeTap === 'boolean' ? src.edgeTap : def.edgeTap,
       swipe: typeof src.swipe === 'boolean' ? src.swipe : def.swipe,
       zone: [20, 28, 38].includes(Number(src.zone)) ? Number(src.zone) : def.zone,

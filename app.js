@@ -527,7 +527,8 @@ function book3dCanvas() {
     b3.cv = document.createElement('canvas');
     b3.cv.id = 'book3d';
     b3.cv.setAttribute('aria-hidden', 'true');
-    $('#reader').append(b3.cv);
+    // #reader'daki perspective, fixed konumu #reader'a göre yapar (kayma); bu yüzden body'ye eklenir
+    document.body.append(b3.cv);
   }
   const r = $('#viewer').getBoundingClientRect(), d = window.devicePixelRatio || 1;
   Object.assign(b3.cv.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });

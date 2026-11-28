@@ -1,9 +1,7 @@
 {
-  "version": "101.23",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.23.apk",
+  "version": "101.24",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.24.apk",
   "notes": [
-    "Yeni sayfa çevirme efekti: Kitap — sayfa parmağı izleyerek kâğıt gibi kıvrılır, altında sonraki sayfa görünür (Aa → Sayfa çevirme efekti → Kitap; Android 8+)",
-    "Tam ekran okuma: sayfa ekranın tamamını kaplar, çubuklar ortaya dokununca görünür (Aa ayarlarından kapatılabilir)",
-    "Kitap içe aktarma artık okuma motoruyla aynı (Foliate); eski kütüphaneler kaldırıldı"
+    "Kitap sayfa çevirme efekti daha çabuk tepki veriyor: sayfayı tutunca kıvrım hemen kalkar, altında sonraki sayfa hazırdır"
   ]
 }

@@ -1,6 +1,6 @@
 # Varak
 
-Sessiz, çevrimdışı çalışan epub okuyucu (PWA + Android). Okuma motoru foliate-js. Kitaplar cihazda (IndexedDB) saklanır.
+Sessiz, çevrimdışı çalışan epub okuyucu (PWA + Android). Okuma ve içe aktarma: foliate-js. Kitaplar cihazda (IndexedDB) saklanır.
 
 - Kütüphane, içindekiler, yer işaretleri ve vurgular, kitapta arama
 - Okuma ayarları: yazı tipi, aralık, düzen, görüntüleme, sayfa çevirme efekti (kaydır / kıvrım / kart / 3D çevir / solma / yok), E-Paper teması, ses tuşlarıyla sayfa çevirme
@@ -42,4 +42,4 @@ header Access-Control-Allow-Methods "GET, PUT, POST, OPTIONS"
 respond @options 204
 ```
 
-Üçüncü parti: foliate-js (MIT, okuma), epub.js (BSD-2, içe aktarma), JSZip (MIT), DM Sans ve Fraunces (OFL).
+Üçüncü parti: foliate-js (MIT), DM Sans ve Fraunces (OFL).

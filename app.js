@@ -730,13 +730,10 @@ async function extractCoverColor(blob) {
   const pal = await extractCoverPalette(blob);
   return pal[0] || '';
 }
-async function extractOpfExtras(buf) {
+function extractOpfExtras(xml) {
   const out = {};
+  if (!xml) return out;
   try {
-    const zip = await JSZip.loadAsync(buf);
-    const opfName = Object.keys(zip.files).find(n => /\.opf$/i.test(n));
-    if (!opfName) return out;
-    const xml = new DOMParser().parseFromString(await zip.files[opfName].async('text'), 'application/xml');
     const txt = tag => { const el = xml.getElementsByTagNameNS('*', tag)[0]; return el ? (el.textContent || '').trim() : ''; };
     const pub = txt('publisher'), dt = txt('date'), desc = txt('description');
     if (pub) out.publisher = pub;
@@ -763,18 +760,15 @@ async function extractOpfExtras(buf) {
   return out;
 }
 async function importBlob(blob, filename) {
-  const buf = await blob.arrayBuffer();
-  const b = ePub(buf);
+  const VF = await waitForFoliate();
   const md = await Promise.race([
-    b.loaded.metadata,
+    VF.readBookInfo(blob, filename),
     new Promise((_, rej) => setTimeout(() => rej(new Error('EPUB zaman aşımı')), 15000)),
   ]);
-  let cover = null;
-  try { const u = await b.coverUrl(); if (u) { cover = await (await fetch(u)).blob(); if (u.startsWith('blob:')) URL.revokeObjectURL(u); } } catch {}
-  try { b.destroy(); } catch {}
+  const cover = md.cover;
   const hash = await koreaderHash(blob);
   if (await DB.get('books', hash)) return { dup: true, id: hash };
-  const extras = await extractOpfExtras(buf);
+  const extras = extractOpfExtras(md.opf);
   const coverPalette = cover ? await extractCoverPalette(cover) : [];
   const spineColor = coverPalette[0] || '';
   const name = filename || (md.title + '.epub');

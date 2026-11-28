@@ -1,4 +1,4 @@
-import './lib/foliate/view.js';
+import { makeBook } from './lib/foliate/view.js';
 import { Overlayer } from './lib/foliate/overlayer.js';
 import * as CFI from './lib/foliate/epubcfi.js';
 
@@ -220,8 +220,26 @@ async function createView(container, file, callbacks = {}) {
   return adapter;
 }
 
+const langStr = x => typeof x === 'string' ? x : x ? (Object.values(x)[0] ?? '') : '';
+
+// İçe aktarma için kitabı açmadan meta veri, kapak ve OPF belgesini okur.
+async function readBookInfo(blob, filename) {
+  const book = await makeBook(new File([blob], filename || 'book.epub', { type: blob.type || 'application/epub+zip' }));
+  const md = book.metadata || {};
+  const a = [].concat(md.author ?? [])[0]; // tidy() tek yazarı diziden çıkarabiliyor
+  let cover = null;
+  try { cover = await book.getCover(); } catch {}
+  return {
+    title: langStr(md.title),
+    creator: typeof a === 'string' ? a : langStr(a?.name),
+    cover,
+    opf: book.resources?.opf || null,
+  };
+}
+
 window.VarakFoliate = {
   createView,
+  readBookInfo,
   Overlayer,
   compareCFI(a, b) {
     try { return CFI.compare(a, b); } catch { return 0; }

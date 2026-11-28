@@ -510,10 +510,12 @@ function b3Show() {
     b3dbg.box.style.cssText = 'position:fixed;left:6px;right:6px;bottom:calc(var(--sab) + 40px);z-index:40;margin:0;padding:6px 8px;max-height:46vh;overflow:hidden;background:#000c;color:#9f9;font:11px/1.35 monospace;white-space:pre-wrap;pointer-events:none;border-radius:8px';
     document.body.append(b3dbg.box);
   }
+  b3dbg.box.style.display = 'block';
   b3dbg.box.textContent = 'KIVRIM GÜNLÜĞÜ (ms)\n' + b3dbg.log.join('\n');
 }
 function b3Begin(what) {
   if (!b3dbg.on) return;
+  clearTimeout(b3dbg.showT); if (b3dbg.box) b3dbg.box.style.display = 'none';
   b3dbg.t0 = performance.now(); b3dbg.log = []; b3dbg.lastLeft = null; b3dbg.lastVis = null;
   b3L(what); b3Monitor(4000);
 }
@@ -573,7 +575,7 @@ let b3IdleT = 0;
 function book3dIdleCapture() {
   clearTimeout(b3IdleT);
   if (!book3dOn()) return;
-  b3IdleT = setTimeout(() => { if (!(b3.img && b3.key === book3dKey())) book3dCapture(); }, 450);
+  b3IdleT = setTimeout(() => { if (!(b3.img && b3.key === book3dKey())) book3dCapture(); }, 160);
 }
 // Play Kitaplar gibi tüm ekran çevrilir: kenar boşlukları ve sayfa altı/üstü dahil, kesik kalmaz.
 function book3dRect() { return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }; }
@@ -606,7 +608,7 @@ function book3dStart(dir, img) {
 }
 function book3dDraw(s) { window.VarakCurl.draw(s.ctx, s); }
 function book3dEnd() {
-  b3L('bitti, canvas gizlendi'); setTimeout(b3Show, 300);
+  b3L('bitti, canvas gizlendi'); clearTimeout(b3dbg.showT); b3dbg.showT = setTimeout(b3Show, 1000); // önce bir sonraki sayfa görüntüsü günlüksüz alınsın
   if (b3.cv) b3.cv.hidden = true;
   b3.active = false; turning = false; b3.drag = null;
   b3.img = null;
@@ -644,10 +646,12 @@ async function book3dSettle(quietMs = 160, maxMs = 1200) {
 async function book3dNavigate(s, step) {
   // Canvas ekrana gerçekten çıkmadan sayfa değişirse yeni sayfa bir kare görünür (göz kırpma)
   await raf2();
+  const spine = k => k.slice(0, k.indexOf('!'));
+  const sp0 = spine(book3dKey());
   b3L('sayfa değişimi başlıyor');
   try { await step(); } catch {}
   b3L('sayfa değişimi bitti');
-  await book3dSettle();
+  if (spine(book3dKey()) !== sp0) await book3dSettle(); else await raf2();
   const moved = book3dKey() !== s.startKey;
   s.ready = moved;
   if (s.ready) book3dDraw(s);
@@ -681,6 +685,17 @@ function book3dSameSection(dir) {
   return dir === 'n' ? r.page < r.pages - 2 : r.page > 1;
 }
 // Parmakla sürükleme. Yatay hareket kesinleşince Foliate'in kendi kaydırması durdurulur.
+// Sürüklerken tek çizim döngüsü. Yeni sayfa hazır olmadan kıvrım kalkmaz: altta hiçbir an boş kâğıt
+// görünmez (telefonda görülen "önce siyah, sonra yazılar" buydu). Hazır olunca parmağa yumuşakça yetişir.
+function book3dFollow(g) {
+  const s = g.s;
+  const tick = () => {
+    if (g.done) return;
+    if (s.ready && Math.abs(g.target - s.f) > 0.3) { s.f += (g.target - s.f) * 0.5; book3dDraw(s); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 // iframe sayfayla birlikte kayar; clientX'e iframe'in ekrandaki konumu eklenince sabit dış koordinat elde edilir.
 function book3dHookDoc(doc) {
   const ox = () => { try { const fe = doc.defaultView.frameElement; return fe ? fe.getBoundingClientRect().left : 0; } catch { return 0; } };
@@ -705,34 +720,43 @@ function book3dHookDoc(doc) {
       if (!img) { g.fallback = dx < 0 ? 'n' : 'p'; return; } // görüntü yok: bırakınca eski efektle çevir
       g.dir = dx < 0 ? 'n' : 'p';
       g.s = book3dStart(g.dir, img);
+      g.target = g.s.f;
       g.step = () => g.dir === 'n' ? fv.next() : fv.prev();
-      g.nav = book3dSameSection(g.dir) ? book3dNavigate(g.s, g.step) : null;
-      b3L('kıvrım başladı ' + g.dir + (g.nav ? ' (bölüm içi)' : ' (bölüm sonu, ertelendi)'));
+      const same = book3dSameSection(g.dir); // gezinmeden önce bakılmalı
+      g.nav = book3dNavigate(g.s, g.step);
+      if (!same) {
+        // Bölüm sonu: yeni bölüm iframe'i parmağın kalan olaylarını kaybettirir; sayfa hazır olunca kendiliğinden çevrilir.
+        b3L('kıvrım başladı ' + g.dir + ' (bölüm sonu, otomatik)');
+        b3.drag = null; e.preventDefault(); e.stopImmediatePropagation();
+        (async () => {
+          const moved = await g.nav;
+          if (moved) await book3dAnim(g.s, g.dir === 'n' ? -g.s.W * 1.05 : g.s.W, 380);
+          book3dEnd();
+          if (!moved && g.dir === 'n' && (cur.pct || 0) >= 0.9) openFinishModal(cur);
+        })();
+        return;
+      }
+      b3L('kıvrım başladı ' + g.dir + ' (bölüm içi)');
+      book3dFollow(g);
     }
     e.preventDefault(); e.stopImmediatePropagation();
     clearTimeout(g.wd); g.wd = setTimeout(() => { if (b3.drag === g) finish({ type: 'watchdog', stopImmediatePropagation() {} }); }, 6000);
     const s = g.s;
-    s.f = Math.max(-s.W * 1.05, Math.min(s.W, (g.dir === 'n' ? s.W : -s.W) + 2 * dx));
+    g.target = Math.max(-s.W * 1.05, Math.min(s.W, (g.dir === 'n' ? s.W : -s.W) + 2 * dx));
     g.hist.push([(t.clientX + ox()), e.timeStamp]); if (g.hist.length > 6) g.hist.shift();
-    book3dDraw(s);
   }, { capture: true, passive: false });
   const finish = async e => {
     const g = b3.drag;
     if (!g || !g.s) { b3.drag = null; if (g && g.fallback) { e.stopImmediatePropagation(); turn(g.fallback); } return; }
     e.stopImmediatePropagation();
     clearTimeout(g.wd);
-    b3.drag = null;
+    b3.drag = null; g.done = true;
     if (e.type !== 'touchend') g.cancel = true;
     b3L('bırakıldı (' + e.type + ')');
     const s = g.s, last = g.hist[g.hist.length - 1], first = g.hist[0];
     const vx = (last[0] - first[0]) / Math.max(1, last[1] - first[1]); // px/ms
     const dx = last[0] - g.sx;
     const go = !g.cancel && (g.dir === 'n' ? (vx < -0.25 || (dx < -s.W * 0.2 && vx <= 0.1)) : (vx > 0.25 || (dx > s.W * 0.2 && vx >= -0.1)));
-    if (!g.nav) {
-      // ertelenmiş gezinme: vazgeçildiyse sayfa hiç değişmedi
-      if (!go) { await book3dAnim(s, g.dir === 'n' ? s.W : -s.W, 240); book3dEnd(); return; }
-      g.nav = book3dNavigate(s, g.step);
-    }
     const moved = await g.nav;
     if (!moved) { await book3dAnim(s, g.dir === 'n' ? s.W : -s.W, 160); book3dEnd(); if (g.dir === 'n' && (cur.pct || 0) >= 0.9) openFinishModal(cur); return; }
     if (go) {

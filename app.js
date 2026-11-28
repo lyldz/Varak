@@ -361,6 +361,7 @@ const pageInfo = loc => {
 
 async function onRelocated(loc) {
   if (!cur || !loc || !loc.start) return;
+  b3L('relocate');
   if (!b3.active) book3dIdleCapture();
   pendingSel = null; $('#selBar').hidden = true;
   const p = typeof loc.fraction === 'number' ? loc.fraction : 0;
@@ -472,6 +473,55 @@ function openFinishModal(b) {
 // Sayfanın görüntüsü native PixelCopy ile alınır, curl.js canvas'ta büker. Foliate'e dokunulmaz:
 // sayfa değişimi her zamanki next/prev/goTo ile canvas'ın altında olur.
 const b3 = { img: null, key: '', seq: 0, pend: {}, active: false, cv: null, drag: null, dirty: 0, stats: '' };
+// Tanılama (yalnız "Varak Deneme" paketinde): her sürüklemenin zaman çizelgesi ekranda gösterilir.
+const b3dbg = { on: false, t0: 0, log: [], mon: 0, box: null, lastLeft: null, lastVis: null };
+try { b3dbg.on = !!(window.VarakNative && window.VarakNative.isDeneme && window.VarakNative.isDeneme()); } catch {}
+function b3L(msg) {
+  if (!b3dbg.on) return;
+  b3dbg.log.push(String(Math.round(performance.now() - b3dbg.t0)).padStart(4) + ' ' + msg);
+  if (b3dbg.log.length > 40) b3dbg.log.shift();
+}
+function b3FrameLeft() {
+  try {
+    const d = fv.getLoadedDocs().map(x => x.doc || x).find(x => x.defaultView && x.defaultView.frameElement);
+    return d ? Math.round(d.defaultView.frameElement.getBoundingClientRect().left) : null;
+  } catch { return null; }
+}
+// Her karede sayfanın (iframe) yatay konumunu ve canvas görünürlüğünü izler; değişince yazar.
+function b3Monitor(ms) {
+  if (!b3dbg.on) return;
+  const until = performance.now() + ms;
+  if (b3dbg.mon) { b3dbg.monUntil = Math.max(b3dbg.monUntil, until); return; }
+  b3dbg.monUntil = until;
+  const tick = () => {
+    const left = b3FrameLeft(), vis = !!(b3.cv && !b3.cv.hidden);
+    if (left !== b3dbg.lastLeft) { b3L('kare: sayfa x=' + left); b3dbg.lastLeft = left; }
+    if (vis !== b3dbg.lastVis) { b3L('kare: canvas ' + (vis ? 'görünür' : 'gizli')); b3dbg.lastVis = vis; }
+    if (performance.now() < b3dbg.monUntil) b3dbg.mon = requestAnimationFrame(tick); else b3dbg.mon = 0;
+  };
+  b3dbg.mon = requestAnimationFrame(tick);
+}
+function b3Show() {
+  if (!b3dbg.on) return;
+  if (!b3dbg.box) {
+    b3dbg.box = document.createElement('pre');
+    b3dbg.box.style.cssText = 'position:fixed;left:6px;right:6px;bottom:calc(var(--sab) + 40px);z-index:40;margin:0;padding:6px 8px;max-height:46vh;overflow:hidden;background:#000c;color:#9f9;font:11px/1.35 monospace;white-space:pre-wrap;pointer-events:none;border-radius:8px';
+    document.body.append(b3dbg.box);
+  }
+  b3dbg.box.textContent = 'KIVRIM GÜNLÜĞÜ (ms)\n' + b3dbg.log.join('\n');
+}
+function b3Begin(what) {
+  if (!b3dbg.on) return;
+  b3dbg.t0 = performance.now(); b3dbg.log = []; b3dbg.lastLeft = null; b3dbg.lastVis = null;
+  b3L(what); b3Monitor(4000);
+}
+// Dış belgeye düşen dokunuşlar kıvrıma hiç ulaşmaz; kenardan tutunca bu olabilir.
+document.addEventListener('touchstart', e => {
+  if (!b3dbg.on || !cur || P().fx !== 'book') return;
+  const t = e.target;
+  b3Begin('DIŞ dokunuş: ' + (t.id ? '#' + t.id : t.tagName) + ' x=' + Math.round(e.touches[0].clientX));
+  setTimeout(b3Show, 1500);
+}, { capture: true, passive: true });
 function book3dSupported() { try { return !!(window.VarakNative && window.VarakNative.canCapture && window.VarakNative.canCapture()); } catch { return false; } }
 function book3dOn() {
   const p = P();
@@ -552,6 +602,7 @@ function book3dStart(dir, img) {
 }
 function book3dDraw(s) { window.VarakCurl.draw(s.ctx, s); }
 function book3dEnd() {
+  b3L('bitti, canvas gizlendi'); setTimeout(b3Show, 300);
   if (b3.cv) b3.cv.hidden = true;
   b3.active = false; turning = false; b3.drag = null;
   b3.img = null;
@@ -574,11 +625,14 @@ const raf2 = () => new Promise(r => requestAnimationFrame(() => requestAnimation
 async function book3dNavigate(s, step) {
   // Canvas ekrana gerçekten çıkmadan sayfa değişirse yeni sayfa bir kare görünür (göz kırpma)
   await raf2();
+  b3L('sayfa değişimi başlıyor');
   try { await step(); } catch {}
+  b3L('sayfa değişimi bitti');
   await raf2();
   const moved = book3dKey() !== s.startKey;
   s.ready = moved;
   if (s.ready) book3dDraw(s);
+  b3L('hazır=' + moved);
   return moved;
 }
 async function book3dRevert(s) {
@@ -615,6 +669,7 @@ function book3dHookDoc(doc) {
   doc.addEventListener('touchstart', e => {
     if (!book3dOn() || b3.active || e.touches.length > 1) { b3.drag = null; return; }
     const t = e.changedTouches[0];
+    b3Begin('dokunuş x=' + Math.round(t.clientX + ox()) + ' görüntü ' + (b3.img && b3.key === book3dKey() ? 'hazır' : 'yok→yakala'));
     b3.drag = { sx: (t.clientX + ox()), sy: (t.clientY + oy()), dir: null, s: null, hist: [[(t.clientX + ox()), e.timeStamp]], nav: null };
     if (!(b3.img && b3.key === book3dKey())) book3dCapture();
   }, { capture: true, passive: true });
@@ -623,15 +678,17 @@ function book3dHookDoc(doc) {
     if (!g) return;
     const t = e.changedTouches[0], dx = (t.clientX + ox()) - g.sx, dy = (t.clientY + oy()) - g.sy;
     if (!g.dir) {
-      if (Math.abs(dy) > Math.abs(dx)) return; // dikey: parlaklık vb. mevcut davranış sürsün
+      if (Math.abs(dy) > Math.abs(dx)) { b3L(`hareket dx=${Math.round(dx)} dy=${Math.round(dy)} dikey→Foliate'e`); return; } // dikey: parlaklık vb. mevcut davranış sürsün
       e.preventDefault(); e.stopImmediatePropagation();
-      if (Math.abs(dx) < 14) return;
+      if (Math.abs(dx) < 14) { b3L(`hareket dx=${Math.round(dx)} küçük, tutuldu`); return; }
       const img = b3.img && b3.key === book3dKey() ? b3.img : null;
+      if (!img) b3L('görüntü yok → eski efekt');
       if (!img) { g.fallback = dx < 0 ? 'n' : 'p'; return; } // görüntü yok: bırakınca eski efektle çevir
       g.dir = dx < 0 ? 'n' : 'p';
       g.s = book3dStart(g.dir, img);
       g.step = () => g.dir === 'n' ? fv.next() : fv.prev();
       g.nav = book3dSameSection(g.dir) ? book3dNavigate(g.s, g.step) : null;
+      b3L('kıvrım başladı ' + g.dir + (g.nav ? ' (bölüm içi)' : ' (bölüm sonu, ertelendi)'));
     }
     e.preventDefault(); e.stopImmediatePropagation();
     clearTimeout(g.wd); g.wd = setTimeout(() => { if (b3.drag === g) finish({ type: 'watchdog', stopImmediatePropagation() {} }); }, 6000);
@@ -647,6 +704,7 @@ function book3dHookDoc(doc) {
     clearTimeout(g.wd);
     b3.drag = null;
     if (e.type !== 'touchend') g.cancel = true;
+    b3L('bırakıldı (' + e.type + ')');
     const s = g.s, last = g.hist[g.hist.length - 1], first = g.hist[0];
     const vx = (last[0] - first[0]) / Math.max(1, last[1] - first[1]); // px/ms
     const dx = last[0] - g.sx;

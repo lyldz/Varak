@@ -63,6 +63,8 @@ public class MainActivity extends BridgeActivity {
 
         // Kitap kıvrımı: WebView'in verilen bölgesini (fiziksel piksel) PixelCopy ile pencereden kopyalar,
         // JPEG/base64 olarak window.varakCaptured(id, dataUrl, ms) ile geri verir. API 26 altı: boş döner.
+        @JavascriptInterface public boolean isDeneme() { return getPackageName().endsWith(".deneme"); }
+
         @JavascriptInterface public boolean canCapture() { return Build.VERSION.SDK_INT >= 26; }
 
         @JavascriptInterface public void capturePage(int id, float x, float y, float w, float h) {

@@ -1,7 +1,9 @@
 {
-  "version": "101.22",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.22.apk",
+  "version": "101.23",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.23.apk",
   "notes": [
-    "Çift sayfa düzeni artık dikey telefon ekranında da gerçekten iki sütun gösteriyor"
+    "Yeni sayfa çevirme efekti: Kitap — sayfa parmağı izleyerek kâğıt gibi kıvrılır, altında sonraki sayfa görünür (Aa → Sayfa çevirme efekti → Kitap; Android 8+)",
+    "Tam ekran okuma: sayfa ekranın tamamını kaplar, çubuklar ortaya dokununca görünür (Aa ayarlarından kapatılabilir)",
+    "Kitap içe aktarma artık okuma motoruyla aynı (Foliate); eski kütüphaneler kaldırıldı"
   ]
 }

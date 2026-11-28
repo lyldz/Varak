@@ -2728,7 +2728,7 @@ const SCHEMA = {
   ],
   layout: p => [
     { k: 'view', t: 'seg', lab: 'Okuma görünümü', opts: [['paged', 'Sayfalı'], ['spread', 'Çift sayfa'], ['scroll', 'Kaydırmalı']] },
-    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['curl', 'Kıvrım'], ['cover', 'Kart'], ['flip', '3D Çevir'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap (deneme)']] : [])], desc: p.fx === 'book' && b3.stats ? 'Kitap efekti — son ' + b3.stats : '', show: p.view !== 'scroll' },
+    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['curl', 'Kıvrım'], ['cover', 'Kart'], ['flip', '3D Çevir'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap']] : [])], desc: p.fx === 'book' && b3dbg.on && b3.stats ? 'Kitap efekti — son ' + b3.stats : '', show: p.view !== 'scroll' },
     { k: 'align', t: 'seg', lab: 'Hizalama', opts: [['start', 'Sola'], ['justify', 'Yasla'], ['center', 'Ortala']] },
     { k: 'line', t: 'range', lab: 'Satır aralığı', min: 1, max: 2.2, step: 0.05, fmt: v => nf(v, 2) },
     { k: 'para', t: 'range', lab: 'Paragraf aralığı', min: 0, max: 150, step: 5, fmt: v => '%' + v },
@@ -3883,7 +3883,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.22';
+const APP_VERSION = '101.23';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

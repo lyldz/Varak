@@ -3,7 +3,7 @@
 Sessiz, çevrimdışı çalışan epub okuyucu (PWA + Android). Okuma ve içe aktarma: foliate-js. Kitaplar cihazda (IndexedDB) saklanır.
 
 - Kütüphane, içindekiler, yer işaretleri ve vurgular, kitapta arama
-- Okuma ayarları: yazı tipi, aralık, düzen, görüntüleme, sayfa çevirme efekti (kaydır / kıvrım / kart / 3D çevir / solma / yok), E-Paper teması, ses tuşlarıyla sayfa çevirme
+- Okuma ayarları: yazı tipi, aralık, düzen, görüntüleme, sayfa çevirme efekti (kitap — parmağı izleyen kâğıt kıvrımı, Android / kaydır / kıvrım / kart / 3D çevir / solma / yok), tam ekran okuma, E-Paper teması, ses tuşlarıyla sayfa çevirme
 - Kitap başına ayar, kendi yazı tipini içe aktarma, odak modu
 - İstatistikler, JSON yedekleme / geri yükleme
 - Kitabı tek dokunuşla BookOrbit'e gönderme (kütüphane kartlarından veya PDF çevirisi sonrası otomatik)

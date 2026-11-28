@@ -649,9 +649,24 @@ async function book3dNavigate(s, step) {
   const spine = k => k.slice(0, k.indexOf('!'));
   const sp0 = spine(book3dKey());
   b3L('sayfa değişimi başlıyor');
-  try { await step(); } catch {}
+  // Bölüm içinde sonraki sayfa zaten dizilmiş durur, Foliate yalnızca kaydırır. Kaydırma bir karede
+  // olur ama next() ardından 100 ms daha bekler; o beklemeyi değil, sayfanın kaydığı ilk kareyi esas al.
+  const left0 = b3FrameLeft();
+  let done = false;
+  const pr = Promise.resolve().then(step).catch(() => {}).then(() => { done = true; });
+  while (!done) {
+    await new Promise(r => requestAnimationFrame(r));
+    if (spine(book3dKey()) !== sp0) break; // bölüm değişiyor: aşağıda tam bekle
+    if (b3FrameLeft() !== left0) {
+      await new Promise(r => requestAnimationFrame(r)); // kaydırılmış sayfa ekrana çizilsin
+      s.ready = true; book3dDraw(s);
+      b3L('hazır (kaydı)');
+      break;
+    }
+  }
+  await pr;
   b3L('sayfa değişimi bitti');
-  if (spine(book3dKey()) !== sp0) await book3dSettle(); else await raf2();
+  if (spine(book3dKey()) !== sp0) await book3dSettle(); else if (!s.ready) await raf2();
   const moved = book3dKey() !== s.startKey;
   s.ready = moved;
   if (s.ready) book3dDraw(s);

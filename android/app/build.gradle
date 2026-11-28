@@ -34,6 +34,8 @@ android {
             // deneme kurulumu: asıl uygulamanın yanına ayrı kurulur, verisine dokunmaz
             applicationIdSuffix ".deneme"
             versionNameSuffix "-deneme"
+            // CI'da her seferinde yeni debug anahtarı oluşur; aynı imza olsun ki deneme sürümleri üst üste kurulsun
+            if (ksFile.exists()) signingConfig signingConfigs.release
         }
         release {
             signingConfig signingConfigs.release

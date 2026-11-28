@@ -1,8 +1,7 @@
 {
-  "version": "101.21",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.21.apk",
+  "version": "101.22",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.22.apk",
   "notes": [
-    "Kitap içi '…' menüsü baştan tasarlandı: kapak ve ilerleme çubuklu modern alt sheet, 3 hızlı kare (Bölümler, Notlar, Ara) ve 2×2 yönetim kartları",
-    "Gereksiz 'Odak modu' satırı kaldırıldı; Sync sıfırla ve Kitabı kaldır işlemleri en alttaki sade şeride alındı"
+    "Çift sayfa düzeni artık dikey telefon ekranında da gerçekten iki sütun gösteriyor"
   ]
 }

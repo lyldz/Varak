@@ -117,6 +117,8 @@ async function createView(container, file, callbacks = {}) {
       const scroll = p.view === 'scroll';
       r.setAttribute('flow', scroll ? 'scrolled' : 'paginated');
       r.setAttribute('max-column-count', p.view === 'spread' ? '2' : '1');
+      r.setAttribute('max-column-count-portrait', p.view === 'spread' ? '2' : '1');
+      r.setAttribute('min-column-count', p.view === 'spread' && !scroll ? '2' : '1');
       r.setAttribute('max-inline-size', (p.view === 'spread' ? Math.max(p.maxw || 690, 1080) : (p.maxw || 690)) + 'px');
       r.setAttribute('gap', p.view === 'spread' ? '6%' : '0%');
       r.setAttribute('margin', Math.max(0, p.marginV || 0) + 'px');

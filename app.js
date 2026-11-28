@@ -499,7 +499,8 @@ function book3dCapture() {
       clearTimeout(to);
       if (!url) { b3.stats = 'yakalama başarısız'; return res(null); }
       const i = new Image();
-      i.onload = () => {
+      i.onload = async () => {
+        try { await i.decode(); } catch {} // ilk çizimde çözme beklemesi olmasın
         // yakalama sürerken sayfa değiştiyse görüntü eskidir
         if (book3dKey() === key) { b3.img = i; b3.key = key; }
         b3.stats = `yakalama ${ms} ms, toplam ${Math.round(performance.now() - t0)} ms, ${i.width}×${i.height}`;
@@ -532,7 +533,9 @@ function book3dCanvas() {
   }
   const r = $('#viewer').getBoundingClientRect(), d = window.devicePixelRatio || 1;
   Object.assign(b3.cv.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-  b3.cv.width = Math.round(r.width * d); b3.cv.height = Math.round(r.height * d);
+  // boyut değişmedikçe yeniden ayırma: yeni tampon ilk karede boş görünebiliyor
+  const cw = Math.round(r.width * d), ch = Math.round(r.height * d);
+  if (b3.cv.width !== cw || b3.cv.height !== ch) { b3.cv.width = cw; b3.cv.height = ch; }
   const ctx = b3.cv.getContext('2d');
   ctx.setTransform(d, 0, 0, d, 0, 0);
   const bg = getComputedStyle(document.body).backgroundColor || '#fff';
@@ -569,6 +572,8 @@ function book3dAnim(s, to, ms) {
 const raf2 = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 // Canvas sayfayı örterken asıl sayfa değişimi; yeni sayfa çizilince "ready" olur ve boşluktan görünür.
 async function book3dNavigate(s, step) {
+  // Canvas ekrana gerçekten çıkmadan sayfa değişirse yeni sayfa bir kare görünür (göz kırpma)
+  await raf2();
   try { await step(); } catch {}
   await raf2();
   const moved = book3dKey() !== s.startKey;

@@ -2898,7 +2898,8 @@ function renderAa() {
   const p = P(), box = $('#aaBody'), top = box.scrollTop; box.innerHTML = '';
   $$('#aaTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === aaTab));
   $('#perBook').checked = !!(cur && cur.prefs); $('#perBook').disabled = !cur;
-  renderAaItems(SCHEMA[aaTab](p), box, p);
+  const foot = box.parentElement.querySelector('.mFoot'); if (foot) foot.hidden = aaTab === 'speed';
+  if (aaTab === 'speed') renderSpeedTab(box); else renderAaItems(SCHEMA[aaTab](p), box, p);
   box.scrollTop = top;
 }
 function paintPreview() {
@@ -4066,6 +4067,7 @@ const spSave = () => { try { localStorage.setItem('varak.speed', JSON.stringify(
 async function spLoad(index, cfi) {
   const total = fv.sectionCount();
   for (let ix = index; ix < total; ix++) {
+    if (!fv.sectionLinear(ix)) continue;
     const sec = await fv.speedSection(ix);
     const chunks = SPD.makeChunks(SPD.tokenize(sec.text), spSet.chunk, spSet.longSplit);
     const from = ix === index && cfi ? sec.offsetOfCfi(cfi) : 0;
@@ -4082,7 +4084,15 @@ function spRender() {
   w.children[0].textContent = c.text.slice(0, o);
   w.children[1].textContent = c.text.charAt(o);
   w.children[2].textContent = c.text.slice(o + 1);
+  spFit();
   $('#spInfo').textContent = spSet.wpm + ' kelime/dk';
+}
+// Parça yatay alana sığmıyorsa yazı boyutunu küçült (odak harfi ortada kalır).
+function spFit() {
+  const w = $('#spWord'); w.style.fontSize = '';
+  const half = (w.clientWidth - w.children[1].offsetWidth) / 2;
+  const need = Math.max(w.children[0].scrollWidth, w.children[2].scrollWidth);
+  if (half > 0 && need > half) w.style.fontSize = Math.max(10, spSet.size * half / need * 0.96) + 'px';
 }
 function spPlayIcon() { $('#spPlay').innerHTML = ic(SP.playing ? 'pause' : 'play'); }
 function spPause() { SP.playing = false; SP.gen++; clearTimeout(SP.tim); spPlayIcon(); }
@@ -4143,10 +4153,9 @@ function closeSpeed() {
   const cfi = c && SP.sec ? SP.sec.cfiAt(c.start) : '';
   if (cfi && fv) fv.goTo(cfi);
 }
-function spSheet() {
-  const sh = $('#spSheet');
+function spSettingsHtml() {
   const stepRow = (lab, k, step, fmt = v => v) => `<div class="spRow"><span>${lab}</span><span class="spStep"><button data-k="${k}" data-d="-${step}">−</button><b>${fmt(spSet[k])}</b><button data-k="${k}" data-d="${step}">+</button></span></div>`;
-  sh.innerHTML = stepRow('Okuma hızı (dk/kelime)', 'wpm', 10)
+  return stepRow('Okuma hızı (kelime/dk)', 'wpm', 10)
     + stepRow('Parça büyüklüğü (kelime)', 'chunk', 1)
     + stepRow('Yazı boyutu', 'size', 2)
     + stepRow('Noktalama duraklaması', 'pPause', 10, v => '+%' + v)
@@ -4157,19 +4166,29 @@ function spSheet() {
     + `<div class="spRow"><span>Odak çizgileri</span><button data-lines class="spStep" style="border:0;background:var(--soft);padding:8px 14px;border-radius:10px;color:var(--fg)">${spSet.lines ? 'Açık' : 'Kapalı'}</button></div>`
     + `<div class="spRow"><span>Odak rengi</span><span class="spSw">${SPD.COLORS.map(c => `<button data-color="${c}" class="${c === spSet.color ? 'on' : ''}" style="background:${c}"></button>`).join('')}</span></div>`;
 }
-$('#spCfg').onclick = () => { const sh = $('#spSheet'); if (sh.hidden) { spPause(); spSheet(); } sh.hidden = !sh.hidden; };
-$('#spSheet').addEventListener('click', async e => {
+function spSheet() { $('#spSheet').innerHTML = spSettingsHtml(); }
+// Hem katmandaki çekmecenin hem Okuma ayarları > Hızlı sekmesinin tıklamasını işler.
+async function spSettingsClick(e, redraw) {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.k) {
     spSet = SPD.sanitizeSpeed({ ...spSet, [b.dataset.k]: spSet[b.dataset.k] + Number(b.dataset.d) });
     if (b.dataset.k === 'chunk' || b.dataset.k === 'longSplit') await spRebuild();
   } else if (b.dataset.lines !== undefined) spSet.lines = !spSet.lines;
   else if (b.dataset.color) spSet.color = b.dataset.color;
-  spApply(); spRender(); spSheet();
-});
+  else return;
+  spApply(); spRender(); redraw();
+}
+$('#spCfg').onclick = () => { const sh = $('#spSheet'); if (sh.hidden) { spPause(); spSheet(); } sh.hidden = !sh.hidden; };
+$('#spSheet').addEventListener('click', e => spSettingsClick(e, spSheet));
 $('#spBack').onclick = closeSpeed;
 $('#spPlay').onclick = () => { $('#spSheet').hidden = true; SP.playing ? spPause() : spPlay(); };
 $('#spStage').onclick = () => { $('#spSheet').hidden = true; SP.playing ? spPause() : spPlay(); };
 $('#spSlow').onclick = () => { spSet = SPD.sanitizeSpeed({ ...spSet, wpm: spSet.wpm - 10 }); spApply(); spRender(); };
 $('#spFast').onclick = () => { spSet = SPD.sanitizeSpeed({ ...spSet, wpm: spSet.wpm + 10 }); spApply(); spRender(); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && SP.playing) spPause(); });
+
+function renderSpeedTab(box) {
+  box.innerHTML = '<div class="spRow"><span>Kitabı kelime kelime, hızlı oku</span><button type="button" id="spStartBtn" class="outline">Hızlı Okumayı Başlat</button></div>' + spSettingsHtml();
+  $('#spStartBtn').onclick = () => { closeModals(); openSpeed(); };
+}
+$('#aaBody').addEventListener('click', e => { if (aaTab === 'speed') spSettingsClick(e, () => renderAa()); });

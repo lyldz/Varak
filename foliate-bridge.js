@@ -229,6 +229,10 @@ async function createView(container, file, callbacks = {}) {
     sectionCount() {
       return (view.book && view.book.sections && view.book.sections.length) || 0;
     },
+    sectionLinear(index) {
+      const sec = view.book && view.book.sections && view.book.sections[index];
+      return !!sec && sec.linear !== 'no';
+    },
     speedStart() {
       const l = lastLoc && lastLoc.start;
       return { index: l ? l.index : 0, cfi: l ? l.cfi : '' };

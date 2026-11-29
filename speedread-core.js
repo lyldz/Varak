@@ -55,20 +55,36 @@
   }
 
   function splitLong(tok, max) {
-    const len = tok.w.length;
-    if (len <= max) return [tok];
-    const parts = Math.ceil(len / (max - 1));
-    const size = Math.ceil(len / parts);
-    const out = [];
-    for (let i = 0; i < len; i += size) {
-      const last = i + size >= len;
-      const piece = tok.w.slice(i, i + size);
-      out.push({
-        w: last ? piece : piece + '-', start: tok.start + i,
-        end: tok.start + Math.min(len, i + size), pause: last ? tok.pause : 'none', split: true,
-      });
+    const w = tok.w;
+    if (w.length <= max) return [tok];
+    // Önce var olan tirelerden böl (tire önceki parçada kalır), sığanları birleştir.
+    const groups = [];
+    for (const p of w.match(/[^-]*-+|[^-]+$/g) || [w]) {
+      const last = groups.length - 1;
+      if (last >= 0 && groups[last].length + p.length <= max) groups[last] += p; else groups.push(p);
     }
-    return out;
+    // Hâlâ uzun olan parçayı eşit boyda kes; vekil çiftini (surrogate pair) ortadan bölme.
+    const pieces = [];
+    for (const g of groups) {
+      if (g.length <= max) { pieces.push(g); continue; }
+      const size = Math.ceil(g.length / Math.ceil(g.length / (max - 1)));
+      for (let i = 0; i < g.length;) {
+        let e = Math.min(g.length, i + size);
+        if (e < g.length && /[\uD800-\uDBFF]/.test(g[e - 1])) e++;
+        pieces.push(g.slice(i, e));
+        i = e;
+      }
+    }
+    let off = 0;
+    return pieces.map((p, idx) => {
+      const last = idx === pieces.length - 1;
+      const o = {
+        w: last || p.endsWith('-') ? p : p + '-', start: tok.start + off,
+        end: tok.start + off + p.length, pause: last ? tok.pause : 'none', split: true,
+      };
+      off += p.length;
+      return o;
+    });
   }
 
   function makeChunks(tokens, chunk, longSplit) {

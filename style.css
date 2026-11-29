@@ -863,7 +863,7 @@ body[data-theme=dark] .moreDangerRow button.danger,body[data-theme=black] .moreD
 .spLine.t::after{top:0}.spLine.b::after{bottom:0;transform:translateY(0);top:-12px}
 #speedLayer.noLines .spLine{border-color:transparent}
 #speedLayer.noLines .spLine::after{background:transparent}
-#spWord{display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;padding:28px 0;font-size:var(--spSize,35px);line-height:1.2;white-space:pre;overflow:hidden}
+#spWord{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:baseline;padding:28px 0;font-size:var(--spSize,35px);line-height:1.2;white-space:pre;overflow:hidden}
 #spWord .pre{text-align:right}
 #spWord .post{text-align:left}
 #spWord .orp{color:var(--spColor,#ff9800)}
@@ -881,3 +881,5 @@ body[data-theme=dark] .moreDangerRow button.danger,body[data-theme=black] .moreD
 .spSw{display:flex;gap:10px}
 .spSw button{width:28px;height:28px;border-radius:50%;border:2px solid transparent}
 .spSw button.on{border-color:var(--fg)}
+#spWord .pre,#spWord .post{min-width:0;overflow:hidden}
+.modal.sheet .card>#aaTabs{grid-template-columns:repeat(5,1fr)}

@@ -57,3 +57,20 @@ test('sanitizeSpeed clamps and falls back', () => {
   assert.deepEqual(S.sanitizeSpeed(null), S.DEFAULTS);
   assert.deepEqual(S.sanitizeSpeed('bozuk'), S.DEFAULTS);
 });
+
+test('long hyphenated words split at their hyphens, no lone pieces or double hyphens', () => {
+  const w = 'sosyo-ekonomik-kültürel-dönüşüm';
+  const c = S.makeChunks(S.tokenize(w), 1, 16);
+  assert.deepEqual(c.map(x => x.text), ['sosyo-ekonomik-', 'kültürel-dönüşüm']);
+  assert.equal(c[0].start, 0);
+  assert.equal(c[c.length - 1].end, w.length);
+  const d = S.makeChunks(S.tokenize('abcdefghijklmnopq-rst'), 1, 16);
+  assert.ok(d.every(x => !x.text.includes('--')));
+  assert.equal(d[d.length - 1].end, 21);
+});
+
+test('splitting never cuts inside a surrogate pair', () => {
+  const w = 'a' + '😀'.repeat(10);
+  const c = S.makeChunks(S.tokenize(w), 1, 8);
+  for (const x of c) assert.ok(!/^[\uDC00-\uDFFF]/.test(x.text) && !/[\uD800-\uDBFF]-?$/.test(x.text));
+});

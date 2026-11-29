@@ -13,7 +13,7 @@
   };
   const COLORS = ['#f44336', '#ff9800', '#ffeb3b', '#4caf50', '#2196f3', '#e91e63'];
   const RANGE = {
-    chunk: [1, 4], size: [16, 80], weight: [1, 5], hPos: [0, 100], vPos: [0, 100],
+    chunk: [1, 4], size: [16, 80], weight: [1, 5], hPos: [15, 85], vPos: [0, 100],
     pPause: [0, 300], sPause: [0, 300], parPause: [0, 300], longSplit: [8, 30],
     countdown: [0, 5], mediaPause: [0, 30], tremor: [0, 5],
   };
@@ -46,8 +46,15 @@
     return out;
   }
 
+  const ISO3 = { tur: 'tr', eng: 'en', deu: 'de', ger: 'de', fra: 'fr', fre: 'fr', spa: 'es', ita: 'it', rus: 'ru', ara: 'ar', por: 'pt', nld: 'nl', dut: 'nl', pol: 'pl', swe: 'sv', aze: 'az', fas: 'fa', per: 'fa', jpn: 'ja', zho: 'zh', chi: 'zh', kor: 'ko' };
+  // 'tr-TR' / 'tur' / 'TR' → 'tr'
+  function langKey(lang) {
+    const l = String(lang || '').toLowerCase().split(/[-_]/)[0];
+    return ISO3[l] || (l.length === 3 ? l.slice(0, 2) : l);
+  }
+
   function wpmFor(s, lang) {
-    const l = String(lang || '').toLowerCase().slice(0, 2);
+    const l = langKey(lang);
     return (l && s.wpmByLang[l]) || s.wpmByLang.other;
   }
 
@@ -179,5 +186,5 @@
     return { x: (r() * 2 - 1) * level, y: (r() * 2 - 1) * level };
   }
 
-  return { DEFAULTS, COLORS, sanitizeSpeed, wpmFor, tokenize, orpIndex, focusEnd, makeChunks, chunkTimes, fmtRemaining, wordsFmt, tremorOffset };
+  return { DEFAULTS, COLORS, sanitizeSpeed, langKey, wpmFor, tokenize, orpIndex, focusEnd, makeChunks, chunkTimes, fmtRemaining, wordsFmt, tremorOffset };
 });

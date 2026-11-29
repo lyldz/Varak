@@ -143,3 +143,19 @@ test('focusEnd covers the focus letter with its combining marks and surrogate pa
   assert.equal(S.focusEnd('a😀b', 1), 3);
   assert.equal(S.focusEnd('abc', 1), 2);
 });
+
+test('langKey normalises ISO 639-2 and regional codes; wpmFor uses it', () => {
+  assert.equal(S.langKey('tur'), 'tr');
+  assert.equal(S.langKey('tr-TR'), 'tr');
+  assert.equal(S.langKey('ENG'), 'en');
+  assert.equal(S.langKey('deu'), 'de');
+  assert.equal(S.langKey(''), '');
+  assert.equal(S.langKey('xx'), 'xx');
+  assert.equal(S.wpmFor(S.DEFAULTS, 'tur'), 210);
+});
+
+test('hPos is limited to 15-85 so the focus letter never leaves the screen', () => {
+  assert.equal(S.sanitizeSpeed({ hPos: 0 }).hPos, 15);
+  assert.equal(S.sanitizeSpeed({ hPos: 100 }).hPos, 85);
+  assert.equal(S.sanitizeSpeed({ hPos: 40 }).hPos, 40);
+});

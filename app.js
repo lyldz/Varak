@@ -2314,6 +2314,7 @@ async function removeBook(id) {
   if (localStorage.getItem('varak.last') === id) localStorage.removeItem('varak.last');
   if (coverCache.has(id)) { URL.revokeObjectURL(coverCache.get(id)); coverCache.delete(id); }
   await DB.del('books', id); await DB.del('files', id);
+  window.SpeedUI && SpeedUI.onBookDeleted(id);
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
   renderBooks(); renderHome();
 }

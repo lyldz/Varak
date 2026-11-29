@@ -32,10 +32,11 @@
   const st = {
     playing: false, starting: false, gen: 0, tim: 0,
     index: 0, sec: null, chunks: [], i: 0, startIndex: -1, startOff: -1,
-    resume: null, navUntil: 0, words: null, suffix: null, bookId: null, lang: '', lastPill: 0, remT: 0,
+    resume: null, navUntil: 0, tok: 0, held: false, cd: false, words: null, suffix: null, bookId: null, lang: '', lastPill: 0, remT: 0,
   };
   let secCache = null; // {index, sec, tokens} — sayfa konumundan kelime sırası için
   const wpm = () => SPD.wpmFor(S, st.lang);
+  const curLangKey = () => { const k = SPD.langKey(st.lang); return k && S.wpmByLang[k] ? k : 'other'; };
 
   /* ---------- DOM ---------- */
   const fab = document.createElement('button');
@@ -58,7 +59,7 @@
   /* ---------- Görünüm ---------- */
   function applyStyle() {
     const w = [300, 400, 500, 600, 700][S.weight - 1];
-    const stack = typeof fontStack === 'function' ? fontStack({ font: S.font }) : null;
+    const stack = typeof fontStack === 'function' ? (S.font === 'book' ? fontStack(P()) : fontStack({ font: S.font })) : null;
     layer.style.setProperty('--spColor', S.color);
     layer.style.setProperty('--spSize', S.size + 'px');
     layer.style.setProperty('--spWeight', w);
@@ -93,20 +94,20 @@
 
   /* ---------- Kelime sayısı ve kalan kelime ---------- */
   async function ensureCounts() {
-    if (!cur || !fv || st.words || st.counting) return;
+    if (!cur || !fv || st.words || st.counting === cur.id) return;
     const id = cur.id, total = fv.sectionCount();
     try {
       const c = JSON.parse(localStorage.getItem('varak.spw.' + id) || 'null');
       if (Array.isArray(c) && c.length === total && c.every(n => Number.isInteger(n) && n >= 0)) { setCounts(c); return; }
     } catch {}
-    st.counting = true;
+    st.counting = id;
     try {
       const c = await fv.speedCount(null, () => !cur || cur.id !== id);
       if (c && cur && cur.id === id) {
         setCounts(c);
         try { localStorage.setItem('varak.spw.' + id, JSON.stringify(c)); } catch {}
       }
-    } catch {} finally { st.counting = false; }
+    } catch {} finally { if (st.counting === id) st.counting = null; }
   }
   function setCounts(c) {
     st.words = c;
@@ -219,8 +220,10 @@
     if (st.i + 1 < st.chunks.length) st.i++;
     else {
       let r;
+      st.loading = true;
       try { r = await load(st.index + 1, null); }
-      catch { if (gen === st.gen) { stop(); toast('Sonraki bölüm okunamadı'); } return; }
+      catch { st.loading = false; if (gen === st.gen) { stop(); toast('Sonraki bölüm okunamadı'); } return; }
+      st.loading = false;
       if (gen !== st.gen) return;
       if (!r) { stop(); toast('Kitabın sonu'); return; }
       Object.assign(st, r);
@@ -231,10 +234,12 @@
   async function start() {
     if (!cur || !fv || st.playing || st.starting) return;
     st.starting = true;
+    const myBook = cur.id, startTok = ++st.tok;
     try {
       let r;
       if (st.resume && st.resume.bookId === cur.id) r = await load(st.resume.index, null, st.resume.off);
       else { const s0 = fv.speedStart(); r = await load(s0.index, s0.cfi); }
+      if (!cur || cur.id !== myBook || startTok !== st.tok) return; // kitap kapandı / başka başlatma
       if (!r) { toast('Bu konumdan sonra okunacak metin yok'); return; }
       clearMark();
       Object.assign(st, r);
@@ -242,19 +247,21 @@
       st.playing = true;
       const gen = ++st.gen;
       layer.hidden = false; applyStyle(); refresh();
-      blank();
+      blank(); try { layer.focus({ preventScroll: true }); } catch {}
+      st.cd = true;
       for (let n = S.countdown; n > 0; n--) {
         const el = layer.querySelector('#spCount'); el.hidden = false; el.textContent = n;
         await new Promise(res => setTimeout(res, 1000));
-        if (gen !== st.gen) { el.hidden = true; return; }
+        if (gen !== st.gen) { el.hidden = true; st.cd = false; return; }
       }
+      st.cd = false;
       layer.querySelector('#spCount').hidden = true;
       step(gen);
     } catch (e) { console.error(e); toast('Kitabın metni okunamadı'); st.playing = false; layer.hidden = true; refresh(); }
     finally { st.starting = false; }
   }
 
-  function clearMark() { try { fv && fv.speedUnmark(); } catch {} }
+  function clearMark() { st.marked = false; try { fv && fv.speedUnmark(); } catch {} }
   function clearResume() { st.resume = null; clearMark(); }
 
   async function stop() {
@@ -267,19 +274,26 @@
     if (!c || !sec || !cur) return;
     st.resume = { bookId: cur.id, index, off: c.start };
     const moved = !(index === st.startIndex && c.start === st.startOff);
-    st.navUntil = Date.now() + 1800;
+    const tok = ++st.tok;
+    st.navUntil = Date.now() + 30000; // goTo bitene dek kendi sayfa geçişimiz sayılır
     try {
-      if (moved && !c.media) { const cfi = sec.cfiAt(c.start); if (cfi) await fv.goTo(cfi); }
-      if (!c.media) fv.speedMark(sec.cfiRange(c.start, c.end));
-    } catch {}
+      if (moved) { const cfi = sec.cfiAt(c.start); if (cfi) await fv.goTo(cfi); }
+      st.navUntil = Date.now() + 500;
+      if (tok === st.tok && !c.media) { fv.speedMark(sec.cfiRange(c.start, c.end)); st.marked = true; } // bu arada ▶'ye basıldıysa işaretleme
+    } catch { st.navUntil = Date.now() + 500; }
   }
 
   /* Durdurma hareketi: 'tap' → dokunuş sayfaya döner; 'swipe' → basılı kaldıkça kısa duraklar, kaydırınca sayfaya döner. */
   let down = null;
-  function hold() { st.gen++; clearTimeout(st.tim); }
-  function release() { if (st.playing && !layer.hidden) step(++st.gen); }
+  function hold() { if (st.cd || st.loading) return; st.held = true; st.gen++; clearTimeout(st.tim); }
+  function release() { if (!st.held) return; st.held = false; if (st.playing && !layer.hidden) step(++st.gen); }
   const stage = layer.querySelector('#spStage');
-  stage.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; if (S.stop === 'swipe') hold(); });
+  stage.addEventListener('pointerdown', e => {
+    if (st.cd && S.stop === 'swipe') return;
+    down = { x: e.clientX, y: e.clientY };
+    try { stage.setPointerCapture(e.pointerId); } catch {}
+    if (S.stop === 'swipe') hold();
+  });
   stage.addEventListener('pointermove', e => {
     if (!down || S.stop !== 'swipe') return;
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 40) { down = null; stop(); }
@@ -287,7 +301,12 @@
   stage.addEventListener('pointerup', () => { if (!down) return; down = null; if (S.stop === 'tap') stop(); else release(); });
   stage.addEventListener('pointercancel', () => { if (down) { down = null; if (S.stop === 'swipe') release(); } });
   layer.querySelector('#spBack').addEventListener('click', e => { e.stopPropagation(); stop(); });
+  layer.tabIndex = -1;
+  layer.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') { e.preventDefault(); stop(); } });
   fab.addEventListener('click', start);
+  const bg = () => { if (st.playing) stop(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') bg(); });
+  window.addEventListener('pagehide', bg);
   q('#spRight').addEventListener('click', () => { if (st.playing) stop(); openSheet(); });
 
   /* ---------- Alt çekmece (⚙) ---------- */
@@ -296,6 +315,7 @@
     renderSheet();
     sheet.hidden = false;
     if (typeof syncVol === 'function') syncVol();
+    const cb = sheet.querySelector('#spShClose'); if (cb) cb.focus();
   }
   function renderSheet() {
     const w = wpm(), base = Math.round(w / 10) * 10;
@@ -306,7 +326,7 @@
       <div class="mHead"><h2>Hızlı Okuma</h2><button type="button" class="ib" id="spShClose" aria-label="Kapat">${svg('close')}</button></div>
       <div class="mBody">
         <div class="spRow"><span>Okuma modu</span><span class="spModeSeg"><button type="button" data-mode="normal" class="${S.mode === 'normal' ? 'on' : ''}">Normal</button><button type="button" data-mode="speed" class="${S.mode === 'speed' ? 'on' : ''}">Hızlı Okuma</button></span></div>
-        <div class="spRow"><span>${langName(st.lang && S.wpmByLang[st.lang.slice(0, 2)] ? st.lang.slice(0, 2) : 'other')}</span><span class="spMute">${tw == null ? 'kelimeler sayılıyor…' : SPD.wordsFmt(tw) + ' kelime'}</span></div>
+        <div class="spRow"><span>${langName(curLangKey())}</span><span class="spMute">${tw == null ? 'kelimeler sayılıyor…' : SPD.wordsFmt(tw) + ' kelime'}</span></div>
         <div class="spLab">Dakikada kelime</div>
         <div class="spGrid">${row.map(btn).join('')}${row2.map(btn).join('')}</div>
         <div class="spRow"><span>İnce ayar</span><span class="spStep"><button type="button" data-d="-5">−</button><b>${w}</b><button type="button" data-d="5">+</button></span></div>
@@ -324,7 +344,7 @@
   });
   function openSettingsTab() { closeModals(); openModal('#mAa'); aaTab = 'speed'; renderAa(); }
   function setWpm(v) {
-    const key = st.lang && S.wpmByLang[st.lang.slice(0, 2)] ? st.lang.slice(0, 2) : 'other';
+    const key = curLangKey();
     save({ wpmByLang: { ...S.wpmByLang, [key]: v } });
   }
   function setMode(mode) {
@@ -338,10 +358,10 @@
     const h = t => `<div class="spHead">${t}</div>`;
     const row = (lab, ctl, desc) => `<div class="spRow"><span>${lab}${desc ? `<small class="spDesc">${desc}</small>` : ''}</span>${ctl}</div>`;
     const step = (key, d, fmt = v => v) => `<span class="spStep"><button type="button" data-k="${key}" data-d="-${d}">−</button><b>${fmt(S[key])}</b><button type="button" data-k="${key}" data-d="${d}">+</button></span>`;
-    const tog = key => `<button type="button" class="spTog ${S[key] ? 'on' : ''}" data-tog="${key}" role="switch" aria-checked="${S[key]}"><i></i></button>`;
-    const rng = (key, min, max, fmt = v => v + '%') => `<span class="spRng"><input type="range" min="${min}" max="${max}" value="${S[key]}" data-rng="${key}"><b>${fmt(S[key])}</b></span>`;
+    const tog = (key, lab) => `<button type="button" class="spTog ${S[key] ? 'on' : ''}" data-tog="${key}" role="switch" aria-checked="${S[key]}" aria-label="${lab}"><i></i></button>`;
+    const rng = (key, min, max, fmt = v => v + '%', lab = key) => `<span class="spRng"><input type="range" min="${min}" max="${max}" value="${S[key]}" data-rng="${key}" aria-label="${lab}"><b>${fmt(S[key])}</b></span>`;
     const keys = Object.keys(S.wpmByLang).filter(k => k !== 'other' && k !== 'tr');
-    const langRows = ['tr', ...keys, 'other'].map(k => `<div class="spRow"><span>${langName(k)}${k !== 'tr' && k !== 'other' ? `<button type="button" class="spDel" data-del="${k}" aria-label="Kaldır">×</button>` : ''}</span><span class="spStep"><button type="button" data-lang="${k}" data-d="-10">−</button><b>${S.wpmByLang[k]}</b><button type="button" data-lang="${k}" data-d="10">+</button></span></div>`).join('');
+    const langRows = ['tr', ...keys, 'other'].map(k => `<div class="spRow"><span>${langName(k)}${k !== 'tr' && k !== 'other' ? `<button type="button" class="spDel" data-del="${k}" aria-label="${langName(k)} dilini kaldır">×</button>` : ''}</span><span class="spStep"><button type="button" data-lang="${k}" data-d="-10">−</button><b>${S.wpmByLang[k]}</b><button type="button" data-lang="${k}" data-d="10">+</button></span></div>`).join('');
     const free = Object.keys(LANGS).filter(k => !(k in S.wpmByLang));
     const fonts = (typeof FONT_OPTS === 'function' ? FONT_OPTS() : [['book', 'Kitap yazı tipi']]);
     const colors = [...SPD.COLORS, ...S.customColors];
@@ -354,23 +374,23 @@
       + row('Yazı tipi', `<select data-sel="font">${fonts.map(([v, l]) => `<option value="${v}" ${S.font === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)
       + row('Yazı tipi kalınlığı', step('weight', 1))
       + row('Ana metin boyutu', step('size', 1))
-      + row('Sürekli metni göster', tog('ctx'), 'Mevcut kelimeden sonraki metni göster.')
+      + row('Sürekli metni göster', tog('ctx', 'Sürekli metni göster'), 'Mevcut kelimeden sonraki metni göster.')
       + h('Odak')
-      + row('Odak noktasını göster', tog('orp'), 'Gözlerinizin odaklanması için en iyi yer.')
+      + row('Odak noktasını göster', tog('orp', 'Odak noktasını göster'), 'Gözlerinizin odaklanması için en iyi yer.')
       + `<div class="spRow col"><span>Renk</span><span class="spSw">${colors.map(c => `<button type="button" data-color="${c}" class="${c === S.color ? 'on' : ''}" style="background:${c}" aria-label="${c}"></button>`).join('')}</span></div>`
       + `<div class="spRow"><button type="button" class="link" id="spAddColor">Renk ekle</button><input type="color" id="spColorIn" value="${S.color}" hidden></div>`
-      + row('Odak hatlarını göster', tog('lines'))
-      + row('Yatay pozisyon', rng('hPos', 0, 100), 'Odak harfi için en uygun yatay pozisyon %25–%50 aralığıdır.')
-      + row('Dikey pozisyonu ayarla', rng('vPos', 10, 90))
+      + row('Odak hatlarını göster', tog('lines', 'Odak hatlarını göster'))
+      + row('Yatay pozisyon', rng('hPos', 15, 85, undefined, 'Yatay pozisyon'), 'Odak harfi için en uygun yatay pozisyon %25–%50 aralığıdır.')
+      + row('Dikey pozisyonu ayarla', rng('vPos', 10, 90, undefined, 'Dikey pozisyon'))
       + h('Parça')
-      + row('Parça büyüklüğü <span class="spMute">Kelime sayısı</span>', rng('chunk', 1, 4, v => v), 'Kelime çok uzun değilse, birden fazla kelime bir parça halinde birleştirilecektir.')
+      + row('Parça büyüklüğü <span class="spMute">Kelime sayısı</span>', rng('chunk', 1, 4, v => v, 'Parça büyüklüğü'), 'Kelime çok uzun değilse, birden fazla kelime bir parça halinde birleştirilecektir.')
       + row('Kelime uzunluğundan daha uzun olduğunda parçalara ayır', step('longSplit', 1, v => v + ' harf'))
-      + row('Emojileri filtrele', tog('emoji'), 'Emoji ve simgeler akıştan çıkarılır.')
+      + row('Emojileri filtrele', tog('emoji', 'Emojileri filtrele'), 'Emoji ve simgeler akıştan çıkarılır.')
       + h('Duraklamalar')
       + row('Noktalama işareti duraklaması', step('pPause', 10, v => '+%' + v))
       + row('Cümle sonu duraklaması', step('sPause', 10, v => '+%' + v))
       + row('Paragraf sonu duraklaması', step('parPause', 10, v => '+%' + v))
-      + row('Cümleler arasındaki boşluk', tog('gap'), 'Cümleler ve paragraflar arasına “boş alan” ekler.')
+      + row('Cümleler arasındaki boşluk', tog('gap', 'Cümleler arasındaki boşluk'), 'Cümleler ve paragraflar arasına “boş alan” ekler.')
       + h('Ek duraklamalar')
       + row('Okumadan önceki geri sayım', step('countdown', 1, v => v + ' sn'))
       + row('Metin-dışı öğeler duraklaması', step('mediaPause', 1, v => v + ' sn'), 'Görüntüler, videolar, tablolar. 0 = atla.')
@@ -423,14 +443,14 @@
     if (S.mode === 'speed') ensureCounts();
   }
   function onBookClose() {
-    if (st.playing) { st.gen++; clearTimeout(st.tim); st.playing = false; layer.hidden = true; }
+    st.gen++; st.tok++; clearTimeout(st.tim); st.playing = false; st.cd = false; st.loading = false; st.held = false; layer.hidden = true;
     clearMark();
     st.resume = null; st.words = null; st.suffix = null; secCache = null; st.bookId = null;
     document.body.classList.remove('spMode', 'spPlaying');
     sheet.hidden = true;
   }
   function onRelocate() {
-    if (!st.playing && st.resume && Date.now() > st.navUntil) clearResume(); // kullanıcı sayfayı kendisi çevirdi
+    if (!st.playing && Date.now() > st.navUntil && (st.resume || st.marked)) clearResume(); // kullanıcı sayfayı kendisi çevirdi
     if (S.mode === 'speed') scheduleRemaining();
   }
   function menuToggle() {
@@ -440,7 +460,7 @@
   }
 
   window.SpeedUI = {
-    onBookOpen, onBookClose, onRelocate, menuToggle, renderTab, start, stop, openSheet, setMode,
+    onBookOpen, onBookClose, onRelocate, onBookDeleted(id) { try { localStorage.removeItem('varak.spw.' + id); } catch {} }, menuToggle, renderTab, start, stop, openSheet, setMode,
     settings: () => S, save,
     onEsc() { if (st.playing) { stop(); return true; } return false; },
     blocksKeys: () => st.playing,

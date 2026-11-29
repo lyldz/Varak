@@ -256,6 +256,7 @@ async function createView(container, file, callbacks = {}) {
     speedMark(cfiRange) {
       this.speedUnmark();
       if (!cfiRange) return;
+      if (annotations.has(cfiRange)) return; // kullanıcının vurgusu zaten bu aralıkta: dokunma
       speedMarkCfi = cfiRange;
       this.addAnnotation(cfiRange, '#ff9800');
     },
@@ -266,6 +267,7 @@ async function createView(container, file, callbacks = {}) {
     async speedCount(onProgress, shouldStop) {
       const secs = (view.book && view.book.sections) || [];
       const out = new Array(secs.length).fill(0);
+      let failed = false;
       for (let i = 0; i < secs.length; i++) {
         if (shouldStop && shouldStop()) return null;
         const sec = secs[i];
@@ -273,12 +275,12 @@ async function createView(container, file, callbacks = {}) {
           try {
             const { text } = buildSpeedText(await sec.createDocument());
             out[i] = (text.match(/[^\s\uFFFC]+/g) || []).length;
-          } catch {}
+          } catch { failed = true; }
         }
         if (onProgress) onProgress(i + 1, secs.length);
         await new Promise(r => setTimeout(r, 0));
       }
-      return out;
+      return failed ? null : out; // bir bölüm okunamadıysa sayımı önbelleğe alma
     },
     sectionLinear(index) {
       const sec = view.book && view.book.sections && view.book.sections[index];

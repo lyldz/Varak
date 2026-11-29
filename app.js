@@ -295,6 +295,7 @@ function resetHeader() {
   $('#btnMark').classList.remove('on');
 }
 function closeBook(keepHome) {
+  window.SpeedUI && SpeedUI.onBookClose();
   setTimeout(() => syncVol(), 0);
   syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
@@ -353,6 +354,7 @@ async function openBook(id) {
     $('#readerLoad').hidden = true;
     meta.last = Date.now(); queueMeta();
     syncPull();
+    window.SpeedUI && SpeedUI.onBookOpen();
   } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
 }
 
@@ -395,6 +397,7 @@ async function onRelocated(loc) {
   try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
   queueMeta();
   if (locReady) { bookDirty = true; scheduleSync(); }
+  window.SpeedUI && SpeedUI.onRelocate(loc);
 }
 function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, 800); }
 function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
@@ -945,7 +948,7 @@ function hookFoliateDoc(doc, index) {
 function closeUiOnEsc() {
   if ($$('.modal').some(m => !m.hidden)) { closeModals(); return true; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return true; }
-  if (!$('#speedLayer').hidden) { closeSpeed(); return true; }
+  if (window.SpeedUI && SpeedUI.onEsc()) return true;
   if (document.body.classList.contains('focus')) { setFocus(false); return true; }
   return false;
 }
@@ -954,7 +957,7 @@ window.addEventListener('keyup', e => {
   if (!P().keyNav) return;
   const tag = e.target && e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
-  if (!cur || $$('.modal').some(m => !m.hidden) || $('#drawer').classList.contains('on') || !$('#speedLayer').hidden) return;
+  if (!cur || $$('.modal').some(m => !m.hidden) || $('#drawer').classList.contains('on') || (window.SpeedUI && SpeedUI.blocksKeys())) return;
   const rtl = P().pageDir === 'rtl';
   if (e.key === 'ArrowRight') turn(rtl ? 'p' : 'n');
   if (e.key === 'ArrowLeft') turn(rtl ? 'n' : 'p');
@@ -2544,6 +2547,8 @@ $('#btnMore').onclick = () => {
       const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk kaldı`) : '';
       $('#moreBookStat').textContent = [spent, '%' + pctNum, remStr].filter(Boolean).join(' · ');
     }
+    const spB = $('#mMore [data-act="speed"] span:last-child');
+    if (spB && window.SpeedUI) spB.textContent = SpeedUI.modeLabel();
     if ($('#moreDoneBtn')) {
       const done = isBookDone(cur);
       $('#moreDoneBtn').classList.toggle('isDone', done);
@@ -2562,7 +2567,7 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'marks') openDrawer('saved');
   if (a === 'search') { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); }
   if (a === 'meta') { if (cur) openMetaModal(); else toast('Açık kitap yok'); }
-  if (a === 'speed') { openSpeed(); }
+  if (a === 'speed') { window.SpeedUI && SpeedUI.menuToggle(); }
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
   if (a === 'done') { if (cur) setBookDone(cur, !isBookDone(cur)); else toast('Açık kitap yok'); }
   if (a === 'sync') syncNow();
@@ -2899,7 +2904,7 @@ function renderAa() {
   $$('#aaTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === aaTab));
   $('#perBook').checked = !!(cur && cur.prefs); $('#perBook').disabled = !cur;
   const foot = box.parentElement.querySelector('.mFoot'); if (foot) foot.hidden = aaTab === 'speed';
-  if (aaTab === 'speed') renderSpeedTab(box); else renderAaItems(SCHEMA[aaTab](p), box, p);
+  if (aaTab === 'speed') window.SpeedUI.renderTab(box); else renderAaItems(SCHEMA[aaTab](p), box, p);
   box.scrollTop = top;
 }
 function paintPreview() {
@@ -4058,146 +4063,3 @@ if ('serviceWorker' in navigator) {
 })();
 
 
-/* ---------- Hızlı Okuma ---------- */
-const SPD = window.VarakSpeed;
-let spSet = SPD.sanitizeSpeed((() => { try { return JSON.parse(localStorage.getItem('varak.speed') || '{}'); } catch { return {}; } })());
-const SP = { index: 0, sec: null, chunks: [], i: 0, playing: false, tim: 0, gen: 0 };
-const spSave = () => { try { localStorage.setItem('varak.speed', JSON.stringify(spSet)); } catch {} };
-
-async function spLoad(index, cfi) {
-  const total = fv.sectionCount();
-  for (let ix = index; ix < total; ix++) {
-    if (!fv.sectionLinear(ix)) continue;
-    const sec = await fv.speedSection(ix);
-    const chunks = SPD.makeChunks(SPD.tokenize(sec.text), spSet.chunk, spSet.longSplit);
-    const from = ix === index && cfi ? sec.offsetOfCfi(cfi) : 0;
-    const i = chunks.findIndex(c => c.start >= from);
-    if (i >= 0) return { index: ix, sec, chunks, i };
-  }
-  return null;
-}
-function spRender() {
-  const c = SP.chunks[SP.i]; if (!c) return;
-  const first = c.text.split(' ')[0];
-  const o = Math.min(SPD.orpIndex(first), c.text.length - 1);
-  const w = $('#spWord');
-  w.children[0].textContent = c.text.slice(0, o);
-  const oe = SPD.focusEnd(c.text, o);
-  w.children[1].textContent = c.text.slice(o, oe);
-  w.children[2].textContent = c.text.slice(oe);
-  spFit();
-  $('#spInfo').textContent = spSet.wpm + ' kelime/dk';
-}
-// Parça yatay alana sığmıyorsa yazı boyutunu küçült (odak harfi ortada kalır).
-function spFit() {
-  const w = $('#spWord'); w.style.fontSize = '';
-  const half = (w.clientWidth - w.children[1].offsetWidth) / 2;
-  const need = Math.max(w.children[0].scrollWidth, w.children[2].scrollWidth);
-  if (half > 0 && need > half) w.style.fontSize = Math.max(10, spSet.size * half / need * 0.96) + 'px';
-}
-function spPlayIcon() { $('#spPlay').innerHTML = ic(SP.playing ? 'pause' : 'play'); }
-function spPause() { SP.playing = false; SP.gen++; clearTimeout(SP.tim); spPlayIcon(); }
-async function spPlay() {
-  if (SP.playing || !SP.chunks.length) return;
-  SP.playing = true; spPlayIcon();
-  const gen = ++SP.gen;
-  for (let n = spSet.countdown; n > 0; n--) {
-    const el = $('#spCount'); el.hidden = false; el.textContent = n;
-    await new Promise(r => setTimeout(r, 1000));
-    if (gen !== SP.gen) { el.hidden = true; return; }
-  }
-  $('#spCount').hidden = true;
-  spStep(gen);
-}
-async function spStep(gen) {
-  if (gen !== SP.gen) return;
-  const c = SP.chunks[SP.i];
-  spRender(); touch();
-  SP.tim = setTimeout(async () => {
-    if (gen !== SP.gen) return;
-    if (SP.i + 1 < SP.chunks.length) SP.i++;
-    else {
-      let r;
-      try { r = await spLoad(SP.index + 1, null); }
-      catch { if (gen === SP.gen) { spPause(); toast('Sonraki bölüm okunamadı'); } return; }
-      if (gen !== SP.gen) return;
-      if (!r) { spPause(); toast('Kitabın sonu'); return; }
-      Object.assign(SP, r);
-    }
-    spStep(gen);
-  }, SPD.chunkDelayMs(c, spSet));
-}
-function spApply() {
-  const L = $('#speedLayer');
-  L.classList.toggle('noLines', !spSet.lines);
-  L.style.setProperty('--spSize', spSet.size + 'px');
-  L.style.setProperty('--spColor', spSet.color);
-  spSave();
-}
-async function spRebuild() {
-  const c = SP.chunks[SP.i]; if (!c || !SP.sec) return;
-  const start = c.start;
-  SP.chunks = SPD.makeChunks(SPD.tokenize(SP.sec.text), spSet.chunk, spSet.longSplit);
-  const i = SP.chunks.findIndex(x => x.end > start);
-  SP.i = i < 0 ? 0 : i;
-  spRender();
-}
-async function openSpeed() {
-  if (!cur || !fv) { toast('Önce bir kitap aç'); return; }
-  const st = fv.speedStart();
-  let r;
-  try { r = await spLoad(st.index, st.cfi); } catch { toast('Kitabın metni okunamadı'); return; }
-  if (!r) { toast('Bu konumdan sonra okunacak metin yok'); return; }
-  Object.assign(SP, r);
-  SP.startIndex = r.index; SP.startOff = r.chunks[r.i].start;
-  $('#speedLayer').hidden = false; $('#spSheet').hidden = true;
-  SP.playing = false; spApply(); spRender(); spPlayIcon();
-}
-function closeSpeed() {
-  const c = SP.chunks[SP.i];
-  spPause();
-  $('#spCount').hidden = true;
-  $('#speedLayer').hidden = true;
-  if (!c || !SP.sec || (SP.index === SP.startIndex && c.start === SP.startOff)) return; // hiç ilerlenmediyse konuma dokunma
-  const cfi = SP.sec.cfiAt(c.start);
-  if (cfi && fv) fv.goTo(cfi);
-}
-function spSettingsHtml() {
-  const stepRow = (lab, k, step, fmt = v => v) => `<div class="spRow"><span>${lab}</span><span class="spStep"><button data-k="${k}" data-d="-${step}">−</button><b>${fmt(spSet[k])}</b><button data-k="${k}" data-d="${step}">+</button></span></div>`;
-  return stepRow('Okuma hızı (kelime/dk)', 'wpm', 10)
-    + stepRow('Parça büyüklüğü (kelime)', 'chunk', 1)
-    + stepRow('Yazı boyutu', 'size', 2)
-    + stepRow('Noktalama duraklaması', 'pPause', 10, v => '+%' + v)
-    + stepRow('Cümle sonu duraklaması', 'sPause', 10, v => '+%' + v)
-    + stepRow('Paragraf sonu duraklaması', 'parPause', 10, v => '+%' + v)
-    + stepRow('Uzun kelimeyi böl (harf)', 'longSplit', 1)
-    + stepRow('Geri sayım (sn)', 'countdown', 1)
-    + `<div class="spRow"><span>Odak çizgileri</span><button data-lines class="spStep" style="border:0;background:var(--soft);padding:8px 14px;border-radius:10px;color:var(--fg)">${spSet.lines ? 'Açık' : 'Kapalı'}</button></div>`
-    + `<div class="spRow"><span>Odak rengi</span><span class="spSw">${SPD.COLORS.map(c => `<button data-color="${c}" class="${c === spSet.color ? 'on' : ''}" style="background:${c}"></button>`).join('')}</span></div>`;
-}
-function spSheet() { $('#spSheet').innerHTML = spSettingsHtml(); }
-// Hem katmandaki çekmecenin hem Okuma ayarları > Hızlı sekmesinin tıklamasını işler.
-async function spSettingsClick(e, redraw) {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.k) {
-    spSet = SPD.sanitizeSpeed({ ...spSet, [b.dataset.k]: spSet[b.dataset.k] + Number(b.dataset.d) });
-    if (b.dataset.k === 'chunk' || b.dataset.k === 'longSplit') await spRebuild();
-  } else if (b.dataset.lines !== undefined) spSet.lines = !spSet.lines;
-  else if (b.dataset.color) spSet.color = b.dataset.color;
-  else return;
-  spApply(); spRender(); redraw();
-}
-$('#spCfg').onclick = () => { const sh = $('#spSheet'); if (sh.hidden) { spPause(); spSheet(); } sh.hidden = !sh.hidden; };
-$('#spSheet').addEventListener('click', e => spSettingsClick(e, spSheet));
-$('#spBack').onclick = closeSpeed;
-$('#spPlay').onclick = () => { $('#spSheet').hidden = true; SP.playing ? spPause() : spPlay(); };
-$('#spStage').onclick = () => { $('#spSheet').hidden = true; SP.playing ? spPause() : spPlay(); };
-$('#spSlow').onclick = () => { spSet = SPD.sanitizeSpeed({ ...spSet, wpm: spSet.wpm - 10 }); spApply(); spRender(); };
-$('#spFast').onclick = () => { spSet = SPD.sanitizeSpeed({ ...spSet, wpm: spSet.wpm + 10 }); spApply(); spRender(); };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && SP.playing) spPause(); });
-
-function renderSpeedTab(box) {
-  box.innerHTML = '<div class="spRow"><span>Kitabı kelime kelime, hızlı oku</span><button type="button" id="spStartBtn" class="outline">Hızlı Okumayı Başlat</button></div>' + spSettingsHtml();
-  $('#spStartBtn').onclick = () => { closeModals(); openSpeed(); };
-}
-$('#aaBody').addEventListener('click', e => { if (aaTab === 'speed') spSettingsClick(e, () => renderAa()); });

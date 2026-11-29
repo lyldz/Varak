@@ -99,6 +99,11 @@
     const e = PC.eta({ remainingWords: rem, wpm, dailyMin: PC.avgDailyMin(statsMap, now || new Date()), now: now || new Date() });
     return e ? { ...e, wpm, approx: !own, remainingWords: rem } : null;
   }
+  // Kalan dakika: ölçülen hız ve kalan kelimeyle; veri yoksa null (eski tahmin kullanılır).
+  function remainingMin(b) {
+    const w = bookWpm(b), r = remainingWords(b);
+    return w && r != null ? r / w : null;
+  }
   // Tek satır metin: "214 kelime/dk · Tahmini bitiş: 12 Aralık" (veri yoksa ipucu).
   function summaryText(b, statsMap, done) {
     const now = new Date();
@@ -117,5 +122,5 @@
   function onBookClose() { st.id = null; st.counts = null; st.prefix = null; st.prev = null; st.sec = null; st.tok++; st.counting = null; }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') st.prev = null; });
 
-  window.Pace = { onBookOpen, onBookClose, onRelocate, bookWpm, wordsOf, remainingWords, bookEta, overallWpm, summaryText, onBookDeleted(id) { try { localStorage.removeItem('varak.pw.' + id); } catch {} } };
+  window.Pace = { onBookOpen, onBookClose, onRelocate, bookWpm, wordsOf, remainingWords, bookEta, overallWpm, summaryText, remainingMin, onBookDeleted(id) { try { localStorage.removeItem('varak.pw.' + id); } catch {} } };
 })();

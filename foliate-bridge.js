@@ -121,7 +121,8 @@ async function createView(container, file, callbacks = {}) {
     const loc = {
       start: {
         cfi: d.cfi || '',
-        index: typeof d.index === 'number' ? d.index : 0,
+        // foliate'in relocate ayrıntısında düz `index` yok; bölüm sırası `section.current`'ta (öncekinde hep 0 okunuyordu)
+        index: typeof d.index === 'number' ? d.index : (d.section && typeof d.section.current === 'number' ? d.section.current : 0),
         href: (d.tocItem && d.tocItem.href) || (sec && sec.id) || '',
         displayed: d.location
           ? { page: (d.location.current || 0) + 1, total: Math.max(1, d.location.total || 1) }
@@ -288,7 +289,12 @@ async function createView(container, file, callbacks = {}) {
     },
     speedStart() {
       const l = lastLoc && lastLoc.start;
-      return { index: l ? l.index : 0, cfi: l ? l.cfi : '' };
+      let index = l ? l.index : 0;
+      try { // gerçeğin kaynağı CFI: bölüm sırasını oradan çöz
+        const r = l && l.cfi ? view.resolveCFI(l.cfi) : null;
+        if (r && typeof r.index === 'number') index = r.index;
+      } catch {}
+      return { index, cfi: l ? l.cfi : '' };
     },
     async speedSection(index) {
       const sec = view.book && view.book.sections && view.book.sections[index];

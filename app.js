@@ -380,7 +380,7 @@ async function onRelocated(loc) {
   const sec = (loc.tocItem && loc.tocItem.label) ? loc.tocItem.label.trim() : (secTotal ? `Bölüm ${loc.start.index + 1} / ${secTotal}` : cur.title);
   const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
   const pmin = window.Pace ? Pace.remainingMin(cur) : null; // ölçülen hız varsa onunla
-  const remMin = pmin != null ? Math.max(1, Math.round(pmin)) : (pi && pi.total > pi.x ? Math.max(1, Math.round((pi.total - pi.x) * minPerPage)) : 0);
+  const remMin = pmin != null ? (pmin > 0 ? Math.max(1, Math.round(pmin)) : 0) : (pi && pi.total > pi.x ? Math.max(1, Math.round((pi.total - pi.x) * minPerPage)) : 0);
   const showEta = P().showEta !== false;
   const remStr = showEta && remMin ? (remMin < 60 ? `Kitapta ~${remMin} dk` : `Kitapta ~${Math.floor(remMin / 60)} sa ${remMin % 60} dk`) : '';
   const spentStr = cur.readSec ? fmtDur(cur.readSec) : '';
@@ -2543,7 +2543,7 @@ $('#btnMore').onclick = () => {
       const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
       const remPages = cur.pages ? Math.max(0, Math.round(cur.pages * (1 - (cur.pct || 0)))) : 0;
       const pm = window.Pace ? Pace.remainingMin(cur) : null;
-      const remMin = pm != null ? Math.max(1, Math.round(pm)) : (remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0);
+      const remMin = pm != null ? (pm > 0 ? Math.max(1, Math.round(pm)) : 0) : (remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0);
       const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk kaldı`) : '';
       $('#moreBookStat').textContent = [spent, '%' + pctNum, remStr].filter(Boolean).join(' · ');
     }

@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const PC = window.VarakPace;
-  const st = { id: null, counts: null, prefix: null, counting: null, prev: null, tok: 0, sec: null };
+  const st = { id: null, counts: null, prefix: null, counting: null, prev: null, hw: 0, gen: 0, tok: 0, sec: null };
 
   /* ---------- Kitabın kelime sayısı (bir kez sayılır, önbelleğe alınır) ---------- */
   function setCounts(c) {
@@ -14,6 +14,18 @@
     for (let i = 0; i < c.length; i++) st.prefix[i + 1] = st.prefix[i] + c[i];
     const total = st.prefix[c.length];
     if (cur && cur.id === st.id && total > 0 && cur.words !== total) { cur.words = total; queueMeta(); }
+    seed();
+  }
+  // Açılışta bulunulan konumu ilk referans yap: ilk sayfada geçen süre de ölçülsün.
+  async function seed() {
+    if (!cur || !fv || st.prev) return;
+    const id = cur.id, gen = st.gen;
+    try {
+      const loc = fv.currentLocation();
+      if (!loc || !loc.start || !loc.start.cfi) return;
+      const w = await wordsAt(loc.start.cfi);
+      if (w != null && !st.prev && st.gen === gen && cur && cur.id === id) { st.prev = { w, t: Date.now() }; st.hw = Math.max(st.hw, w); }
+    } catch {}
   }
   async function ensureCounts() {
     if (!cur || !fv || st.counts || st.counting === cur.id) return;
@@ -27,7 +39,7 @@
       const c = await fv.paceCount(null, () => !cur || cur.id !== id);
       if (c && cur && cur.id === id) {
         setCounts(c);
-        try { localStorage.setItem('varak.pw.' + id, JSON.stringify(c)); } catch {}
+        if (!c.failed) { try { localStorage.setItem('varak.pw.' + id, JSON.stringify(c)); } catch {} } // eksik sayımı önbelleğe alma
       }
     } catch {} finally { if (st.counting === id) st.counting = null; }
   }
@@ -35,9 +47,11 @@
   /* ---------- Konum → kitap başından kelime sırası ---------- */
   async function section(idx) {
     if (st.sec && st.sec.index === idx) return st.sec;
+    const gen = st.gen;
     const s = await fv.paceText(idx);
-    st.sec = { index: idx, text: s.text, offsetOfCfi: s.offsetOfCfi };
-    return st.sec;
+    const sec = { index: idx, text: s.text, offsetOfCfi: s.offsetOfCfi, wordsBefore: s.wordsBefore };
+    if (gen === st.gen) st.sec = sec; // bu arada kitap değiştiyse eski kitabın bölümü önbelleğe girmesin
+    return sec;
   }
   async function wordsAt(cfi) {
     if (!st.counts) return null;
@@ -45,7 +59,7 @@
     if (idx < 0 || idx >= st.counts.length) return null;
     const sc = await section(idx);
     const off = sc.offsetOfCfi(cfi);
-    return st.prefix[idx] + (sc.text.slice(0, off).match(/\S+/g) || []).length;
+    return st.prefix[idx] + sc.wordsBefore(off);
   }
 
   /* ---------- Ölçüm ---------- */
@@ -71,19 +85,16 @@
     const prev = st.prev;
     if (prev && w === prev.w) return; // aynı konum (yeniden yerleşim): okuma süresini bozmasın
     st.prev = { w, t: now };
+    const base = prev ? Math.max(prev.w, st.hw) : 0; // yalnızca daha önce ulaşılmamış kelimeler sayılır (geri bakıp dönme hızı şişirmesin)
+    st.hw = Math.max(st.hw, w);
     if (!prev || document.visibilityState !== 'visible') return;
-    const dW = w - prev.w, dt = (now - prev.t) / 1000;
+    const dW = w - base, dt = (now - prev.t) / 1000;
     if (PC.accept(dW, dt)) await record(dW, dt);
   }
 
   /* ---------- Gösterim yardımcıları ---------- */
   const bookWpm = b => PC.wpmOf(b);
   const wordsOf = b => (b && b.words > 0 ? b.words : null);
-  function overallWpm(statsMap) {
-    let rw = 0, rs = 0;
-    for (const k in statsMap || {}) { const r = statsMap[k]; if (r && r.rs > 0) { rw += r.rw || 0; rs += r.rs; } }
-    return PC.wpmOf({ rw, rs });
-  }
   // Açık kitapta son konumdan tam, diğerlerinde yüzdeden.
   function remainingWords(b) {
     const total = wordsOf(b);
@@ -93,16 +104,16 @@
   }
   // {wpm, approx, remainingWords, minutes, days, date} veya null (bitmiş / veri yok).
   function bookEta(b, statsMap, now) {
-    const own = bookWpm(b), wpm = own || overallWpm(statsMap);
+    const wpm = bookWpm(b);
     const rem = remainingWords(b);
     if (!wpm || rem == null) return null;
     const e = PC.eta({ remainingWords: rem, wpm, dailyMin: PC.avgDailyMin(statsMap, now || new Date()), now: now || new Date() });
-    return e ? { ...e, wpm, approx: !own, remainingWords: rem } : null;
+    return e ? { ...e, wpm, remainingWords: rem } : null;
   }
   // Kalan dakika: ölçülen hız ve kalan kelimeyle; veri yoksa null (eski tahmin kullanılır).
   function remainingMin(b) {
     const w = bookWpm(b), r = remainingWords(b);
-    return w && r != null ? r / w : null;
+    return w && r != null ? r / w : null; // r === 0 → 0 (bitmiş)
   }
   // Tek satır metin: "214 kelime/dk · Tahmini bitiş: 12 Aralık" (veri yoksa ipucu).
   function summaryText(b, statsMap, done) {
@@ -116,11 +127,11 @@
   }
 
   function onBookOpen() {
-    st.id = cur ? cur.id : null; st.counts = null; st.prefix = null; st.prev = null; st.sec = null; st.tok++;
+    st.id = cur ? cur.id : null; st.counts = null; st.prefix = null; st.prev = null; st.hw = 0; st.sec = null; st.tok++; st.gen++;
     ensureCounts();
   }
-  function onBookClose() { st.id = null; st.counts = null; st.prefix = null; st.prev = null; st.sec = null; st.tok++; st.counting = null; }
+  function onBookClose() { st.id = null; st.counts = null; st.prefix = null; st.prev = null; st.hw = 0; st.sec = null; st.tok++; st.gen++; st.counting = null; }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') st.prev = null; });
 
-  window.Pace = { onBookOpen, onBookClose, onRelocate, bookWpm, wordsOf, remainingWords, bookEta, overallWpm, summaryText, remainingMin, onBookDeleted(id) { try { localStorage.removeItem('varak.pw.' + id); } catch {} } };
+  window.Pace = { onBookOpen, onBookClose, onRelocate, bookWpm, wordsOf, remainingWords, bookEta, summaryText, remainingMin, onBookDeleted(id) { try { localStorage.removeItem('varak.pw.' + id); } catch {} } };
 })();

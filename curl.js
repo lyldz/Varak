@@ -106,6 +106,23 @@
     };
   }
 
+  // Kitap 2 geri çevirme: önceki sayfa canlı olduğundan pikselleri yok. Aynı model, canlı sayfaya CSS matrix3d ile uygulanır:
+  //   x' = (αX + β) / (γX + 1),   y' = yc + σ0 (Y − yc) / (γX + 1)      (X, Y: sayfa koordinatları)
+  // Koşullar: ekranın sol ucuna denk gelen X = s → x' = 0 (dikey ölçek svL), sayfanın sağ ucu X = W → x' = e (dikey ölçek svR).
+  // Dönüş: sütun-öncelikli 16 sayı (CSS matrix3d) ve e.
+  function flipMatrix(f, W, H) {
+    const g = flip(f, W);
+    const e = Math.max(1, g.e), s = g.s;
+    const r = g.svL / g.svR; // ≥ 1
+    const den = W - r * s;
+    const gam = den > 1e-6 ? (r - 1) / den : 0;
+    const sig0 = g.svL * (gam * s + 1);
+    const alpha = e * (gam * W + 1) / (W - s);
+    const beta = -alpha * s;
+    const yc = H / 2;
+    return { e, m: [alpha, yc * gam, 0, gam, 0, sig0, 0, 0, 0, 0, 1, 0, beta, yc * (1 - sig0), 0, 1] };
+  }
+
   function flipDone(f, W) { return flip(f, W).e <= 0.5; }
 
   // Kitap 2 (Play Kitaplar): dir 'n': yakalanan sayfa sola kayıp gider, altta canlı yeni sayfa.
@@ -148,5 +165,5 @@
 
   function draw(ctx, o) { return o.style === 'flip' ? drawFlip(ctx, o) : drawCylinder(ctx, o); }
 
-  window.VarakCurl = { geom, doneAt, flip, flipDone, draw };
+  window.VarakCurl = { geom, doneAt, flip, flipDone, flipMatrix, draw };
 })();

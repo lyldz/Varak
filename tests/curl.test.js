@@ -60,3 +60,36 @@ test('Play tarzı çevirme: tamamen çevrilince biter', () => {
   assert.ok(flipDone(-W * 1.05, W));
   assert.ok(flipDone(-W, W));
 });
+
+// Kitap 2 geri çevirme: önceki sayfa canlı olduğundan piksel yok; aynı model CSS matrix3d ile canlı sayfaya uygulanır.
+// matrix3d (sütun-öncelikli) ile (X, Y) noktasını ekrana yansıtır.
+function project(m, X, Y) {
+  const x = m[0] * X + m[4] * Y + m[12], y = m[1] * X + m[5] * Y + m[13], w = m[3] * X + m[7] * Y + m[15];
+  return { x: x / w, y: y / w, w };
+}
+
+test('Kitap 2 geri çevirme: başta birim dönüşüm', () => {
+  const W = 360, H = 700;
+  const { m } = window.VarakCurl.flipMatrix(W, W, H);
+  for (const [X, Y] of [[0, 0], [W, H], [123, 456]]) {
+    const p = project(m, X, Y);
+    assert.ok(Math.abs(p.x - X) < 1e-6 && Math.abs(p.y - Y) < 1e-6, `(${X},${Y}) → (${p.x},${p.y})`);
+  }
+});
+
+test('Kitap 2 geri çevirme: sayfanın sağ ucu e\'ye, ekranın sol ucuna denk gelen nokta 0\'a oturur', () => {
+  const W = 360, H = 700;
+  for (let f = W - 20; f > -W; f -= 41) {
+    const g = window.VarakCurl.flip(f, W);
+    const { m } = window.VarakCurl.flipMatrix(f, W, H);
+    const right = project(m, W, H / 2), left = project(m, g.s, H / 2);
+    assert.ok(Math.abs(right.x - g.e) < 1e-6, `f=${f} sağ uç ${right.x} e=${g.e}`);
+    assert.ok(Math.abs(left.x) < 1e-6, `f=${f} sol uç ${left.x}`);
+    // dikey ölçek: ekranın solunda svL, sağ uçta svR (sayfa ortasından uzaklık oranı)
+    const y0 = project(m, g.s, H / 2 + 100).y - project(m, g.s, H / 2).y;
+    const y1 = project(m, W, H / 2 + 100).y - project(m, W, H / 2).y;
+    assert.ok(Math.abs(y0 / 100 - g.svL) < 1e-6, `f=${f} svL ${y0 / 100} beklenen ${g.svL}`);
+    assert.ok(Math.abs(y1 / 100 - g.svR) < 1e-6, `f=${f} svR ${y1 / 100} beklenen ${g.svR}`);
+    assert.ok(project(m, 0, 0).w > 0 && project(m, W, 0).w > 0, `f=${f} w pozitif`);
+  }
+});

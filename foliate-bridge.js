@@ -54,9 +54,10 @@ function buildSpeedText(doc) {
   let text = '';
   let prevBlock = null;
   if (!doc || !doc.body) return { text, entries };
-  const tw = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
-  let node;
+  const tw = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let node, sawBr = false;
   while ((node = tw.nextNode())) {
+    if (node.nodeType === 1) { if (node.localName === 'br') sawBr = true; continue; }
     const par = node.parentElement;
     if (par && par.closest('script,style,noscript')) continue;
     const raw = node.nodeValue || '';
@@ -74,7 +75,8 @@ function buildSpeedText(doc) {
     }
     if (!/\S/.test(norm)) continue;
     const block = par && par.closest(SPEED_BLOCK);
-    if (text && block !== prevBlock) text += '\n';
+    if (text && (block !== prevBlock || sawBr)) text += '\n';
+    sawBr = false;
     prevBlock = block;
     entries.push({ node, textStart: text.length, map });
     text += norm;

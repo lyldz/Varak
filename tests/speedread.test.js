@@ -74,3 +74,15 @@ test('splitting never cuts inside a surrogate pair', () => {
   const c = S.makeChunks(S.tokenize(w), 1, 8);
   for (const x of c) assert.ok(!/^[\uDC00-\uDFFF]/.test(x.text) && !/[\uD800-\uDBFF]-?$/.test(x.text));
 });
+
+test('orpIndex ignores combining marks (decomposed i̇) and returns the base letter index', () => {
+  const w = 'i̇stanbul'; // NFD "İstanbul" küçük i + nokta
+  assert.equal(w[S.orpIndex(w)], 't');
+  assert.equal(S.orpIndex('İstanbul'), 2);
+});
+
+test('focusEnd covers the focus letter with its combining marks and surrogate pairs', () => {
+  assert.equal(S.focusEnd('i̇stanbul', 0), 2);
+  assert.equal(S.focusEnd('a😀b', 1), 3);
+  assert.equal(S.focusEnd('abc', 1), 2);
+});

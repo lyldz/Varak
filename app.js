@@ -954,7 +954,7 @@ window.addEventListener('keyup', e => {
   if (!P().keyNav) return;
   const tag = e.target && e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
-  if (!cur || $$('.modal').some(m => !m.hidden) || $('#drawer').classList.contains('on')) return;
+  if (!cur || $$('.modal').some(m => !m.hidden) || $('#drawer').classList.contains('on') || !$('#speedLayer').hidden) return;
   const rtl = P().pageDir === 'rtl';
   if (e.key === 'ArrowRight') turn(rtl ? 'p' : 'n');
   if (e.key === 'ArrowLeft') turn(rtl ? 'n' : 'p');
@@ -4072,9 +4072,9 @@ async function spLoad(index, cfi) {
     const chunks = SPD.makeChunks(SPD.tokenize(sec.text), spSet.chunk, spSet.longSplit);
     const from = ix === index && cfi ? sec.offsetOfCfi(cfi) : 0;
     const i = chunks.findIndex(c => c.start >= from);
-    if (i >= 0) { Object.assign(SP, { index: ix, sec, chunks, i }); return true; }
+    if (i >= 0) return { index: ix, sec, chunks, i };
   }
-  return false;
+  return null;
 }
 function spRender() {
   const c = SP.chunks[SP.i]; if (!c) return;
@@ -4082,8 +4082,9 @@ function spRender() {
   const o = Math.min(SPD.orpIndex(first), c.text.length - 1);
   const w = $('#spWord');
   w.children[0].textContent = c.text.slice(0, o);
-  w.children[1].textContent = c.text.charAt(o);
-  w.children[2].textContent = c.text.slice(o + 1);
+  const oe = SPD.focusEnd(c.text, o);
+  w.children[1].textContent = c.text.slice(o, oe);
+  w.children[2].textContent = c.text.slice(oe);
   spFit();
   $('#spInfo').textContent = spSet.wpm + ' kelime/dk';
 }
@@ -4116,9 +4117,12 @@ async function spStep(gen) {
     if (gen !== SP.gen) return;
     if (SP.i + 1 < SP.chunks.length) SP.i++;
     else {
-      const ok = await spLoad(SP.index + 1, null);
+      let r;
+      try { r = await spLoad(SP.index + 1, null); }
+      catch { if (gen === SP.gen) { spPause(); toast('Sonraki bölüm okunamadı'); } return; }
       if (gen !== SP.gen) return;
-      if (!ok) { spPause(); toast('Kitabın sonu'); return; }
+      if (!r) { spPause(); toast('Kitabın sonu'); return; }
+      Object.assign(SP, r);
     }
     spStep(gen);
   }, SPD.chunkDelayMs(c, spSet));
@@ -4141,7 +4145,11 @@ async function spRebuild() {
 async function openSpeed() {
   if (!cur || !fv) { toast('Önce bir kitap aç'); return; }
   const st = fv.speedStart();
-  if (!(await spLoad(st.index, st.cfi))) { toast('Bu konumdan sonra okunacak metin yok'); return; }
+  let r;
+  try { r = await spLoad(st.index, st.cfi); } catch { toast('Kitabın metni okunamadı'); return; }
+  if (!r) { toast('Bu konumdan sonra okunacak metin yok'); return; }
+  Object.assign(SP, r);
+  SP.startIndex = r.index; SP.startOff = r.chunks[r.i].start;
   $('#speedLayer').hidden = false; $('#spSheet').hidden = true;
   SP.playing = false; spApply(); spRender(); spPlayIcon();
 }
@@ -4150,7 +4158,8 @@ function closeSpeed() {
   spPause();
   $('#spCount').hidden = true;
   $('#speedLayer').hidden = true;
-  const cfi = c && SP.sec ? SP.sec.cfiAt(c.start) : '';
+  if (!c || !SP.sec || (SP.index === SP.startIndex && c.start === SP.startOff)) return; // hiç ilerlenmediyse konuma dokunma
+  const cfi = SP.sec.cfiAt(c.start);
   if (cfi && fv) fv.goTo(cfi);
 }
 function spSettingsHtml() {

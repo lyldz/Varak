@@ -45,13 +45,22 @@
     return out;
   }
 
-  // Ham dizgedeki odak harfinin indeksi (baştaki tırnak/parantez atlanır).
+  // Ham dizgedeki odak harfinin (UTF-16) indeksi; baştaki tırnak/parantez atlanır, birleştirici işaretler sayılmaz.
   function orpIndex(word) {
     const lead = /^[^\p{L}\p{N}]*/u.exec(word)[0].length;
     const core = word.slice(lead).replace(/[^\p{L}\p{N}]+$/u, '');
-    const n = Array.from(core).length;
+    const bases = [];
+    let off = 0;
+    for (const ch of core) { if (!/\p{M}/u.test(ch)) bases.push(off); off += ch.length; }
+    const n = bases.length;
     const o = n <= 1 ? 0 : n <= 5 ? 1 : n <= 9 ? 2 : n <= 13 ? 3 : 4;
-    return lead + o;
+    return lead + (bases[Math.min(o, n - 1)] || 0);
+  }
+
+  // Odak harfinin bittiği indeks: vekil çifti ve ardındaki birleştirici işaretler dahil.
+  function focusEnd(text, i) {
+    const m = /^(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|[^])\p{M}*/u.exec(text.slice(i));
+    return i + (m ? m[0].length : 1);
   }
 
   function splitLong(tok, max) {
@@ -110,5 +119,5 @@
     return (60000 / s.wpm) * c.words * (1 + pct / 100);
   }
 
-  return { DEFAULTS, COLORS, sanitizeSpeed, tokenize, orpIndex, makeChunks, chunkDelayMs };
+  return { DEFAULTS, COLORS, sanitizeSpeed, tokenize, orpIndex, focusEnd, makeChunks, chunkDelayMs };
 });

@@ -633,17 +633,30 @@ function book3dEnd() {
   b3.img = null;
   book3dIdleCapture();
 }
-function book3dAnim(s, to, ms) {
+function book3dAnim(s, to, ms, ease) {
   return new Promise(res => {
     const from = s.f, t0 = performance.now();
     const tick = now => {
-      const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+      const k = Math.min(1, (now - t0) / ms), e = ease ? ease(k) : 1 - Math.pow(1 - k, 3);
       s.f = from + (to - from) * e;
       book3dDraw(s);
       if (k < 1) requestAnimationFrame(tick); else res();
     };
     requestAnimationFrame(tick);
   });
+}
+// Kitap 2 (Play Kitaplar): süre ve eğriler videodan ölçüldü. Dokunma ~0,4 sn, yavaş başlayıp hızlanır; vazgeçince sayfa
+// ~0,75 sayfa/sn ile geri kapanır (mesafeye göre ~0,3-0,5 sn); bırakınca çevirme parmağın hızıyla başlar.
+// Eski 'Kitap' sabit süre ve yavaşlayan eğriyle çalışmaya devam eder.
+function book3dRun(s, to, kind, ms, vx) {
+  if (s.style !== 'flip') return book3dAnim(s, to, ms);
+  const d = Math.abs(to - s.f) / 2 / s.W; // kenarın gideceği mesafe (ekran genişliği)
+  if (kind === 'tap') return book3dAnim(s, to, 400, k => Math.pow(k, 1.8));
+  if (kind === 'cancel') return book3dAnim(s, to, Math.max(220, Math.min(600, d / 0.75 * 1000)), k => 1 - Math.pow(1 - k, 1.3));
+  const v0 = Math.abs(vx || 0) * 1000 / s.W; // parmağın hızı (ekran/sn)
+  const vAvg = Math.max(v0 * 1.1, 1.5);
+  const a = Math.max(0.2, Math.min(1, v0 / vAvg));
+  return book3dAnim(s, to, Math.max(200, Math.min(450, d / vAvg * 1000)), k => a * k + (1 - a) * k * k);
 }
 const raf2 = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 // Canvas sayfayı örterken asıl sayfa değişimi; yeni sayfa çizilince "ready" olur ve boşluktan görünür.
@@ -706,7 +719,7 @@ async function book3dTurn(dir, step, checkEnd) {
   const s = book3dStart(dir, img);
   const moved = await book3dNavigate(s, step);
   if (!moved) { book3dEnd(); checkEnd(); return true; }
-  await book3dAnim(s, dir === 'n' ? -s.W * 1.05 : s.W, B3_DUR);
+  await book3dRun(s, dir === 'n' ? -s.W * 1.05 : s.W, 'tap', B3_DUR);
   book3dEnd();
   checkEnd();
   return true;
@@ -767,7 +780,7 @@ function book3dHookDoc(doc) {
         b3.drag = null; e.preventDefault(); e.stopImmediatePropagation();
         (async () => {
           const moved = await g.nav;
-          if (moved) await book3dAnim(g.s, g.dir === 'n' ? -g.s.W * 1.05 : g.s.W, 380);
+          if (moved) await book3dRun(g.s, g.dir === 'n' ? -g.s.W * 1.05 : g.s.W, 'tap', 380);
           book3dEnd();
           if (!moved && g.dir === 'n' && (cur.pct || 0) >= 0.9) openFinishModal(cur);
         })();
@@ -793,14 +806,15 @@ function book3dHookDoc(doc) {
     const s = g.s, last = g.hist[g.hist.length - 1], first = g.hist[0];
     const vx = (last[0] - first[0]) / Math.max(1, last[1] - first[1]); // px/ms
     const dx = last[0] - g.sx;
-    const go = !g.cancel && (g.dir === 'n' ? (vx < -0.25 || (dx < -s.W * 0.2 && vx <= 0.1)) : (vx > 0.25 || (dx > s.W * 0.2 && vx >= -0.1)));
+    const th = s.style === 'flip' ? 0.4 : 0.2; // Kitap 2: Play gibi, sayfa yarıdan azı sürüklenip bırakılınca kapanır
+    const go = !g.cancel && (g.dir === 'n' ? (vx < -0.25 || (dx < -s.W * th && vx <= 0.1)) : (vx > 0.25 || (dx > s.W * th && vx >= -0.1)));
     const moved = await g.nav;
     if (!moved) { await book3dAnim(s, g.dir === 'n' ? s.W : -s.W, 160); book3dEnd(); if (g.dir === 'n' && (cur.pct || 0) >= 0.9) openFinishModal(cur); return; }
     if (go) {
-      await book3dAnim(s, g.dir === 'n' ? -s.W * 1.05 : s.W, 300);
+      await book3dRun(s, g.dir === 'n' ? -s.W * 1.05 : s.W, 'go', 300, vx);
       book3dEnd();
     } else {
-      await book3dAnim(s, g.dir === 'n' ? s.W : -s.W, 240);
+      await book3dRun(s, g.dir === 'n' ? s.W : -s.W, 'cancel', 240);
       s.ready = false; book3dDraw(s); // eski sayfa tam kaplasın
       await book3dRevert(s);
       book3dEnd();

@@ -45,6 +45,7 @@ function searchDocTr(doc, qNorm, makeCfi) {
 }
 
 
+const SPEED_MEDIA = new Set(['img', 'svg', 'video', 'audio', 'canvas', 'table', 'object', 'picture', 'iframe']);
 const SPEED_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,article,pre,dd,dt,figcaption';
 
 // Hızlı okuma: bölüm düz metni. Metin düğümlerindeki boşluklar tek boşluğa iner, blok sınırlarına '\n' konur,
@@ -55,9 +56,20 @@ function buildSpeedText(doc) {
   let prevBlock = null;
   if (!doc || !doc.body) return { text, entries };
   const tw = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  let node, sawBr = false;
+  let node, sawBr = false, mediaEl = null;
   while ((node = tw.nextNode())) {
-    if (node.nodeType === 1) { if (node.localName === 'br') sawBr = true; continue; }
+    if (mediaEl && mediaEl.contains(node)) continue; // görsel/tablo içeriği okunmaz
+    if (node.nodeType === 1) {
+      if (node.localName === 'br') sawBr = true;
+      else if (SPEED_MEDIA.has(node.localName)) {
+        mediaEl = node;
+        if (text && !text.endsWith('\n')) text += '\n';
+        entries.push({ node, textStart: text.length, map: [0], isEl: true });
+        text += '\uFFFC';
+        prevBlock = null; // sonraki metin yeni satırdan başlasın
+      }
+      continue;
+    }
     const par = node.parentElement;
     if (par && par.closest('script,style,noscript')) continue;
     const raw = node.nodeValue || '';
@@ -94,6 +106,7 @@ async function createView(container, file, callbacks = {}) {
   let lastDetail = null;
   let lastLoc = null;
   const loadedDocs = new Map();
+  let speedMarkCfi = null;
 
   view.addEventListener('load', e => {
     const { doc, index } = e.detail || {};
@@ -231,6 +244,42 @@ async function createView(container, file, callbacks = {}) {
     sectionCount() {
       return (view.book && view.book.sections && view.book.sections.length) || 0;
     },
+    bookLang() {
+      try {
+        let l = view.book && view.book.metadata && view.book.metadata.language;
+        if (Array.isArray(l)) l = l[0];
+        if (l && typeof l === 'object') l = Object.values(l)[0];
+        return String(l || '').toLowerCase();
+      } catch { return ''; }
+    },
+    // Geçici "kaldığın kelime" vurgusu: kullanıcı vurgularına dokunmaz, tek tane tutulur.
+    speedMark(cfiRange) {
+      this.speedUnmark();
+      if (!cfiRange) return;
+      speedMarkCfi = cfiRange;
+      this.addAnnotation(cfiRange, '#ff9800');
+    },
+    speedUnmark() {
+      if (speedMarkCfi) { this.removeAnnotation(speedMarkCfi); speedMarkCfi = null; }
+    },
+    // Her (doğrusal) bölümün kelime sayısı; arayüzü bırakarak sayar.
+    async speedCount(onProgress, shouldStop) {
+      const secs = (view.book && view.book.sections) || [];
+      const out = new Array(secs.length).fill(0);
+      for (let i = 0; i < secs.length; i++) {
+        if (shouldStop && shouldStop()) return null;
+        const sec = secs[i];
+        if (sec && sec.createDocument && sec.linear !== 'no') {
+          try {
+            const { text } = buildSpeedText(await sec.createDocument());
+            out[i] = (text.match(/[^\s\uFFFC]+/g) || []).length;
+          } catch {}
+        }
+        if (onProgress) onProgress(i + 1, secs.length);
+        await new Promise(r => setTimeout(r, 0));
+      }
+      return out;
+    },
     sectionLinear(index) {
       const sec = view.book && view.book.sections && view.book.sections[index];
       return !!sec && sec.linear !== 'no';
@@ -241,9 +290,14 @@ async function createView(container, file, callbacks = {}) {
     },
     async speedSection(index) {
       const sec = view.book && view.book.sections && view.book.sections[index];
-      if (!sec || !sec.createDocument) return { text: '', offsetOfCfi: () => 0, cfiAt: () => '' };
+      if (!sec || !sec.createDocument) return { text: '', offsetOfCfi: () => 0, cfiAt: () => '', cfiRange: () => '' };
       const doc = await sec.createDocument();
       const { text, entries } = buildSpeedText(doc);
+      const entryAt = offset => {
+        let e = entries[0];
+        for (const x of entries) { if (x.textStart <= offset) e = x; else break; }
+        return e;
+      };
       return {
         text,
         offsetOfCfi(cfi) {
@@ -262,13 +316,23 @@ async function createView(container, file, callbacks = {}) {
         },
         cfiAt(offset) {
           try {
-            let e = entries[0];
-            for (const x of entries) { if (x.textStart <= offset) e = x; else break; }
+            const e = entryAt(offset);
             if (!e) return '';
-            const raw = e.map[Math.min(e.map.length - 1, Math.max(0, offset - e.textStart))] || 0;
             const range = doc.createRange();
-            range.setStart(e.node, raw);
+            if (e.isEl) range.setStartBefore(e.node);
+            else range.setStart(e.node, e.map[Math.min(e.map.length - 1, Math.max(0, offset - e.textStart))] || 0);
             range.collapse(true);
+            return view.getCFI(index, range);
+          } catch { return ''; }
+        },
+        // [start, end) metin aralığının CFI aralığı (vurgu için); medya girdisinde nokta CFI'ya düşer.
+        cfiRange(start, end) {
+          try {
+            const a = entryAt(start), z = entryAt(Math.max(start, end - 1));
+            if (!a || !z || a.isEl || z.isEl) return this.cfiAt(start);
+            const range = doc.createRange();
+            range.setStart(a.node, a.map[Math.min(a.map.length - 1, Math.max(0, start - a.textStart))] || 0);
+            range.setEnd(z.node, (z.map[Math.min(z.map.length - 1, Math.max(0, end - 1 - z.textStart))] || 0) + 1);
             return view.getCFI(index, range);
           } catch { return ''; }
         },

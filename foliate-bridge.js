@@ -44,6 +44,51 @@ function searchDocTr(doc, qNorm, makeCfi) {
   return hits;
 }
 
+const PACE_SKIP = new Set(['img', 'svg', 'video', 'audio', 'canvas', 'table', 'object', 'picture', 'iframe']);
+const PACE_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,article,pre,dd,dt,figcaption';
+
+// Okuma hızı için bölüm düz metni: boşluklar tek boşluğa iner, blok sınırlarına '\n' konur, yumuşak tire atılır;
+// görsel/tablo/svg içeriği ve script/style sayılmaz. entries[i].map: normalize indeks -> ham düğüm indeksi.
+function buildPaceText(doc) {
+  const entries = [];
+  let text = '';
+  let prevBlock = null;
+  if (!doc || !doc.body) return { text, entries };
+  const tw = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let node, sawBr = false, skipEl = null;
+  while ((node = tw.nextNode())) {
+    if (skipEl && skipEl.contains(node)) continue;
+    if (node.nodeType === 1) {
+      if (node.localName === 'br') sawBr = true;
+      else if (PACE_SKIP.has(node.localName)) skipEl = node;
+      continue;
+    }
+    const par = node.parentElement;
+    if (par && par.closest('script,style,noscript')) continue;
+    const raw = node.nodeValue || '';
+    const map = [];
+    let norm = '';
+    let inWs = false;
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (ch === '­') continue;
+      if (/\s/.test(ch)) {
+        if (inWs) continue;
+        inWs = true;
+        norm += ' '; map.push(i);
+      } else { inWs = false; norm += ch; map.push(i); }
+    }
+    if (!/\S/.test(norm)) continue;
+    const block = par && par.closest(PACE_BLOCK);
+    if (text && (block !== prevBlock || sawBr)) text += '\n';
+    sawBr = false;
+    prevBlock = block;
+    entries.push({ node, textStart: text.length, map });
+    text += norm;
+  }
+  return { text, entries };
+}
+
 async function createView(container, file, callbacks = {}) {
   const view = document.createElement('foliate-view');
   view.style.cssText = 'display:block;width:100%;height:100%;overflow:hidden';
@@ -187,6 +232,60 @@ async function createView(container, file, callbacks = {}) {
         try { view.deleteAnnotation(ann); } catch {}
       }
       annotations.clear();
+    },
+    sectionCount() {
+      return (view.book && view.book.sections && view.book.sections.length) || 0;
+    },
+    sectionLinear(index) {
+      const sec = view.book && view.book.sections && view.book.sections[index];
+      return !!sec && sec.linear !== 'no';
+    },
+    // CFI'nın ait olduğu bölüm sırası. (relocate ayrıntısındaki start.index güvenilmez: hep 0 gelir.)
+    cfiSectionIndex(cfi) {
+      try {
+        const r = view.resolveCFI(cfi);
+        return r && typeof r.index === 'number' ? r.index : -1;
+      } catch { return -1; }
+    },
+    async paceText(index) {
+      const sec = view.book && view.book.sections && view.book.sections[index];
+      if (!sec || !sec.createDocument) return { text: '', offsetOfCfi: () => 0 };
+      const doc = await sec.createDocument();
+      const { text, entries } = buildPaceText(doc);
+      return {
+        text,
+        // CFI'nın bölüm metnindeki karakter sırası (bulunamazsa 0)
+        offsetOfCfi(cfi) {
+          try {
+            const r = view.resolveCFI(cfi).anchor(doc);
+            const sc = r.startContainer, so = r.startOffset;
+            for (const e of entries) {
+              if (e.node === sc) {
+                const k = e.map.findIndex(m => m >= so);
+                return e.textStart + (k < 0 ? e.map.length : k);
+              }
+              if (sc.compareDocumentPosition(e.node) & Node.DOCUMENT_POSITION_FOLLOWING) return e.textStart;
+            }
+            return text.length;
+          } catch { return 0; }
+        },
+      };
+    },
+    // Her (doğrusal) bölümün kelime sayısı; arayüzü bırakarak sayar. Bir bölüm okunamazsa null.
+    async paceCount(onProgress, shouldStop) {
+      const secs = (view.book && view.book.sections) || [];
+      const out = new Array(secs.length).fill(0);
+      let failed = false;
+      for (let i = 0; i < secs.length; i++) {
+        if (shouldStop && shouldStop()) return null;
+        const sec = secs[i];
+        if (sec && sec.createDocument && sec.linear !== 'no') {
+          try { out[i] = (buildPaceText(await sec.createDocument()).text.match(/\S+/g) || []).length; } catch { failed = true; }
+        }
+        if (onProgress) onProgress(i + 1, secs.length);
+        await new Promise(r => setTimeout(r, 0));
+      }
+      return failed ? null : out;
     },
     async searchTr(qNorm, onHit, shouldStop) {
       const secs = (view.book && view.book.sections) || [];

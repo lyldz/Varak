@@ -96,13 +96,14 @@
   function flip(f, W) {
     const e = Math.max(0, Math.min(W, (f + W) / 2));
     const d = (W - e) / W; // ilerleme 0..1
-    const k = 1 - 0.15 * Math.pow(d, 1.3); // kenara doğru çok az büyüme (ekran px başına sayfa px)
+    const k = 1 - 0.06 * Math.pow(d, 1.3); // sayfa neredeyse sıkışmadan kayar (iki kayıtta k ≈ 0,95-1,05)
     const svL = 1 + 0.2 * (1 - Math.exp(-4 * d)); // sol kenarda dikey büyüme
     return {
       e, d, k, svL,
       s: W - k * e, // sayfanın ekranın sol ucuna denk gelen noktası: sola kayma
-      svR: Math.min(1 + 0.22 * d, svL), // sağ kenarda dikey büyüme (sol kenardan fazla olmaz)
-      shA: 0.2 + 0.15 * Math.min(1, d / 0.6), // kenar gölgesinin en koyu opaklığı
+      svR: Math.min(1 + 0.35 * d * d, svL), // sağ kenarda dikey büyüme: önce yerinde, sonra hızlanır; sol/sağ oranı en çok orta turda (≈1,12)
+      shA: 0.28 + 0.07 * Math.min(1, d / 0.4), // kenar gölgesinin en koyu opaklığı (Play: ≈0,3-0,35)
+      shW: 0.095, // gölge genişliği (ekran genişliğinin oranı; Play ≈ %9-10)
     };
   }
 
@@ -153,7 +154,7 @@
     // sayfa sol kenara varınca (n) ya da henüz gelmemişken (p) gölge de sönsün.
     const fade = Math.max(0, Math.min(1, g.e / (W * 0.12)));
     if (g.e < W && fade > 0) {
-      const sw = W * 0.13;
+      const sw = W * g.shW;
       const a = g.shA * shade * fade;
       const gr = ctx.createLinearGradient(g.e, 0, g.e + sw, 0);
       gr.addColorStop(0, `rgba(0,0,0,${a})`);

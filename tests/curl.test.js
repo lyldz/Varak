@@ -42,15 +42,33 @@ test('Play tarzı çevirme: başta düz, sayfanın sağ kenarı hep kenara (e) d
   }
 });
 
-test('Play tarzı çevirme: videodan ölçülen değerlere uyar (W = 270)', () => {
+// Play Kitaplar'ın iki ekran kaydından ölçülen değerler. d = (W − e) / W (ilerleme).
+test('Play tarzı çevirme: ölçülen kayma ve dikey büyüme (iki kayıt)', () => {
   const W = 270;
-  // [kenar x, sayfanın ekranın solundaki noktası s, sol dikey ölçek, sağ dikey ölçek]
-  const measured = [[236, 34, 1.07, 1.015], [206, 72, 1.135, 1.035], [177, 100, 1.17, 1.055], [141, 136, 1.16, 1.095], [80, 198, 1.19, 1.155]];
-  for (const [e, s, svL, svR] of measured) {
-    const g = flip(2 * e - W, W);
-    assert.ok(Math.abs(g.s - s) <= 4, `e=${e} s=${g.s.toFixed(1)} ölçülen ${s}`);
-    assert.ok(Math.abs(g.svL - svL) <= 0.03, `e=${e} svL=${g.svL.toFixed(3)} ölçülen ${svL}`);
-    assert.ok(Math.abs(g.svR - svR) <= 0.04, `e=${e} svR=${g.svR.toFixed(3)} ölçülen ${svR}`);
+  // [d, sol dikey ölçek]: kayıt 1 ve kayıt 2
+  const svL = [[0.126, 1.07], [0.237, 1.135], [0.344, 1.17], [0.478, 1.16], [0.704, 1.19], [0.27, 1.10], [0.42, 1.14], [0.58, 1.17]];
+  for (const [d, v] of svL) {
+    const gg = flip(W * (1 - 2 * d), W); // f = 2e − W, e = W(1 − d) → f = W(1 − 2d)
+    assert.ok(Math.abs(gg.svL - v) <= 0.04, `d=${d} svL=${gg.svL.toFixed(3)} ölçülen ${v}`);
+    // kayma: sayfa ekranın solundan d·W kadar kaymış olmalı (iki kaydın ortası, ±0,05 W)
+    assert.ok(Math.abs(gg.s - d * W) <= 0.05 * W, `d=${d} s=${gg.s.toFixed(1)} beklenen ≈ ${(d * W).toFixed(1)}`);
+  }
+});
+
+test('Play tarzı çevirme: eğim — sol/sağ satır aralığı oranı ölçülene uyar', () => {
+  // [d, svL/svR]: kayıt 2'de e/W = .81, .66, .52, .36 için ölçüldü
+  for (const [d, ratio] of [[0.19, 1.085], [0.34, 1.12], [0.48, 1.075], [0.64, 1.038]]) {
+    const g = flip(360 * (1 - 2 * d), 360);
+    const r = g.svL / g.svR;
+    assert.ok(Math.abs(r - ratio) <= 0.03, `d=${d} oran ${r.toFixed(3)} ölçülen ${ratio}`);
+  }
+});
+
+test('Play tarzı çevirme: kenar gölgesi dar ve net (≈%9-10 genişlik, en koyu ≈0,3-0,35)', () => {
+  for (const d of [0.2, 0.35, 0.5, 0.7]) {
+    const g = flip(360 * (1 - 2 * d), 360);
+    assert.ok(g.shW >= 0.085 && g.shW <= 0.105, `shW=${g.shW}`);
+    assert.ok(g.shA >= 0.28 && g.shA <= 0.36, `d=${d} shA=${g.shA}`);
   }
 });
 

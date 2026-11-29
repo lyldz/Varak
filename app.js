@@ -646,17 +646,17 @@ function book3dAnim(s, to, ms, ease) {
   });
 }
 // Kitap 2 (Play Kitaplar): süre ve eğriler videodan ölçüldü. Dokunma ~0,4 sn, yavaş başlayıp hızlanır; vazgeçince sayfa
-// ~0,75 sayfa/sn ile geri kapanır (mesafeye göre ~0,3-0,5 sn); bırakınca çevirme parmağın hızıyla başlar.
+// ~0,58 sayfa/sn ile geri kapanır (mesafeye göre ~0,3-0,6 sn); bırakınca çevirme parmağın hızıyla başlar.
 // Eski 'Kitap' sabit süre ve yavaşlayan eğriyle çalışmaya devam eder.
 function book3dRun(s, to, kind, ms, vx) {
   if (s.style !== 'flip') return book3dAnim(s, to, ms);
   const d = Math.abs(to - s.f) / 2 / s.W; // kenarın gideceği mesafe (ekran genişliği)
   if (kind === 'tap') return book3dAnim(s, to, 400, k => Math.pow(k, 1.8));
-  if (kind === 'cancel') return book3dAnim(s, to, Math.max(220, Math.min(600, d / 0.75 * 1000)), k => 1 - Math.pow(1 - k, 1.3));
+  if (kind === 'cancel') return book3dAnim(s, to, Math.max(250, Math.min(700, d / 0.58 * 1000)), k => k); // iki kayıtta ≈0,55-0,63 sayfa/sn, doğrusal
   const v0 = Math.abs(vx || 0) * 1000 / s.W; // parmağın hızı (ekran/sn)
   const vAvg = Math.max(v0 * 1.1, 1.5);
   const a = Math.max(0.2, Math.min(1, v0 / vAvg));
-  return book3dAnim(s, to, Math.max(200, Math.min(450, d / vAvg * 1000)), k => a * k + (1 - a) * k * k);
+  return book3dAnim(s, to, Math.max(130, Math.min(450, d / vAvg * 1000)), k => a * k + (1 - a) * k * k);
 }
 const raf2 = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 // Canvas sayfayı örterken asıl sayfa değişimi; yeni sayfa çizilince "ready" olur ve boşluktan görünür.

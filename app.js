@@ -31,9 +31,6 @@ const ICONS = {
   cloud: '<path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   upload: '<path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
-  zap: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
-  play: '<path d="M7 4.5v15l12-7.5z"/>',
-  pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/>',
   sync: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
 };
 const ic = n => `<svg class="i" data-n="${n}" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
@@ -295,7 +292,6 @@ function resetHeader() {
   $('#btnMark').classList.remove('on');
 }
 function closeBook(keepHome) {
-  window.SpeedUI && SpeedUI.onBookClose();
   setTimeout(() => syncVol(), 0);
   syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
@@ -354,7 +350,6 @@ async function openBook(id) {
     $('#readerLoad').hidden = true;
     meta.last = Date.now(); queueMeta();
     syncPull();
-    window.SpeedUI && SpeedUI.onBookOpen();
   } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
 }
 
@@ -397,7 +392,6 @@ async function onRelocated(loc) {
   try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
   queueMeta();
   if (locReady) { bookDirty = true; scheduleSync(); }
-  window.SpeedUI && SpeedUI.onRelocate(loc);
 }
 function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, 800); }
 function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
@@ -948,7 +942,6 @@ function hookFoliateDoc(doc, index) {
 function closeUiOnEsc() {
   if ($$('.modal').some(m => !m.hidden)) { closeModals(); return true; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return true; }
-  if (window.SpeedUI && SpeedUI.onEsc()) return true;
   if (document.body.classList.contains('focus')) { setFocus(false); return true; }
   return false;
 }
@@ -957,7 +950,7 @@ window.addEventListener('keyup', e => {
   if (!P().keyNav) return;
   const tag = e.target && e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
-  if (!cur || $$('.modal').some(m => !m.hidden) || $('#drawer').classList.contains('on') || (window.SpeedUI && SpeedUI.blocksKeys())) return;
+  if (!cur || $$('.modal').some(m => !m.hidden) || $('#drawer').classList.contains('on')) return;
   const rtl = P().pageDir === 'rtl';
   if (e.key === 'ArrowRight') turn(rtl ? 'p' : 'n');
   if (e.key === 'ArrowLeft') turn(rtl ? 'n' : 'p');
@@ -2314,7 +2307,6 @@ async function removeBook(id) {
   if (localStorage.getItem('varak.last') === id) localStorage.removeItem('varak.last');
   if (coverCache.has(id)) { URL.revokeObjectURL(coverCache.get(id)); coverCache.delete(id); }
   await DB.del('books', id); await DB.del('files', id);
-  window.SpeedUI && SpeedUI.onBookDeleted(id);
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
   renderBooks(); renderHome();
 }
@@ -2500,7 +2492,6 @@ $$('.mClose').forEach(b => (b.onclick = () => { const m = b.closest('.modal'); m
 if ($('#mImg')) $('#mImg').onclick = () => { $('#mImg').hidden = true; syncVol(); };
 let lastBackAt = 0;
 window.varakBack = () => {
-  if (window.SpeedUI && SpeedUI.onEsc()) return '1'; // hız ekranındayken geri: sayfaya dön
   if ($('#mImg') && !$('#mImg').hidden) { $('#mImg').hidden = true; syncVol(); return '1'; }
   if ($('#selBar') && !$('#selBar').hidden) { $('#selBar').hidden = true; pendingSel = null; return '1'; }
   if ($$('.modal').some(m => !m.hidden)) { closeModals(); return '1'; }
@@ -2549,8 +2540,6 @@ $('#btnMore').onclick = () => {
       const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk kaldı`) : '';
       $('#moreBookStat').textContent = [spent, '%' + pctNum, remStr].filter(Boolean).join(' · ');
     }
-    const spB = $('#mMore [data-act="speed"] span:last-child');
-    if (spB && window.SpeedUI) spB.textContent = SpeedUI.modeLabel();
     if ($('#moreDoneBtn')) {
       const done = isBookDone(cur);
       $('#moreDoneBtn').classList.toggle('isDone', done);
@@ -2569,7 +2558,6 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'marks') openDrawer('saved');
   if (a === 'search') { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); }
   if (a === 'meta') { if (cur) openMetaModal(); else toast('Açık kitap yok'); }
-  if (a === 'speed') { window.SpeedUI && SpeedUI.menuToggle(); }
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
   if (a === 'done') { if (cur) setBookDone(cur, !isBookDone(cur)); else toast('Açık kitap yok'); }
   if (a === 'sync') syncNow();
@@ -2905,8 +2893,7 @@ function renderAa() {
   const p = P(), box = $('#aaBody'), top = box.scrollTop; box.innerHTML = '';
   $$('#aaTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === aaTab));
   $('#perBook').checked = !!(cur && cur.prefs); $('#perBook').disabled = !cur;
-  const foot = box.parentElement.querySelector('.mFoot'); if (foot) foot.hidden = aaTab === 'speed';
-  if (aaTab === 'speed') window.SpeedUI.renderTab(box); else renderAaItems(SCHEMA[aaTab](p), box, p);
+  renderAaItems(SCHEMA[aaTab](p), box, p);
   box.scrollTop = top;
 }
 function paintPreview() {
@@ -4063,5 +4050,3 @@ if ('serviceWorker' in navigator) {
   if (savedJob && savedJob.jid) pollPdfJob(savedJob);
   setTimeout(() => checkAppUpdate(false), 1800);
 })();
-
-

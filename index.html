@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=65">
+<link rel="stylesheet" href="style.css?v=63">
 </head>
 <body data-theme="cream" data-pane="home">
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.24 · hızlı-3<i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver">v101.24<i id="updDot" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -256,7 +256,6 @@
       <div class="moreGrid2" data-book-only>
         <button type="button" data-act="meta"><span data-ic="file"></span><span>Künye & Seri</span></button>
         <button type="button" id="moreDoneBtn" class="moreDone" data-act="done"><span data-ic="bookmark"></span><span>Bitirildi Yap</span></button>
-        <button type="button" data-act="speed"><span data-ic="zap"></span><span>Hızlı Okuma</span></button>
         <button type="button" data-act="sync"><span data-ic="sync"></span><span>Senkronla</span></button>
         <button type="button" data-act="orbit"><span data-ic="upload"></span><span>Orbit'e Gönder</span></button>
       </div>
@@ -284,7 +283,6 @@
       <button data-t="layout">Düzen</button>
       <button data-t="view">Tema</button>
       <button data-t="sys">Sistem</button>
-      <button data-t="speed">Hızlı</button>
     </nav>
     <div class="mBody" id="aaBody"></div>
     <div class="mFoot">
@@ -593,14 +591,10 @@
   </div>
 </div>
 
-<script>window.__errs=[];window.addEventListener("error",function(e){__errs.push(String(e.filename||"").split("/").pop()+":"+e.lineno+" "+e.message)})</script>
 <script src="md5.js"></script>
 <script src="settings-core.js?v=62"></script>
-<script src="speedread-core.js?v=4"></script>
-<script type="module" src="foliate-bridge.js?v=68"></script>
+<script type="module" src="foliate-bridge.js?v=63"></script>
 <script src="curl.js?v=2"></script>
-<script src="app.js?v=71"></script>
-<script src="speed-ui.js?v=3"></script>
-<script>if(!window.SpeedUI){setTimeout(function(){try{toast("Hızlı Okuma yüklenemedi: "+(window.__errs||[]).slice(-1)[0],9000)}catch(e){}},1500)}</script>
+<script src="app.js?v=66"></script>
 </body>
 </html>

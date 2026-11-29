@@ -41,21 +41,78 @@ test('makeChunks groups words and splits long words', () => {
   assert.ok(long[0].text.endsWith('-'));
 });
 
-test('chunkDelayMs scales with wpm and pauses', () => {
-  const s = S.DEFAULTS;
-  const base = S.chunkDelayMs({ words: 1, pause: 'none' }, s);
-  assert.ok(Math.abs(base - 285.71) < 0.1);
-  assert.ok(Math.abs(S.chunkDelayMs({ words: 1, pause: 'sentence' }, s) - base * 1.5) < 0.1);
-  assert.ok(Math.abs(S.chunkDelayMs({ words: 2, pause: 'none' }, s) - base * 2) < 0.1);
+test('chunkTimes scales with wpm and splits pause into blank when gap is on', () => {
+  const s = { ...S.DEFAULTS, gap: false };
+  const base = S.chunkTimes({ words: 1, pause: 'none' }, s, 210);
+  assert.ok(Math.abs(base.show - 285.71) < 0.1);
+  assert.equal(base.blank, 0);
+  const off = S.chunkTimes({ words: 1, pause: 'sentence' }, s, 210);
+  assert.ok(Math.abs(off.show - base.show * 1.5) < 0.1);
+  assert.equal(off.blank, 0);
+  const on = S.chunkTimes({ words: 1, pause: 'sentence' }, { ...s, gap: true }, 210);
+  assert.ok(Math.abs(on.show - base.show) < 0.1);
+  assert.ok(Math.abs(on.blank - base.show * 0.5) < 0.1);
+  assert.ok(Math.abs(S.chunkTimes({ words: 2, pause: 'none' }, s, 210).show - base.show * 2) < 0.1);
+  assert.deepEqual(S.chunkTimes({ words: 1, pause: 'media', media: true }, { ...s, mediaPause: 5 }, 210), { show: 5000, blank: 0 });
 });
 
-test('sanitizeSpeed clamps and falls back', () => {
-  const s = S.sanitizeSpeed({ wpm: 'x', chunk: 9, size: 5 });
-  assert.equal(s.wpm, 210);
+test('sanitizeSpeed clamps, validates and falls back', () => {
+  const s = S.sanitizeSpeed({ wpmByLang: { tr: 'x', en: 5000 }, chunk: 9, size: 5, mode: 'x', stop: 'y', weight: 9, customColors: ['red', '#12ab34'] });
+  assert.equal(s.wpmByLang.tr, 210);
+  assert.equal(s.wpmByLang.en, 1500);
+  assert.equal(s.wpmByLang.other, 170);
   assert.equal(s.chunk, 4);
   assert.equal(s.size, 16);
+  assert.equal(s.mode, 'normal');
+  assert.equal(s.stop, 'swipe');
+  assert.equal(s.weight, 5);
+  assert.deepEqual(s.customColors, ['#12ab34']);
   assert.deepEqual(S.sanitizeSpeed(null), S.DEFAULTS);
   assert.deepEqual(S.sanitizeSpeed('bozuk'), S.DEFAULTS);
+  assert.deepEqual(S.sanitizeSpeed({ wpm: 999 }), S.DEFAULTS); // v1 anahtarı yok sayılır
+});
+
+test('wpmFor picks per-language speed with a fallback', () => {
+  assert.equal(S.wpmFor(S.DEFAULTS, 'tr-TR'), 210);
+  assert.equal(S.wpmFor(S.DEFAULTS, 'TR'), 210);
+  assert.equal(S.wpmFor(S.DEFAULTS, 'de'), 170);
+  assert.equal(S.wpmFor(S.DEFAULTS, ''), 170);
+});
+
+test('tokenize gives word indexes, media markers and optional emoji filter', () => {
+  const t = S.tokenize('a \uFFFC b');
+  assert.equal(t[1].pause, 'media');
+  assert.deepEqual(t.map(x => x.wi), [0, 1, 1]); // wi = kendinden önceki kelime sayısı
+  const e = S.tokenize('merhaba 😀 dünya', { emoji: false });
+  assert.deepEqual(e.map(x => x.w), ['merhaba', 'dünya']);
+  assert.equal(S.tokenize('a 😀 b').length, 3);
+});
+
+test('makeChunks keeps media alone, skips it when mediaPause is 0, carries wi', () => {
+  const toks = S.tokenize('bir iki \uFFFC üç');
+  const c = S.makeChunks(toks, 4, 16, 5);
+  assert.deepEqual(c.map(x => x.text), ['bir iki', '\uFFFC', 'üç']);
+  assert.equal(c[1].media, true);
+  assert.equal(c[2].wi, 2);
+  const z = S.makeChunks(toks, 4, 16, 0);
+  assert.deepEqual(z.map(x => x.text), ['bir iki üç']);
+});
+
+test('fmtRemaining and wordsFmt', () => {
+  assert.equal(S.fmtRemaining(51042, 210), '4 sa 3 dk');
+  assert.equal(S.fmtRemaining(7350, 210), '35 dk');
+  assert.equal(S.fmtRemaining(50, 210), '<1 dk');
+  assert.equal(S.fmtRemaining(0, 210), '—');
+  assert.equal(S.wordsFmt(51042), '51.0K');
+  assert.equal(S.wordsFmt(812), '812');
+});
+
+test('tremorOffset stays within the level', () => {
+  assert.deepEqual(S.tremorOffset(0), { x: 0, y: 0 });
+  const o = S.tremorOffset(3, () => 1);
+  assert.ok(Math.abs(o.x) <= 3 && Math.abs(o.y) <= 3);
+  const m = S.tremorOffset(5, () => 0);
+  assert.ok(Math.abs(m.x) <= 5 && Math.abs(m.y) <= 5);
 });
 
 test('long hyphenated words split at their hyphens, no lone pieces or double hyphens', () => {

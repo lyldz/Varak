@@ -292,6 +292,7 @@ function resetHeader() {
   $('#btnMark').classList.remove('on');
 }
 function closeBook(keepHome) {
+  window.Pace && Pace.onBookClose();
   setTimeout(() => syncVol(), 0);
   syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
@@ -350,6 +351,7 @@ async function openBook(id) {
     $('#readerLoad').hidden = true;
     meta.last = Date.now(); queueMeta();
     syncPull();
+    window.Pace && Pace.onBookOpen();
   } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
 }
 
@@ -392,6 +394,7 @@ async function onRelocated(loc) {
   try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
   queueMeta();
   if (locReady) { bookDirty = true; scheduleSync(); }
+  window.Pace && Pace.onRelocate(loc);
 }
 function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, 800); }
 function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
@@ -2307,6 +2310,7 @@ async function removeBook(id) {
   if (localStorage.getItem('varak.last') === id) localStorage.removeItem('varak.last');
   if (coverCache.has(id)) { URL.revokeObjectURL(coverCache.get(id)); coverCache.delete(id); }
   await DB.del('books', id); await DB.del('files', id);
+  window.Pace && Pace.onBookDeleted(id);
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
   renderBooks(); renderHome();
 }

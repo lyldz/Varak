@@ -4,7 +4,7 @@ const out = path.join(__dirname, '..', 'www');
 const root = path.join(__dirname, '..');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
-const files = ['index.html', 'style.css', 'settings-core.js', 'foliate-bridge.js', 'app.js', 'curl.js', 'md5.js', 'manifest.json', 'sw.js', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-badge.png', 'apple-touch-icon.png'];
+const files = ['index.html', 'style.css', 'settings-core.js', 'pace-core.js', 'pace.js', 'foliate-bridge.js', 'app.js', 'curl.js', 'md5.js', 'manifest.json', 'sw.js', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-badge.png', 'apple-touch-icon.png'];
 for (const f of files) fs.copyFileSync(path.join(root, f), path.join(out, f));
 for (const d of ['lib', 'fonts']) fs.cpSync(path.join(root, d), path.join(out, d), { recursive: true });
 console.log('www hazır');

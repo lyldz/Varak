@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Varak v101.24</string>
-    <string name="title_activity_main">Varak v101.24</string>
+    <string name="app_name">Varak v101.30</string>
+    <string name="title_activity_main">Varak v101.30</string>
     <string name="package_name">io.github.lyldz.varak</string>
     <string name="custom_url_scheme">io.github.lyldz.varak</string>
 </resources>

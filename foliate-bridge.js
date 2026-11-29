@@ -44,6 +44,43 @@ function searchDocTr(doc, qNorm, makeCfi) {
   return hits;
 }
 
+const PACE_SKIP = new Set(['img', 'svg', 'video', 'audio', 'canvas', 'table', 'object', 'picture', 'iframe']);
+const PACE_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,article,pre,dd,dt,figcaption';
+
+// Okuma hızı için bölüm düz metni: boşluklar tek boşluğa iner, blok sınırlarına '\n' konur, yumuşak tire atılır;
+// görsel/tablo/svg içeriği ve script/style sayılmaz. entries: metin düğümü + metindeki başlangıç sırası
+// (karakter başına harita tutulmaz: tek dosyalık büyük kitaplarda bellek/süre yememesi için).
+const paceNorm = s => s.replace(/­/g, '').replace(/\s+/g, ' ');
+function buildPaceText(doc) {
+  const entries = [];
+  const parts = [];
+  let len = 0;
+  let prevBlock = null;
+  if (!doc || !doc.body) return { text: '', entries };
+  const tw = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let node, sawBr = false, skipEl = null;
+  while ((node = tw.nextNode())) {
+    if (skipEl && skipEl.contains(node)) continue;
+    if (node.nodeType === 1) {
+      if (node.localName === 'br') sawBr = true;
+      else if (PACE_SKIP.has(node.localName)) skipEl = node;
+      continue;
+    }
+    const par = node.parentElement;
+    if (par && par.closest('script,style,noscript')) continue;
+    const norm = paceNorm(node.nodeValue || '');
+    if (!/\S/.test(norm)) continue;
+    const block = par && par.closest(PACE_BLOCK);
+    if (len && (block !== prevBlock || sawBr)) { parts.push('\n'); len += 1; }
+    sawBr = false;
+    prevBlock = block;
+    entries.push({ node, textStart: len });
+    parts.push(norm);
+    len += norm.length;
+  }
+  return { text: parts.join(''), entries };
+}
+
 async function createView(container, file, callbacks = {}) {
   const view = document.createElement('foliate-view');
   view.style.cssText = 'display:block;width:100%;height:100%;overflow:hidden';
@@ -187,6 +224,70 @@ async function createView(container, file, callbacks = {}) {
         try { view.deleteAnnotation(ann); } catch {}
       }
       annotations.clear();
+    },
+    sectionCount() {
+      return (view.book && view.book.sections && view.book.sections.length) || 0;
+    },
+    sectionLinear(index) {
+      const sec = view.book && view.book.sections && view.book.sections[index];
+      return !!sec && sec.linear !== 'no';
+    },
+    // CFI'nın ait olduğu bölüm sırası. (relocate ayrıntısındaki start.index güvenilmez: hep 0 gelir.)
+    cfiSectionIndex(cfi) {
+      try {
+        const r = view.resolveCFI(cfi);
+        return r && typeof r.index === 'number' ? r.index : -1;
+      } catch { return -1; }
+    },
+    async paceText(index) {
+      const sec = view.book && view.book.sections && view.book.sections[index];
+      if (!sec || !sec.createDocument) return { text: '', offsetOfCfi: () => 0, wordsBefore: () => 0 };
+      const doc = await sec.createDocument();
+      const { text, entries } = buildPaceText(doc);
+      let starts = null; // kelime başlangıç sıraları: ilk sorguda bir kez çıkarılır
+      return {
+        text,
+        // CFI'nın bölüm metnindeki karakter sırası (bulunamazsa 0)
+        offsetOfCfi(cfi) {
+          try {
+            const r = view.resolveCFI(cfi).anchor(doc);
+            const sc = r.startContainer, so = r.startOffset;
+            for (const e of entries) {
+              if (e.node === sc) return e.textStart + paceNorm((sc.nodeValue || '').slice(0, so)).length;
+              if (sc.compareDocumentPosition(e.node) & Node.DOCUMENT_POSITION_FOLLOWING) return e.textStart;
+            }
+            return text.length;
+          } catch { return 0; }
+        },
+        // `off` sırasından önce başlayan kelime sayısı
+        wordsBefore(off) {
+          if (!starts) { starts = []; const re = /\S+/g; let m; while ((m = re.exec(text))) starts.push(m.index); }
+          let lo = 0, hi = starts.length;
+          while (lo < hi) { const mid = (lo + hi) >> 1; if (starts[mid] < off) lo = mid + 1; else hi = mid; }
+          return lo;
+        },
+      };
+    },
+    // Her (doğrusal) bölümün kelime sayısı; arayüzü bırakarak sayar. Okunamayan bölüm 0 sayılır ve dizide `failed` işaretlenir.
+    async paceCount(onProgress, shouldStop) {
+      const secs = (view.book && view.book.sections) || [];
+      const out = new Array(secs.length).fill(0);
+      out.failed = false;
+      for (let i = 0; i < secs.length; i++) {
+        if (shouldStop && shouldStop()) return null;
+        const sec = secs[i];
+        if (sec && sec.createDocument && sec.linear !== 'no') {
+          try {
+            const { text } = buildPaceText(await sec.createDocument());
+            let n = 0; const re = /\S+/g;
+            while (re.exec(text)) n++;
+            out[i] = n;
+          } catch { out.failed = true; }
+        }
+        if (onProgress) onProgress(i + 1, secs.length);
+        await new Promise(r => setTimeout(r, 0));
+      }
+      return out;
     },
     async searchTr(qNorm, onHit, shouldStop) {
       const secs = (view.book && view.book.sections) || [];

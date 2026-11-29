@@ -851,3 +851,5 @@ body[data-theme=dark] .moreDangerRow button.danger,body[data-theme=black] .moreD
 
 
 
+.statBookPace{font-size:11.5px;color:var(--mute);margin-top:5px;font-variant-numeric:tabular-nums}
+#moreBookPace{color:var(--accent);font-weight:600}

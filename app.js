@@ -292,6 +292,7 @@ function resetHeader() {
   $('#btnMark').classList.remove('on');
 }
 function closeBook(keepHome) {
+  window.Pace && Pace.onBookClose();
   setTimeout(() => syncVol(), 0);
   syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
@@ -350,6 +351,7 @@ async function openBook(id) {
     $('#readerLoad').hidden = true;
     meta.last = Date.now(); queueMeta();
     syncPull();
+    window.Pace && Pace.onBookOpen();
   } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
 }
 
@@ -377,7 +379,8 @@ async function onRelocated(loc) {
   const secTotal = fv ? fv.sections.length : 0;
   const sec = (loc.tocItem && loc.tocItem.label) ? loc.tocItem.label.trim() : (secTotal ? `Bölüm ${loc.start.index + 1} / ${secTotal}` : cur.title);
   const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
-  const remMin = pi && pi.total > pi.x ? Math.max(1, Math.round((pi.total - pi.x) * minPerPage)) : 0;
+  const pmin = window.Pace ? Pace.remainingMin(cur) : null; // ölçülen hız varsa onunla
+  const remMin = pmin != null ? (pmin > 0 ? Math.max(1, Math.round(pmin)) : 0) : (pi && pi.total > pi.x ? Math.max(1, Math.round((pi.total - pi.x) * minPerPage)) : 0);
   const showEta = P().showEta !== false;
   const remStr = showEta && remMin ? (remMin < 60 ? `Kitapta ~${remMin} dk` : `Kitapta ~${Math.floor(remMin / 60)} sa ${remMin % 60} dk`) : '';
   const spentStr = cur.readSec ? fmtDur(cur.readSec) : '';
@@ -392,6 +395,7 @@ async function onRelocated(loc) {
   try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
   queueMeta();
   if (locReady) { bookDirty = true; scheduleSync(); }
+  window.Pace && Pace.onRelocate(loc);
 }
 function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, 800); }
 function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
@@ -1433,10 +1437,11 @@ async function showStats(targetBox) {
         const w = Math.max(5, Math.round(((b.readSec || 0) / maxSec) * 100));
         const pctStr = `%${Math.round((b.pct || 0) * 100)}`;
         const sub = [fmtDur(b.readSec || 0), b.readPages ? `${nf(b.readPages)} syf` : '', pctStr].filter(Boolean).join(' · ');
-        item.innerHTML = `<div class="statBookTop"><b></b><span></span></div><div class="statBookTrack"><i style="width:${w}%"></i></div>`;
+        item.innerHTML = `<div class="statBookTop"><b></b><span></span></div><div class="statBookTrack"><i style="width:${w}%"></i></div><div class="statBookPace" hidden></div>`;
         item.querySelector('b').textContent = b.title;
         item.querySelector('span').textContent = sub;
         item.querySelector('i').style.background = b.spineColor || 'var(--stats-accent,var(--accent))';
+        if (window.Pace && Pace.bookWpm(b)) { const pe = item.querySelector('.statBookPace'); pe.textContent = Pace.summaryText(b, S.map, isBookDone(b)); pe.hidden = false; }
         item.onclick = () => openBookAct(b);
         bCard.append(item);
       }
@@ -2307,6 +2312,7 @@ async function removeBook(id) {
   if (localStorage.getItem('varak.last') === id) localStorage.removeItem('varak.last');
   if (coverCache.has(id)) { URL.revokeObjectURL(coverCache.get(id)); coverCache.delete(id); }
   await DB.del('books', id); await DB.del('files', id);
+  window.Pace && Pace.onBookDeleted(id);
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
   renderBooks(); renderHome();
 }
@@ -2536,9 +2542,15 @@ $('#btnMore').onclick = () => {
       const spent = fmtDur(cur.readSec || 0);
       const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
       const remPages = cur.pages ? Math.max(0, Math.round(cur.pages * (1 - (cur.pct || 0)))) : 0;
-      const remMin = remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0;
+      const pm = window.Pace ? Pace.remainingMin(cur) : null;
+      const remMin = pm != null ? (pm > 0 ? Math.max(1, Math.round(pm)) : 0) : (remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0);
       const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk kaldı`) : '';
       $('#moreBookStat').textContent = [spent, '%' + pctNum, remStr].filter(Boolean).join(' · ');
+    }
+    const bp = $('#moreBookPace');
+    if (bp) {
+      bp.hidden = true;
+      if (window.Pace) statSummary().then(S => { if (!cur) return; const t = Pace.summaryText(cur, S.map, isBookDone(cur)); bp.textContent = t; bp.hidden = !t; }).catch(() => {});
     }
     if ($('#moreDoneBtn')) {
       const done = isBookDone(cur);
@@ -3898,7 +3910,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.24';
+const APP_VERSION = '101.30';
 const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

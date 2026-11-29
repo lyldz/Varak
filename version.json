@@ -1,7 +1,8 @@
 {
-  "version": "101.24",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.24.apk",
+  "version": "101.30",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.30.apk",
   "notes": [
-    "Kitap sayfa çevirme efekti daha çabuk tepki veriyor: sayfayı tutunca kıvrım hemen kalkar, altında sonraki sayfa hazırdır"
+    "Okuma hızı: kitap başına ölçülen kelime/dk ve bu hızla tahmini bitiş tarihi (Daha fazla kartında ve İstatistikler > Kitaplar'da)",
+    "Kitapta kalan süre tahmini artık ölçülen okuma hızınla hesaplanıyor"
   ]
 }

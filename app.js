@@ -2499,6 +2499,7 @@ $$('.mClose').forEach(b => (b.onclick = () => { const m = b.closest('.modal'); m
 if ($('#mImg')) $('#mImg').onclick = () => { $('#mImg').hidden = true; syncVol(); };
 let lastBackAt = 0;
 window.varakBack = () => {
+  if (window.SpeedUI && SpeedUI.onEsc()) return '1'; // hız ekranındayken geri: sayfaya dön
   if ($('#mImg') && !$('#mImg').hidden) { $('#mImg').hidden = true; syncVol(); return '1'; }
   if ($('#selBar') && !$('#selBar').hidden) { $('#selBar').hidden = true; pendingSel = null; return '1'; }
   if ($$('.modal').some(m => !m.hidden)) { closeModals(); return '1'; }

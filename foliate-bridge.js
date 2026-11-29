@@ -44,6 +44,44 @@ function searchDocTr(doc, qNorm, makeCfi) {
   return hits;
 }
 
+
+const SPEED_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,article,pre,dd,dt,figcaption';
+
+// Hızlı okuma: bölüm düz metni. Metin düğümlerindeki boşluklar tek boşluğa iner, blok sınırlarına '\n' konur,
+// yumuşak tireler (\u00AD) atılır. entries[i].map: normalize indeks -> ham düğüm indeksi.
+function buildSpeedText(doc) {
+  const entries = [];
+  let text = '';
+  let prevBlock = null;
+  if (!doc || !doc.body) return { text, entries };
+  const tw = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = tw.nextNode())) {
+    const par = node.parentElement;
+    if (par && par.closest('script,style,noscript')) continue;
+    const raw = node.nodeValue || '';
+    const map = [];
+    let norm = '';
+    let inWs = false;
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (ch === '\u00AD') continue;
+      if (/\s/.test(ch)) {
+        if (inWs) continue;
+        inWs = true;
+        norm += ' '; map.push(i);
+      } else { inWs = false; norm += ch; map.push(i); }
+    }
+    if (!/\S/.test(norm)) continue;
+    const block = par && par.closest(SPEED_BLOCK);
+    if (text && block !== prevBlock) text += '\n';
+    prevBlock = block;
+    entries.push({ node, textStart: text.length, map });
+    text += norm;
+  }
+  return { text, entries };
+}
+
 async function createView(container, file, callbacks = {}) {
   const view = document.createElement('foliate-view');
   view.style.cssText = 'display:block;width:100%;height:100%;overflow:hidden';
@@ -187,6 +225,48 @@ async function createView(container, file, callbacks = {}) {
         try { view.deleteAnnotation(ann); } catch {}
       }
       annotations.clear();
+    },
+    sectionCount() {
+      return (view.book && view.book.sections && view.book.sections.length) || 0;
+    },
+    speedStart() {
+      const l = lastLoc && lastLoc.start;
+      return { index: l ? l.index : 0, cfi: l ? l.cfi : '' };
+    },
+    async speedSection(index) {
+      const sec = view.book && view.book.sections && view.book.sections[index];
+      if (!sec || !sec.createDocument) return { text: '', offsetOfCfi: () => 0, cfiAt: () => '' };
+      const doc = await sec.createDocument();
+      const { text, entries } = buildSpeedText(doc);
+      return {
+        text,
+        offsetOfCfi(cfi) {
+          try {
+            const r = view.resolveCFI(cfi).anchor(doc);
+            const sc = r.startContainer, so = r.startOffset;
+            for (const e of entries) {
+              if (e.node === sc) {
+                const k = e.map.findIndex(m => m >= so);
+                return e.textStart + (k < 0 ? e.map.length : k);
+              }
+              if (sc.compareDocumentPosition(e.node) & Node.DOCUMENT_POSITION_FOLLOWING) return e.textStart;
+            }
+          } catch {}
+          return 0;
+        },
+        cfiAt(offset) {
+          try {
+            let e = entries[0];
+            for (const x of entries) { if (x.textStart <= offset) e = x; else break; }
+            if (!e) return '';
+            const raw = e.map[Math.min(e.map.length - 1, Math.max(0, offset - e.textStart))] || 0;
+            const range = doc.createRange();
+            range.setStart(e.node, raw);
+            range.collapse(true);
+            return view.getCFI(index, range);
+          } catch { return ''; }
+        },
+      };
     },
     async searchTr(qNorm, onHit, shouldStop) {
       const secs = (view.book && view.book.sections) || [];

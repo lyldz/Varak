@@ -4,6 +4,7 @@ Sessiz, çevrimdışı çalışan epub okuyucu (PWA + Android). Okuma ve içe ak
 
 - Kütüphane, içindekiler, yer işaretleri ve vurgular, kitapta arama
 - Okuma ayarları: yazı tipi, aralık, düzen, görüntüleme, sayfa çevirme efekti (kitap — parmağı izleyen kâğıt kıvrımı, Android / kaydır / kıvrım / kart / 3D çevir / solma / yok), tam ekran okuma, E-Paper teması, ses tuşlarıyla sayfa çevirme
+- Hızlı Okuma: kelime kelime okuma (odak harfi renkli), dakikada kelime, parça büyüklüğü, noktalama / cümle / paragraf duraklamaları; kaldığın yer kitapla birlikte ilerler
 - Kitap başına ayar, kendi yazı tipini içe aktarma, odak modu
 - İstatistikler, JSON yedekleme / geri yükleme
 - Kitabı tek dokunuşla BookOrbit'e gönderme (kütüphane kartlarından veya PDF çevirisi sonrası otomatik)

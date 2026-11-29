@@ -525,15 +525,17 @@ function b3Begin(what) {
 }
 // Dış belgeye düşen dokunuşlar kıvrıma hiç ulaşmaz; kenardan tutunca bu olabilir.
 document.addEventListener('touchstart', e => {
-  if (!b3dbg.on || !cur || P().fx !== 'book') return;
+  if (!b3dbg.on || !cur || !isBookFx(P().fx)) return;
   const t = e.target;
   b3Begin('DIŞ dokunuş: ' + (t.id ? '#' + t.id : t.tagName) + ' x=' + Math.round(e.touches[0].clientX));
   setTimeout(b3Show, 1500);
 }, { capture: true, passive: true });
+// 'book' = silindir kıvrımı, 'book2' = Play Kitaplar gibi kayan sayfa (ikisi de canvas ile çizilir)
+const isBookFx = fx => fx === 'book' || fx === 'book2';
 function book3dSupported() { try { return !!(window.VarakNative && window.VarakNative.canCapture && window.VarakNative.canCapture()); } catch { return false; } }
 function book3dOn() {
   const p = P();
-  return p.fx === 'book' && p.view === 'paged' && book3dSupported() && fv && cur;
+  return isBookFx(p.fx) && p.view === 'paged' && book3dSupported() && fv && cur;
 }
 function book3dKey() {
   const l = fv && fv.currentLocation();
@@ -604,7 +606,7 @@ function book3dCanvas() {
 }
 function book3dStart(dir, img) {
   const c = book3dCanvas();
-  const s = { ...c, dir, img, ready: false, f: dir === 'n' ? c.W : -c.W, startKey: book3dKey() };
+  const s = { ...c, dir, img, ready: false, f: dir === 'n' ? c.W : -c.W, startKey: book3dKey(), style: P().fx === 'book2' ? 'flip' : 'cylinder' };
   b3.active = true; turning = true;
   b3.cv.hidden = false;
   window.VarakCurl.draw(s.ctx, s);
@@ -810,8 +812,8 @@ async function turn(dir) {
     checkEnd();
     return;
   }
-  if (p.fx === 'book' && await book3dTurn(dir, step, checkEnd)) return;
-  const fx = p.fx === 'book' ? 'curl' : (p.fx || 'fade');
+  if (isBookFx(p.fx) && await book3dTurn(dir, step, checkEnd)) return;
+  const fx = isBookFx(p.fx) ? 'curl' : (p.fx || 'fade');
   turning = true;
   if (fx === 'fade') {
     v.className = 'fx-fade-out';
@@ -2755,7 +2757,7 @@ const SCHEMA = {
   ],
   layout: p => [
     { k: 'view', t: 'seg', lab: 'Okuma görünümü', opts: [['paged', 'Sayfalı'], ['spread', 'Çift sayfa'], ['scroll', 'Kaydırmalı']] },
-    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['curl', 'Kıvrım'], ['cover', 'Kart'], ['flip', '3D Çevir'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap']] : [])], desc: p.fx === 'book' && b3dbg.on && b3.stats ? 'Kitap efekti — son ' + b3.stats : '', show: p.view !== 'scroll' },
+    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['curl', 'Kıvrım'], ['cover', 'Kart'], ['flip', '3D Çevir'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap'], ['book2', 'Kitap 2']] : [])], desc: isBookFx(p.fx) && b3dbg.on && b3.stats ? 'Kitap efekti — son ' + b3.stats : '', show: p.view !== 'scroll' },
     { k: 'align', t: 'seg', lab: 'Hizalama', opts: [['start', 'Sola'], ['justify', 'Yasla'], ['center', 'Ortala']] },
     { k: 'line', t: 'range', lab: 'Satır aralığı', min: 1, max: 2.2, step: 0.05, fmt: v => nf(v, 2) },
     { k: 'para', t: 'range', lab: 'Paragraf aralığı', min: 0, max: 150, step: 5, fmt: v => '%' + v },

@@ -78,3 +78,8 @@ test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallba
   assert.equal(safe.publisher, def.publisher);
   assert.equal(safe.wakeLock, def.wakeLock);
 });
+
+test('fx "book2" (Kitap 2) is a valid page-turn effect and survives sanitizing', () => {
+  assert.equal(sanitizePrefs({ fx: 'book2' }, false).fx, 'book2');
+  assert.equal(sanitizePrefs({ fx: 'book' }, false).fx, 'book');
+});

@@ -12,7 +12,7 @@
   const LANGS = new Set(['book', 'tr', 'en']);
   const DIRS = new Set(['book', 'ltr', 'rtl']);
   const VIEWS = new Set(['paged', 'spread', 'scroll']);
-  const FXS = new Set(['slide', 'curl', 'cover', 'flip', 'fade', 'none', 'book']);
+  const FXS = new Set(['slide', 'curl', 'cover', 'flip', 'fade', 'none', 'book', 'book2']);
   const NIGHT_IMGS = new Set(['original', 'dim', 'invert']);
   const VOL_KEYS = new Set(['off', 'down', 'up']);
   const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);

@@ -2,7 +2,25 @@ const test = require('node:test');
 const assert = require('node:assert');
 global.window = {};
 require('../curl.js');
-const { flip, doneAt } = window.VarakCurl;
+const { geom, doneAt, flip, flipDone } = window.VarakCurl;
+
+test('kıvrım: sayfa kenarı parmağın (f) olduğu yerde kalır', () => {
+  const W = 400;
+  for (let f = W - 10; f > -W; f -= 37) {
+    const { L, R } = geom(f, W);
+    const edge = L - (W - L - Math.PI * R); // arka yüz düz kısmının sol ucu = sayfa kenarı
+    assert.ok(Math.abs(edge - f) < 1e-6, `f=${f} kenar=${edge}`);
+    assert.ok(R > 0 && R <= W * 0.11 + 1e-9);
+  }
+});
+
+test('kıvrım: başta düz, sonda tamamen çevrilmiş', () => {
+  const W = 360;
+  assert.ok(geom(W, W).L >= W - 1);
+  assert.ok(!doneAt(W, W) && !doneAt(0, W));
+  assert.ok(doneAt(-W * 1.05, W));
+  assert.ok(doneAt(-W, W));
+});
 
 // f: sürükleme parametresi (W = düz, -W = tamamen çevrilmiş); sayfa kenarı parmağı izler: e = (f + W) / 2.
 test('Play tarzı çevirme: sayfa kenarı parmağın olduğu yerde kalır', () => {
@@ -38,7 +56,7 @@ test('Play tarzı çevirme: videodan ölçülen değerlere uyar (W = 270)', () =
 
 test('Play tarzı çevirme: tamamen çevrilince biter', () => {
   const W = 360;
-  assert.ok(!doneAt(W, W) && !doneAt(0, W));
-  assert.ok(doneAt(-W * 1.05, W));
-  assert.ok(doneAt(-W, W));
+  assert.ok(!flipDone(W, W) && !flipDone(0, W));
+  assert.ok(flipDone(-W * 1.05, W));
+  assert.ok(flipDone(-W, W));
 });

@@ -31,6 +31,9 @@ const ICONS = {
   cloud: '<path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   upload: '<path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  zap: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
+  pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/>',
   sync: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
 };
 const ic = n => `<svg class="i" data-n="${n}" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
@@ -942,6 +945,7 @@ function hookFoliateDoc(doc, index) {
 function closeUiOnEsc() {
   if ($$('.modal').some(m => !m.hidden)) { closeModals(); return true; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return true; }
+  if (!$('#speedLayer').hidden) { closeSpeed(); return true; }
   if (document.body.classList.contains('focus')) { setFocus(false); return true; }
   return false;
 }
@@ -2558,6 +2562,7 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'marks') openDrawer('saved');
   if (a === 'search') { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); }
   if (a === 'meta') { if (cur) openMetaModal(); else toast('Açık kitap yok'); }
+  if (a === 'speed') { openSpeed(); }
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
   if (a === 'done') { if (cur) setBookDone(cur, !isBookDone(cur)); else toast('Açık kitap yok'); }
   if (a === 'sync') syncNow();
@@ -4050,3 +4055,121 @@ if ('serviceWorker' in navigator) {
   if (savedJob && savedJob.jid) pollPdfJob(savedJob);
   setTimeout(() => checkAppUpdate(false), 1800);
 })();
+
+
+/* ---------- Hızlı Okuma ---------- */
+const SPD = window.VarakSpeed;
+let spSet = SPD.sanitizeSpeed((() => { try { return JSON.parse(localStorage.getItem('varak.speed') || '{}'); } catch { return {}; } })());
+const SP = { index: 0, sec: null, chunks: [], i: 0, playing: false, tim: 0, gen: 0 };
+const spSave = () => { try { localStorage.setItem('varak.speed', JSON.stringify(spSet)); } catch {} };
+
+async function spLoad(index, cfi) {
+  const total = fv.sectionCount();
+  for (let ix = index; ix < total; ix++) {
+    const sec = await fv.speedSection(ix);
+    const chunks = SPD.makeChunks(SPD.tokenize(sec.text), spSet.chunk, spSet.longSplit);
+    const from = ix === index && cfi ? sec.offsetOfCfi(cfi) : 0;
+    const i = chunks.findIndex(c => c.start >= from);
+    if (i >= 0) { Object.assign(SP, { index: ix, sec, chunks, i }); return true; }
+  }
+  return false;
+}
+function spRender() {
+  const c = SP.chunks[SP.i]; if (!c) return;
+  const first = c.text.split(' ')[0];
+  const o = Math.min(SPD.orpIndex(first), c.text.length - 1);
+  const w = $('#spWord');
+  w.children[0].textContent = c.text.slice(0, o);
+  w.children[1].textContent = c.text.charAt(o);
+  w.children[2].textContent = c.text.slice(o + 1);
+  $('#spInfo').textContent = spSet.wpm + ' kelime/dk';
+}
+function spPlayIcon() { $('#spPlay').innerHTML = ic(SP.playing ? 'pause' : 'play'); }
+function spPause() { SP.playing = false; SP.gen++; clearTimeout(SP.tim); spPlayIcon(); }
+async function spPlay() {
+  if (SP.playing || !SP.chunks.length) return;
+  SP.playing = true; spPlayIcon();
+  const gen = ++SP.gen;
+  for (let n = spSet.countdown; n > 0; n--) {
+    const el = $('#spCount'); el.hidden = false; el.textContent = n;
+    await new Promise(r => setTimeout(r, 1000));
+    if (gen !== SP.gen) { el.hidden = true; return; }
+  }
+  $('#spCount').hidden = true;
+  spStep(gen);
+}
+async function spStep(gen) {
+  if (gen !== SP.gen) return;
+  const c = SP.chunks[SP.i];
+  spRender(); touch();
+  SP.tim = setTimeout(async () => {
+    if (gen !== SP.gen) return;
+    if (SP.i + 1 < SP.chunks.length) SP.i++;
+    else {
+      const ok = await spLoad(SP.index + 1, null);
+      if (gen !== SP.gen) return;
+      if (!ok) { spPause(); toast('Kitabın sonu'); return; }
+    }
+    spStep(gen);
+  }, SPD.chunkDelayMs(c, spSet));
+}
+function spApply() {
+  const L = $('#speedLayer');
+  L.classList.toggle('noLines', !spSet.lines);
+  L.style.setProperty('--spSize', spSet.size + 'px');
+  L.style.setProperty('--spColor', spSet.color);
+  spSave();
+}
+async function spRebuild() {
+  const c = SP.chunks[SP.i]; if (!c || !SP.sec) return;
+  const start = c.start;
+  SP.chunks = SPD.makeChunks(SPD.tokenize(SP.sec.text), spSet.chunk, spSet.longSplit);
+  const i = SP.chunks.findIndex(x => x.end > start);
+  SP.i = i < 0 ? 0 : i;
+  spRender();
+}
+async function openSpeed() {
+  if (!cur || !fv) { toast('Önce bir kitap aç'); return; }
+  const st = fv.speedStart();
+  if (!(await spLoad(st.index, st.cfi))) { toast('Bu konumdan sonra okunacak metin yok'); return; }
+  $('#speedLayer').hidden = false; $('#spSheet').hidden = true;
+  SP.playing = false; spApply(); spRender(); spPlayIcon();
+}
+function closeSpeed() {
+  const c = SP.chunks[SP.i];
+  spPause();
+  $('#spCount').hidden = true;
+  $('#speedLayer').hidden = true;
+  const cfi = c && SP.sec ? SP.sec.cfiAt(c.start) : '';
+  if (cfi && fv) fv.goTo(cfi);
+}
+function spSheet() {
+  const sh = $('#spSheet');
+  const stepRow = (lab, k, step, fmt = v => v) => `<div class="spRow"><span>${lab}</span><span class="spStep"><button data-k="${k}" data-d="-${step}">−</button><b>${fmt(spSet[k])}</b><button data-k="${k}" data-d="${step}">+</button></span></div>`;
+  sh.innerHTML = stepRow('Okuma hızı (dk/kelime)', 'wpm', 10)
+    + stepRow('Parça büyüklüğü (kelime)', 'chunk', 1)
+    + stepRow('Yazı boyutu', 'size', 2)
+    + stepRow('Noktalama duraklaması', 'pPause', 10, v => '+%' + v)
+    + stepRow('Cümle sonu duraklaması', 'sPause', 10, v => '+%' + v)
+    + stepRow('Paragraf sonu duraklaması', 'parPause', 10, v => '+%' + v)
+    + stepRow('Uzun kelimeyi böl (harf)', 'longSplit', 1)
+    + stepRow('Geri sayım (sn)', 'countdown', 1)
+    + `<div class="spRow"><span>Odak çizgileri</span><button data-lines class="spStep" style="border:0;background:var(--soft);padding:8px 14px;border-radius:10px;color:var(--fg)">${spSet.lines ? 'Açık' : 'Kapalı'}</button></div>`
+    + `<div class="spRow"><span>Odak rengi</span><span class="spSw">${SPD.COLORS.map(c => `<button data-color="${c}" class="${c === spSet.color ? 'on' : ''}" style="background:${c}"></button>`).join('')}</span></div>`;
+}
+$('#spCfg').onclick = () => { const sh = $('#spSheet'); if (sh.hidden) { spPause(); spSheet(); } sh.hidden = !sh.hidden; };
+$('#spSheet').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.k) {
+    spSet = SPD.sanitizeSpeed({ ...spSet, [b.dataset.k]: spSet[b.dataset.k] + Number(b.dataset.d) });
+    if (b.dataset.k === 'chunk' || b.dataset.k === 'longSplit') await spRebuild();
+  } else if (b.dataset.lines !== undefined) spSet.lines = !spSet.lines;
+  else if (b.dataset.color) spSet.color = b.dataset.color;
+  spApply(); spRender(); spSheet();
+});
+$('#spBack').onclick = closeSpeed;
+$('#spPlay').onclick = () => { $('#spSheet').hidden = true; SP.playing ? spPause() : spPlay(); };
+$('#spStage').onclick = () => { $('#spSheet').hidden = true; SP.playing ? spPause() : spPlay(); };
+$('#spSlow').onclick = () => { spSet = SPD.sanitizeSpeed({ ...spSet, wpm: spSet.wpm - 10 }); spApply(); spRender(); };
+$('#spFast').onclick = () => { spSet = SPD.sanitizeSpeed({ ...spSet, wpm: spSet.wpm + 10 }); spApply(); spRender(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' && SP.playing) spPause(); });

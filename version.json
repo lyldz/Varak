@@ -1,8 +1,8 @@
 {
-  "version": "101.32",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.32.apk",
+  "version": "101.33",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.33.apk",
   "notes": [
-    "Yeni sayfa çevirme efekti: Kitap 3D. Sayfa gerçekten kıvrılır, köşeden çekince eğik kıvrılır, arkasından yazı sızar",
-    "Kitap ve Kitap 2 efektleri olduğu gibi duruyor"
+    "Bağlantı şifreleri (Orbit, senkron, PDF) artık telefonun güvenli anahtar deposunda şifreli saklanıyor ve yedeklere girmiyor",
+    "Ayarlar > Sistem: günlük okuma hedefi, ana ekran görünümü ve uzun basma gibi süreler artık ayarlanabiliyor"
   ]
 }

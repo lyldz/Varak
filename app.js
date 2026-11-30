@@ -72,6 +72,11 @@ const DEF = window.VarakSettings.createDefaults(!!window.VarakNative);
 const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const gp = window.VarakSettings.sanitizePrefs(loadJ('varak.prefs', DEF), !!window.VarakNative);
 if (localStorage.getItem('varak.pdfSendOrbit') === '1' && !gp.pdfSendOrbit) gp.pdfSendOrbit = true;
+// Eski ayrı localStorage anahtarlarından tek seferlik taşıma (kayıtlı tercihte yoksa)
+(() => {
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem('varak.prefs') || '{}') || {}; } catch {}
+  Object.assign(gp, window.VarakSettings.applyLegacy(gp, saved, localStorage.getItem('varak.dailyGoalMin'), localStorage.getItem('varak.homeView')));
+})();
 if (!localStorage.getItem('varak.mig101')) { gp.textSel = true; if (window.VarakNative && !gp.volKeys) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig101', '1'); } catch {} }
 if (!localStorage.getItem('varak.mig102')) { if (window.VarakNative && (!gp.volKeys || gp.volKeys === 'off')) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig102', '1'); } catch {} }
 const conn = loadJ('varak.conn', {
@@ -81,11 +86,32 @@ const conn = loadJ('varak.conn', {
 });
 if (!conn.opds) conn.opds = 'https://orbit.202-92-21-171.sslip.io/api/v1/opds';
 if (!conn.pdfSvc) conn.pdfSvc = 'https://epub.202-92-21-171.sslip.io';
-const saveConn = () => localStorage.setItem('varak.conn', JSON.stringify(conn));
+const _loadConnSecrets = () => {
+  try { if (window.VarakNative && window.VarakNative.getSecrets) return JSON.parse(window.VarakNative.getSecrets() || '{}') || {}; } catch {}
+  return {};
+};
+const _saveConnSecrets = sec => {
+  try {
+    if (window.VarakNative && window.VarakNative.setSecrets)
+      return window.VarakNative.setSecrets(JSON.stringify({ opdsPass: sec.opdsPass || '', syncPass: sec.syncPass || '', pdfPass: sec.pdfPass || '' })) === true;
+  } catch {}
+  return false;
+};
+// Android'de şifreler AndroidKeyStore ile şifrelenip yedeğe girmeyen dosyada; localStorage'a şifresiz yazılır.
+// Güvenli depoya yazılamazsa (ya da tarayıcıda) eskisi gibi localStorage'da kalır: şifre kaybolmaz.
+const saveConn = () => {
+  const { opdsPass, syncPass, pdfPass, ...safeConn } = conn;
+  localStorage.setItem('varak.conn', JSON.stringify(_saveConnSecrets({ opdsPass, syncPass, pdfPass }) ? safeConn : conn));
+};
+// Açılışta: güvenli depodaki şifreleri yükle; localStorage'da düz metin şifre kaldıysa güvenli depoya taşı.
+(() => {
+  const sec = _loadConnSecrets();
+  for (const k of ['opdsPass', 'syncPass', 'pdfPass']) if (!conn[k] && sec[k]) conn[k] = sec[k];
+  if (window.VarakNative && window.VarakNative.setSecrets && (localStorage.getItem('varak.conn') || '').match(/"(opds|sync|pdf)Pass":"[^"]/)) saveConn();
+})();
 let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
 
-const PAGE_CHARS = 1800;
 let fv = null, cur = null, locReady = false, bookDirty = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
 async function waitForFoliate() {
   if (window.VarakFoliate) return window.VarakFoliate;
@@ -397,7 +423,7 @@ async function onRelocated(loc) {
   if (locReady) { bookDirty = true; scheduleSync(); }
   window.Pace && Pace.onRelocate(loc);
 }
-function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, 800); }
+function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, gp.metaSaveDelayMs); }
 function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
 
 /* Scrubber + Jump-Back */
@@ -410,7 +436,7 @@ function pushJumpBack() {
   jb.textContent = `← Geri dön (${lbl})`;
   jb.hidden = false;
   clearTimeout(jumpT);
-  jumpT = setTimeout(() => { jb.hidden = true; }, 12000);
+  jumpT = setTimeout(() => { jb.hidden = true; }, gp.jumpBannerMs);
 }
 if ($('#jumpBack')) $('#jumpBack').onclick = () => {
   $('#jumpBack').hidden = true;
@@ -1296,7 +1322,7 @@ setInterval(async () => {
     if (readSess.sec % 60 === 0) syncSessionPush(false);
   }
 }, 5000);
-setInterval(flushStats, 30000);
+(function statsFlushLoop() { setTimeout(() => { flushStats(); statsFlushLoop(); }, gp.statsFlushSec * 1000); })();
 ['touchstart', 'mousedown', 'keyup'].forEach(ev => document.addEventListener(ev, touch, { passive: true }));
 
 const fmtDur = sec => { if (!sec) return '0 dk'; if (sec < 60) return '<1 dk'; const m = Math.round(sec / 60); return m < 60 ? m + ' dk' : Math.floor(m / 60) + ' sa' + (m % 60 ? ' ' + (m % 60) + ' dk' : ''); };
@@ -1317,8 +1343,8 @@ async function statSummary() {
   const weekPages = days.reduce((a, x) => a + x.pages, 0);
   return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, total, pages };
 }
-const getDailyGoalMin = () => Math.max(5, Math.min(240, parseInt(localStorage.getItem('varak.dailyGoalMin') || '30', 10) || 30));
-const setDailyGoalMin = m => localStorage.setItem('varak.dailyGoalMin', String(Math.max(5, Math.min(240, m))));
+const getDailyGoalMin = () => gp.dailyGoalMin;
+const setDailyGoalMin = m => { gp.dailyGoalMin = Math.max(5, Math.min(240, m)); try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} };
 let calViewY = null, calViewM = null, calSelDay = null;
 function buildStatsCalendar(S, books, goalMin) {
   const now = new Date(), todayKey = dayKey(now);
@@ -1749,7 +1775,8 @@ const SPINE_PALETTE = [
   ['#8c422c', '#f7ebe2'],
   ['#343d48', '#e6eaef'],
 ];
-let homeView = localStorage.getItem('varak.homeView') || 'spine';
+let homeView = gp.homeView;
+const saveHomeView = v => { homeView = v; gp.homeView = v; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} };
 let homePane = 'home', colTab = 'series';
 let bookActTarget = null;
 function openBookAct(b) {
@@ -1812,7 +1839,7 @@ $$('#bnav button').forEach(b => (b.onclick = () => switchHomePane(b.dataset.p)))
 if ($('#hGoLib')) $('#hGoLib').onclick = () => switchHomePane('lib');
 if ($('#homeBrand')) {
   let hbT = null, hbLp = false;
-  $('#homeBrand').addEventListener('touchstart', () => { hbLp = false; hbT = setTimeout(() => { hbLp = true; openDrawer('books'); }, 520); }, { passive: true });
+  $('#homeBrand').addEventListener('touchstart', () => { hbLp = false; hbT = setTimeout(() => { hbLp = true; openDrawer('books'); }, gp.longPressMs); }, { passive: true });
   $('#homeBrand').addEventListener('touchend', () => clearTimeout(hbT), { passive: true });
   $('#homeBrand').onclick = e => {
     if (hbLp) { hbLp = false; return; }
@@ -1889,8 +1916,7 @@ function renderCollections() {
     r.textContent = g.sec ? fmtDur(g.sec) : '→';
     it.append(left, r);
     it.onclick = () => {
-      homeView = 'spine';
-      localStorage.setItem('varak.homeView', 'spine');
+      saveHomeView('spine');
       $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === 'spine'));
       $('#hFilter').value = g.name;
       libDrawerOpen = true;
@@ -1903,8 +1929,7 @@ function renderCollections() {
 $$('#hViewSeg button').forEach(btn => {
   btn.classList.toggle('on', btn.dataset.v === homeView);
   btn.onclick = () => {
-    homeView = btn.dataset.v;
-    localStorage.setItem('varak.homeView', homeView);
+    saveHomeView(btn.dataset.v);
     $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x === btn));
     renderShelf();
   };
@@ -1953,7 +1978,7 @@ function buildRackEl(chunk, compact = false) {
       sp.append(pb);
     }
     let lpT = null, lpFired = false;
-    sp.addEventListener('touchstart', () => { lpFired = false; lpT = setTimeout(() => { lpFired = true; openBookAct(b); }, 520); }, { passive: true });
+    sp.addEventListener('touchstart', () => { lpFired = false; lpT = setTimeout(() => { lpFired = true; openBookAct(b); }, gp.longPressMs); }, { passive: true });
     sp.addEventListener('touchmove', () => clearTimeout(lpT), { passive: true });
     sp.addEventListener('touchend', () => clearTimeout(lpT), { passive: true });
     sp.oncontextmenu = e => { e.preventDefault(); openBookAct(b); };
@@ -2859,6 +2884,14 @@ const SCHEMA = {
     { k: 'confirmDelete', t: 'check', lab: 'Kitap silerken onay sor', desc: 'Yanlışlıkla silmeyi önlemek için onay penceresi gösterir.' },
     { k: 'pdfSendOrbit', t: 'check', lab: 'PDF dönüşümünü Orbit\'e de gönder', desc: 'PDF→EPUB dönüşümü bitince kitabı otomatik BookOrbit\'e yükler.' },
     { k: 'homeSort', t: 'seg', lab: 'Varsayılan kitaplık sıralaması', desc: 'Ana ekrandaki rafın kalıcı sıralama düzeni.', opts: [['recent', 'Son okunan'], ['added', 'Yeni'], ['title', 'Başlık'], ['author', 'Yazar']] },
+    { k: 'homeView', t: 'seg', lab: 'Ana ekran kitap görünümü', desc: 'Kitaplığın raf, kapak veya koleksiyon düzeninde açılması.', opts: [['spine', 'Raflar'], ['cover', 'Kapaklar'], ['collections', 'Koleksiyonlar']] },
+    { k: 'dailyGoalMin', t: 'range', lab: 'Günlük okuma hedefi', desc: 'İstatistik ekranındaki günlük hedef süresi.', min: 5, max: 240, step: 5, fmt: v => v + ' dk' },
+    { t: 'adv', lab: 'Gelişmiş davranış süreleri', items: [
+      { k: 'metaSaveDelayMs', t: 'range', lab: 'Konum kaydı gecikmesi', desc: 'Sayfa değiştikten sonra okuma konumunun yerel kayda yazılma gecikmesi.', min: 200, max: 5000, step: 100, fmt: v => v + ' ms' },
+      { k: 'statsFlushSec', t: 'range', lab: 'İstatistik kayıt aralığı', desc: 'Okuma süresinin ne sıklıkla kalıcı depoya yazılacağı. Sonraki turdan itibaren geçerli.', min: 10, max: 300, step: 10, fmt: v => v + ' sn' },
+      { k: 'jumpBannerMs', t: 'range', lab: '"Geri dön" bandı süresi', desc: 'Atlama sonrası çıkan geri dönüş bandının ekranda kalma süresi.', min: 3000, max: 30000, step: 1000, fmt: v => (v / 1000) + ' sn' },
+      { k: 'longPressMs', t: 'range', lab: 'Uzun basma süresi', desc: 'Kitaba veya başlığa uzun basarak menü açmak için gereken süre.', min: 300, max: 1200, step: 50, fmt: v => v + ' ms' },
+    ]},
     { t: 'adv', lab: 'İstatistik eşikleri', items: [
       { k: 'idleTimeoutSec', t: 'range', lab: 'Boşta bekleme sınırı', desc: 'Bu süre boyunca etkileşim olmazsa okuma sayacı duraklatılır.', min: 30, max: 600, step: 15, fmt: v => v + ' sn' },
       { k: 'streakMinSec', t: 'range', lab: 'Seri için günlük minimum süre', desc: 'Bir günün okuma serisine sayılması için gereken en az süre.', min: 30, max: 3600, step: 30, fmt: v => fmtDur(v) },
@@ -2986,6 +3019,8 @@ function syncVol() {
   } catch {}
 }
 window.varakVol = d => { if (cur && !$$('.modal').some(m => !m.hidden) && !$('#drawer').classList.contains('on')) turn(d); };
+// Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
+const GLOBAL_KEYS = new Set(['dailyGoalMin', 'homeView', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs']);
 function setPref(k, v, live) {
   const p = P(); p[k] = v;
   const clean = window.VarakSettings.sanitizePrefs(p, !!window.VarakNative);
@@ -2995,8 +3030,9 @@ function setPref(k, v, live) {
     if ($('#pdfSendOrbit')) $('#pdfSendOrbit').checked = !!p.pdfSendOrbit;
     localStorage.setItem('varak.pdfSendOrbit', p.pdfSendOrbit ? '1' : '0');
   }
-  if (k === 'homeSort' || k === 'showHomeStats' || k === 'donePct') {
+  if (k === 'homeSort' || k === 'showHomeStats' || k === 'donePct' || GLOBAL_KEYS.has(k)) {
     gp[k] = p[k];
+    if (k === 'homeView') { homeView = gp.homeView; $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === homeView)); }
     if (!cur) renderHome();
   }
   if (k === 'wakeLock') { if (p.wakeLock) reqWakeLock(); else relWakeLock(); }

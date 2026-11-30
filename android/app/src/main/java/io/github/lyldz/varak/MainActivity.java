@@ -2,6 +2,7 @@ package io.github.lyldz.varak;
 
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
@@ -14,6 +15,8 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.view.KeyEvent;
 import android.view.PixelCopy;
@@ -34,6 +37,12 @@ import com.getcapacitor.BridgeActivity;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -167,6 +176,43 @@ public class MainActivity extends BridgeActivity {
             String out = pendingFileJson;
             pendingFileJson = null;
             return out != null ? out : "";
+        }
+
+        // Bağlantı şifreleri: AES/GCM ile AndroidKeyStore anahtarında şifrelenip yedeğe girmeyen ayrı dosyada tutulur.
+        @JavascriptInterface public String getSecrets() {
+            try {
+                SharedPreferences sp = getSharedPreferences("varak_secrets", MODE_PRIVATE);
+                String raw = sp.getString("conn_secrets", null);
+                if (raw == null || raw.isEmpty()) return "{}";
+                byte[] blob = Base64.decode(raw, Base64.NO_WRAP);
+                if (blob.length <= 12) return "{}";
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), new GCMParameterSpec(128, blob, 0, 12));
+                byte[] plain = c.doFinal(blob, 12, blob.length - 12);
+                return new String(plain, StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface public boolean setSecrets(String json) {
+            try {
+                byte[] data = (json != null ? json : "{}").getBytes(StandardCharsets.UTF_8);
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey());
+                byte[] iv = c.getIV();
+                byte[] ct = c.doFinal(data);
+                byte[] blob = new byte[iv.length + ct.length];
+                System.arraycopy(iv, 0, blob, 0, iv.length);
+                System.arraycopy(ct, 0, blob, iv.length, ct.length);
+                // commit: true dönerse yazıldığı kesin; JS ancak o zaman düz metni siler
+                return getSharedPreferences("varak_secrets", MODE_PRIVATE)
+                    .edit()
+                    .putString("conn_secrets", Base64.encodeToString(blob, Base64.NO_WRAP))
+                    .commit();
+            } catch (Exception e) {
+                return false;
+            }
         }
 
         @JavascriptInterface public String saveDownload(String base64, String filename, String mime) {
@@ -354,6 +400,21 @@ public class MainActivity extends BridgeActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemBars();
+    }
+
+    private SecretKey getOrCreateSecretKey() throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (ks.containsAlias("varak_conn_key")) {
+            return ((KeyStore.SecretKeyEntry) ks.getEntry("varak_conn_key", null)).getSecretKey();
+        }
+        KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        kg.init(new KeyGenParameterSpec.Builder("varak_conn_key", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build());
+        return kg.generateKey();
     }
 
     private void hideSystemBars() {

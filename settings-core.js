@@ -17,6 +17,7 @@
   const VOL_KEYS = new Set(['off', 'down', 'up']);
   const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);
   const HOME_SORTS = new Set(['recent', 'added', 'title', 'author']);
+  const HOME_VIEWS = new Set(['spine', 'cover', 'collections']);
 
   function createDefaults(isNative) {
     return {
@@ -49,6 +50,13 @@
       donePct: 97,
       homeSort: 'recent',
       pdfSendOrbit: false,
+      // Eskiden koda gömülü veya ayrı localStorage anahtarındaydı; varsayılanlar eskisiyle aynı
+      dailyGoalMin: 30,
+      homeView: 'spine',
+      statsFlushSec: 30,
+      jumpBannerMs: 12000,
+      metaSaveDelayMs: 800,
+      longPressMs: 520,
     };
   }
 
@@ -118,8 +126,24 @@
       donePct: Math.round(clampNum(src.donePct, 80, 100, def.donePct)),
       homeSort: pickEnum(src.homeSort, HOME_SORTS, def.homeSort),
       pdfSendOrbit: typeof src.pdfSendOrbit === 'boolean' ? src.pdfSendOrbit : def.pdfSendOrbit,
+      dailyGoalMin: Math.round(clampNum(src.dailyGoalMin, 5, 240, def.dailyGoalMin)),
+      homeView: pickEnum(src.homeView, HOME_VIEWS, def.homeView),
+      statsFlushSec: Math.round(clampNum(src.statsFlushSec, 10, 300, def.statsFlushSec)),
+      jumpBannerMs: Math.round(clampNum(src.jumpBannerMs, 3000, 30000, def.jumpBannerMs)),
+      metaSaveDelayMs: Math.round(clampNum(src.metaSaveDelayMs, 200, 5000, def.metaSaveDelayMs)),
+      longPressMs: Math.round(clampNum(src.longPressMs, 300, 1200, def.longPressMs)),
     };
   }
 
-  return { createDefaults, sanitizePrefs };
+  // Eski ayrı localStorage anahtarlarındaki değerleri (kayıtlı tercihte yoksa) tercihlere taşır.
+  function applyLegacy(prefs, savedRaw, legacyGoal, legacyView) {
+    const saved = (savedRaw && typeof savedRaw === 'object') ? savedRaw : {};
+    const out = { ...prefs };
+    const goal = parseInt(legacyGoal, 10);
+    if (saved.dailyGoalMin === undefined && Number.isFinite(goal)) out.dailyGoalMin = Math.max(5, Math.min(240, goal));
+    if (saved.homeView === undefined && HOME_VIEWS.has(legacyView)) out.homeView = legacyView;
+    return out;
+  }
+
+  return { createDefaults, sanitizePrefs, applyLegacy };
 });

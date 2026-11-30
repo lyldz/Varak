@@ -1,0 +1,94 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createDefaults, sanitizePrefs, applyLegacy } = require('../settings-core.js');
+
+const DEF = createDefaults(false);
+const KEYS = Object.keys(DEF);
+const BOOLS = KEYS.filter(k => typeof DEF[k] === 'boolean');
+const NUMS = KEYS.filter(k => typeof DEF[k] === 'number');
+const STRS = KEYS.filter(k => typeof DEF[k] === 'string');
+const NASTY = [0, -1, '', null, undefined, 'abc', [], {}, 1e12, -1e12, NaN, Infinity, -Infinity, true, false, '0'];
+
+test('every key is classified and survives sanitize unchanged', () => {
+  assert.equal(BOOLS.length + NUMS.length + STRS.length, KEYS.length);
+  assert.deepEqual(sanitizePrefs(DEF, false), DEF);
+});
+
+test('every boolean toggles true<->false and persists through JSON', () => {
+  for (const k of BOOLS) {
+    for (const v of [!DEF[k], DEF[k]]) {
+      const out = sanitizePrefs(JSON.parse(JSON.stringify({ ...DEF, [k]: v })), false);
+      assert.equal(out[k], v, k);
+    }
+  }
+});
+
+test('every key tolerates every nasty value without throwing or changing type', () => {
+  for (const k of KEYS) {
+    for (const bad of NASTY) {
+      const out = sanitizePrefs({ ...DEF, [k]: bad }, false);
+      assert.deepEqual(Object.keys(out).sort(), KEYS.slice().sort(), `${k}=${String(bad)}`);
+      assert.equal(typeof out[k], typeof DEF[k], `${k}=${String(bad)}`);
+      if (typeof out[k] === 'number') assert.ok(Number.isFinite(out[k]), `${k}=${String(bad)}`);
+    }
+  }
+});
+
+test('every number clamps to a stable range and both edges round-trip', () => {
+  for (const k of NUMS) {
+    const lo = sanitizePrefs({ ...DEF, [k]: -1e9 }, false)[k];
+    const hi = sanitizePrefs({ ...DEF, [k]: 1e9 }, false)[k];
+    assert.ok(lo <= hi, k);
+    for (const e of [lo, hi]) assert.equal(sanitizePrefs(JSON.parse(JSON.stringify({ ...DEF, [k]: e })), false)[k], e, k);
+  }
+});
+
+test('enum strings reject garbage and fall back to default', () => {
+  const free = new Set(['font']); // serbest metin
+  for (const k of STRS) {
+    if (free.has(k)) continue;
+    assert.equal(sanitizePrefs({ ...DEF, [k]: 'zzz-gecersiz' }, false)[k], DEF[k], k);
+  }
+});
+
+test('missing keys (old saved prefs) fall back to old behaviour defaults', () => {
+  const old = sanitizePrefs({ size: 22 }, false);
+  assert.equal(old.size, 22);
+  assert.deepEqual(
+    [old.dailyGoalMin, old.homeView, old.statsFlushSec, old.jumpBannerMs, old.metaSaveDelayMs, old.longPressMs],
+    [30, 'spine', 30, 12000, 800, 520],
+  );
+});
+
+test('legacy localStorage values migrate once and never override saved prefs', () => {
+  const base = { ...DEF };
+  assert.equal(applyLegacy(base, {}, '45', 'cover').dailyGoalMin, 45);
+  assert.equal(applyLegacy(base, {}, '45', 'cover').homeView, 'cover');
+  assert.equal(applyLegacy(base, { dailyGoalMin: 20 }, '45', 'cover').dailyGoalMin, base.dailyGoalMin);
+  assert.equal(applyLegacy(base, { homeView: 'spine' }, '45', 'cover').homeView, base.homeView);
+  assert.equal(applyLegacy(base, {}, '9999', 'bogus').dailyGoalMin, 240);
+  assert.equal(applyLegacy(base, {}, 'abc', 'bogus').homeView, base.homeView);
+  assert.equal(applyLegacy(base, null, null, null).dailyGoalMin, base.dailyGoalMin);
+});
+
+test('every setting key is editable in the settings UI (SCHEMA in app.js)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const missing = KEYS.filter(k => !new RegExp(`k: '${k}'`).test(src));
+  assert.deepEqual(missing, [], `Ayar ekranında olmayan anahtarlar: ${missing.join(', ')}`);
+});
+
+
+test('passwords are excluded from localStorage and android backup rules exist', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  assert.match(src, /_saveConnSecrets/);
+  assert.match(src, /const \{ opdsPass, syncPass, pdfPass, \.\.\.safeConn \} = conn;/);
+  const manifest = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(manifest, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
+  assert.match(manifest, /android:fullBackupContent="@xml\/backup_rules"/);
+  const b1 = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'res', 'xml', 'backup_rules.xml'), 'utf8');
+  const b2 = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'res', 'xml', 'data_extraction_rules.xml'), 'utf8');
+  assert.match(b1, /varak_secrets\.xml/);
+  assert.match(b2, /varak_secrets\.xml/);
+});

@@ -1,8 +1,8 @@
 {
-  "version": "101.31",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.31.apk",
+  "version": "101.32",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.32.apk",
   "notes": [
-    "Okuma hızı: kitap başına ölçülen kelime/dk ve bu hızla tahmini bitiş tarihi (Daha fazla kartında ve İstatistikler > Kitaplar'da)",
-    "Kitapta kalan süre tahmini artık ölçülen okuma hızınla hesaplanıyor"
+    "Yeni sayfa çevirme efekti: Kitap 3D. Sayfa gerçekten kıvrılır, köşeden çekince eğik kıvrılır, arkasından yazı sızar",
+    "Kitap ve Kitap 2 efektleri olduğu gibi duruyor"
   ]
 }

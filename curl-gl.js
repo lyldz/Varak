@@ -156,7 +156,7 @@ void main(){
   }
   function drawGL(o) {
     const S = init(o.cv);
-    if (!S) return false;
+    if (!S || S.gl.isContextLost()) return false; // bağlam kaybında çizim boş kalmasın, Kitap 2'ye geç
     const { gl } = S, { W, H } = o;
     if (o.img && S.img !== o.img) { // tek doku nesnesi yeniden doldurulur: eski görüntü bellekte birikmez
       gl.bindTexture(gl.TEXTURE_2D, S.tex);

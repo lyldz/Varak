@@ -87,7 +87,7 @@ body.focus .navEdge{display:none!important}
 /* Sayfa çevirme efektleri (Foliate düzenini bozmayan katman animasyonları) */
 #viewer.fx-fade-out{opacity:0;transition:opacity 110ms ease-out}
 #viewer.fx-fade-in{animation:fadeIn 190ms ease-out}
-#book3d{position:fixed;z-index:15;pointer-events:none}
+#book3d,#book3dgl{position:fixed;z-index:15;pointer-events:none}
 #pageTurnFx{position:fixed;inset:0;z-index:15;pointer-events:none;opacity:0;perspective:1200px;overflow:hidden}
 #pageTurnFx.run{opacity:1}
 #pageTurnFx.curl-n::before,#pageTurnFx.curl-p::before{

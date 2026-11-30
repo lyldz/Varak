@@ -633,7 +633,11 @@ function book3dStart(dir, img, p0y) {
   return s;
 }
 function book3dDraw(s) {
-  if (s.style === 'gl') { window.VarakCurlGL.draw(s); return; }
+  if (s.style === 'gl') {
+    if (window.VarakCurlGL.draw(s)) return;
+    // WebGL çevirme ortasında koptu (bağlam kaybı vb.): aynı durumdan Kitap 2 ile devam
+    s.cv.hidden = true; s.style = 'flip'; b3.cv.hidden = false;
+  }
   window.VarakCurl.draw(s.ctx, s);
   if (s.style === 'flip' && s.dir === 'p') book3dWarpLive(s);
 }

@@ -150,9 +150,12 @@ void main(){
 
   // o: { cv, W, H, f, dir, img, ready, paper, shade, p0y, dy }
   // f: W (düz) → -W (çevrilmiş); parmağın x'i = f, y'si p0y'den dy kadar uzakta (sayfa düzleşince dy söner).
+  // Hata olursa false döner; çağıran Kitap 2'ye geçer, çevirme yarıda takılmaz.
   function draw(o) {
-    let S;
-    try { S = init(o.cv); } catch { return false; }
+    try { return drawGL(o); } catch { return false; }
+  }
+  function drawGL(o) {
+    const S = init(o.cv);
     if (!S) return false;
     const { gl } = S, { W, H } = o;
     if (o.img && S.img !== o.img) { // tek doku nesnesi yeniden doldurulur: eski görüntü bellekte birikmez

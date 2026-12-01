@@ -22,7 +22,7 @@
   function createDefaults(isNative) {
     return {
       // Yazı tipi & tipografi
-      font: 'system-serif', size: 20, weight: 400, kerning: 'auto', ligatures: 'standard',
+      font: 'literata', size: 20, weight: 400, kerning: 'auto', ligatures: 'standard',
       letter: 0, word: 0,
       // Düzen & aralık
       view: 'paged', fx: 'slide', overlap: 48, pageDir: 'book', align: 'start',

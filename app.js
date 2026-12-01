@@ -126,6 +126,8 @@ function savePrefs() { if (cur && cur.prefs) queueMeta(); else localStorage.setI
 /* ---------- Yazı tipleri ---------- */
 const FONT_BASE = {
   literata: "'Literata', ui-serif, Georgia, serif",
+  'charis-sil': "'Charis SIL', ui-serif, Georgia, serif",
+  charter: "'Charter', 'Charis SIL', ui-serif, Georgia, serif",
   'eb-garamond': "'EB Garamond', ui-serif, Georgia, serif",
   lora: "'Lora', ui-serif, Georgia, serif",
   merriweather: "'Merriweather', ui-serif, Georgia, serif",
@@ -142,6 +144,8 @@ const FONT_BASE = {
   newsreader: "'Newsreader', ui-serif, Georgia, serif",
   'ibm-plex-serif': "'IBM Plex Serif', ui-serif, Georgia, serif",
   fraunces: "'Fraunces', ui-serif, Georgia, serif",
+  lexend: "'Lexend', system-ui, sans-serif",
+  opendyslexic: "'OpenDyslexic', system-ui, sans-serif",
   atkinson: "'Atkinson Hyperlegible', system-ui, sans-serif",
   inter: "'Inter', system-ui, sans-serif",
   'dm-sans': "'DM Sans', system-ui, sans-serif",
@@ -2822,33 +2826,47 @@ async function doSearch(q) {
 }
 
 /* ---------- Okuma ayarları paneli ---------- */
-const FONT_OPTS = () => [
-  ['book', 'Kitap yazı tipi'],
-  ['literata', 'Literata (Google Books)'],
-  ['eb-garamond', 'EB Garamond'],
-  ['lora', 'Lora'],
-  ['merriweather', 'Merriweather'],
-  ['crimson-pro', 'Crimson Pro'],
-  ['spectral', 'Spectral'],
-  ['source-serif', 'Source Serif 4'],
-  ['bitter', 'Bitter (Slab)'],
-  ['vollkorn', 'Vollkorn'],
-  ['alegreya', 'Alegreya'],
-  ['pt-serif', 'PT Serif'],
-  ['noto-serif', 'Noto Serif'],
-  ['baskerville', 'Libre Baskerville'],
-  ['gentium', 'Gentium Book Plus'],
-  ['newsreader', 'Newsreader'],
-  ['ibm-plex-serif', 'IBM Plex Serif'],
-  ['fraunces', 'Fraunces'],
-  ['atkinson', 'Atkinson Hyperlegible'],
-  ['inter', 'Inter'],
-  ['dm-sans', 'DM Sans'],
-  ['system-serif', 'Sistem serifi'],
-  ['georgia', 'Georgia'],
-  ['system-sans', 'Sistem sans'],
-  ...customFonts.map(f => ['custom:' + f.id, f.name]),
+const FONT_REC = [
+  ['literata', 'Literata', 'Google Books'],
+  ['charis-sil', 'Charis SIL', 'E-Kâğıt roman'],
+  ['charter', 'Charter', 'Apple / Kobo'],
+  ['source-serif', 'Source Serif 4', 'Dengeli kitap'],
+  ['lora', 'Lora', 'Sıcak edebiyat'],
+  ['lexend', 'Lexend', 'Hızlı & rahat'],
 ];
+const FONT_GROUPS = () => [
+  ['⭐ Okuma İçin Önerilenler', [
+    ['literata', 'Literata (Google Books)'],
+    ['charis-sil', 'Charis SIL (E-Kâğıt)'],
+    ['charter', 'Charter (Apple / Kobo)'],
+    ['source-serif', 'Source Serif 4'],
+    ['lora', 'Lora'],
+    ['lexend', 'Lexend (Hızlı Okuma)'],
+  ]],
+  ['Klasik & Roman', [
+    ['book', 'Kitap yazı tipi'],
+    ['eb-garamond', 'EB Garamond'],
+    ['crimson-pro', 'Crimson Pro'],
+    ['bitter', 'Bitter (Slab)'],
+    ['vollkorn', 'Vollkorn'],
+    ['gentium', 'Gentium Book Plus'],
+    ['newsreader', 'Newsreader'],
+    ['merriweather', 'Merriweather'],
+    ['alegreya', 'Alegreya'],
+    ['spectral', 'Spectral'],
+    ['ibm-plex-serif', 'IBM Plex Serif'],
+  ]],
+  ['Erişilebilirlik & Sans', [
+    ['atkinson', 'Atkinson Hyperlegible'],
+    ['opendyslexic', 'OpenDyslexic'],
+    ['inter', 'Inter'],
+    ['georgia', 'Georgia'],
+    ['system-serif', 'Sistem serifi'],
+    ['system-sans', 'Sistem sans'],
+  ]],
+  ...(customFonts.length ? [['Özel Fontlarım', customFonts.map(f => ['custom:' + f.id, f.name])]] : []),
+];
+const FONT_OPTS = () => FONT_GROUPS().flatMap(([, items]) => items);
 const px = v => nf(v, v % 1 ? 1 : 0) + ' piksel';
 const em = v => nf(v, 2) + ' em';
 const THEME_SWATCHES = [
@@ -3014,8 +3032,40 @@ function renderAaItems(items, container, p) {
       container.append(sg);
     } else {
       container.append(lab); addDesc();
+      if (it.k === 'font') {
+        const rLab = document.createElement('div'); rLab.className = 'fontRecLab'; rLab.textContent = '⭐ Okuma İçin Önerilenler';
+        const rGrid = document.createElement('div'); rGrid.className = 'fontRecGrid';
+        for (const [val, name, sub] of FONT_REC) {
+          const b = document.createElement('button'); b.type = 'button';
+          b.className = 'fontRecBtn' + (p.font === val ? ' on' : '');
+          const n = document.createElement('span'); n.className = 'frName'; n.textContent = name;
+          if (FONT_BASE[val]) n.style.fontFamily = FONT_BASE[val];
+          const sb = document.createElement('span'); sb.className = 'frSub'; sb.textContent = sub;
+          b.append(n, sb);
+          b.onclick = () => setPref('font', val);
+          rGrid.append(b);
+        }
+        container.append(rLab, rGrid);
+      }
       const s = document.createElement('select');
-      for (const [val, name] of it.opts) { const o = document.createElement('option'); o.value = val; o.textContent = name + (String(DEF[it.k]) === String(val) ? ' (varsayılan)' : ''); s.append(o); }
+      if (it.k === 'font') {
+        let found = false;
+        for (const [grpName, grpOpts] of FONT_GROUPS()) {
+          const og = document.createElement('optgroup'); og.label = grpName;
+          for (const [val, name] of grpOpts) {
+            const o = document.createElement('option'); o.value = val;
+            o.textContent = name + (String(DEF[it.k]) === String(val) ? ' (varsayılan)' : '');
+            if (String(val) === String(p[it.k])) found = true;
+            og.append(o);
+          }
+          s.append(og);
+        }
+        if (!found && p.font && FONT_BASE[p.font]) {
+          const o = document.createElement('option'); o.value = p.font; o.textContent = p.font; s.append(o);
+        }
+      } else {
+        for (const [val, name] of it.opts) { const o = document.createElement('option'); o.value = val; o.textContent = name + (String(DEF[it.k]) === String(val) ? ' (varsayılan)' : ''); s.append(o); }
+      }
       s.value = p[it.k]; if (s.value !== String(p[it.k])) s.value = it.opts[0][0];
       s.onchange = () => setPref(it.k, s.value);
       if (it.k === 'font' && String(p.font).startsWith('custom:')) {
@@ -3025,7 +3075,7 @@ function renderAaItems(items, container, p) {
           const fid = p.font.slice(7);
           await DB.del('fonts', fid);
           await loadCustomFonts();
-          setPref('font', 'system-serif');
+          setPref('font', 'literata');
           renderAa();
           toast('Yazı tipi silindi');
         };
@@ -4046,7 +4096,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.35';
+const APP_VERSION = '101.36';
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

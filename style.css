@@ -257,6 +257,13 @@ label.chk input:checked::after{content:'';width:6px;height:12px;border:solid #ff
 .chk + .opt-desc{margin-top:-2px;padding-left:28px}
 .fontRow{display:flex;gap:8px;align-items:center}
 .fontRow select{flex:1}
+.fontRecLab{font-size:11.5px;font-weight:700;color:var(--accent);letter-spacing:.02em;margin:2px 0 8px}
+.fontRecGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.fontRecBtn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border-radius:12px;background:var(--soft);border:1.5px solid transparent;text-align:left;transition:border-color .15s,background .15s,box-shadow .15s}
+.fontRecBtn .frName{font-size:15px;font-weight:600;color:var(--fg);line-height:1.2}
+.fontRecBtn .frSub{font-size:11px;color:var(--mute);line-height:1.2}
+.fontRecBtn.on{background:var(--card);border-color:var(--accent);box-shadow:0 2px 8px #0001}
+.fontRecBtn.on .frName{color:var(--accent)}
 .fontDel{flex:none;padding:12px 14px;color:var(--accent)}
 details.adv{margin-top:18px;border:1px solid var(--line);border-radius:16px;padding:4px 14px 10px;background:var(--bg)}
 details.adv summary{padding:10px 2px;font-weight:700;font-size:14px;color:var(--mute);cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center}

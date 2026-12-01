@@ -12,7 +12,7 @@
   const LANGS = new Set(['book', 'tr', 'en']);
   const DIRS = new Set(['book', 'ltr', 'rtl']);
   const VIEWS = new Set(['paged', 'spread', 'scroll']);
-  const FXS = new Set(['slide', 'fade', 'none', 'book', 'book2', 'book3', 'play3d']);
+  const FXS = new Set(['slide', 'fade', 'none', 'book', 'book2', 'book3']);
   const NIGHT_IMGS = new Set(['original', 'dim', 'invert']);
   const VOL_KEYS = new Set(['off', 'down', 'up']);
   const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);
@@ -73,7 +73,7 @@
   function sanitizePrefs(raw, isNative) {
     const def = createDefaults(!!isNative);
     const src = (raw && typeof raw === 'object') ? raw : {};
-    const fxRaw = src.fx;
+    const fxRaw = src.fx === 'play3d' ? 'book2' : src.fx;
     const fontRaw = typeof src.font === 'string' && src.font.trim() ? src.font.trim() : def.font;
     return {
       font: fontRaw,

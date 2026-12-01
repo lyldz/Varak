@@ -9,7 +9,6 @@ on:
       - 'app.js'
       - 'curl.js'
       - 'curl-gl.js'
-      - 'play-curl.js'
       - 'index.html'
       - 'style.css'
       - 'sw.js'

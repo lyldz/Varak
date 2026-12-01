@@ -89,6 +89,6 @@ test('fx "book3" (Kitap 3D) is a valid page-turn effect and survives sanitizing'
   assert.equal(sanitizePrefs({ fx: 'book3' }, false).fx, 'book3');
 });
 
-test('fx "play3d" (Yaprak 3D) is a valid page-turn effect and survives sanitizing', () => {
-  assert.equal(sanitizePrefs({ fx: 'play3d' }, false).fx, 'play3d');
+test('fx "play3d" migrates cleanly to "book2"', () => {
+  assert.equal(sanitizePrefs({ fx: 'play3d' }, false).fx, 'book2');
 });

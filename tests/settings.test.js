@@ -31,7 +31,7 @@ test('all custom numeric and enum settings round-trip through JSON backup', () =
   const custom = {
     ...createDefaults(true),
     font: 'literata', size: 28, weight: 600, kerning: 'none', ligatures: 'all',
-    letter: 0.08, word: 0.24, view: 'spread', fx: 'curl', overlap: 96, pageDir: 'rtl',
+    letter: 0.08, word: 0.24, view: 'spread', fx: 'fade', overlap: 96, pageDir: 'rtl',
     align: 'justify', line: 1.85, para: 60, indent: 1.5, maxw: 920, marginL: 40, marginV: 24,
     hyphens: 'none', lang: 'tr', dir: 'ltr', theme: 'navy', nightImg: 'dim', zone: 38,
     volKeys: 'up', syncDebounceMs: 12000, hlColor: '#6bb577', curlDurationMs: 750,
@@ -58,9 +58,10 @@ test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallba
   assert.equal(safe.font, def.font);
   assert.equal(safe.size, 12);
   assert.equal(safe.weight, 300);
-  assert.equal(safe.fx, 'flip'); // 'flip' is now a first-class 3D page-turn effect
+  assert.equal(safe.fx, 'slide'); // removed legacy effects fall back safely to slide
   assert.equal(sanitizePrefs({ theme: 'eink', fx: 'cover' }, false).theme, 'eink');
-  assert.equal(sanitizePrefs({ theme: 'eink', fx: 'cover' }, false).fx, 'cover');
+  assert.equal(sanitizePrefs({ theme: 'eink', fx: 'cover' }, false).fx, 'slide');
+  assert.equal(sanitizePrefs({ fx: 'curl' }, false).fx, 'slide');
   assert.equal(safe.line, 1);
   assert.equal(safe.para, 150);
   assert.equal(safe.maxw, 400);

@@ -345,8 +345,7 @@ async function openBook(id) {
   reqWakeLock();
   readSess = { id: uid().replace(/-/g, ''), bookId: meta.id, doc: docHash(meta), startedAt: Math.floor(Date.now() / 1000), sec: 0 };
   localStorage.setItem('varak.last', id);
-  document.body.classList.add('hasBook');
-  if (P().fullRead) document.body.classList.add('chromeOff'); // tam ekran: çubuklar sayfayı kesmesin
+  document.body.classList.add('hasBook', 'chromeOff'); // tam ekran başla: üst/alt menüler yalnızca ortaya dokununca gelsin
   $('#readerLoad').hidden = false;
   $('#barTitle').textContent = meta.title; $('#barAuthor').textContent = meta.author;
   $('#footTitle').textContent = meta.title; $('#footAuthor').textContent = meta.author;
@@ -570,7 +569,7 @@ function book3dKey() {
 // Menü, seçim ya da modal açıkken alınan görüntü sayfayla karışır; o zaman yakalama.
 // Üst/alt çubuklar (z 20) canvas'ın (z 15) üstünde durduğu için görüntüdeki kopyalarını örter.
 function book3dCanCapture() {
-  return !b3.active
+  return !b3.active && document.body.classList.contains('chromeOff')
     && !$$('.modal').some(m => !m.hidden) && !$('#drawer').classList.contains('on') && $('#selBar').hidden;
 }
 window.varakCaptured = (id, url, ms) => { const f = b3.pend[id]; delete b3.pend[id]; if (f) f(url, ms); };
@@ -669,6 +668,7 @@ function book3dStart(dir, img, p0y) {
     dy: isTap && style === 'play3d' ? -c.H * 0.055 : 0
   };
   b3.active = true; turning = true;
+  document.body.classList.add('chromeOff');
   if (s.style === 'play3d') {
     s.cv = book3dPlayCanvas(c.W, c.H);
     if (window.VarakPlayCurl && window.VarakPlayCurl.draw(s)) { s.cv.hidden = false; return s; }
@@ -711,7 +711,7 @@ function book3dEnd() {
   if (b3.gcv) { b3.gcv.hidden = true; window.VarakCurlGL.release(); }
   if (b3.pcv) { b3.pcv.hidden = true; if (window.VarakPlayCurl) window.VarakPlayCurl.release(); }
   const lv = $('#viewer'); if (lv) { lv.style.transform = ''; lv.style.transformOrigin = ''; }
-  b3.active = false; turning = false; b3.drag = null;
+  b3.active = false; turning = false; b3.drag = null; b3.lastDragEnd = Date.now();
   b3.img = null;
   book3dIdleCapture();
 }
@@ -890,7 +890,7 @@ function book3dHookDoc(doc) {
     if (!g || !g.s) { b3.drag = null; if (g && g.fallback) { e.stopImmediatePropagation(); turn(g.fallback); } return; }
     e.stopImmediatePropagation();
     clearTimeout(g.wd);
-    b3.drag = null; g.done = true;
+    b3.drag = null; g.done = true; b3.lastDragEnd = Date.now();
     if (e.type !== 'touchend') g.cancel = true;
     b3L('bırakıldı (' + e.type + ')');
     const s = g.s, last = g.hist[g.hist.length - 1], first = g.hist[0];
@@ -915,6 +915,7 @@ function book3dHookDoc(doc) {
 }
 async function turn(dir) {
   if (!fv || turning) return;
+  document.body.classList.add('chromeOff');
   const p = P(), v = $('#viewer');
   const beforeLoc = dir === 'n' ? fv.currentLocation() : null;
   const beforeCfi = beforeLoc && beforeLoc.start ? (beforeLoc.start.cfi || '') : '';
@@ -1033,7 +1034,7 @@ function hookFoliateDoc(doc, index) {
     const gx = lastTouchX >= 0 ? lastTouchX : (e.screenX - (window.screenX || 0));
     const gy = lastTouchY >= 0 ? lastTouchY : (e.screenY - (window.screenY || 0));
     lastTouchX = -1; lastTouchY = -1;
-    if (swiped || edgeG || Date.now() - lastResizeAt < 600 || gy > window.innerHeight - 52) return;
+    if (swiped || edgeG || b3.active || turning || Date.now() - (b3.lastDragEnd || 0) < 450 || Date.now() - lastResizeAt < 600 || gy > window.innerHeight - 52) return;
     $('#selBar').hidden = true;
     if (String(win && win.getSelection()).length) return;
     const r = Math.max(0, Math.min(1, (gx - vr.left) / Math.max(1, vr.width)));
@@ -1041,7 +1042,10 @@ function hookFoliateDoc(doc, index) {
     if (P().edgeTap && r < zn) turn('p');
     else if (P().edgeTap && r > 1 - zn) turn('n');
     else if (document.body.classList.contains('focus')) setFocus(false);
-    else document.body.classList.toggle('chromeOff');
+    else {
+      const hidden = document.body.classList.toggle('chromeOff');
+      if (hidden) { b3.dirty++; b3.img = null; book3dIdleCapture(); }
+    }
   });
   let selT = null;
   const checkSel = () => {
@@ -2876,7 +2880,7 @@ const SCHEMA = {
   ],
   layout: p => [
     { k: 'view', t: 'seg', lab: 'Okuma görünümü', opts: [['paged', 'Sayfalı'], ['spread', 'Çift sayfa'], ['scroll', 'Kaydırmalı']] },
-    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['curl', 'Kıvrım'], ['cover', 'Kart'], ['flip', '3D Çevir'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap'], ['book2', 'Kitap 2'], ['book3', 'Kitap 3D'], ['play3d', 'Yaprak 3D']] : [])], desc: isBookFx(p.fx) && b3dbg.on && b3.stats ? 'Kitap efekti — son ' + b3.stats : '', show: p.view !== 'scroll' },
+    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap'], ['book2', 'Kitap 2'], ['book3', 'Kitap 3D'], ['play3d', 'Yaprak 3D']] : [])], desc: isBookFx(p.fx) && b3dbg.on && b3.stats ? 'Kitap efekti — son ' + b3.stats : '', show: p.view !== 'scroll' },
     { k: 'align', t: 'seg', lab: 'Hizalama', opts: [['start', 'Sola'], ['justify', 'Yasla'], ['center', 'Ortala']] },
     { k: 'line', t: 'range', lab: 'Satır aralığı', min: 1, max: 2.2, step: 0.05, fmt: v => nf(v, 2) },
     { k: 'para', t: 'range', lab: 'Paragraf aralığı', min: 0, max: 150, step: 5, fmt: v => '%' + v },

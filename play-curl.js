@@ -126,8 +126,9 @@ void main(){
   }
   float curl = (vTheta > 0.001 && vTheta < 3.1410) ? 1.0 : 0.0;
   float ndl = max(dot(nn, L), 0.0);
-  // Oluk içi ortam gölgesi (ambient occlusion)
-  float k = mix(1.0, 0.58 + 0.42 * ndl, curl);
+  // Oluk içi ortam gölgesi (ambient occlusion); geri çevirmede kıvrım sırtı daha belirgin
+  float aoBase = uHasFront < 0.5 ? 0.50 : 0.58;
+  float k = mix(1.0, aoBase + (1.0 - aoBase) * ndl, curl);
   // Katlanan arka kanadın kendi ön yüzüne (d <= 0) düşürdüğü yumuşak gölge
   if (gl_FrontFacing && vD <= 0.0 && uFlat < 0.5 && uFade > 0.001) {
     float distLeft = -vD;

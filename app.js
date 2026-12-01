@@ -664,8 +664,9 @@ function book3dStart(dir, img, p0y) {
   const fx = P().fx;
   const isTap = p0y == null;
   const style = fx === 'book2' ? 'flip' : fx === 'book3' ? 'gl' : fx === 'play3d' ? 'play3d' : 'cylinder';
+  const f0 = dir === 'n' ? c.W : (style === 'play3d' ? -c.W * 0.62 : -c.W);
   const s = {
-    ...c, dir, img, ready: false, f: dir === 'n' ? c.W : -c.W, startKey: book3dKey(), style,
+    ...c, dir, img, ready: false, f: f0, startKey: book3dKey(), style,
     p0y: isTap ? (style === 'play3d' ? c.H * 0.72 : c.H * 0.62) : p0y,
     dy: isTap && style === 'play3d' ? -c.H * 0.055 : 0
   };
@@ -853,12 +854,15 @@ function book3dHookDoc(doc) {
     if (!g) return;
     const t = e.changedTouches[0], dx = px(t, g) - g.sx, dy = (t.clientY + oy()) - g.sy;
     if (!g.dir) {
-      if (Math.abs(dy) > Math.abs(dx)) { b3L(`hareket dx=${Math.round(dx)} dy=${Math.round(dy)} dikey→Foliate'e`); return; } // dikey: parlaklık vb. mevcut davranış sürsün
+      if (g.vLock) return; // kesin dikey hareket (parlaklık vb.)
+      if (g.fallback) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      const dist = Math.hypot(dx, dy);
+      if (dist >= 12 && Math.abs(dy) > Math.abs(dx) * 1.35) { g.vLock = true; b3L(`hareket dx=${Math.round(dx)} dy=${Math.round(dy)} dikey→Foliate'e`); return; }
       e.preventDefault(); e.stopImmediatePropagation();
-      if (Math.abs(dx) < 14) { b3L(`hareket dx=${Math.round(dx)} küçük, tutuldu`); return; }
+      if (Math.abs(dx) < 12) { b3L(`hareket dx=${Math.round(dx)} küçük, tutuldu`); return; }
       const img = b3.img && b3.key === book3dKey() ? b3.img : null;
       if (!img) b3L('görüntü yok → eski efekt');
-      if (!img) { g.fallback = dx < 0 ? 'n' : 'p'; return; } // görüntü yok: bırakınca eski efektle çevir
+      if (!img) { g.fallback = dx < 0 ? 'n' : 'p'; return; } // görüntü yok: bırakınca çevir, Foliate kaydırmasını tut
       g.dir = dx < 0 ? 'n' : 'p';
       g.s = book3dStart(g.dir, img, g.sy);
       g.target = g.s.f;
@@ -883,13 +887,17 @@ function book3dHookDoc(doc) {
     e.preventDefault(); e.stopImmediatePropagation();
     clearTimeout(g.wd); g.wd = setTimeout(() => { if (b3.drag === g) finish({ type: 'watchdog', stopImmediatePropagation() {} }); }, 6000);
     const s = g.s;
-    g.targetDy = Math.max(-s.H * 0.32, Math.min(s.H * 0.32, dy)); // Kitap 3D: parmak yukarı/aşağı giderse kıvrım yumuşakça eğilir (köşeden çekiş)
-    g.target = Math.max(-s.W * 1.05, Math.min(s.W, (g.dir === 'n' ? s.W : -s.W) + 2 * dx));
+    g.targetDy = Math.max(-s.H * 0.32, Math.min(s.H * 0.32, dy)); // Kitap 3D / Yaprak 3D: parmak yukarı/aşağı giderse kıvrım yumuşakça eğilir
+    if (g.dir === 'p' && s.style === 'play3d') {
+      g.target = Math.max(-s.W * 0.65, Math.min(s.W, -s.W * 0.62 + 1.85 * dx));
+    } else {
+      g.target = Math.max(-s.W * 1.05, Math.min(s.W, (g.dir === 'n' ? s.W : -s.W) + 2 * dx));
+    }
     g.hist.push([px(t, g), e.timeStamp]); if (g.hist.length > 6) g.hist.shift();
   }, { capture: true, passive: false });
   const finish = async e => {
     const g = b3.drag;
-    if (!g || !g.s) { b3.drag = null; if (g && g.fallback) { e.stopImmediatePropagation(); turn(g.fallback); } return; }
+    if (!g || !g.s) { b3.drag = null; if (g && g.fallback) { e.stopImmediatePropagation(); b3.lastDragEnd = Date.now(); turn(g.fallback); } return; }
     e.stopImmediatePropagation();
     clearTimeout(g.wd);
     b3.drag = null; g.done = true; b3.lastDragEnd = Date.now();
@@ -901,12 +909,13 @@ function book3dHookDoc(doc) {
     const th = s.style === 'flip' ? 0.4 : 0.2; // Kitap 2: Play gibi, sayfa yarıdan azı sürüklenip bırakılınca kapanır
     const go = !g.cancel && (g.dir === 'n' ? (vx < -0.25 || (dx < -s.W * th && vx <= 0.1)) : (vx > 0.25 || (dx > s.W * th && vx >= -0.1)));
     const moved = await g.nav;
-    if (!moved) { await book3dAnim(s, g.dir === 'n' ? s.W : -s.W, 160); book3dEnd(); if (g.dir === 'n' && (cur.pct || 0) >= 0.9) openFinishModal(cur); return; }
+    const cancelTo = g.dir === 'n' ? s.W : (s.style === 'play3d' ? -s.W * 0.95 : -s.W);
+    if (!moved) { await book3dAnim(s, cancelTo, 160); book3dEnd(); if (g.dir === 'n' && (cur.pct || 0) >= 0.9) openFinishModal(cur); return; }
     if (go) {
       await book3dRun(s, g.dir === 'n' ? -s.W * 1.05 : s.W, 'go', 300, vx);
       book3dEnd();
     } else {
-      await book3dRun(s, g.dir === 'n' ? s.W : -s.W, 'cancel', 240);
+      await book3dRun(s, cancelTo, 'cancel', 240);
       s.ready = false; book3dDraw(s); // eski sayfa tam kaplasın
       await book3dRevert(s);
       book3dEnd();
@@ -4094,7 +4103,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.37';
+const APP_VERSION = '101.38';
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

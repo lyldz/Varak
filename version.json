@@ -1,8 +1,9 @@
 {
-  "version": "101.33",
-  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.33.apk",
+  "version": "101.34",
+  "apkUrl": "https://varak.202-92-21-171.sslip.io/Varak-v101.34.apk",
   "notes": [
-    "Bağlantı şifreleri (Orbit, senkron, PDF) artık telefonun güvenli anahtar deposunda şifreli saklanıyor ve yedeklere girmiyor",
-    "Ayarlar > Sistem: günlük okuma hedefi, ana ekran görünümü ve uzun basma gibi süreler artık ayarlanabiliyor"
+    "Yeni Yaprak 3D sayfa çevirme efekti: Play Kitaplar tarzı gerçek 3D perspektifli, çift yüzlü dokulu (%18 arka yüz sızması) ve çift katmanlı gölgeli WebGL kıvrımı",
+    "Çalışmayan Kıvrım, Kart ve 3D Çevir efektleri ayarlardan kaldırıldı",
+    "Kitap okuma ekranı artık doğrudan tam ekran açılır; sayfa çevirirken üst/alt menülerin aniden açılması engellendi (yalnızca ortaya dokununca açılır)"
   ]
 }

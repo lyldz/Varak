@@ -4046,8 +4046,8 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.34';
-const UPD_URL = 'https://varak.202-92-21-171.sslip.io/version.json';
+const APP_VERSION = '101.35';
+const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;
 function cmpVer(a, b) {

@@ -80,12 +80,10 @@ if (localStorage.getItem('varak.pdfSendOrbit') === '1' && !gp.pdfSendOrbit) gp.p
 if (!localStorage.getItem('varak.mig101')) { gp.textSel = true; if (window.VarakNative && !gp.volKeys) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig101', '1'); } catch {} }
 if (!localStorage.getItem('varak.mig102')) { if (window.VarakNative && (!gp.volKeys || gp.volKeys === 'off')) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig102', '1'); } catch {} }
 const conn = loadJ('varak.conn', {
-  opds: 'https://orbit.202-92-21-171.sslip.io/api/v1/opds', opdsUser: '', opdsPass: '',
-  sync: 'https://sync.202-92-21-171.sslip.io', syncUser: '', syncPass: '',
-  docId: 'content', device: 'Varak', pdfSvc: 'https://epub.202-92-21-171.sslip.io', pdfUser: '', pdfPass: '',
+  opds: '', opdsUser: '', opdsPass: '',
+  sync: '', syncUser: '', syncPass: '',
+  docId: 'content', device: 'Varak', pdfSvc: '', pdfUser: '', pdfPass: '',
 });
-if (!conn.opds) conn.opds = 'https://orbit.202-92-21-171.sslip.io/api/v1/opds';
-if (!conn.pdfSvc) conn.pdfSvc = 'https://epub.202-92-21-171.sslip.io';
 const _loadConnSecrets = () => {
   try { if (window.VarakNative && window.VarakNative.getSecrets) return JSON.parse(window.VarakNative.getSecrets() || '{}') || {}; } catch {}
   return {};
@@ -4096,7 +4094,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.36';
+const APP_VERSION = '101.37';
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;
@@ -4156,7 +4154,7 @@ function showUpdateBanner(info) {
     if ($('#updGo')) { $('#updGo').disabled = false; $('#updGo').textContent = 'Şimdi Güncelle'; }
   }
   $('#updGo').onclick = () => {
-    const u = info.apkUrl || `https://varak.202-92-21-171.sslip.io/Varak-v${info.version}.apk`;
+    const u = info.apkUrl || `https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v${info.version}.apk`;
     if (window.VarakNative && window.VarakNative.downloadAndInstallApk) {
       window.VarakNative.downloadAndInstallApk(u);
     } else if (window.VarakNative && window.VarakNative.openUrl) {

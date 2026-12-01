@@ -1,9 +1,8 @@
 {
-  "version": "101.36",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.36.apk",
+  "version": "101.37",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.37.apk",
   "notes": [
-    "4 yeni e-okuyucu fontu eklendi: Charis SIL (E-Kâğıt roman), Charter (Apple/Kobo), Lexend (hızlı & rahat okuma) ve OpenDyslexic",
-    "Aa → Metin ekranının en üstüne '⭐ Okuma İçin Önerilenler' hızlı seçim kartları ve kategorili yazı tipi listesi eklendi",
-    "Varsayılan okuma yazı tipi Literata (Google Play Books) yapıldı; kitap font listesi sadeleştirildi"
+    "Varsayılan özel sunucu adresleri koddan temizlendi (mevcut cihazlardaki kayıtlı bağlantılar aynen korunur)",
+    "Uygulama içi güncelleyici yedek APK adresi doğrudan GitHub Releases'a yönlendirildi"
   ]
 }

@@ -46,7 +46,13 @@
     return { x: g.A.x + q * g.u.x - s * g.u.y, y: g.A.y + q * g.u.y + s * g.u.x, z, theta: th };
   }
 
-  const VS = `
+  const PREC = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+`;
+  const VS = PREC + `
 attribute vec2 aPos;
 uniform vec2 uSize;
 uniform vec2 uA;
@@ -91,8 +97,7 @@ void main(){
   gl_Position = vec4(ndc, -o.z / camZ, wClip);
 }`;
 
-  const FS = `
-precision mediump float;
+  const FS = PREC + `
 uniform sampler2D uTex;
 uniform vec3 uPaper;
 uniform vec2 uU;
@@ -141,14 +146,13 @@ void main(){
   k = 1.0 - (1.0 - k) * uShade;
   // Kıvrım sırtında Blinn-Phong yumuşak kâğıt parıltısı
   vec3 H = normalize(L + V);
-  float spec = curl * pow(max(dot(nn, H), 0.0), 28.0) * (0.16 - 0.10 * uDark);
+  float spec = curl * pow(max(dot(nn, H), 0.0001), 28.0) * (0.16 - 0.10 * uDark);
   gl_FragColor = vec4(c * k + spec, 1.0);
 }`;
 
   // Alttaki sayfa (geri çevirmede yakalanan sayfa) ve kıvrımın altına düşen yumuşak gölge
-  const VS2 = `attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos; gl_Position = vec4(aPos.x*2.0-1.0, 1.0-aPos.y*2.0, 0.999, 1.0); }`;
-  const FS2 = `
-precision mediump float;
+  const VS2 = PREC + `attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos; gl_Position = vec4(aPos.x*2.0-1.0, 1.0-aPos.y*2.0, 0.999, 1.0); }`;
+  const FS2 = PREC + `
 uniform sampler2D uTex;
 uniform vec2 uSize;
 uniform vec2 uA;
@@ -168,7 +172,8 @@ void main(){
   float R = uR * (1.0 + uCone * 1.2 * min(1.0, abs(s - uAlong0) / uSize.y));
   // Gölge kıvrımın en dış ucundan (d = R) başlar, yükseklikle (R) genişleyip yumuşakça söner
   float sw = R * 1.85 + uSize.x * 0.055;
-  float a = d > R ? uShadowA * pow(1.0 - smoothstep(0.0, sw, d - R), 1.35) : (d > 0.0 ? uShadowA : 0.0);
+  float tSh = max(0.0, 1.0 - smoothstep(0.0, sw, d - R));
+  float a = d > R ? uShadowA * (tSh > 0.0001 ? pow(tSh, 1.35) : 0.0) : (d > 0.0 ? uShadowA : 0.0);
   if (uUnder > 0.5) gl_FragColor = vec4(texture2D(uTex, vUv).rgb * (1.0 - a), 1.0);
   else gl_FragColor = vec4(0.0, 0.0, 0.0, a); // ön çarpılmış alfa: saydam düşen gölge
 }`;

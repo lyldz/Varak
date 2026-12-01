@@ -1,8 +1,8 @@
 {
-  "version": "101.38",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.38.apk",
+  "version": "101.39",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.39.apk",
   "notes": [
-    "Yaprak 3D geri sayfa çevirme düzeltildi: sol kenardan çekildiğinde 3D kıvrım artık anında ekranda belirir",
-    "Çapraz veya ekranın orta-alt kısmından sürüklemelerde iki sayfanın yan yana kayma (Foliate yerel scroll çakışması) hatası giderildi"
+    "Yaprak 3D WebGL shader precision uyumsuzluğu giderildi — mobil GPU'larda artık Kitap 2'ye düşmeden gerçek 3D kıvrım, arka yüz sızması ve çift gölgeyle çalışır",
+    "Kitap/Yaprak 3D efektleri açıkken Foliate'in yerel yatay kaydırması tamamen devre dışı bırakıldı ve ekranın alt/üst kenar boşluklarından sürükleme desteği eklendi"
   ]
 }

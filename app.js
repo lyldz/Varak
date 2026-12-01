@@ -564,6 +564,7 @@ function book3dOn() {
   const p = P();
   return isBookFx(p.fx) && p.view === 'paged' && book3dSupported() && fv && cur;
 }
+window.__varakBlockFoliateTouch = () => book3dOn();
 function book3dKey() {
   const l = fv && fv.currentLocation();
   return (l && l.start && l.start.cfi || '') + '|' + b3.dirty;
@@ -836,16 +837,17 @@ function book3dFollow(g) {
   requestAnimationFrame(tick);
 }
 // iframe sayfayla birlikte kayar; clientX'e iframe'in ekrandaki konumu eklenince sabit dış koordinat elde edilir.
-function book3dHookDoc(doc) {
-  const ox = () => { try { const fe = doc.defaultView.frameElement; return fe ? fe.getBoundingClientRect().left : 0; } catch { return 0; } };
-  const oy = () => { try { const fe = doc.defaultView.frameElement; return fe ? fe.getBoundingClientRect().top : 0; } catch { return 0; } };
+function book3dHookDoc(doc, isOuter = false) {
+  const ox = () => { if (isOuter) return 0; try { const fe = doc.defaultView.frameElement; return fe ? fe.getBoundingClientRect().left : 0; } catch { return 0; } };
+  const oy = () => { if (isOuter) return 0; try { const fe = doc.defaultView.frameElement; return fe ? fe.getBoundingClientRect().top : 0; } catch { return 0; } };
   // Parmağın ekrandaki x'i. Kitap 2 geri çevirmede canlı sayfa CSS ile eğilip kaydığından iframe'in kendi koordinatları
   // (clientX + iframe konumu) bozulur; screenX dönüşümden etkilenmez. Başlangıç x'ine screenX farkı eklenir.
   const px = (t, g) => (g && g.sx0 != null && Number.isFinite(t.screenX) ? g.sx + (t.screenX - g.sx0) : t.clientX + ox());
   doc.addEventListener('touchstart', e => {
     if (!book3dOn() || b3.active || e.touches.length > 1) { b3.drag = null; return; }
+    if (isOuter && e.target && e.target.closest && e.target.closest('#bar,#foot,.modal,#drawer,#selBar,button,input,a')) return;
     const t = e.changedTouches[0];
-    b3Begin('dokunuş x=' + Math.round(t.clientX + ox()) + ' görüntü ' + (b3.img && b3.key === book3dKey() ? 'hazır' : 'yok→yakala'));
+    b3Begin((isOuter ? 'dış ' : '') + 'dokunuş x=' + Math.round(t.clientX + ox()) + ' görüntü ' + (b3.img && b3.key === book3dKey() ? 'hazır' : 'yok→yakala'));
     b3.drag = { sx: (t.clientX + ox()), sx0: t.screenX, sy: (t.clientY + oy()), dir: null, s: null, hist: [[(t.clientX + ox()), e.timeStamp]], nav: null };
     if (!(b3.img && b3.key === book3dKey())) book3dCapture();
   }, { capture: true, passive: true });
@@ -924,6 +926,7 @@ function book3dHookDoc(doc) {
   doc.addEventListener('touchend', finish, { capture: true });
   doc.addEventListener('touchcancel', finish, { capture: true });
 }
+if ($('#reader')) book3dHookDoc($('#reader'), true);
 async function turn(dir) {
   if (!fv || turning) return;
   document.body.classList.add('chromeOff');
@@ -4103,7 +4106,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.38';
+const APP_VERSION = '101.39';
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;

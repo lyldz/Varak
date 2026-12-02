@@ -2194,6 +2194,9 @@ $('#pdfFloat').onclick = () => {
 };
 function notifyBookAdded(title) {
   toast('Yeni kitabınız eklendi: ' + title, 5000);
+  if (window.VarakNative && window.VarakNative.notifyLibrary) {
+    try { window.VarakNative.notifyLibrary('Varak — Yeni kitabınız eklendi', title); return; } catch {}
+  }
   if ('Notification' in window && Notification.permission === 'granted') {
     try { new Notification('Varak — Yeni kitabınız eklendi', { body: title, icon: 'icon-192.png', badge: 'icon-badge.png' }); } catch {}
   }
@@ -3644,6 +3647,9 @@ function renderOrbitSubPdf() {
 function renderOrbitSubBackup(testNote = '') {
   const box = $('#orbSubBackup'); if (!box) return;
   const cnt = (conn.opds ? 1 : 0) + (syncOn() ? 1 : 0) + (conn.pdfSvc ? 1 : 0);
+  const updNotifOn = window.VarakNative && window.VarakNative.getUpdateNotifEnabled ? !!window.VarakNative.getUpdateNotifEnabled() : (localStorage.getItem('varak.updNotif') !== '0');
+  const hasPerm = window.VarakNative && window.VarakNative.hasNotificationPermission ? !!window.VarakNative.hasNotificationPermission() : (typeof Notification !== 'undefined' && Notification.permission === 'granted');
+  const notifSub = !updNotifOn ? 'Kapalı — yeni sürüm bildirimi gelmez' : (hasPerm ? 'Açık — yeni sürüm çıktığında bildirim gelir' : 'İzin gerekli — dokunup bildirim izni ver');
   box.innerHTML = `
     <div class="orbActionList">
       <button type="button" class="orbActRow" id="orbBkExp">
@@ -3661,6 +3667,16 @@ function renderOrbitSubBackup(testNote = '') {
         <div class="orbCatTxt"><b>Sunucu Bağlantıları</b><small>BookOrbit · CrossPoint · PDF adresleri</small></div>
         <span class="orbActGo">Düzenle →</span>
       </button>
+      <button type="button" class="orbActRow" id="orbBkNotif">
+        <span class="orbCatIc" style="background:#f6ebe2;color:#b44d2b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+        <div class="orbCatTxt"><b>Güncelleme Bildirimleri</b><small>${notifSub}</small></div>
+        <span class="orbMiniTag ${updNotifOn && hasPerm ? 'on' : ''}">${!updNotifOn ? 'Kapalı' : (hasPerm ? 'Açık' : 'İzin Ver')}</span>
+      </button>
+      <button type="button" class="orbActRow" id="orbBkUpd">
+        <span class="orbCatIc" style="background:#efe8f5;color:#5b3d82"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></span>
+        <div class="orbCatTxt"><b>Sürüm Kontrolü</b><small>Mevcut sürüm: v${APP_VERSION}</small></div>
+        <span class="orbActGo">Kontrol Et</span>
+      </button>
       <div class="orbPanelCard orbRowBtn" id="orbBkTest">
         <div><b>Servis Durumu</b><small>${testNote || `BookOrbit ${conn.opds ? '✓' : '—'} · Sync ${syncOn() ? '✓' : '—'} · PDF ${conn.pdfSvc ? '✓' : '—'}`}</small></div>
         <span class="orbMiniTag ${cnt === 3 ? 'on' : ''}">${cnt}/3 Aktif</span>
@@ -3669,6 +3685,29 @@ function renderOrbitSubBackup(testNote = '') {
   $('#orbBkExp').onclick = () => { if ($('#btnBackup')) $('#btnBackup').click(); else openModal('#mBackup'); };
   $('#orbBkImp').onclick = () => { if ($('#btnRestore')) $('#btnRestore').click(); else openModal('#mBackup'); };
   $('#orbBkConn').onclick = openConnModal;
+  $('#orbBkNotif').onclick = async () => {
+    if (window.VarakNative && window.VarakNative.requestNotificationPermission && !hasPerm && updNotifOn) {
+      window.VarakNative.requestNotificationPermission();
+      toast('Bildirim izni istendi', 2000);
+      setTimeout(() => renderOrbitSubBackup(testNote), 1200);
+      return;
+    }
+    const next = !updNotifOn;
+    if (window.VarakNative && window.VarakNative.setUpdateNotifEnabled) {
+      window.VarakNative.setUpdateNotifEnabled(next);
+      if (next && !hasPerm && window.VarakNative.requestNotificationPermission) {
+        window.VarakNative.requestNotificationPermission();
+      }
+    } else {
+      localStorage.setItem('varak.updNotif', next ? '1' : '0');
+      if (next && 'Notification' in window && Notification.permission === 'default') {
+        await Notification.requestPermission().catch(() => {});
+      }
+    }
+    toast(next ? 'Güncelleme bildirimleri açıldı' : 'Güncelleme bildirimleri kapatıldı');
+    renderOrbitSubBackup(testNote);
+  };
+  $('#orbBkUpd').onclick = () => checkAppUpdate(true);
   $('#orbBkTest').onclick = testOrbitServices;
 }
 async function testOrbitServices() {
@@ -4076,7 +4115,8 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.40';
+const APP_VERSION = '101.41';
+if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;
@@ -4157,6 +4197,30 @@ function dismissUpdateSheet() {
     setUpdateIndicators(true);
   }
 }
+function maybeNotifyUpdate(info) {
+  if (!info || !info.version) return;
+  const ver = String(info.version).replace(/^v/i, '').trim();
+  const notesText = Array.isArray(info.notes) && info.notes.length
+    ? info.notes.slice(0, 4).map(n => '• ' + n).join('\n')
+    : 'Yeni sürüm indirilebilir durumda.';
+  if (window.VarakNative && window.VarakNative.notifyUpdateAvailable) {
+    try { window.VarakNative.notifyUpdateAvailable(ver, notesText); } catch {}
+    return;
+  }
+  if (localStorage.getItem('varak.updNotif') === '0') return;
+  const lastNotif = localStorage.getItem('varak.updNotifVer') || '';
+  if (cmpVer(ver, lastNotif) <= 0) return;
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification(`Varak v${ver} hazır`, {
+        body: Array.isArray(info.notes) && info.notes[0] ? info.notes[0] : 'Yeni sürüm indirilebilir durumda.',
+        icon: 'icon-192.png',
+        badge: 'icon-badge.png'
+      });
+      localStorage.setItem('varak.updNotifVer', ver);
+    } catch {}
+  }
+}
 async function checkAppUpdate(manual = false) {
   lastUpdCheckAt = Date.now();
   try {
@@ -4167,6 +4231,7 @@ async function checkAppUpdate(manual = false) {
     if (cmpVer(d.version, APP_VERSION) > 0) {
       latestUpdate = d;
       setUpdateIndicators(true);
+      maybeNotifyUpdate(d);
       const disVer = localStorage.getItem('varak.updDismissVer') || localStorage.getItem('varak.updDismiss') || '';
       const disAt = parseInt(localStorage.getItem('varak.updDismissAt') || '0', 10) || 0;
       const newerDrop = !disVer || cmpVer(d.version, disVer) > 0;
@@ -4186,6 +4251,15 @@ if ($('#btnUpdBadge')) $('#btnUpdBadge').onclick = () => { if (latestUpdate) sho
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && Date.now() - lastUpdCheckAt >= 60 * 60 * 1000) checkAppUpdate(false);
 });
+
+window.varakCheckAction = async () => {
+  if (!window.VarakNative || !window.VarakNative.pollPendingAction) return;
+  const act = window.VarakNative.pollPendingAction();
+  if (act === 'open_update') {
+    if (latestUpdate) showUpdateBanner(latestUpdate);
+    else await checkAppUpdate(true);
+  }
+};
 
 window.varakCheckIncoming = async () => {
   if (!window.VarakNative || !window.VarakNative.pollPendingFile) return;
@@ -4226,5 +4300,6 @@ if ('serviceWorker' in navigator) {
   if (lastId) openBook(lastId).catch(() => {});
   const savedJob = loadJ('varak.pdfJob', null);
   if (savedJob && savedJob.jid) pollPdfJob(savedJob);
+  if (window.varakCheckAction) await window.varakCheckAction();
   setTimeout(() => checkAppUpdate(false), 1800);
 })();

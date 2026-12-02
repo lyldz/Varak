@@ -1,5 +1,6 @@
 package io.github.lyldz.varak;
 
+import android.Manifest;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -25,16 +26,23 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
 
 import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONObject;
+import java.util.concurrent.TimeUnit;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -58,6 +66,8 @@ public class MainActivity extends BridgeActivity {
     // 0 = kapalı, 1 = ses kısma ileri, 2 = ses açma ileri
     private volatile int volMode = 0;
     private volatile String pendingFileJson = null;
+    private volatile String pendingAction = null;
+    private static final int REQ_POST_NOTIF = 7001;
 
     private class Native {
         @JavascriptInterface public void setVolKeys(String m) { volMode = "down".equals(m) ? 1 : ("up".equals(m) ? 2 : 0); }
@@ -106,6 +116,7 @@ public class MainActivity extends BridgeActivity {
                 HttpURLConnection conn = null;
                 try {
                     notifyUpdate(0, "downloading", "İndiriliyor…");
+                    VarakNotifications.showDownloadProgress(MainActivity.this, 0, "Güncelleme indiriliyor…");
                     String target = urlStr.trim();
                     for (int hop = 0; hop < 5; hop++) {
                         URL u = new URL(target);
@@ -140,10 +151,14 @@ public class MainActivity extends BridgeActivity {
                                 if (pct != lastPct) {
                                     lastPct = pct;
                                     notifyUpdate(pct, "downloading", "İndiriliyor… %" + pct);
+                                    if (pct % 5 == 0 || pct == 99) {
+                                        VarakNotifications.showDownloadProgress(MainActivity.this, pct, "İndiriliyor… %" + pct);
+                                    }
                                 }
                             }
                         }
                     }
+                    VarakNotifications.cancelDownloadProgress(MainActivity.this);
                     notifyUpdate(100, "installing", "Kurulum açılıyor…");
                     runOnUiThread(() -> {
                         try {
@@ -165,6 +180,7 @@ public class MainActivity extends BridgeActivity {
                         }
                     });
                 } catch (Exception e) {
+                    VarakNotifications.cancelDownloadProgress(MainActivity.this);
                     notifyUpdate(-1, "error", "İndirme başarısız: " + e.getMessage());
                 } finally {
                     if (conn != null) conn.disconnect();
@@ -176,6 +192,52 @@ public class MainActivity extends BridgeActivity {
             String out = pendingFileJson;
             pendingFileJson = null;
             return out != null ? out : "";
+        }
+
+        @JavascriptInterface public String pollPendingAction() {
+            String out = pendingAction;
+            pendingAction = null;
+            return out != null ? out : "";
+        }
+
+        @JavascriptInterface public boolean hasNotificationPermission() {
+            return VarakNotifications.canPost(MainActivity.this);
+        }
+
+        @JavascriptInterface public void requestNotificationPermission() {
+            if (Build.VERSION.SDK_INT >= 33 && !VarakNotifications.canPost(MainActivity.this)) {
+                runOnUiThread(() -> ActivityCompat.requestPermissions(
+                    MainActivity.this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQ_POST_NOTIF
+                ));
+            }
+        }
+
+        @JavascriptInterface public void notifyUpdateAvailable(String version, String notesText) {
+            if (version == null || version.trim().isEmpty()) return;
+            SharedPreferences sp = getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE);
+            if (!sp.getBoolean(UpdateCheckWorker.KEY_ENABLED, true)) return;
+            String last = sp.getString(UpdateCheckWorker.KEY_LAST_NOTIFIED, "");
+            if (UpdateCheckWorker.cmpVer(version, last) <= 0) return;
+            VarakNotifications.showUpdateAvailable(MainActivity.this, version, notesText);
+            sp.edit().putString(UpdateCheckWorker.KEY_LAST_NOTIFIED, version.trim()).apply();
+        }
+
+        @JavascriptInterface public void notifyLibrary(String title, String body) {
+            VarakNotifications.showLibraryNotice(MainActivity.this, title, body);
+        }
+
+        @JavascriptInterface public boolean getUpdateNotifEnabled() {
+            return getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(UpdateCheckWorker.KEY_ENABLED, true);
+        }
+
+        @JavascriptInterface public void setUpdateNotifEnabled(boolean enabled) {
+            getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE)
+                .edit().putBoolean(UpdateCheckWorker.KEY_ENABLED, enabled).apply();
+            if (enabled) scheduleUpdateCheck();
+            else WorkManager.getInstance(MainActivity.this).cancelUniqueWork("varak_update_check");
         }
 
         // Bağlantı şifreleri: AES/GCM ile AndroidKeyStore anahtarında şifrelenip yedeğe girmeyen ayrı dosyada tutulur.
@@ -332,7 +394,28 @@ public class MainActivity extends BridgeActivity {
             }
         });
         hideSystemBars();
+        VarakNotifications.ensureChannels(this);
+        if (getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(UpdateCheckWorker.KEY_ENABLED, true)) {
+            scheduleUpdateCheck();
+        }
         handleIncomingIntent(getIntent());
+    }
+
+    private void scheduleUpdateCheck() {
+        try {
+            Constraints c = new Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build();
+            PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(UpdateCheckWorker.class, 12, TimeUnit.HOURS)
+                .setConstraints(c)
+                .build();
+            WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                "varak_update_check",
+                ExistingPeriodicWorkPolicy.KEEP,
+                req
+            );
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -344,6 +427,16 @@ public class MainActivity extends BridgeActivity {
 
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
+        String varakAct = intent.getStringExtra(VarakNotifications.EXTRA_ACTION);
+        if (varakAct != null && !varakAct.isEmpty()) {
+            pendingAction = varakAct;
+            intent.removeExtra(VarakNotifications.EXTRA_ACTION);
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().post(() ->
+                    getBridge().getWebView().evaluateJavascript("window.varakCheckAction&&window.varakCheckAction()", null)
+                );
+            }
+        }
         String action = intent.getAction();
         Uri uri = null;
         if (Intent.ACTION_VIEW.equals(action)) {

@@ -1,8 +1,10 @@
 {
-  "version": "101.40",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.40.apk",
+  "version": "101.41",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.41.apk",
   "notes": [
-    "Kitap 3D ile çakışan ikinci 3D efekt (Yaprak 3D) kaldırıldı; önceki Yaprak 3D seçimi otomatik olarak akıcı Play tarzı Kitap 2 efektine yönlendirildi",
-    "Kitap / Kitap 2 / Kitap 3D efektlerinde iki sayfanın yan yana kaymasını engelleyen dokunma kilidi korundu"
+    "Yeni Varak logosu (koyu espresso zeminde fildişi ve terakota yaprak-V), Adaptive Icon, Splash Screen ve güvenli alanlı maskable PWA ikonu",
+    "Android durum çubuğu ve Themed Icon için yüksek kontrastlı saf beyaz vektör bildirim ikonu (ic_stat_varak)",
+    "Arka plan güncelleme bildirim sistemi: yeni sürüm yayınlandığında bildirim gelir, dokununca doğrudan yenilikler ve indirme ekranı açılır",
+    "APK indirilirken Android bildirim çubuğunda canlı indirme ilerleme çubuğu ve Ayarlar'dan güncelleme bildirimini açıp kapatma"
   ]
 }

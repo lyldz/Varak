@@ -1,5 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#913a20"/>
-  <path d="M132 154c38-6 78 18 106 72l18 36 18-36c28-54 68-78 106-72-24 22-46 66-68 124l-42 92h-28l-42-92c-22-58-44-102-68-124z" fill="#e4d9c4"/>
-  <path d="M132 154c46 18 76 68 106 144l18 72 18-72c30-76 60-126 106-144-32 34-62 96-90 178l-16 38h-36l-16-38c-28-82-58-144-90-178z" fill="#f7f4ed"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="12%" r="82%">
+      <stop offset="0%" stop-color="#532d1c"/>
+      <stop offset="48%" stop-color="#2e1810"/>
+      <stop offset="100%" stop-color="#1d0e09"/>
+    </radialGradient>
+    <linearGradient id="copperL" x1="25%" y1="30%" x2="65%" y2="85%">
+      <stop offset="0%" stop-color="#d4683f"/>
+      <stop offset="100%" stop-color="#a84322"/>
+    </linearGradient>
+    <linearGradient id="copperR" x1="75%" y1="25%" x2="45%" y2="85%">
+      <stop offset="0%" stop-color="#cc6038"/>
+      <stop offset="100%" stop-color="#9e3d1e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- Dış fildişi yaprak çerçevesi (V gövdesi) -->
+  <path d="M110 154 L144 154 C172 222 204 294 236 358 C246 378 266 378 276 358 C308 294 340 222 368 154 L402 154 L286 376 C272 402 240 402 226 376 Z" fill="#f7f3ea"/>
+  <!-- Sol terakota/bakır iç yaprak -->
+  <path d="M122 154 C150 156 176 172 198 206 L252 346 C256 364 246 378 232 374 C202 320 158 232 122 154 Z" fill="url(#copperL)"/>
+  <!-- Sol üst kıvrılan fildişi yaprak -->
+  <path d="M129 120 C186 134 222 178 248 242 C264 282 276 322 268 372 C260 326 240 278 192 246 L129 120 Z" fill="#f7f3ea"/>
+  <!-- Sağ terakota/bakır iç yaprak -->
+  <path d="M390 154 C362 156 336 174 314 210 L262 350 C258 364 268 378 282 372 C312 318 354 232 390 154 Z" fill="url(#copperR)"/>
+  <!-- Sağ üst kıvrılan fildişi yaprak -->
+  <path d="M383 120 C324 134 288 180 262 246 L284 298 C298 326 286 356 266 374 C298 330 336 250 383 120 Z" fill="#f7f3ea"/>
 </svg>

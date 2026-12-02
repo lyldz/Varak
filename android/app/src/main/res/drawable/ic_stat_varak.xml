@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Sol çevrilen yaprak (dolgun beyaz silüet) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z" />
+    <!-- Sol alt yaprak katmanı -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z" />
+    <!-- Sağ çevrilen yaprak (dolgun beyaz silüet) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z" />
+    <!-- Sağ dış çerçeve yaprağı -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z" />
+</vector>

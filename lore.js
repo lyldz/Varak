@@ -1,0 +1,908 @@
+(() => {
+  'use strict';
+
+  const C = window.VarakLoreCore;
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const host = () => window.VarakLoreHost;
+
+  const state = {
+    tab: 'chars',
+    books: [],
+    loreBook: null,
+    chapterSeq: 1,
+    entities: [],
+    graphData: null,
+    selectedEntity: null,
+    entityFilter: 'all',
+    entitySearch: '',
+    graphFilter: 'all',
+    graphFocusId: null,
+    pathFromId: null,
+    pathHighlight: null,
+    selectedEdge: null,
+    tlEntityId: '',
+    tlSecondId: '',
+    tlItems: [],
+    askHistory: [],
+    askBusy: false,
+    pollTimer: null,
+    vp: { x: 0, y: 0, s: 1 },
+  };
+
+  function apiCfg() {
+    const h = host();
+    return h ? h.getConn() : { url: '', token: '' };
+  }
+
+  async function apiFetch(path, opts = {}) {
+    const { url, token } = apiCfg();
+    if (!url) throw new Error('LORE sunucu adresi ayarlanmamış.');
+    const headers = Object.assign({}, opts.headers || {});
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const res = await fetch(url + path, { ...opts, headers });
+    if (res.status === 401) throw new Error('LORE API anahtarı geçersiz (401).');
+    if (!res.ok) {
+      let detail = '';
+      try { const j = await res.json(); detail = j.detail || j.message || j.error || ''; } catch {}
+      throw new Error(detail || `LORE hatası (${res.status})`);
+    }
+    return res;
+  }
+
+  async function apiJson(path, opts) {
+    const res = await apiFetch(path, opts);
+    return res.json();
+  }
+
+  function bookIdOf(b) {
+    return b ? (b.id || b.book_id || '') : '';
+  }
+
+  function bookStatusOf(b) {
+    if (!b) return 'missing';
+    const st = String(b.status || b.state || '').toLowerCase();
+    if (st === 'ready' || st === 'loaded' || st === 'complete' || st === 'completed' || b.ready === true) return 'ready';
+    if (st.includes('fail') || st === 'error') return 'failed';
+    return st || 'processing';
+  }
+
+  function computeChapter(loreBook) {
+    const h = host();
+    const cur = h && h.getCur();
+    if (!cur) return 1;
+    return C.chapterFromLocation(h.getToc(), h.getHref(), cur.pct, loreBook);
+  }
+
+  async function syncReadingPosition() {
+    if (!state.loreBook) return;
+    const bid = bookIdOf(state.loreBook);
+    if (!bid) return;
+    state.chapterSeq = computeChapter(state.loreBook);
+    try {
+      await apiFetch('/api/reading-position', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ book_id: bid, chapter_seq: state.chapterSeq }),
+      });
+    } catch {
+      // Non-fatal: older/different LORE builds may accept query params directly
+    }
+  }
+
+  async function refreshBookState() {
+    const h = host();
+    const cur = h && h.getCur();
+    const data = await apiJson('/api/books');
+    state.books = Array.isArray(data) ? data : (data.books || []);
+    state.loreBook = cur ? C.matchLoreBook(cur, state.books) : null;
+    if (state.loreBook && cur && !cur.loreBookId) {
+      h.saveBookLoreId(cur.id, bookIdOf(state.loreBook)).catch(() => {});
+    }
+    state.chapterSeq = computeChapter(state.loreBook);
+    updateHeader();
+    if (state.loreBook && bookStatusOf(state.loreBook) === 'ready') {
+      await syncReadingPosition();
+      await loadEntities();
+    }
+  }
+
+  function updateHeader() {
+    const h = host();
+    const cur = h && h.getCur();
+    if ($('#loreTitle')) $('#loreTitle').textContent = (cur && cur.title) || 'Lore Bilgi Ağı';
+    if ($('#loreSub')) {
+      if (!apiCfg().url) $('#loreSub').textContent = 'Bağlantı ayarlanmadı';
+      else if (!state.loreBook) $('#loreSub').textContent = 'Bu kitap henüz Lore\'da işlenmedi';
+      else if (bookStatusOf(state.loreBook) !== 'ready') $('#loreSub').textContent = `İşleniyor (${state.loreBook.status || 'sırada'})…`;
+      else $('#loreSub').textContent = `Bölüm ${state.chapterSeq}'e kadar 🔒 · Spoiler koruması aktif`;
+    }
+  }
+
+  async function loadEntities() {
+    const bid = bookIdOf(state.loreBook);
+    if (!bid) return;
+    const qs = `?book_id=${encodeURIComponent(bid)}`;
+    const data = await apiJson('/api/entities' + qs);
+    const list = Array.isArray(data) ? data : (data.entities || data.items || []);
+    state.entities = list.map(e => ({
+      id: e.id || e.entity_id,
+      name: e.name || e.label || '',
+      kind: e.kind || 'Person',
+      meta: C.kindMeta(e.kind),
+      mentions: Number(e.mentions || e.mention_count || e.count || 0),
+      relations: Number(e.relations || e.relation_count || e.degree || 0),
+      summary: e.summary || e.intro || '',
+    }));
+    if (!state.tlEntityId && state.entities.length) {
+      const firstPerson = state.entities.find(e => e.meta.key === 'person') || state.entities[0];
+      state.tlEntityId = firstPerson.id;
+    }
+  }
+
+  async function loadGraph() {
+    const bid = bookIdOf(state.loreBook);
+    if (!bid) return;
+    const qs = `?book_id=${encodeURIComponent(bid)}`;
+    let raw;
+    try {
+      raw = await apiJson('/api/overview' + qs);
+    } catch {
+      raw = await apiJson('/api/subgraph' + qs);
+    }
+    const nodes = raw.nodes || raw.entities || [];
+    const edges = raw.edges || raw.relations || raw.links || [];
+    state.graphData = { nodes, edges };
+  }
+
+  async function uploadCurrentBook() {
+    const h = host();
+    const cur = h && h.getCur();
+    if (!cur) return;
+    const body = $('#loreBody');
+    body.innerHTML = `<div class="loreEmpty"><div class="spin"></div><p><b>${esc(cur.title)}</b> Lore sunucusuna yükleniyor…</p></div>`;
+    try {
+      const buf = await h.getBookFile(cur.id);
+      if (!buf) throw new Error('Kitap dosyası cihazda bulunamadı.');
+      const blob = buf instanceof Blob ? buf : new Blob([buf], { type: 'application/epub+zip' });
+      const fd = new FormData();
+      const fname = (cur.filename || (cur.title || 'kitap').replace(/[^\w\s-]+/g, '') + '.epub');
+      fd.append('file', blob, fname.endsWith('.epub') ? fname : fname + '.epub');
+      const res = await apiFetch('/api/books', { method: 'POST', body: fd });
+      const created = await res.json().catch(() => ({}));
+      const newId = created.book_id || created.id;
+      if (newId) await h.saveBookLoreId(cur.id, newId);
+      h.toast('Kitap Lore işleme sırasına alındı');
+      await refreshBookState();
+      renderTab();
+      startPollingIfNeeded();
+    } catch (e) {
+      h.toast(e.message || 'Yükleme başarısız');
+      renderTab();
+    }
+  }
+
+  function startPollingIfNeeded() {
+    if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+    if (!state.loreBook || bookStatusOf(state.loreBook) === 'ready' || bookStatusOf(state.loreBook) === 'failed') return;
+    state.pollTimer = setInterval(async () => {
+      if ($('#mLore').hidden) { clearInterval(state.pollTimer); state.pollTimer = null; return; }
+      try {
+        await refreshBookState();
+        if (state.loreBook && bookStatusOf(state.loreBook) === 'ready') {
+          clearInterval(state.pollTimer); state.pollTimer = null;
+          host().toast('Lore analizi tamamlandı ✓');
+          renderTab();
+        } else {
+          updateHeader();
+        }
+      } catch {}
+    }, 6000);
+  }
+
+  function renderMissingOrProcessing() {
+    const body = $('#loreBody');
+    const h = host();
+    const cur = h && h.getCur();
+    if (!apiCfg().url) {
+      body.innerHTML = `<div class="loreEmpty">
+        <h3>LORE sunucusu bağlı değil</h3>
+        <p class="note">Karakterleri, ilişki ağını, kronolojiyi ve spoiler'sız soru-cevap özelliğini kullanmak için Bağlantı ayarlarından LORE adresini ve anahtarını gir.</p>
+        <button type="button" id="loreGoConn" class="primary">Bağlantı Ayarlarını Aç</button>
+      </div>`;
+      $('#loreGoConn').onclick = () => { h.closeModals(); h.openConnModal(); };
+      return true;
+    }
+    if (!state.loreBook) {
+      body.innerHTML = `<div class="loreEmpty">
+        <h3>${esc((cur && cur.title) || 'Bu kitap')} henüz Lore'da yok</h3>
+        <p class="note">Kitabı sunucundaki Lore servisine gönder; karakterler, kim kimle ne zaman tanıştı, ilişki ağı ve kronoloji otomatik çıkarılsın.</p>
+        <button type="button" id="loreUploadBtn" class="primary">Lore'da İşle</button>
+      </div>`;
+      $('#loreUploadBtn').onclick = uploadCurrentBook;
+      return true;
+    }
+    const st = bookStatusOf(state.loreBook);
+    if (st !== 'ready') {
+      const pct = state.loreBook.progress != null ? `%${Math.round(Number(state.loreBook.progress) * (Number(state.loreBook.progress) <= 1 ? 100 : 1))}` : '';
+      body.innerHTML = `<div class="loreEmpty">
+        ${st === 'failed' ? '<h3>İşleme durdu</h3>' : '<div class="spin"></div><h3>Kitap Lore\'da işleniyor…</h3>'}
+        <p class="note">Durum: <b>${esc(state.loreBook.status || st)}</b> ${esc(pct)}. İşlem tamamlanınca karakterler ve ilişki ağı burada otomatik açılır.</p>
+        <div class="loreEmptyActs">
+          <button type="button" id="loreRetryBtn" class="outline">Durumu Yenile</button>
+          ${st === 'failed' ? '<button type="button" id="loreContBtn" class="primary">Devam Ettir</button>' : ''}
+        </div>
+      </div>`;
+      $('#loreRetryBtn').onclick = async () => { await refreshBookState(); renderTab(); };
+      if ($('#loreContBtn')) $('#loreContBtn').onclick = async () => {
+        try {
+          await apiFetch(`/api/books/${encodeURIComponent(bookIdOf(state.loreBook))}/continue`, { method: 'POST' });
+          h.toast('İşleme devam ettirildi');
+          await refreshBookState(); renderTab(); startPollingIfNeeded();
+        } catch (e) { h.toast(e.message); }
+      };
+      startPollingIfNeeded();
+      return true;
+    }
+    return false;
+  }
+
+  /* ---------- Sekme 1: Kişiler & Varlıklar ---------- */
+  function renderCharsTab() {
+    const body = $('#loreBody');
+    if (state.selectedEntity) { renderEntityDetail(state.selectedEntity); return; }
+
+    const filters = [
+      ['all', 'Tümü'],
+      ['person', 'Kişiler'],
+      ['place', 'Mekânlar'],
+      ['group', 'Gruplar'],
+    ];
+    const q = C.normalizeTitle(state.entitySearch);
+    const items = state.entities.filter(e => {
+      if (state.entityFilter !== 'all' && e.meta.key !== state.entityFilter) return false;
+      if (q && !C.normalizeTitle(e.name + ' ' + e.summary).includes(q)) return false;
+      return true;
+    });
+
+    body.innerHTML = `
+      <div class="loreToolbar">
+        <input id="loreSearchIn" class="loreSearch" placeholder="Karakter, yer veya grup ara…" value="${esc(state.entitySearch)}">
+        <div class="loreChips">
+          ${filters.map(([k, l]) => `<button type="button" class="loreChip${state.entityFilter === k ? ' on' : ''}" data-ef="${k}">${l}</button>`).join('')}
+        </div>
+      </div>
+      <div class="loreList" id="loreCharList">
+        ${items.length ? items.map(e => `
+          <button type="button" class="loreRow" data-eid="${esc(e.id)}">
+            <span class="loreBadge loreK-${esc(e.meta.key)}">${esc(e.meta.label[0])}</span>
+            <span class="loreRowMain">
+              <b>${esc(e.name)}</b>
+              <small>${esc(e.meta.label)}${e.relations ? ` · ${e.relations} ilişki` : ''}${e.mentions ? ` · ${e.mentions} geçiş` : ''}</small>
+            </span>
+            <span class="loreRowArrow">›</span>
+          </button>
+        `).join('') : '<p class="note">Bu bölüm sınırına kadar eşleşen varlık bulunamadı.</p>'}
+      </div>
+      <div class="loreSpoilerBar">🔒 Bölüm ${state.chapterSeq} sonrası gizlendi</div>
+    `;
+
+    $('#loreSearchIn').oninput = e => { state.entitySearch = e.target.value; renderCharsTab(); };
+    body.querySelectorAll('[data-ef]').forEach(b => (b.onclick = () => { state.entityFilter = b.dataset.ef; renderCharsTab(); }));
+    body.querySelectorAll('[data-eid]').forEach(b => (b.onclick = () => openEntityDetail(b.dataset.eid)));
+  }
+
+  async function openEntityDetail(entityId) {
+    const ent = state.entities.find(e => e.id === entityId) || { id: entityId, name: 'Varlık', kind: 'Person', meta: C.kindMeta('Person') };
+    state.selectedEntity = ent;
+    const body = $('#loreBody');
+    body.innerHTML = `<div class="loreEmpty"><div class="spin"></div><p>${esc(ent.name)} yükleniyor…</p></div>`;
+    const bid = bookIdOf(state.loreBook);
+    const qs = `?book_id=${encodeURIComponent(bid)}`;
+    const [profRes, relRes, tlRes] = await Promise.allSettled([
+      apiJson(`/api/entity/${encodeURIComponent(entityId)}/profile` + qs),
+      apiJson(`/api/entity/${encodeURIComponent(entityId)}/relations` + qs),
+      apiJson(`/api/entity/${encodeURIComponent(entityId)}/timeline` + qs),
+    ]);
+    const prof = profRes.status === 'fulfilled' ? profRes.value : {};
+    const relRaw = relRes.status === 'fulfilled' ? relRes.value : {};
+    const rels = Array.isArray(relRaw) ? relRaw : (relRaw.relations || relRaw.edges || []);
+    const tlRaw = tlRes.status === 'fulfilled' ? tlRes.value : {};
+    const tl = Array.isArray(tlRaw) ? tlRaw : (tlRaw.events || tlRaw.timeline || tlRaw.items || []);
+    state.selectedEntity = { ...ent, prof, rels, tl };
+    renderEntityDetail(state.selectedEntity);
+  }
+
+  function renderEntityDetail(ent) {
+    const body = $('#loreBody');
+    const summary = (ent.prof && (ent.prof.summary || ent.prof.intro || ent.prof.description)) || ent.summary || 'Bu bölüm sınırına kadar özet yok.';
+    const aliases = (ent.prof && ent.prof.aliases) || [];
+    const rels = ent.rels || [];
+    const tl = (ent.tl || []).slice(0, 6);
+
+    body.innerHTML = `
+      <div class="loreDetailHead">
+        <button type="button" id="loreDetBack" class="outline sm">← Listeye dön</button>
+        <div class="loreDetailActs">
+          <button type="button" id="loreDetGraph" class="outline sm">Ağda odakla</button>
+          <button type="button" id="loreDetTl" class="outline sm">Kronoloji</button>
+        </div>
+      </div>
+      <div class="loreProfileCard">
+        <div class="loreProfileTop">
+          <span class="loreBadge lg loreK-${esc(ent.meta.key)}">${esc(ent.meta.label[0])}</span>
+          <div>
+            <h3>${esc(ent.name)}</h3>
+            <small>${esc(ent.meta.label)}${aliases.length ? ' · ' + esc(aliases.slice(0, 4).join(', ')) : ''}</small>
+          </div>
+        </div>
+        <p class="loreSummary">${esc(summary)}</p>
+      </div>
+      <h4 class="loreSecTitle">İlişkiler (${rels.length})</h4>
+      <div class="loreRelList">
+        ${rels.length ? rels.slice(0, 20).map(r => {
+          const otherName = r.other_name || r.target_name || r.target || r.source_name || r.name || '';
+          const otherId = r.other_id || r.target_id || r.entity_id || '';
+          const pred = C.formatPredicateTr(r.predicate || r.relation || r.label);
+          const ch = r.chapter_seq || r.chapter || '';
+          const cid = r.chunk_id || r.passage_id || '';
+          return `<div class="loreRelItem">
+            <div class="loreRelTop">
+              <button type="button" class="loreLink" data-jump-eid="${esc(otherId)}"><b>${esc(otherName)}</b></button>
+              <span class="lorePred">${esc(pred)}</span>
+              ${ch ? `<span class="loreChPill">Böl. ${esc(ch)}</span>` : ''}
+            </div>
+            ${r.evidence ? `<p class="loreQuote">“${esc(r.evidence)}”</p>` : ''}
+            ${cid ? `<button type="button" class="lorePassBtn" data-cid="${esc(cid)}">Pasajı gör</button>` : ''}
+          </div>`;
+        }).join('') : '<p class="note">Bu bölüm sınırına kadar kayıtlı ilişki yok.</p>'}
+      </div>
+      ${tl.length ? `<h4 class="loreSecTitle">Öne Çıkan Anlar</h4>
+        <div class="loreMiniTl">
+          ${tl.map(ev => `<div class="loreTlRow">
+            ${ev.chapter_seq || ev.chapter ? `<span class="loreChPill">Böl. ${esc(ev.chapter_seq || ev.chapter)}</span>` : ''}
+            <span>${esc(ev.summary || ev.text || ev.evidence || C.formatPredicateTr(ev.predicate))}</span>
+          </div>`).join('')}
+        </div>` : ''}
+      <div id="lorePassBox"></div>
+    `;
+
+    $('#loreDetBack').onclick = () => { state.selectedEntity = null; renderCharsTab(); };
+    $('#loreDetGraph').onclick = () => { state.graphFocusId = ent.id; switchTab('graph'); };
+    $('#loreDetTl').onclick = () => { state.tlEntityId = ent.id; state.tlSecondId = ''; switchTab('timeline'); };
+    body.querySelectorAll('[data-jump-eid]').forEach(b => (b.onclick = () => { if (b.dataset.jumpEid) openEntityDetail(b.dataset.jumpEid); }));
+    bindPassageButtons(body);
+  }
+
+  /* ---------- Sekme 2: İnteraktif İlişki Ağı (SVG Graph) ---------- */
+  async function renderGraphTab() {
+    const body = $('#loreBody');
+    if (!state.graphData) {
+      body.innerHTML = '<div class="loreEmpty"><div class="spin"></div><p>İlişki ağı hazırlanıyor…</p></div>';
+      try { await loadGraph(); }
+      catch (e) { body.innerHTML = `<div class="loreEmpty"><p class="note">${esc(e.message)}</p></div>`; return; }
+    }
+
+    let rawNodes = state.graphData.nodes || [];
+    let rawEdges = state.graphData.edges || [];
+    if (state.graphFilter === 'person') {
+      const personIds = new Set(rawNodes.filter(n => C.kindMeta(n.kind).key === 'person').map(n => n.id || n.entity_id));
+      rawNodes = rawNodes.filter(n => personIds.has(n.id || n.entity_id));
+      rawEdges = rawEdges.filter(e => personIds.has(e.source || e.source_id) && personIds.has(e.target || e.target_id));
+    }
+    if (state.graphFocusId) {
+      const nbrs = new Set([state.graphFocusId]);
+      for (const e of rawEdges) {
+        const s = e.source || e.source_id, t = e.target || e.target_id;
+        if (s === state.graphFocusId) nbrs.add(t);
+        if (t === state.graphFocusId) nbrs.add(s);
+      }
+      rawNodes = rawNodes.filter(n => nbrs.has(n.id || n.entity_id));
+      rawEdges = rawEdges.filter(e => nbrs.has(e.source || e.source_id) && nbrs.has(e.target || e.target_id));
+    }
+
+    const laid = C.layoutGraph(rawNodes, rawEdges, { width: 720, height: 480, maxNodes: 56 });
+    const byId = new Map(laid.nodes.map(n => [n.id, n]));
+    const pathNodes = new Set((state.pathHighlight && state.pathHighlight.nodeIds) || []);
+    const pathEdgeKeys = new Set((state.pathHighlight && state.pathHighlight.edgeKeys) || []);
+
+    const focusEnt = state.graphFocusId ? byId.get(state.graphFocusId) : null;
+    const pathFromEnt = state.pathFromId ? (byId.get(state.pathFromId) || state.entities.find(e => e.id === state.pathFromId)) : null;
+
+    const svgEdges = laid.edges.map((e, idx) => {
+      const a = byId.get(e.source), b = byId.get(e.target);
+      if (!a || !b) return '';
+      const key1 = `${e.source}->${e.target}`, key2 = `${e.target}->${e.source}`;
+      const onPath = pathEdgeKeys.has(key1) || pathEdgeKeys.has(key2);
+      const dimmed = pathNodes.size && !onPath;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      return `<g class="lgEdge${onPath ? ' onPath' : ''}${dimmed ? ' dim' : ''}" data-eidx="${idx}">
+        <line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="lgLine"/>
+        <line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="lgHit"/>
+        ${onPath ? `<text x="${mx}" y="${my - 4}" class="lgEdgeLbl">${esc(e.label)}</text>` : ''}
+      </g>`;
+    }).join('');
+
+    const svgNodes = laid.nodes.map(n => {
+      const onPath = pathNodes.has(n.id);
+      const isFocus = n.id === state.graphFocusId || n.id === state.pathFromId;
+      const dimmed = pathNodes.size && !onPath;
+      let shapeSvg = `<circle cx="${n.x}" cy="${n.y}" r="${n.r}"/>`;
+      if (n.meta.shape === 'square') shapeSvg = `<rect x="${n.x - n.r}" y="${n.y - n.r}" width="${n.r * 2}" height="${n.r * 2}" rx="4"/>`;
+      else if (n.meta.shape === 'hex') {
+        const pts = Array.from({ length: 6 }, (_, i) => {
+          const ang = (Math.PI / 3) * i - Math.PI / 6;
+          return `${(n.x + Math.cos(ang) * n.r).toFixed(1)},${(n.y + Math.sin(ang) * n.r).toFixed(1)}`;
+        }).join(' ');
+        shapeSvg = `<polygon points="${pts}"/>`;
+      } else if (n.meta.shape === 'diamond') {
+        shapeSvg = `<polygon points="${n.x},${n.y - n.r} ${n.x + n.r},${n.y} ${n.x},${n.y + n.r} ${n.x - n.r},${n.y}"/>`;
+      }
+      return `<g class="lgNode loreK-${esc(n.meta.key)}${isFocus ? ' focus' : ''}${onPath ? ' onPath' : ''}${dimmed ? ' dim' : ''}" data-nid="${esc(n.id)}">
+        ${shapeSvg}
+        <text x="${n.x}" y="${n.y + n.r + 13}" class="lgLbl">${esc(n.name)}</text>
+      </g>`;
+    }).join('');
+
+    body.innerHTML = `
+      <div class="loreGraphBar">
+        <div class="loreChips">
+          <button type="button" class="loreChip${state.graphFilter === 'all' ? ' on' : ''}" data-gf="all">Tümü</button>
+          <button type="button" class="loreChip${state.graphFilter === 'person' ? ' on' : ''}" data-gf="person">Kişiler</button>
+          ${state.graphFocusId ? '<button type="button" class="loreChip on" id="lgClearFocus">Odak: ' + esc(focusEnt ? focusEnt.name : 'Seçili') + ' ✕</button>' : ''}
+        </div>
+        <div class="loreZoomBtns">
+          <button type="button" id="lgZoomIn" class="outline sm">+</button>
+          <button type="button" id="lgZoomOut" class="outline sm">−</button>
+          <button type="button" id="lgZoomReset" class="outline sm">Sıfırla</button>
+        </div>
+      </div>
+      ${state.pathFromId ? `<div class="lorePathBanner">
+        <span><b>${esc(pathFromEnt ? pathFromEnt.name : '')}</b> ile bağ kurmak için ikinci bir kişiye dokun…</span>
+        <button type="button" id="lgCancelPath" class="outline sm">İptal</button>
+      </div>` : ''}
+      ${state.pathHighlight ? `<div class="lorePathBanner ok">
+        <span><b>Bağ zinciri:</b> ${esc(state.pathHighlight.summary)}</span>
+        <button type="button" id="lgClearPath" class="outline sm">Temizle</button>
+      </div>` : ''}
+      <div class="loreGraphWrap" id="loreGraphWrap">
+        ${laid.nodes.length ? `<svg id="loreSvg" viewBox="0 0 ${laid.width} ${laid.height}" role="img" aria-label="Karakter ve ilişki ağı">
+          <g id="loreSvgPort" transform="translate(${state.vp.x} ${state.vp.y}) scale(${state.vp.s})">
+            ${svgEdges}
+            ${svgNodes}
+          </g>
+        </svg>` : '<div class="loreEmpty"><p class="note">Bu bölüm sınırına kadar grafik verisi yok.</p></div>'}
+      </div>
+      <div id="loreGraphInspector" class="loreInspector">
+        ${renderGraphInspectorHtml(focusEnt, state.selectedEdge)}
+      </div>
+    `;
+
+    body.querySelectorAll('[data-gf]').forEach(b => (b.onclick = () => { state.graphFilter = b.dataset.gf; state.selectedEdge = null; renderGraphTab(); }));
+    if ($('#lgClearFocus')) $('#lgClearFocus').onclick = () => { state.graphFocusId = null; state.selectedEdge = null; renderGraphTab(); };
+    if ($('#lgCancelPath')) $('#lgCancelPath').onclick = () => { state.pathFromId = null; renderGraphTab(); };
+    if ($('#lgClearPath')) $('#lgClearPath').onclick = () => { state.pathHighlight = null; renderGraphTab(); };
+
+    const applyVp = () => {
+      const p = $('#loreSvgPort');
+      if (p) p.setAttribute('transform', `translate(${state.vp.x} ${state.vp.y}) scale(${state.vp.s})`);
+    };
+    $('#lgZoomIn').onclick = () => { state.vp.s = Math.min(2.8, state.vp.s * 1.25); applyVp(); };
+    $('#lgZoomOut').onclick = () => { state.vp.s = Math.max(0.5, state.vp.s / 1.25); applyVp(); };
+    $('#lgZoomReset').onclick = () => { state.vp = { x: 0, y: 0, s: 1 }; applyVp(); };
+
+    // Pan support on SVG
+    const svg = $('#loreSvg');
+    if (svg) {
+      let drag = null;
+      svg.onpointerdown = e => {
+        if (e.target.closest('.lgNode,.lgEdge')) return;
+        drag = { x: e.clientX, y: e.clientY, vx: state.vp.x, vy: state.vp.y };
+        svg.setPointerCapture(e.pointerId);
+      };
+      svg.onpointermove = e => {
+        if (!drag) return;
+        const rect = svg.getBoundingClientRect();
+        const scaleX = laid.width / Math.max(1, rect.width);
+        const scaleY = laid.height / Math.max(1, rect.height);
+        state.vp.x = drag.vx + (e.clientX - drag.x) * scaleX;
+        state.vp.y = drag.vy + (e.clientY - drag.y) * scaleY;
+        applyVp();
+      };
+      svg.onpointerup = () => { drag = null; };
+
+      svg.querySelectorAll('.lgNode').forEach(g => {
+        g.onclick = async () => {
+          const nid = g.dataset.nid;
+          if (state.pathFromId && state.pathFromId !== nid) {
+            await findShortestPath(state.pathFromId, nid);
+            return;
+          }
+          state.graphFocusId = nid;
+          state.selectedEdge = null;
+          renderGraphTab();
+        };
+      });
+      svg.querySelectorAll('.lgEdge').forEach(g => {
+        g.onclick = () => {
+          state.selectedEdge = laid.edges[Number(g.dataset.eidx)] || null;
+          const insp = $('#loreGraphInspector');
+          if (insp) {
+            insp.innerHTML = renderGraphInspectorHtml(focusEnt, state.selectedEdge);
+            bindGraphInspectorEvents(insp, byId);
+          }
+        };
+      });
+    }
+    bindGraphInspectorEvents($('#loreGraphInspector'), byId);
+  }
+
+  function renderGraphInspectorHtml(focusEnt, edge) {
+    if (edge) {
+      return `<div class="loreInspCard">
+        <div class="loreInspTop">
+          <b>${esc(edge.label)}</b>
+          ${edge.chapter_seq ? `<span class="loreChPill">Böl. ${esc(edge.chapter_seq)}</span>` : ''}
+        </div>
+        ${edge.evidence ? `<p class="loreQuote">“${esc(edge.evidence)}”</p>` : ''}
+        ${edge.chunk_id ? `<button type="button" class="lorePassBtn" data-cid="${esc(edge.chunk_id)}">Pasajı gör</button>` : ''}
+        <div id="lorePassBox"></div>
+      </div>`;
+    }
+    if (focusEnt) {
+      return `<div class="loreInspCard">
+        <div class="loreInspTop">
+          <div><b>${esc(focusEnt.name)}</b> <small>(${esc(focusEnt.meta.label)} · ${focusEnt.degree} bağ)</small></div>
+          <div class="loreInspActs">
+            <button type="button" class="outline sm" data-insp-prof="${esc(focusEnt.id)}">Profil</button>
+            <button type="button" class="primary sm" data-insp-path="${esc(focusEnt.id)}">Bağ Bul</button>
+          </div>
+        </div>
+      </div>`;
+    }
+    return `<p class="note" style="margin:4px 0">Bir kişiye dokunarak çevresine odaklanabilir, bir çizgiye dokunarak pasajı okuyabilirsin. (● Kişi · ■ Mekân · ⬡ Grup)</p>`;
+  }
+
+  function bindGraphInspectorEvents(container) {
+    if (!container) return;
+    const pBtn = container.querySelector('[data-insp-prof]');
+    if (pBtn) pBtn.onclick = () => { switchTab('chars'); openEntityDetail(pBtn.dataset.inspProf); };
+    const pathBtn = container.querySelector('[data-insp-path]');
+    if (pathBtn) pathBtn.onclick = () => { state.pathFromId = pathBtn.dataset.inspPath; state.pathHighlight = null; renderGraphTab(); };
+    bindPassageButtons(container);
+  }
+
+  async function findShortestPath(fromId, toId) {
+    const bid = bookIdOf(state.loreBook);
+    state.pathFromId = null;
+    try {
+      const data = await apiJson(`/api/path?from=${encodeURIComponent(fromId)}&to=${encodeURIComponent(toId)}&book_id=${encodeURIComponent(bid)}`);
+      const nodes = data.nodes || data.path || [];
+      const edges = data.edges || [];
+      const nodeIds = nodes.map(n => (typeof n === 'string' ? n : (n.id || n.entity_id))).filter(Boolean);
+      const edgeKeys = edges.map(e => `${e.source || e.source_id}->${e.target || e.target_id}`);
+      const names = nodes.map(n => (typeof n === 'string' ? (state.entities.find(x => x.id === n)?.name || n) : (n.name || n.label || n.id)));
+      if (!nodeIds.length) {
+        host().toast('Bu bölüm sınırına kadar doğrudan bağ bulunamadı');
+        state.pathHighlight = null;
+      } else {
+        state.pathHighlight = { nodeIds, edgeKeys, summary: names.join(' → ') };
+      }
+    } catch (e) {
+      host().toast(e.message || 'Bağ araması başarısız');
+    }
+    renderGraphTab();
+  }
+
+  /* ---------- Sekme 3: Kronolojik Zaman Çizelgesi ---------- */
+  async function renderTimelineTab() {
+    const body = $('#loreBody');
+    const entOpts = state.entities.map(e => `<option value="${esc(e.id)}"${e.id === state.tlEntityId ? ' selected' : ''}>${esc(e.name)} (${esc(e.meta.label)})</option>`).join('');
+    const secondOpts = `<option value="">Tüm etkileşimler</option>` + state.entities
+      .filter(e => e.id !== state.tlEntityId)
+      .map(e => `<option value="${esc(e.id)}"${e.id === state.tlSecondId ? ' selected' : ''}>Sadece: ${esc(e.name)} ile</option>`).join('');
+
+    body.innerHTML = `
+      <div class="loreTlControls">
+        <select id="loreTlSel1" aria-label="Karakter seç">${entOpts}</select>
+        <select id="loreTlSel2" aria-label="İkinci kişi filtresi">${secondOpts}</select>
+      </div>
+      <div id="loreTlList"><div class="loreEmpty"><div class="spin"></div><p>Kronoloji yükleniyor…</p></div></div>
+      <div class="loreSpoilerBar">── Şu an buradasın (Bölüm ${state.chapterSeq}) ── 🔒 İlerisi kilitli</div>
+    `;
+
+    $('#loreTlSel1').onchange = e => { state.tlEntityId = e.target.value; state.tlSecondId = ''; renderTimelineTab(); };
+    $('#loreTlSel2').onchange = e => { state.tlSecondId = e.target.value; renderTimelineItems(); };
+
+    if (!state.tlEntityId) {
+      $('#loreTlList').innerHTML = '<p class="note">Görüntülenecek karakter yok.</p>';
+      return;
+    }
+    try {
+      const bid = bookIdOf(state.loreBook);
+      const raw = await apiJson(`/api/entity/${encodeURIComponent(state.tlEntityId)}/timeline?book_id=${encodeURIComponent(bid)}`);
+      state.tlItems = Array.isArray(raw) ? raw : (raw.events || raw.timeline || raw.items || []);
+      renderTimelineItems();
+    } catch (e) {
+      $('#loreTlList').innerHTML = `<p class="note">${esc(e.message)}</p>`;
+    }
+  }
+
+  function renderTimelineItems() {
+    const box = $('#loreTlList');
+    if (!box) return;
+    const secondEnt = state.entities.find(e => e.id === state.tlSecondId);
+    const items = C.filterDualTimeline(state.tlItems, state.tlSecondId, secondEnt ? secondEnt.name : '');
+    if (!items.length) {
+      box.innerHTML = '<p class="note">Bu filtreye uyan kronolojik olay bulunamadı.</p>';
+      return;
+    }
+    box.innerHTML = `<div class="loreTimeline">
+      ${items.map(ev => {
+        const ch = ev.chapter_seq || ev.chapter || '';
+        const pred = ev.predicate ? C.formatPredicateTr(ev.predicate) : '';
+        const other = ev.other_name || ev.target || '';
+        const text = ev.summary || ev.text || ev.evidence || '';
+        const cid = ev.chunk_id || ev.passage_id || '';
+        return `<article class="loreTlCard">
+          <div class="loreTlDot"></div>
+          <div class="loreTlCardBody">
+            <div class="loreTlMeta">
+              ${ch ? `<span class="loreChPill">Bölüm ${esc(ch)}</span>` : ''}
+              ${other ? `<b>${esc(other)}</b>` : ''}
+              ${pred ? `<span class="lorePred">${esc(pred)}</span>` : ''}
+            </div>
+            ${text ? `<p>${esc(text)}</p>` : ''}
+            ${cid ? `<button type="button" class="lorePassBtn" data-cid="${esc(cid)}">Pasajı gör</button>` : ''}
+          </div>
+        </article>`;
+      }).join('')}
+      <div id="lorePassBox"></div>
+    </div>`;
+    bindPassageButtons(box);
+  }
+
+  /* ---------- Sekme 4: Alıntılı, Spoiler'sız Soru-Cevap ---------- */
+  function renderAskTab() {
+    const body = $('#loreBody');
+    const quick = [
+      'Bu bölümde neler oldu?',
+      'Son bölümlerin kısa özeti nedir?',
+      'Ana karakterin şu ana kadar kimlerle bağı var?',
+    ];
+    body.innerHTML = `
+      <div class="loreChips loreQuickAsk">
+        ${quick.map(q => `<button type="button" class="loreChip" data-qq="${esc(q)}">${esc(q)}</button>`).join('')}
+      </div>
+      <div class="loreAskThread" id="loreAskThread">
+        ${state.askHistory.length ? state.askHistory.map((m, i) => renderAskMessage(m, i)).join('') : '<p class="note">Okuduğun bölüme kadar olan metinden, her cümlesi alıntılı cevap alabilirsin. Örn: “X ile Y ilk nerede tanıştı?”</p>'}
+      </div>
+      <form id="loreAskForm" class="loreAskForm">
+        <input id="loreAskIn" placeholder="Kitap hakkında soru sor (Bölüm ${state.chapterSeq}'e kadar)…" ${state.askBusy ? 'disabled' : ''}>
+        <button type="submit" class="primary" ${state.askBusy ? 'disabled' : ''}>${state.askBusy ? '…' : 'Sor'}</button>
+      </form>
+      <div id="lorePassBox"></div>
+    `;
+    body.querySelectorAll('[data-qq]').forEach(b => (b.onclick = () => submitAsk(b.dataset.qq)));
+    $('#loreAskForm').onsubmit = e => {
+      e.preventDefault();
+      const q = $('#loreAskIn').value.trim();
+      if (q) submitAsk(q);
+    };
+    bindPassageButtons(body);
+  }
+
+  function renderAskMessage(m) {
+    const passages = Array.isArray(m.passages) ? m.passages : [];
+    return `<div class="loreMsg">
+      <div class="loreMsgQ">${esc(m.q)}</div>
+      <div class="loreMsgA">${esc(m.a || (m.loading ? 'Cevap hazırlanıyor…' : ''))}</div>
+      ${passages.length ? `<div class="loreCiteRow">
+        ${passages.slice(0, 6).map((p, idx) => `<button type="button" class="loreChPill cite" data-cid="${esc(p.chunk_id || p.id || '')}">[${idx + 1}] Böl. ${esc(p.chapter_seq || p.chapter || '?')}</button>`).join('')}
+      </div>` : ''}
+    </div>`;
+  }
+
+  async function submitAsk(question) {
+    if (state.askBusy || !state.loreBook) return;
+    state.askBusy = true;
+    const entry = { q: question, a: '', passages: [], loading: true };
+    state.askHistory.push(entry);
+    renderAskTab();
+    try {
+      const bid = bookIdOf(state.loreBook);
+      const res = await apiFetch('/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/json' },
+        body: JSON.stringify({ question, book_id: bid, book_ids: [bid] }),
+      });
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const raw = line.slice(5).trim();
+            if (!raw || raw === '[DONE]') continue;
+            try {
+              const ev = JSON.parse(raw);
+              if (ev.answer && typeof ev.answer === 'object') {
+                entry.a = ev.answer.text || entry.a;
+                if (Array.isArray(ev.answer.passages)) entry.passages = ev.answer.passages;
+              } else if (typeof ev.text === 'string' && (ev.type === 'answer' || ev.type === 'done' || ev.final)) {
+                entry.a = ev.text;
+              } else if (typeof ev.delta === 'string') {
+                entry.a += ev.delta;
+              }
+              if (Array.isArray(ev.passages)) entry.passages = ev.passages;
+            } catch {}
+          }
+          const th = $('#loreAskThread');
+          if (th) th.innerHTML = state.askHistory.map(renderAskMessage).join('');
+        }
+      } else {
+        const j = await res.json();
+        entry.a = j.text || (j.answer && j.answer.text) || JSON.stringify(j);
+        entry.passages = j.passages || (j.answer && j.answer.passages) || [];
+      }
+      if (!entry.a) entry.a = 'Bu bölüm sınırına kadar yeterli bilgi bulunamadı.';
+    } catch (e) {
+      entry.a = 'Hata: ' + (e.message || 'cevap alınamadı');
+    } finally {
+      entry.loading = false;
+      state.askBusy = false;
+      renderAskTab();
+    }
+  }
+
+  function bindPassageButtons(root) {
+    root.querySelectorAll('[data-cid]').forEach(btn => {
+      btn.onclick = async () => {
+        const cid = btn.dataset.cid;
+        if (!cid) return;
+        const box = root.querySelector('#lorePassBox') || $('#lorePassBox');
+        if (!box) return;
+        box.innerHTML = '<div class="lorePassCard"><p class="note">Pasaj yükleniyor…</p></div>';
+        try {
+          const p = await apiJson(`/api/passage/${encodeURIComponent(cid)}`);
+          box.innerHTML = `<div class="lorePassCard">
+            <div class="loreInspTop">
+              <b>Bölüm ${esc(p.chapter_seq || p.chapter || '?')}</b>
+              <button type="button" class="outline sm" id="loreClosePass">Kapat</button>
+            </div>
+            <p>${esc(p.text || p.passage || '')}</p>
+          </div>`;
+          $('#loreClosePass').onclick = () => { box.innerHTML = ''; };
+          box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch (e) {
+          box.innerHTML = `<div class="lorePassCard"><p class="note">${esc(e.message)}</p></div>`;
+        }
+      };
+    });
+  }
+
+  /* ---------- X-Ray Mini Kart ("Kimdi bu?") ---------- */
+  async function peekName(selectedText) {
+    const h = host();
+    const clean = String(selectedText || '').trim().slice(0, 80);
+    if (!clean) return;
+    $('#lorePeekTitle').textContent = clean;
+    $('#lorePeekOpen').hidden = true;
+    $('#lorePeekBody').innerHTML = '<div class="loreEmpty"><div class="spin"></div><p>Lore\'da aranıyor…</p></div>';
+    h.openModal('#mLorePeek');
+    try {
+      if (!apiCfg().url) {
+        $('#lorePeekBody').innerHTML = '<p class="note">Önce Bağlantı ayarlarından LORE adresini ekle.</p>';
+        return;
+      }
+      if (!state.loreBook) await refreshBookState();
+      if (!state.loreBook || bookStatusOf(state.loreBook) !== 'ready') {
+        $('#lorePeekBody').innerHTML = '<p class="note">Bu kitap henüz Lore\'da işlenmemiş. Üst çubuktaki Lore ikonundan kitabı işleyebilirsin.</p>';
+        return;
+      }
+      await syncReadingPosition();
+      const bid = bookIdOf(state.loreBook);
+      const res = await apiJson(`/api/search?q=${encodeURIComponent(clean)}&book_id=${encodeURIComponent(bid)}`);
+      const hits = Array.isArray(res) ? res : (res.entities || res.results || []);
+      const first = hits[0];
+      if (!first) {
+        $('#lorePeekBody').innerHTML = `<p class="note">Bölüm ${state.chapterSeq}'e kadar “${esc(clean)}” için kayıtlı karakter veya yer bulunamadı.</p>`;
+        return;
+      }
+      const eid = first.id || first.entity_id;
+      const [introRes, relRes] = await Promise.allSettled([
+        apiJson(`/api/entity/${encodeURIComponent(eid)}/intro?book_id=${encodeURIComponent(bid)}`),
+        apiJson(`/api/entity/${encodeURIComponent(eid)}/relations?book_id=${encodeURIComponent(bid)}`),
+      ]);
+      const intro = introRes.status === 'fulfilled' ? introRes.value : {};
+      const relRaw = relRes.status === 'fulfilled' ? relRes.value : {};
+      const rels = (Array.isArray(relRaw) ? relRaw : (relRaw.relations || relRaw.edges || [])).slice(0, 4);
+      const meta = C.kindMeta(first.kind || intro.kind);
+      $('#lorePeekTitle').textContent = first.name || clean;
+      $('#lorePeekBody').innerHTML = `
+        <div class="lorePeekMeta">
+          <span class="loreChPill">${esc(meta.label)}</span>
+          ${intro.first_chapter ? `<span class="loreChPill">İlk görünme: Böl. ${esc(intro.first_chapter)}</span>` : ''}
+          <span class="loreChPill">🔒 Böl. ${state.chapterSeq}</span>
+        </div>
+        <p class="loreSummary">${esc(intro.intro || intro.summary || first.summary || 'Bu karakter için henüz özet yok.')}</p>
+        ${rels.length ? `<div class="loreChips">${rels.map(r => `<span class="loreChip">${esc(r.other_name || r.target_name || r.target || '')} · ${esc(C.formatPredicateTr(r.predicate))}</span>`).join('')}</div>` : ''}
+      `;
+      $('#lorePeekOpen').hidden = false;
+      $('#lorePeekOpen').onclick = () => {
+        h.closeModals();
+        open('chars', eid);
+      };
+    } catch (e) {
+      $('#lorePeekBody').innerHTML = `<p class="note">${esc(e.message || 'Arama başarısız')}</p>`;
+    }
+  }
+
+  function switchTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll('#loreTabs button').forEach(b => b.classList.toggle('on', b.dataset.lt === tab));
+    renderTab();
+  }
+
+  function renderTab() {
+    updateHeader();
+    if (renderMissingOrProcessing()) return;
+    if (state.tab === 'chars') renderCharsTab();
+    else if (state.tab === 'graph') renderGraphTab();
+    else if (state.tab === 'timeline') renderTimelineTab();
+    else if (state.tab === 'ask') renderAskTab();
+  }
+
+  async function open(tab = 'chars', entityId = null) {
+    const h = host();
+    state.tab = tab;
+    state.selectedEntity = null;
+    state.graphData = null;
+    state.selectedEdge = null;
+    state.pathFromId = null;
+    state.pathHighlight = null;
+    document.querySelectorAll('#loreTabs button').forEach(b => b.classList.toggle('on', b.dataset.lt === tab));
+    h.openModal('#mLore');
+    $('#loreBody').innerHTML = '<div class="loreEmpty"><div class="spin"></div><p>Lore bağlanıyor…</p></div>';
+    try {
+      if (apiCfg().url) await refreshBookState();
+      renderTab();
+      if (entityId && state.loreBook && bookStatusOf(state.loreBook) === 'ready') {
+        openEntityDetail(entityId);
+      }
+    } catch (e) {
+      updateHeader();
+      $('#loreBody').innerHTML = `<div class="loreEmpty">
+        <h3>Bağlantı hatası</h3>
+        <p class="note">${esc(e.message)}</p>
+        <button type="button" id="loreErrConn" class="outline">Bağlantı Ayarları</button>
+      </div>`;
+      $('#loreErrConn').onclick = () => { h.closeModals(); h.openConnModal(); };
+    }
+  }
+
+  // Tab & refresh bindings
+  document.querySelectorAll('#loreTabs button').forEach(b => {
+    b.onclick = () => switchTab(b.dataset.lt);
+  });
+  if ($('#loreSyncBtn')) $('#loreSyncBtn').onclick = async () => {
+    state.graphData = null;
+    $('#loreBody').innerHTML = '<div class="loreEmpty"><div class="spin"></div><p>Yenileniyor…</p></div>';
+    try { await refreshBookState(); renderTab(); }
+    catch (e) { host().toast(e.message); }
+  };
+
+  window.VarakLore = {
+    open,
+    peekName,
+    syncPosition: syncReadingPosition,
+  };
+})();

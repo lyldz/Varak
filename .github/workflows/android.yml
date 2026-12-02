@@ -5,6 +5,8 @@ on:
     branches: [main, 'deneme/**']
     paths:
       - 'settings-core.js'
+      - 'lore-core.js'
+      - 'lore.js'
       - 'foliate-bridge.js'
       - 'app.js'
       - 'curl.js'

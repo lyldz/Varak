@@ -169,7 +169,8 @@
       const fd = new FormData();
       const fname = (cur.filename || (cur.title || 'kitap').replace(/[^\w\s-]+/g, '') + '.epub');
       fd.append('file', blob, fname.endsWith('.epub') ? fname : fname + '.epub');
-      const res = await apiFetch('/api/books', { method: 'POST', body: fd });
+      if (cur.title) fd.append('world', cur.title);
+      const res = await apiFetch('/api/books/upload', { method: 'POST', body: fd });
       const created = await res.json().catch(() => ({}));
       const newId = created.book_id || created.id;
       if (newId) await h.saveBookLoreId(cur.id, newId);

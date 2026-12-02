@@ -64,7 +64,8 @@
     if (!b) return 'missing';
     const st = String(b.status || b.state || '').toLowerCase();
     if (st === 'ready' || st === 'loaded' || st === 'complete' || st === 'completed' || b.ready === true) return 'ready';
-    if (st.includes('fail') || st === 'error') return 'failed';
+    const jst = String((b.job && b.job.state) || '').toLowerCase();
+    if (jst === 'failed' || jst === 'paused' || st.includes('fail') || st === 'error') return 'failed';
     return st || 'processing';
   }
 
@@ -226,13 +227,22 @@
     }
     const st = bookStatusOf(state.loreBook);
     if (st !== 'ready') {
-      const pct = state.loreBook.progress != null ? `%${Math.round(Number(state.loreBook.progress) * (Number(state.loreBook.progress) <= 1 ? 100 : 1))}` : '';
+      const job = state.loreBook.job || {};
+      const done = Number(job.done || 0), total = Number(job.total || 0);
+      const pctNum = total > 0 ? Math.round((done / total) * 100) : (state.loreBook.progress != null ? Math.round(Number(state.loreBook.progress) * (Number(state.loreBook.progress) <= 1 ? 100 : 1)) : null);
+      const etaMin = job.plan && job.plan.seconds_left ? Math.max(1, Math.round(job.plan.seconds_left / 60)) : null;
+      const stageTr = { extract: 'Metin analizi', load: 'Grafik oluşturma', disambiguate: 'İsim eşleştirme', beats: 'Olay akışı', codex: 'Özetler' }[job.stage] || (state.loreBook.status || st);
+      const progLine = total > 0 ? `${stageTr}: ${done}/${total} parça (%${pctNum})${etaMin ? ` · ~${etaMin} dk` : ''}` : `Durum: ${stageTr}`;
+      const reason = job.stopped_reason ? `<p class="note" style="font-size:12px">${esc(job.stopped_reason)}</p>` : '';
       body.innerHTML = `<div class="loreEmpty">
-        ${st === 'failed' ? '<h3>İşleme durdu</h3>' : '<div class="spin"></div><h3>Kitap Lore\'da işleniyor…</h3>'}
-        <p class="note">Durum: <b>${esc(state.loreBook.status || st)}</b> ${esc(pct)}. İşlem tamamlanınca karakterler ve ilişki ağı burada otomatik açılır.</p>
+        ${st === 'failed' ? '<h3>İşleme durakladı</h3>' : '<div class="spin"></div><h3>Kitap Lore\'da işleniyor…</h3>'}
+        ${pctNum != null ? `<div class="pbar" style="width:100%;max-width:260px"><i style="width:${pctNum}%"></i></div>` : ''}
+        <p class="note"><b>${esc(progLine)}</b></p>
+        ${reason}
+        <p class="note">İşlem arka planda sunucuda devam eder; uygulamayı kapatabilirsin. Tamamlanınca karakterler ve ilişki ağı otomatik açılır.</p>
         <div class="loreEmptyActs">
           <button type="button" id="loreRetryBtn" class="outline">Durumu Yenile</button>
-          ${st === 'failed' ? '<button type="button" id="loreContBtn" class="primary">Devam Ettir</button>' : ''}
+          ${st === 'failed' || job.can_continue ? '<button type="button" id="loreContBtn" class="primary">Devam Ettir</button>' : ''}
         </div>
       </div>`;
       $('#loreRetryBtn').onclick = async () => { await refreshBookState(); renderTab(); };

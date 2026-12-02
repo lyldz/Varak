@@ -3570,12 +3570,12 @@ const ORB_SUB_META = {
   backup: { title: 'Yedek & Ayarlar', sub: 'JSON Yedekleme · Sunucular', cls: 'orbIcBackup', act: '↻ Test', onAct: () => testOrbitServices() }
 };
 function renderOrbitStatus() {
-  const opdsOk = !!conn.opds, syncOk = syncOn(), pdfOk = !!conn.pdfSvc;
-  const cnt = (opdsOk ? 1 : 0) + (syncOk ? 1 : 0) + (pdfOk ? 1 : 0);
+  const opdsOk = !!conn.opds, syncOk = syncOn(), pdfOk = !!conn.pdfSvc, loreOk = !!conn.lore;
+  const cnt = (opdsOk ? 1 : 0) + (syncOk ? 1 : 0) + (pdfOk ? 1 : 0) + (loreOk ? 1 : 0);
   const badge = $('#orbHubBadge');
   if (badge) {
-    badge.textContent = `● ${cnt}/3 Bağlı`;
-    badge.classList.toggle('all', cnt === 3);
+    badge.textContent = `● ${cnt}/4 Bağlı`;
+    badge.classList.toggle('all', cnt === 4);
   }
   const setPill = (id, ok, onTxt, offTxt = 'Kapalı') => {
     const el = $(id); if (!el) return;
@@ -3585,6 +3585,7 @@ function renderOrbitStatus() {
   setPill('#orbStOrbit', opdsOk, 'Bağlı');
   setPill('#orbStSync', syncOk, 'Aktif');
   setPill('#orbStPdf', pdfOk, 'Hazır');
+  setPill('#orbStLore', loreOk, 'Bağlı');
   if (orbitSub === 'sync') renderOrbitSubSync();
   if (orbitSub === 'pdf') renderOrbitSubPdf();
   if (orbitSub === 'backup') renderOrbitSubBackup();
@@ -3748,6 +3749,13 @@ function orbitTabEnsure(force = false) {
   }
 }
 $$('.orbHubCard[data-osub]').forEach(btn => { btn.onclick = () => openOrbitSub(btn.dataset.osub); });
+if ($('#orbLoreCard')) $('#orbLoreCard').onclick = () => {
+  const base = (conn.lore || '').replace(/\/$/, '');
+  if (!base) { toast('Önce Bağlantı ayarlarından LORE adresini gir', 3000); openConnModal(); return; }
+  const target = conn.loreToken ? `${base}/?token=${encodeURIComponent(conn.loreToken)}` : base;
+  if (window.VarakNative && window.VarakNative.openUrl) window.VarakNative.openUrl(target);
+  else window.open(target, '_blank', 'noopener');
+};
 if ($('#orbSubBack')) $('#orbSubBack').onclick = closeOrbitSub;
 if ($('#orbBack')) $('#orbBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } };
 if ($('#orbRefresh')) $('#orbRefresh').onclick = () => orbitTabEnsure(true);

@@ -712,6 +712,10 @@ body[data-theme=dark] .orbHubBadge.all,body[data-theme=black] .orbHubBadge.all,b
 .orbIcSync{background:linear-gradient(145deg,#1f7a6e,#2f9e8f)}
 .orbIcPdf{background:linear-gradient(145deg,#b84a32,#d97a4a)}
 .orbIcBackup{background:linear-gradient(145deg,#5c4b3b,#8a6d52)}
+.orbIcLore{background:linear-gradient(145deg,#5b3a70,#8b5a9e)}
+.orbHubWide{grid-column:1 / -1;min-height:auto;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding:14px 15px}
+.orbHubWideL{display:flex;align-items:center;gap:12px;min-width:0}
+.orbHubWide .orbHubMeta{margin-top:0}
 .orbCardPill{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--soft);color:var(--mute)}
 .orbCardPill i{width:6px;height:6px;border-radius:50%;background:var(--mute);display:inline-block}
 .orbCardPill.on{background:color-mix(in srgb,#2ea043 15%,var(--card));color:var(--fg)}

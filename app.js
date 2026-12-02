@@ -2025,7 +2025,13 @@ function buildCoverCard(b) {
   const del = document.createElement('button'); del.className = 'cv-act del'; del.setAttribute('aria-label', 'Kitabı sil'); del.title = 'Kitabı sil'; del.innerHTML = ic('trash');
   del.onclick = e => { e.stopPropagation(); removeBook(b.id); };
   cv.append(orb, del);
-  if (b.seriesIndex) { const sb = document.createElement('span'); sb.className = 'cv-ser'; sb.textContent = '#' + b.seriesIndex; cv.append(sb); }
+  if (b.series || b.seriesIndex) {
+    const wb = window.VarakLoreCore && b.series ? window.VarakLoreCore.worldBadge(b.series, b.seriesIndex) : null;
+    const sb = document.createElement('span'); sb.className = 'cv-ser';
+    sb.textContent = b.seriesIndex ? ('#' + b.seriesIndex) : (b.series || '').slice(0, 10);
+    if (wb) { sb.title = wb.label; sb.style.background = wb.color; sb.style.color = '#fff'; }
+    cv.append(sb);
+  }
   const done = isBookDone(b);
   if (done || b.pct > 0) {
     const pb = document.createElement('div'); pb.className = 'cv-p' + (done ? ' done' : ''); pb.innerHTML = '<i></i>'; pb.firstChild.style.width = (done ? 100 : Math.round(b.pct * 100)) + '%'; cv.append(pb);

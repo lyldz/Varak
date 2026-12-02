@@ -115,9 +115,15 @@
     if ($('#loreTitle')) $('#loreTitle').textContent = (cur && cur.title) || 'Lore Bilgi Ağı';
     if ($('#loreSub')) {
       if (!apiCfg().url) $('#loreSub').textContent = 'Bağlantı ayarlanmadı';
-      else if (!state.loreBook) $('#loreSub').textContent = 'Bu kitap henüz Lore\'da işlenmedi';
-      else if (bookStatusOf(state.loreBook) !== 'ready') $('#loreSub').textContent = `İşleniyor (${state.loreBook.status || 'sırada'})…`;
-      else $('#loreSub').textContent = `Bölüm ${state.chapterSeq}'e kadar 🔒 · Spoiler koruması aktif`;
+      else if (!state.loreBook) {
+        const wb = cur && cur.series ? C.worldBadge(cur.series, cur.seriesIndex) : null;
+        $('#loreSub').innerHTML = (wb ? `<span class="loreWorldPill" style="--wc:${wb.color}"><i></i>${esc(wb.label)}</span> ` : '') + 'Henüz Lore\'da işlenmedi';
+      } else {
+        const wb = C.worldBadge(state.loreBook.world || (cur && cur.series), state.loreBook.series_index || (cur && cur.seriesIndex));
+        const pill = wb ? `<span class="loreWorldPill" style="--wc:${wb.color}"><i></i>${esc(wb.label)}</span> ` : '';
+        if (bookStatusOf(state.loreBook) !== 'ready') $('#loreSub').innerHTML = `${pill}İşleniyor (${esc(state.loreBook.status || 'sırada')})…`;
+        else $('#loreSub').innerHTML = `${pill}Bölüm ${state.chapterSeq}'e kadar 🔒`;
+      }
     }
   }
 
@@ -157,7 +163,7 @@
     state.graphData = { nodes, edges };
   }
 
-  async function uploadCurrentBook() {
+  async function uploadCurrentBook(chosenWorld) {
     const h = host();
     const cur = h && h.getCur();
     if (!cur) return;
@@ -170,7 +176,8 @@
       const fd = new FormData();
       const fname = (cur.filename || (cur.title || 'kitap').replace(/[^\w\s-]+/g, '') + '.epub');
       fd.append('file', blob, fname.endsWith('.epub') ? fname : fname + '.epub');
-      if (cur.title) fd.append('world', cur.title);
+      const worldName = (chosenWorld || (cur.series || cur.title || '')).trim();
+      if (worldName) fd.append('world', worldName);
       const res = await apiFetch('/api/books/upload', { method: 'POST', body: fd });
       const created = await res.json().catch(() => ({}));
       const newId = created.book_id || created.id;
@@ -217,12 +224,40 @@
       return true;
     }
     if (!state.loreBook) {
+      const defWorld = (cur && (cur.series || cur.title)) || '';
       body.innerHTML = `<div class="loreEmpty">
         <h3>${esc((cur && cur.title) || 'Bu kitap')} henüz Lore'da yok</h3>
-        <p class="note">Kitabı sunucundaki Lore servisine gönder; karakterler, kim kimle ne zaman tanıştı, ilişki ağı ve kronoloji otomatik çıkarılsın.</p>
+        <p class="note">Kitabı sunucundaki Lore servisine gönder; karakterler, ilişki ağı ve kronoloji otomatik çıkarılsın.</p>
+        <div id="loreSeriesHint" class="loreSeriesBox"><span class="note">Seri / dünya kontrol ediliyor…</span></div>
+        <div class="loreWorldPick">
+          <label class="note" for="loreWorldIn">Dünya / Seri adı (aynı dünyadaki kitaplar karakterleri paylaşır):</label>
+          <input id="loreWorldIn" class="loreSearch" value="${esc(defWorld)}" placeholder="Dünya veya seri adı…">
+        </div>
         <button type="button" id="loreUploadBtn" class="primary">Lore'da İşle</button>
       </div>`;
-      $('#loreUploadBtn').onclick = uploadCurrentBook;
+      $('#loreUploadBtn').onclick = () => uploadCurrentBook($('#loreWorldIn').value.trim());
+      if (cur && cur.title) {
+        apiJson('/api/series-detect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: cur.title, author: cur.author || '' }),
+        }).then(det => {
+          const box = $('#loreSeriesHint'), inp = $('#loreWorldIn');
+          if (!box || !inp) return;
+          if (det.suggested_world) inp.value = det.suggested_world;
+          const wb = C.worldBadge(det.series || det.suggested_world, det.series_index);
+          if (det.matched_existing) {
+            box.innerHTML = `${wb ? `<span class="loreWorldPill" style="--wc:${wb.color}"><i></i>${esc(wb.label)}</span>` : ''} <b>Mevcut dünya eşleşti:</b> ${esc(det.reason || det.suggested_world)}`;
+          } else if (det.series) {
+            box.innerHTML = `${wb ? `<span class="loreWorldPill" style="--wc:${wb.color}"><i></i>${esc(wb.label)}</span>` : ''} ${esc(det.reason || `${det.series} serisi algılandı.`)}`;
+          } else {
+            box.innerHTML = `<span class="note">${esc(det.reason || 'Bağımsız kitap — kendi dünyasında açılacak.')}</span>`;
+          }
+        }).catch(() => {
+          const box = $('#loreSeriesHint');
+          if (box) box.hidden = true;
+        });
+      }
       return true;
     }
     const st = bookStatusOf(state.loreBook);

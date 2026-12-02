@@ -64,3 +64,12 @@ test('filterDualTimeline: iki karakterin ortak olaylarını süzer', () => {
   assert.equal(dual.length, 2);
   assert.deepEqual(dual.map(x => x.chapter_seq), [1, 4]);
 });
+
+test('worldBadge: aynı dünya adına tutarlı renk ve seri numarası üretir', () => {
+  const b1 = L.worldBadge('Bill Hodges', 1);
+  const b2 = L.worldBadge('bill hodges', 2);
+  assert.equal(b1.label, 'Bill Hodges #1');
+  assert.equal(b2.label, 'bill hodges #2');
+  assert.equal(b1.color, b2.color);
+  assert.equal(L.worldBadge('', 1), null);
+});

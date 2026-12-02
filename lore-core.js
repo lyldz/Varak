@@ -232,6 +232,22 @@
     });
   }
 
+  const WORLD_PALETTE = [
+    '#6c4b9e', '#2b6cb0', '#1f7a6e', '#b84a32',
+    '#9c6b21', '#7a3b69', '#3b6e4c', '#4a5568',
+  ];
+
+  function worldBadge(worldName, seriesIndex) {
+    const clean = String(worldName || '').trim();
+    if (!clean) return null;
+    const norm = normalizeTitle(clean);
+    let h = 0;
+    for (let i = 0; i < norm.length; i++) h = ((h * 31) + norm.charCodeAt(i)) >>> 0;
+    const color = WORLD_PALETTE[h % WORLD_PALETTE.length];
+    const idx = seriesIndex != null && String(seriesIndex).trim() !== '' ? ` #${seriesIndex}` : '';
+    return { name: clean, label: clean + idx, color };
+  }
+
   return {
     normalizeTitle,
     matchLoreBook,
@@ -240,5 +256,6 @@
     formatPredicateTr,
     layoutGraph,
     filterDualTimeline,
+    worldBadge,
   };
 });

@@ -860,3 +860,24 @@ body[data-theme=dark] .moreDangerRow button.danger,body[data-theme=black] .moreD
 
 .statBookPace{font-size:11.5px;color:var(--mute);margin-top:5px;font-variant-numeric:tabular-nums}
 #moreBookPace{color:var(--accent);font-weight:600}
+
+/* Faz 4 — Görsel & UX Cilaları */
+.cv{position:relative}
+.cont .cv{box-shadow:-2px 0 0 rgba(255,255,255,.16) inset, 4px 0 10px rgba(0,0,0,.18) inset, 0 10px 22px rgba(0,0,0,.22), 0 2px 5px rgba(0,0,0,.14)}
+.cv.gen:not(.mini)::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(90deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,.04) 9%,rgba(0,0,0,.14) 13%,transparent 22%,rgba(0,0,0,.16) 100%)}
+.cv.gen:not(.mini)::after{content:'';position:absolute;inset:6px 6px 6px 10px;border:1px solid color-mix(in srgb,var(--cov-fg,#f7f3ea) 32%,transparent);border-radius:3px;pointer-events:none}
+.cv.gen:not(.mini) .gt{font-family:var(--disp);position:relative;z-index:1;padding:0 4px 0 6px;letter-spacing:-.01em}
+.cv.gen:not(.mini) .ga{position:relative;z-index:1;padding:0 4px 0 6px;opacity:.82}
+
+.homeEmpty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:38px 22px}
+.homeEmpty .emptyLogo{border-radius:16px;box-shadow:0 8px 22px rgba(0,0,0,.22);margin-bottom:4px}
+.homeEmpty p{margin:0;max-width:290px;font-size:13.5px;line-height:1.45}
+.emptyAddBtn{margin-top:10px;padding:11px 20px;border-radius:999px;border:0;background:var(--accent);color:#fff;font-size:13.5px;font-weight:700;cursor:pointer;box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 28%,transparent);transition:transform .12s}
+.emptyAddBtn:active{transform:scale(.97)}
+
+/* E-Ink teması: hayaletlenmeyi (ghosting) önlemek için animasyon, bulanıklık ve yumuşak gölgeleri kapat */
+body[data-theme=eink] *,body[data-theme=eink] *::before,body[data-theme=eink] *::after{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}
+body[data-theme=eink] .contBlur{display:none !important}
+body[data-theme=eink] .cont,body[data-theme=eink] .updSheet,body[data-theme=eink] #homeMeta,body[data-theme=eink] .updOverlay{backdrop-filter:none !important;-webkit-backdrop-filter:none !important;box-shadow:none !important}
+body[data-theme=eink] .cont{background:var(--card) !important;border:1.5px solid var(--fg) !important}
+

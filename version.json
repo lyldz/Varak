@@ -4,7 +4,7 @@
   "notes": [
     "Yeni Varak logosu (koyu espresso zeminde fildişi ve terakota yaprak-V), Adaptive Icon, Splash Screen ve güvenli alanlı maskable PWA ikonu",
     "Android durum çubuğu ve Themed Icon için yüksek kontrastlı saf beyaz vektör bildirim ikonu (ic_stat_varak)",
-    "Arka plan güncelleme bildirim sistemi: yeni sürüm yayınlandığında bildirim gelir, dokununca doğrudan yenilikler ve indirme ekranı açılır",
-    "APK indirilirken Android bildirim çubuğunda canlı indirme ilerleme çubuğu ve Ayarlar'dan güncelleme bildirimini açıp kapatma"
+    "Arka plan güncelleme bildirim sistemi: yeni sürüm yayınlandığında bildirim gelir, dokununca doğrudan yenilikler ve indirme ekranı açılır; APK indirilirken canlı ilerleme bildirimi gösterir",
+    "Görsel cilalar: kapaksız EPUB'lar için klasik tipografik cilt kapakları, Devam Et kartı kapak derinliği, yeni boş kütüphane ekranı ve E-Ink hayaletlenme (ghosting) önleyici otomatik sadeleştirme"
   ]
 }

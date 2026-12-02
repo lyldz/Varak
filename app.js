@@ -1258,6 +1258,16 @@ window.addEventListener('drop', e => {
 });
 
 /* ---------- Çekmece ---------- */
+const SPINE_PALETTE = [
+  ['#7c2e28', '#f5e9dc'],
+  ['#1e354d', '#e6edf5'],
+  ['#274636', '#e4efe8'],
+  ['#8a5a2b', '#fdf4e7'],
+  ['#462c4d', '#efe8f5'],
+  ['#224a54', '#e3f0f4'],
+  ['#8c422c', '#f7ebe2'],
+  ['#343d48', '#e6eaef'],
+];
 function coverEl(m, mini) {
   const cv = document.createElement('div'); cv.className = 'cv';
   if (m.cover) {
@@ -1266,9 +1276,13 @@ function coverEl(m, mini) {
     cv.style.backgroundImage = `url(${url})`;
     return cv;
   }
-  const h = hue(m.title);
+  const idx = Math.abs(Math.round(hue(m.title || ''))) % SPINE_PALETTE.length;
+  const [bg, fg] = SPINE_PALETTE[idx];
   cv.className = 'cv gen' + (mini ? ' mini' : '');
-  cv.style.background = `linear-gradient(155deg, hsl(${h} 38% 36%), hsl(${(h + 40) % 360} 42% 21%))`;
+  cv.style.setProperty('--cov-bg', m.spineColor || bg);
+  cv.style.setProperty('--cov-fg', fg);
+  cv.style.background = `linear-gradient(155deg, color-mix(in srgb, ${m.spineColor || bg} 88%, #fff 12%), color-mix(in srgb, ${m.spineColor || bg} 72%, #000 28%))`;
+  cv.style.color = fg;
   if (mini) cv.textContent = (m.title[0] || '?').toLocaleUpperCase('tr');
   else {
     const t = document.createElement('div'); t.className = 'gt'; t.textContent = m.title;
@@ -1664,7 +1678,8 @@ async function renderHome() {
   const cont = $('#hCont'); cont.innerHTML = ''; $('#hStats').innerHTML = '';
   if (!homeBooks.length) {
     $('#hShelf').innerHTML = '';
-    cont.innerHTML = '<div class="homeEmpty"><b>Kitaplık boş</b>EPUB dosyasını sürükleyip bırak, PDF çevir ya da sunucundan kitap al.</div>';
+    cont.innerHTML = `<div class="homeEmpty"><img src="icon.svg" alt="" width="56" height="56" class="emptyLogo"><b>Kitaplığın henüz boş</b><p>EPUB dosyasını sürükleyip bırak, PDF çevir ya da cihazından hemen bir kitap ekle.</p><button type="button" id="emptyAddBtn" class="emptyAddBtn">+ EPUB / PDF Ekle</button></div>`;
+    if ($('#emptyAddBtn')) $('#emptyAddBtn').onclick = () => $('#file')?.click();
     $('#hShelfHead').hidden = true; $('#hFilter').hidden = true; $('#hTabs').hidden = true;
     if ($('#hFoot')) $('#hFoot').hidden = true;
     return;
@@ -1790,16 +1805,6 @@ async function renderHome() {
   }
   renderShelf();
 }
-const SPINE_PALETTE = [
-  ['#7c2e28', '#f5e9dc'],
-  ['#1e354d', '#e6edf5'],
-  ['#274636', '#e4efe8'],
-  ['#8a5a2b', '#fdf4e7'],
-  ['#462c4d', '#efe8f5'],
-  ['#224a54', '#e3f0f4'],
-  ['#8c422c', '#f7ebe2'],
-  ['#343d48', '#e6eaef'],
-];
 let homeView = gp.homeView;
 const saveHomeView = v => { homeView = v; gp.homeView = v; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} };
 let homePane = 'home', colTab = 'series';

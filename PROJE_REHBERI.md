@@ -64,18 +64,16 @@
 - [x] 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme + Android `PixelCopy` ekran yakalama (`play3d` çakışması v101.40'ta kaldırıldı).
 - [x] OPDS, KOSync, BookOrbit, `pdf-epub` entegrasyonu ve AndroidKeyStore AES-256-GCM kimlik bilgisi şifreleme.
 - [x] `.epub`/`.pdf` sistemden açma, ses tuşuyla sayfa çevirme, JSON yedekleme, uygulama içi APK güncelleyici, `.deneme` test dalı ve 35/35 birim testi.
-- [x] **v101.41:** Konsept C logo seti (PWA + Adaptive + Maskable + Splash) + `ic_stat_varak.xml` saf beyaz vektör bildirim ikonu, `POST_NOTIFICATIONS` + WorkManager arka plan güncelleme bildirimi + canlı APK indirme ilerleme bildirimi + CI `paths:` ve dinamik sürüm senkronu.
+- [x] **v101.41:** Konsept C logo seti (PWA + Adaptive + Maskable + Splash) + `ic_stat_varak.xml` saf beyaz vektör bildirim ikonu, `POST_NOTIFICATIONS` + WorkManager arka plan güncelleme bildirimi + canlı APK indirme ilerleme bildirimi + CI `paths:` ve dinamik sürüm senkronu + Faz 4 görsel cilaları (klasik tipografik kapaksız ciltler, Devam Et kapak derinliği, yeni boş kütüphane kartı, E-Ink otomatik animasyon/gölge kapatma).
 
 ### Yarım Kalan / Yapılacak İşler
-- [ ] **Faz 4 — Görsel & UX Cilaları:** Ana sayfa "Devam Et" kartı cilası, kapaksız EPUB'lar için tipografik cilt üreteci, E-Ink otomatik animasyon sadeleştirme.
-- [ ] **Gerçek Cihaz 3D / E-Ink Doğrulaması:** Farklı Android WebView GPU'larında `book3` WebGL 3D geçiş performansı ve E-Paper cihaz testleri.
+- [ ] **Gerçek Cihaz 3D / E-Ink & Bildirim Doğrulaması:** `.deneme` APK üzerinde yeni logo, bildirim ikonu, güncelleme bildirimi ve E-Ink sadeleştirmesinin canlı cihaz kontrolü.
 
 ---
 
 ## 4. İleride Eklenecek Özellikler (Roadmap)
-1. **v101.4x:** Görsel & UX cilaları (Faz 4) ve ek birim testleri.
-2. **v101.5x:** Vurgu/not dışa aktarımı (Markdown) ve gelişmiş seri/raf filtreleme.
-3. **v102.x:** Otomatik arka plan KOSync eşitleme ve tablet çift sayfa yerleşim iyileştirmeleri.
+1. **v101.5x:** Vurgu/not dışa aktarımı (Markdown) ve gelişmiş seri/raf filtreleme.
+2. **v102.x:** Otomatik arka plan KOSync eşitleme ve tablet çift sayfa yerleşim iyileştirmeleri.
 
 ---
 

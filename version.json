@@ -1,11 +1,10 @@
 {
-  "version": "101.41",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.41.apk",
+  "version": "101.42",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.42.apk",
   "notes": [
-    "Yeni Varak logosu (koyu espresso zeminde fildişi ve terakota yaprak-V), Adaptive Icon, Splash Screen ve güvenli alanlı maskable PWA ikonu",
-    "Android durum çubuğu ve Themed Icon için yüksek kontrastlı saf beyaz vektör bildirim ikonu (ic_stat_varak)",
-    "Arka plan güncelleme bildirim sistemi: yeni sürüm yayınlandığında bildirim gelir, dokununca doğrudan yenilikler ve indirme ekranı açılır; APK indirilirken canlı ilerleme bildirimi gösterir",
-    "Görsel cilalar: kapaksız EPUB'lar için klasik tipografik cilt kapakları, Devam Et kartı kapak derinliği, yeni boş kütüphane ekranı ve E-Ink hayaletlenme (ghosting) önleyici otomatik sadeleştirme",
-    "LORE Bilgi Ağı entegrasyonu: spoiler korumalı Kişiler, İlişki Ağı (SVG + Bağ Bul), Kronoloji, Alıntılı Soru-Cevap, metin içi Kimdi? X-Ray, Orbit Merkezi 5. LORE kartı ve dünya renkli seri rozetleri"
+    "Yazı tipi düzeltmesi: 'Yayıncı stillerini koru' açıkken bile seçilen font artık tüm kitap paragraflarına uygulanır",
+    "LORE Sor sekmesi düzeltmesi: pasaj önizleme kutusu artık cevap ve soru alanıyla üst üste binmez",
+    "Yeni LORE v0.3.3 (story-map) motoruyla tam Türkçe uyum ve geliştirilmiş hikâye haritası cevapları",
+    "v101.41 yenilikleri: yeni Konsept C logo/ikonlar, arka plan güncelleme bildirimi, tipografik kapaksız ciltler ve E-Ink sadeleştirme"
   ]
 }

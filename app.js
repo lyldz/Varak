@@ -236,6 +236,7 @@ a{color:inherit}
 img,svg,video{max-width:100%!important;height:auto!important}
 ::selection{background:#e0b84a88}`;
   if (p.para || p.indent || !p.publisher) css += `\np{margin-top:0${imp};margin-bottom:${p.para / 100}em${imp};text-indent:${p.indent}em${imp}}`;
+  if (stack) css += `\nbody *:not(code):not(pre):not(kbd):not(samp):not(tt){font-family:inherit!important}`;
   if (!p.publisher) css += `\nbody *{font-family:inherit!important;color:inherit!important;background-color:transparent!important;line-height:inherit!important;text-align:inherit!important;font-size:inherit!important}
 h1,h2,h3,h4,h5,h6{font-size:1.3em!important;font-weight:700!important;text-align:start!important}small,sub,sup{font-size:.8em!important}`;
   if (dark && p.nightImg === 'dim') css += `\nimg{filter:brightness(.75)}`;

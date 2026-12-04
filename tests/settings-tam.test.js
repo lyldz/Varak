@@ -83,7 +83,7 @@ test('every setting key is editable in the settings UI (SCHEMA in app.js)', () =
 test('passwords are excluded from localStorage and android backup rules exist', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   assert.match(src, /_saveConnSecrets/);
-  assert.match(src, /const \{ opdsPass, syncPass, pdfPass, \.\.\.safeConn \} = conn;/);
+  assert.match(src, /const \{ opdsPass, syncPass, pdfPass, loreToken, \.\.\.safeConn \} = conn;/);
   const manifest = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
   assert.match(manifest, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
   assert.match(manifest, /android:fullBackupContent="@xml\/backup_rules"/);

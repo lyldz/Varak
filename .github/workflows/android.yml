@@ -7,6 +7,8 @@ on:
       - 'settings-core.js'
       - 'pace-core.js'
       - 'pace.js'
+      - 'lore-core.js'
+      - 'lore.js'
       - 'foliate-bridge.js'
       - 'app.js'
       - 'curl.js'

@@ -29,6 +29,7 @@
   <button type="button" id="btnUpdBadge" class="updTopBadge" aria-label="Yeni güncelleme mevcut" hidden><i class="updTopDot"></i><span>Güncelle</span></button>
   <button type="button" id="homeMeta" aria-label="Okuma takvimi"></button>
   <button id="btnStats" class="ib" aria-label="İstatistikler" data-ic="chart"></button>
+  <button id="btnLore" class="ib" aria-label="Lore — Karakter & İlişki Ağı" data-ic="lore"></button>
   <button id="btnAa" class="ib aa" aria-label="Okuma ayarları">Aa</button>
   <button id="btnMark" class="ib" aria-label="Yer işareti" data-ic="bookmark"></button>
   <button id="btnMore" class="ib" aria-label="Menü" data-ic="more"></button>
@@ -113,7 +114,7 @@
             <h1>Orbit Merkezi</h1>
             <p>Kütüphanen, senkron cihazların ve sunucu araçların.</p>
           </div>
-          <span id="orbHubBadge" class="orbHubBadge">● 0/3 Bağlı</span>
+          <span id="orbHubBadge" class="orbHubBadge">● 0/4 Bağlı</span>
         </div>
         <div class="orbHubGrid">
           <button type="button" class="orbHubCard" data-osub="orbit">
@@ -154,6 +155,16 @@
               <span id="orbStBackup" class="orbCardPill on"><i></i><b>Hazır</b></span>
             </div>
             <div class="orbHubMeta"><strong>Yedek & Ayar</strong><small>Sunucu · JSON Yedek</small></div>
+          </button>
+
+          <button type="button" class="orbHubCard orbHubWide" id="orbLoreCard">
+            <div class="orbHubWideL">
+              <div class="orbHubIc orbIcLore">
+                <svg viewBox="0 0 48 48" fill="none"><path d="M16 32 24 14 33 30 16 32Z" stroke="#ffd394" stroke-width="2.2" stroke-linejoin="round" opacity=".9"/><path d="M24 14 35 18 33 30" stroke="white" stroke-width="1.8" stroke-linecap="round" opacity=".75"/><circle cx="24" cy="14" r="4" fill="white"/><circle cx="16" cy="32" r="3.6" fill="#ffd394"/><circle cx="33" cy="30" r="3.6" fill="white"/><circle cx="35" cy="18" r="2.6" fill="#ffd394"/></svg>
+              </div>
+              <div class="orbHubMeta"><strong>LORE</strong><small>Karakter Ağı · Kronoloji · Web'de Aç ↗</small></div>
+            </div>
+            <span id="orbStLore" class="orbCardPill"><i></i><b>Kapalı</b></span>
           </button>
         </div>
       </div>
@@ -259,6 +270,7 @@
         <button type="button" id="moreDoneBtn" class="moreDone" data-act="done"><span data-ic="bookmark"></span><span>Bitirildi Yap</span></button>
         <button type="button" data-act="sync"><span data-ic="sync"></span><span>Senkronla</span></button>
         <button type="button" data-act="orbit"><span data-ic="upload"></span><span>Orbit'e Gönder</span></button>
+        <button type="button" data-act="lore"><span data-ic="lore"></span><span>Lore Ağı & Kişiler</span></button>
       </div>
       <div class="moreDangerRow" data-book-only>
         <button type="button" data-act="syncReset"><span data-ic="sync"></span>Sync kaydını sıfırla</button>
@@ -311,6 +323,10 @@
       <input id="sPdf" placeholder="PDF dönüştürücü adresi, ör. https://…" autocapitalize="off">
       <input id="sPdfUser" placeholder="Kullanıcı adı" autocapitalize="off">
       <div class="passWrap"><input id="sPdfPass" placeholder="Parola" type="password"><button type="button" class="passEye" data-for="sPdfPass" aria-label="Parolayı göster" data-ic="eye"></button></div>
+      <h3>LORE (karakter & ilişki ağı)</h3>
+      <input id="sLore" placeholder="LORE adresi, ör. https://lore.…" autocapitalize="off">
+      <div class="passWrap"><input id="sLoreToken" placeholder="LORE API anahtarı (token)" type="password"><button type="button" class="passEye" data-for="sLoreToken" aria-label="Anahtarı göster" data-ic="eye"></button></div>
+      <div class="syncTestRow"><button type="button" id="sTestLore" class="outline">Lore'u test et</button><span id="sLoreMsg" class="note"></span></div>
       <label class="fld">Belge kimliği
         <select id="sDocId"><option value="content">İçerik (KOReader)</option><option value="filename">Dosya adı</option></select>
       </label>
@@ -439,6 +455,7 @@
     <button class="hlDot" data-c="#d9789b" style="background:#d9789b" aria-label="Pembe vurgula"></button>
   </div>
   <button id="btnNoteSel">Not</button>
+  <button id="btnLoreSel" type="button">Kimdi?</button>
 </div>
 <div id="dropZone" hidden><div><b>Bırakarak ekle</b><span>EPUB doğrudan kitaplığa eklenir, PDF dönüştürücüye gönderilir.</span></div></div>
 <div id="syncBanner" hidden><span id="syncBannerTxt"></span><div class="sbActs"><button id="syncGo" class="primary">Oraya git</button><button id="syncDismiss" class="outline">Kapat</button></div></div>
@@ -446,6 +463,42 @@
 <div id="brightHud" hidden></div>
 <button id="jumpBack" hidden>← Önceki konuma dön</button>
 <div id="mImg" class="imgLight" hidden><img id="imgLightEl" alt=""></div>
+
+<!-- LORE: Karakterler, İlişki Ağı, Kronoloji & Soru-Cevap -->
+<section id="mLore" class="modal sheet" role="dialog" aria-modal="true" aria-label="Lore Bilgi Ağı" hidden>
+  <div class="card loreSheet">
+    <div class="aaGrab"></div>
+    <div class="loreHead">
+      <div class="loreHeadMeta">
+        <h2 id="loreTitle">Lore</h2>
+        <div id="loreSub" class="loreSub"></div>
+      </div>
+      <div class="loreHeadActs">
+        <button type="button" id="loreSyncBtn" class="ib" aria-label="Yenile" data-ic="sync"></button>
+        <button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button>
+      </div>
+    </div>
+    <nav class="seg tabs" id="loreTabs">
+      <button type="button" data-lt="chars" class="on">Kişiler</button>
+      <button type="button" data-lt="graph">Ağ</button>
+      <button type="button" data-lt="timeline">Kronoloji</button>
+      <button type="button" data-lt="ask">Sor</button>
+    </nav>
+    <div class="mBody loreBody" id="loreBody"></div>
+  </div>
+</section>
+
+<!-- LORE X-Ray Mini Kart ("Kimdi bu?") -->
+<section id="mLorePeek" class="modal" role="dialog" aria-modal="true" aria-label="Karakter Kartı" hidden>
+  <div class="card lorePeekCard">
+    <div class="mHead"><h2 id="lorePeekTitle">Kimdi bu?</h2><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody" id="lorePeekBody"></div>
+    <div class="mFoot row">
+      <button type="button" id="lorePeekOpen" class="primary" hidden>Tam Profil & Kronoloji →</button>
+      <button type="button" class="outline mClose">Kapat</button>
+    </div>
+  </div>
+</section>
 <!-- Kitap Künyesi & Seri -->
 <section id="mMeta" class="modal" role="dialog" aria-modal="true" hidden>
   <div class="card tall">
@@ -595,10 +648,12 @@
 <script src="md5.js"></script>
 <script src="settings-core.js?v=66"></script>
 <script src="pace-core.js?v=1"></script>
+<script src="lore-core.js?v=1"></script>
 <script type="module" src="foliate-bridge.js?v=65"></script>
 <script src="curl.js?v=6"></script>
 <script src="curl-gl.js?v=3"></script>
 <script src="app.js?v=82"></script>
 <script src="pace.js?v=3"></script>
+<script src="lore.js?v=1"></script>
 </body>
 </html>

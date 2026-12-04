@@ -63,10 +63,19 @@
   function bookStatusOf(b) {
     if (!b) return 'missing';
     const st = String(b.status || b.state || '').toLowerCase();
-    if (st === 'ready' || st === 'loaded' || st === 'complete' || st === 'completed' || b.ready === true) return 'ready';
     const jst = String((b.job && b.job.state) || '').toLowerCase();
+    const jstage = String((b.job && b.job.stage) || '').toLowerCase();
+    if (st === 'ready' || st === 'graphed' || st === 'loaded' || st === 'complete' || st === 'completed'
+        || b.ready === true || (jstage === 'ready' && jst === 'done')) return 'ready';
     if (jst === 'failed' || jst === 'paused' || st.includes('fail') || st === 'error') return 'failed';
     return st || 'processing';
+  }
+
+  function worldQs(b, extra = '') {
+    const params = [];
+    if (b && b.world) params.push(`world=${encodeURIComponent(b.world)}`);
+    if (extra) params.push(extra);
+    return params.length ? `?${params.join('&')}` : '';
   }
 
   function computeChapter(loreBook) {
@@ -82,10 +91,10 @@
     if (!bid) return;
     state.chapterSeq = computeChapter(state.loreBook);
     try {
-      await apiFetch('/api/reading-position', {
+      await apiFetch('/api/reading-position' + worldQs(state.loreBook), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ book_id: bid, chapter_seq: state.chapterSeq }),
+        body: JSON.stringify({ enabled: true, book_id: bid, chapter: state.chapterSeq }),
       });
     } catch {
       // Non-fatal: older/different LORE builds may accept query params directly
@@ -130,18 +139,29 @@
   async function loadEntities() {
     const bid = bookIdOf(state.loreBook);
     if (!bid) return;
-    const qs = `?book_id=${encodeURIComponent(bid)}`;
-    const data = await apiJson('/api/entities' + qs);
-    const list = Array.isArray(data) ? data : (data.entities || data.items || []);
-    state.entities = list.map(e => ({
-      id: e.id || e.entity_id,
-      name: e.name || e.label || '',
-      kind: e.kind || 'Person',
-      meta: C.kindMeta(e.kind),
-      mentions: Number(e.mentions || e.mention_count || e.count || 0),
-      relations: Number(e.relations || e.relation_count || e.degree || 0),
-      summary: e.summary || e.intro || '',
-    }));
+    const data = await apiJson('/api/overview' + worldQs(state.loreBook, 'limit=120'));
+    const nodes = Array.isArray(data) ? data : (data.nodes || data.entities || data.items || []);
+    const edges = Array.isArray(data.edges) ? data.edges : (data.relations || data.links || []);
+    const deg = new Map();
+    for (const ed of edges) {
+      const s = ed.source || ed.source_id || ed.from || ed.a;
+      const t = ed.target || ed.target_id || ed.to || ed.b;
+      if (s) deg.set(s, (deg.get(s) || 0) + 1);
+      if (t) deg.set(t, (deg.get(t) || 0) + 1);
+    }
+    state.graphData = { nodes, edges };
+    state.entities = nodes.map(e => {
+      const id = e.id || e.entity_id;
+      return {
+        id,
+        name: e.name || e.label || '',
+        kind: e.kind || 'Person',
+        meta: C.kindMeta(e.kind),
+        mentions: Number(e.mentions || e.mention_count || e.count || 0),
+        relations: Number(e.relations || e.relation_count || e.degree || deg.get(id) || 0),
+        summary: e.summary || e.intro || '',
+      };
+    });
     if (!state.tlEntityId && state.entities.length) {
       const firstPerson = state.entities.find(e => e.meta.key === 'person') || state.entities[0];
       state.tlEntityId = firstPerson.id;
@@ -151,13 +171,8 @@
   async function loadGraph() {
     const bid = bookIdOf(state.loreBook);
     if (!bid) return;
-    const qs = `?book_id=${encodeURIComponent(bid)}`;
-    let raw;
-    try {
-      raw = await apiJson('/api/overview' + qs);
-    } catch {
-      raw = await apiJson('/api/subgraph' + qs);
-    }
+    if (state.graphData && state.graphData.nodes && state.graphData.nodes.length) return;
+    const raw = await apiJson('/api/overview' + worldQs(state.loreBook, 'limit=80'));
     const nodes = raw.nodes || raw.entities || [];
     const edges = raw.edges || raw.relations || raw.links || [];
     state.graphData = { nodes, edges };
@@ -344,8 +359,7 @@
     state.selectedEntity = ent;
     const body = $('#loreBody');
     body.innerHTML = `<div class="loreEmpty"><div class="spin"></div><p>${esc(ent.name)} yükleniyor…</p></div>`;
-    const bid = bookIdOf(state.loreBook);
-    const qs = `?book_id=${encodeURIComponent(bid)}`;
+    const qs = worldQs(state.loreBook);
     const [profRes, relRes, tlRes] = await Promise.allSettled([
       apiJson(`/api/entity/${encodeURIComponent(entityId)}/profile` + qs),
       apiJson(`/api/entity/${encodeURIComponent(entityId)}/relations` + qs),
@@ -623,7 +637,7 @@
     const bid = bookIdOf(state.loreBook);
     state.pathFromId = null;
     try {
-      const data = await apiJson(`/api/path?from=${encodeURIComponent(fromId)}&to=${encodeURIComponent(toId)}&book_id=${encodeURIComponent(bid)}`);
+      const data = await apiJson(`/api/path${worldQs(state.loreBook, `a=${encodeURIComponent(fromId)}&b=${encodeURIComponent(toId)}`)}`);
       const nodes = data.nodes || data.path || [];
       const edges = data.edges || [];
       const nodeIds = nodes.map(n => (typeof n === 'string' ? n : (n.id || n.entity_id))).filter(Boolean);
@@ -666,8 +680,7 @@
       return;
     }
     try {
-      const bid = bookIdOf(state.loreBook);
-      const raw = await apiJson(`/api/entity/${encodeURIComponent(state.tlEntityId)}/timeline?book_id=${encodeURIComponent(bid)}`);
+      const raw = await apiJson(`/api/entity/${encodeURIComponent(state.tlEntityId)}/timeline${worldQs(state.loreBook)}`);
       state.tlItems = Array.isArray(raw) ? raw : (raw.events || raw.timeline || raw.items || []);
       renderTimelineItems();
     } catch (e) {
@@ -757,11 +770,10 @@
     state.askHistory.push(entry);
     renderAskTab();
     try {
-      const bid = bookIdOf(state.loreBook);
       const res = await apiFetch('/api/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/json' },
-        body: JSON.stringify({ question, book_id: bid, book_ids: [bid] }),
+        body: JSON.stringify({ question, world: (state.loreBook && state.loreBook.world) || null }),
       });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (ct.includes('text/event-stream') && res.body) {
@@ -855,8 +867,8 @@
         return;
       }
       await syncReadingPosition();
-      const bid = bookIdOf(state.loreBook);
-      const res = await apiJson(`/api/search?q=${encodeURIComponent(clean)}&book_id=${encodeURIComponent(bid)}`);
+      const qs = worldQs(state.loreBook);
+      const res = await apiJson(`/api/search${worldQs(state.loreBook, `q=${encodeURIComponent(clean)}`)}`);
       const hits = Array.isArray(res) ? res : (res.entities || res.results || []);
       const first = hits[0];
       if (!first) {
@@ -865,8 +877,8 @@
       }
       const eid = first.id || first.entity_id;
       const [introRes, relRes] = await Promise.allSettled([
-        apiJson(`/api/entity/${encodeURIComponent(eid)}/intro?book_id=${encodeURIComponent(bid)}`),
-        apiJson(`/api/entity/${encodeURIComponent(eid)}/relations?book_id=${encodeURIComponent(bid)}`),
+        apiJson(`/api/entity/${encodeURIComponent(eid)}/intro` + qs),
+        apiJson(`/api/entity/${encodeURIComponent(eid)}/relations` + qs),
       ]);
       const intro = introRes.status === 'fulfilled' ? introRes.value : {};
       const relRaw = relRes.status === 'fulfilled' ? relRes.value : {};

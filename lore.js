@@ -360,23 +360,40 @@
     const body = $('#loreBody');
     body.innerHTML = `<div class="loreEmpty"><div class="spin"></div><p>${esc(ent.name)} yükleniyor…</p></div>`;
     const qs = worldQs(state.loreBook);
-    const [profRes, relRes, tlRes] = await Promise.allSettled([
+    const [profRes, introRes, relRes, tlRes] = await Promise.allSettled([
       apiJson(`/api/entity/${encodeURIComponent(entityId)}/profile` + qs),
+      apiJson(`/api/entity/${encodeURIComponent(entityId)}/intro` + qs),
       apiJson(`/api/entity/${encodeURIComponent(entityId)}/relations` + qs),
       apiJson(`/api/entity/${encodeURIComponent(entityId)}/timeline` + qs),
     ]);
     const prof = profRes.status === 'fulfilled' ? profRes.value : {};
+    const intro = introRes.status === 'fulfilled' ? introRes.value : {};
     const relRaw = relRes.status === 'fulfilled' ? relRes.value : {};
     const rels = Array.isArray(relRaw) ? relRaw : (relRaw.relations || relRaw.edges || []);
     const tlRaw = tlRes.status === 'fulfilled' ? tlRes.value : {};
-    const tl = Array.isArray(tlRaw) ? tlRaw : (tlRaw.events || tlRaw.timeline || tlRaw.items || []);
-    state.selectedEntity = { ...ent, prof, rels, tl };
+    const tl = Array.isArray(tlRaw) ? tlRaw : (tlRaw.beats || tlRaw.events || tlRaw.timeline || tlRaw.items || []);
+    state.selectedEntity = { ...ent, prof, intro, rels, tl };
     renderEntityDetail(state.selectedEntity);
+  }
+
+  function normRelation(r) {
+    const other = (r.other && typeof r.other === 'object') ? r.other : null;
+    const otherName = (other && other.name) || r.other_name || r.target_name || r.target || r.source_name || r.name || '';
+    const otherId = (other && other.id) || r.other_id || r.target_id || r.entity_id || '';
+    const rawPred = (Array.isArray(r.predicates) && r.predicates[0] && r.predicates[0].predicate) || r.predicate || r.relation || r.label || '';
+    const evObj = Array.isArray(r.evidence) ? (r.evidence[0] || null) : (r.evidence && typeof r.evidence === 'object' ? r.evidence : null);
+    const quote = evObj ? (evObj.quote || evObj.text || '') : (typeof r.evidence === 'string' ? r.evidence : '');
+    const ch = (evObj && (evObj.chapter_seq || evObj.chapter)) || r.chapter_seq || r.chapter || '';
+    const cid = (evObj && (evObj.chunk_id || evObj.passage_id)) || r.chunk_id || r.passage_id || '';
+    return { otherName, otherId, pred: C.formatPredicateTr(rawPred), quote, ch, cid };
   }
 
   function renderEntityDetail(ent) {
     const body = $('#loreBody');
-    const summary = (ent.prof && (ent.prof.summary || ent.prof.intro || ent.prof.description)) || ent.summary || 'Bu bölüm sınırına kadar özet yok.';
+    const summary = (ent.intro && ent.intro.intro)
+      || (ent.prof && (ent.prof.summary || ent.prof.intro || ent.prof.description))
+      || ent.summary
+      || 'Bu bölüm sınırına kadar özet yok.';
     const aliases = (ent.prof && ent.prof.aliases) || [];
     const rels = ent.rels || [];
     const tl = (ent.tl || []).slice(0, 6);
@@ -401,20 +418,16 @@
       </div>
       <h4 class="loreSecTitle">İlişkiler (${rels.length})</h4>
       <div class="loreRelList">
-        ${rels.length ? rels.slice(0, 20).map(r => {
-          const otherName = r.other_name || r.target_name || r.target || r.source_name || r.name || '';
-          const otherId = r.other_id || r.target_id || r.entity_id || '';
-          const pred = C.formatPredicateTr(r.predicate || r.relation || r.label);
-          const ch = r.chapter_seq || r.chapter || '';
-          const cid = r.chunk_id || r.passage_id || '';
+        ${rels.length ? rels.slice(0, 20).map(raw => {
+          const r = normRelation(raw);
           return `<div class="loreRelItem">
             <div class="loreRelTop">
-              <button type="button" class="loreLink" data-jump-eid="${esc(otherId)}"><b>${esc(otherName)}</b></button>
-              <span class="lorePred">${esc(pred)}</span>
-              ${ch ? `<span class="loreChPill">Böl. ${esc(ch)}</span>` : ''}
+              <button type="button" class="loreLink" data-jump-eid="${esc(r.otherId)}"><b>${esc(r.otherName)}</b></button>
+              <span class="lorePred">${esc(r.pred)}</span>
+              ${r.ch ? `<span class="loreChPill">Böl. ${esc(r.ch)}</span>` : ''}
             </div>
-            ${r.evidence ? `<p class="loreQuote">“${esc(r.evidence)}”</p>` : ''}
-            ${cid ? `<button type="button" class="lorePassBtn" data-cid="${esc(cid)}">Pasajı gör</button>` : ''}
+            ${r.quote ? `<p class="loreQuote">“${esc(r.quote)}”</p>` : ''}
+            ${r.cid ? `<button type="button" class="lorePassBtn" data-cid="${esc(r.cid)}">Pasajı gör</button>` : ''}
           </div>`;
         }).join('') : '<p class="note">Bu bölüm sınırına kadar kayıtlı ilişki yok.</p>'}
       </div>
@@ -422,7 +435,7 @@
         <div class="loreMiniTl">
           ${tl.map(ev => `<div class="loreTlRow">
             ${ev.chapter_seq || ev.chapter ? `<span class="loreChPill">Böl. ${esc(ev.chapter_seq || ev.chapter)}</span>` : ''}
-            <span>${esc(ev.summary || ev.text || ev.evidence || C.formatPredicateTr(ev.predicate))}</span>
+            <span>${esc(ev.quote || ev.summary || ev.text || ev.evidence || C.formatPredicateTr(ev.predicate))}</span>
           </div>`).join('')}
         </div>` : ''}
       <div id="lorePassBox"></div>
@@ -681,7 +694,7 @@
     }
     try {
       const raw = await apiJson(`/api/entity/${encodeURIComponent(state.tlEntityId)}/timeline${worldQs(state.loreBook)}`);
-      state.tlItems = Array.isArray(raw) ? raw : (raw.events || raw.timeline || raw.items || []);
+      state.tlItems = Array.isArray(raw) ? raw : (raw.beats || raw.events || raw.timeline || raw.items || []);
       renderTimelineItems();
     } catch (e) {
       $('#loreTlList').innerHTML = `<p class="note">${esc(e.message)}</p>`;
@@ -701,8 +714,8 @@
       ${items.map(ev => {
         const ch = ev.chapter_seq || ev.chapter || '';
         const pred = ev.predicate ? C.formatPredicateTr(ev.predicate) : '';
-        const other = ev.other_name || ev.target || '';
-        const text = ev.summary || ev.text || ev.evidence || '';
+        const other = ev.other_name || ev.target || (Array.isArray(ev.others) && ev.others.map(o => o.name).filter(Boolean).join(', ')) || '';
+        const text = ev.quote || ev.summary || ev.text || ev.evidence || '';
         const cid = ev.chunk_id || ev.passage_id || '';
         return `<article class="loreTlCard">
           <div class="loreTlDot"></div>
@@ -792,9 +805,14 @@
             if (!raw || raw === '[DONE]') continue;
             try {
               const ev = JSON.parse(raw);
-              if (ev.answer && typeof ev.answer === 'object') {
+              if (ev.result && typeof ev.result === 'object') {
+                entry.a = ev.result.answer || ev.result.text || entry.a;
+                if (Array.isArray(ev.result.passages)) entry.passages = ev.result.passages;
+              } else if (ev.answer && typeof ev.answer === 'object') {
                 entry.a = ev.answer.text || entry.a;
                 if (Array.isArray(ev.answer.passages)) entry.passages = ev.answer.passages;
+              } else if (typeof ev.answer === 'string') {
+                entry.a = ev.answer;
               } else if (typeof ev.text === 'string' && (ev.type === 'answer' || ev.type === 'done' || ev.final)) {
                 entry.a = ev.text;
               } else if (typeof ev.delta === 'string') {
@@ -803,13 +821,15 @@
               if (Array.isArray(ev.passages)) entry.passages = ev.passages;
             } catch {}
           }
-          const th = $('#loreAskThread');
-          if (th) th.innerHTML = state.askHistory.map(renderAskMessage).join('');
+          if (state.tab === 'ask') {
+            const th = $('#loreAskThread');
+            if (th) th.innerHTML = state.askHistory.map(renderAskMessage).join('');
+          }
         }
       } else {
         const j = await res.json();
-        entry.a = j.text || (j.answer && j.answer.text) || JSON.stringify(j);
-        entry.passages = j.passages || (j.answer && j.answer.passages) || [];
+        entry.a = j.answer || j.text || (j.result && j.result.answer) || JSON.stringify(j);
+        entry.passages = j.passages || (j.result && j.result.passages) || (j.answer && j.answer.passages) || [];
       }
       if (!entry.a) entry.a = 'Bu bölüm sınırına kadar yeterli bilgi bulunamadı.';
     } catch (e) {
@@ -817,7 +837,7 @@
     } finally {
       entry.loading = false;
       state.askBusy = false;
-      renderAskTab();
+      if (state.tab === 'ask') renderAskTab();
     }
   }
 
@@ -892,7 +912,7 @@
           <span class="loreChPill">🔒 Böl. ${state.chapterSeq}</span>
         </div>
         <p class="loreSummary">${esc(intro.intro || intro.summary || first.summary || 'Bu karakter için henüz özet yok.')}</p>
-        ${rels.length ? `<div class="loreChips">${rels.map(r => `<span class="loreChip">${esc(r.other_name || r.target_name || r.target || '')} · ${esc(C.formatPredicateTr(r.predicate))}</span>`).join('')}</div>` : ''}
+        ${rels.length ? `<div class="loreChips">${rels.map(raw => { const r = normRelation(raw); return `<span class="loreChip">${esc(r.otherName)} · ${esc(r.pred)}</span>`; }).join('')}</div>` : ''}
       `;
       $('#lorePeekOpen').hidden = false;
       $('#lorePeekOpen').onclick = () => {

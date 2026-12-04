@@ -750,11 +750,11 @@
       <div class="loreAskThread" id="loreAskThread">
         ${state.askHistory.length ? state.askHistory.map((m, i) => renderAskMessage(m, i)).join('') : '<p class="note">Okuduğun bölüme kadar olan metinden, her cümlesi alıntılı cevap alabilirsin. Örn: “X ile Y ilk nerede tanıştı?”</p>'}
       </div>
+      <div id="lorePassBox"></div>
       <form id="loreAskForm" class="loreAskForm">
         <input id="loreAskIn" placeholder="Kitap hakkında soru sor (Bölüm ${state.chapterSeq}'e kadar)…" ${state.askBusy ? 'disabled' : ''}>
         <button type="submit" class="primary" ${state.askBusy ? 'disabled' : ''}>${state.askBusy ? '…' : 'Sor'}</button>
       </form>
-      <div id="lorePassBox"></div>
     `;
     body.querySelectorAll('[data-qq]').forEach(b => (b.onclick = () => submitAsk(b.dataset.qq)));
     $('#loreAskForm').onsubmit = e => {

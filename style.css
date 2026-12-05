@@ -598,7 +598,8 @@ body[data-theme=dark] .rackPlank,body[data-theme=black] .rackPlank,body[data-the
 .cv-pct{position:absolute;bottom:8px;right:6px;z-index:2;font-size:10px;font-weight:700;padding:2px 5px;border-radius:5px;background:rgba(20,18,16,.74);color:#fff}
 .cv-pct.done{background:#2f9e52;color:#fff}
 .shelf-b .cv-p.done i{background:#4ec970}
-.metaChip.done{background:rgba(47,158,82,.16);border-color:rgba(47,158,82,.42);color:#4ec970}
+.metaChip.done{background:rgba(47,158,82,.16);border-color:rgba(47,158,82,.42);color:#1f6b3a}
+body[data-theme=dark] .finBadge,body[data-theme=navy] .finBadge,body[data-theme=forest] .finBadge,body[data-theme=black] .finBadge{color:#4ec970}
 .finishBody{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:12px 18px 8px}
 .finCov{width:96px;height:140px;border-radius:8px;background:var(--line) center/cover;box-shadow:0 8px 22px rgba(0,0,0,.32);margin-bottom:4px}
 .finBadge{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;border-radius:999px;background:rgba(47,158,82,.18);color:#4ec970}

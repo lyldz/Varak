@@ -951,7 +951,7 @@ body[data-theme=eink] .cont{background:var(--card) !important;border:1.5px solid
 .loreZoomBtns{display:flex;gap:4px}
 .lorePathBanner{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);font-size:12.5px}
 .lorePathBanner.ok{border-color:var(--accent,#8c6d46)}
-.loreGraphWrap{width:100%;height:max(320px,58dvh);border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:none;background:var(--bg)}
+.loreGraphWrap{width:100%;height:max(320px,58dvh);border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:pan-y;background:var(--bg)}
 #loreSvg{width:100%;height:100%;display:block;user-select:none}
 .lgLine{stroke:var(--line);stroke-width:1.4}
 .lgHit{stroke:transparent;stroke-width:14;cursor:pointer}
@@ -1028,3 +1028,5 @@ html.bw{filter:grayscale(1) contrast(1.1)}
 .lgChapter small{color:var(--mute)}
 .lgChapter input[type=range]{width:100%}
 #loreGraphInspector:has(.loreInspCard){position:sticky;bottom:0;z-index:3;background:var(--card,var(--bg));padding:6px 0 4px;box-shadow:0 -8px 12px -8px rgba(0,0,0,.25)}
+
+.lgTwoHint{align-self:center;color:var(--mute);font-size:11px;margin-left:6px}

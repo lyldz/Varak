@@ -582,6 +582,7 @@
           <button type="button" id="lgZoomIn" class="outline sm">+</button>
           <button type="button" id="lgZoomOut" class="outline sm">−</button>
           <button type="button" id="lgZoomReset" class="outline sm">Sıfırla</button>
+          <small class="lgTwoHint">2 parmak: gez / yakınlaştır</small>
         </div>
       </div>
       ${hasChData && maxCh > 1 ? `<div class="lgChapter">
@@ -683,7 +684,7 @@
     const svg = $('#loreSvg');
     if (svg) {
       const ptrs = new Map();
-      let drag = null, pinch = null;
+      let drag = null, pinch = null, mid = null;
       const zoomAt = (factor, cx, cy) => {
         const rect = svg.getBoundingClientRect();
         const k = Math.min(rect.width / laid.width, rect.height / laid.height) || 1;
@@ -695,7 +696,8 @@
       svg.onwheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); };
       svg.onpointerdown = e => {
         ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); drag = null; return; }
+        if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; drag = null; return; }
+        if (e.pointerType === 'touch') return;   // tek parmak sayfayı kaydırır; grafikte gezmek için iki parmak
         if (e.target.closest('.lgNode,.lgEdge')) return;
         drag = { x: e.clientX, y: e.clientY, vx: state.vp.x, vy: state.vp.y };
         svg.setPointerCapture(e.pointerId);
@@ -704,7 +706,14 @@
         if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (ptrs.size === 2 && pinch) {
           const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-          zoomAt(d / pinch, (a.x + b.x) / 2, (a.y + b.y) / 2); pinch = d; return;
+          const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          if (mid) {
+            const rect = svg.getBoundingClientRect();
+            const k = Math.min(rect.width / laid.width, rect.height / laid.height) || 1;
+            state.vp.x += (m.x - mid.x) / k; state.vp.y += (m.y - mid.y) / k;
+          }
+          mid = m;
+          zoomAt(d / pinch, m.x, m.y); pinch = d; return;
         }
         if (!drag) return;
         const rect = svg.getBoundingClientRect();
@@ -713,7 +722,7 @@
         state.vp.y = drag.vy + (e.clientY - drag.y) / k;
         applyVp();
       };
-      svg.onpointerup = svg.onpointercancel = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; drag = null; };
+      svg.onpointerup = svg.onpointercancel = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) { pinch = null; mid = null; } drag = null; };
       requestAnimationFrame(fitLabels);
 
       svg.querySelectorAll('.lgNode').forEach(g => {

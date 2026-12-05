@@ -380,12 +380,14 @@
     const other = (r.other && typeof r.other === 'object') ? r.other : null;
     const otherName = (other && other.name) || r.other_name || r.target_name || r.target || r.source_name || r.name || '';
     const otherId = (other && other.id) || r.other_id || r.target_id || r.entity_id || '';
-    const rawPred = (Array.isArray(r.predicates) && r.predicates[0] && r.predicates[0].predicate) || r.predicate || r.relation || r.label || '';
+    const p0 = (Array.isArray(r.predicates) && r.predicates[0]) || null;
+    const rawPred = (p0 && p0.predicate) || r.predicate || r.relation || r.label || '';
+    const predRaw = (p0 && p0.predicate_raw) || r.predicate_raw || '';
     const evObj = Array.isArray(r.evidence) ? (r.evidence[0] || null) : (r.evidence && typeof r.evidence === 'object' ? r.evidence : null);
     const quote = evObj ? (evObj.quote || evObj.text || '') : (typeof r.evidence === 'string' ? r.evidence : '');
     const ch = (evObj && (evObj.chapter_seq || evObj.chapter)) || r.chapter_seq || r.chapter || '';
     const cid = (evObj && (evObj.chunk_id || evObj.passage_id)) || r.chunk_id || r.passage_id || '';
-    return { otherName, otherId, pred: C.formatPredicateTr(rawPred), quote, ch, cid };
+    return { otherName, otherId, pred: C.formatPredicateTr(rawPred, predRaw), quote, ch, cid };
   }
 
   function renderEntityDetail(ent) {
@@ -435,7 +437,7 @@
         <div class="loreMiniTl">
           ${tl.map(ev => `<div class="loreTlRow">
             ${ev.chapter_seq || ev.chapter ? `<span class="loreChPill">Böl. ${esc(ev.chapter_seq || ev.chapter)}</span>` : ''}
-            <span>${esc(ev.quote || ev.summary || ev.text || ev.evidence || C.formatPredicateTr(ev.predicate))}</span>
+            <span>${esc(ev.quote || ev.summary || ev.text || ev.evidence || C.formatPredicateTr(ev.predicate, ev.predicate_raw))}</span>
           </div>`).join('')}
         </div>` : ''}
       <div id="lorePassBox"></div>
@@ -713,7 +715,7 @@
     box.innerHTML = `<div class="loreTimeline">
       ${items.map(ev => {
         const ch = ev.chapter_seq || ev.chapter || '';
-        const pred = ev.predicate ? C.formatPredicateTr(ev.predicate) : '';
+        const pred = ev.predicate ? C.formatPredicateTr(ev.predicate, ev.predicate_raw) : '';
         const other = ev.other_name || ev.target || (Array.isArray(ev.others) && ev.others.map(o => o.name).filter(Boolean).join(', ')) || '';
         const text = ev.quote || ev.summary || ev.text || ev.evidence || '';
         const cid = ev.chunk_id || ev.passage_id || '';

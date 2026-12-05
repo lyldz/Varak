@@ -99,10 +99,17 @@
     WORKS_FOR: 'çalışıyor',
     HELPS: 'yardım etti',
     BETRAYS: 'ihanet etti',
+    PARENT_OF: 'ebeveyni',
+    CHILD_OF: 'çocuğu',
+    SIBLING_OF: 'kardeşi',
+    SPOUSE_OF: 'eşi',
+    UNCATEGORIZED: 'ilişkili',
   };
 
-  function formatPredicateTr(pred) {
-    const raw = String(pred || '').trim();
+  // Kategorisiz bir ilişki, çıkarılan kendi fiiliyle gösterilir ("resembles"); LORE v0.4.0.
+  function formatPredicateTr(pred, predRaw) {
+    let raw = String(pred || '').trim();
+    if (/^uncategorized$/i.test(raw) && predRaw) raw = String(predRaw).trim();
     if (!raw) return 'ilişkili';
     const upper = raw.toUpperCase().replace(/\s+/g, '_');
     if (PREDICATE_TR[upper]) return PREDICATE_TR[upper];
@@ -125,7 +132,7 @@
         source: s,
         target: t,
         predicate: e.predicate || e.label || '',
-        label: formatPredicateTr(e.predicate || e.label || ''),
+        label: formatPredicateTr(e.predicate || e.label || '', e.predicate_raw),
         chunk_id: e.chunk_id || e.passage_id || '',
         chapter_seq: e.chapter_seq || e.chapter || null,
         evidence: e.evidence || '',

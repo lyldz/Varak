@@ -73,3 +73,12 @@ test('worldBadge: aynı dünya adına tutarlı renk ve seri numarası üretir', 
   assert.equal(b1.color, b2.color);
   assert.equal(L.worldBadge('', 1), null);
 });
+
+test('formatPredicateTr: akrabalık (LORE v0.4.0) ve kategorisiz ilişki fiili', () => {
+  assert.equal(L.formatPredicateTr('PARENT_OF'), 'ebeveyni');
+  assert.equal(L.formatPredicateTr('CHILD_OF'), 'çocuğu');
+  assert.equal(L.formatPredicateTr('SIBLING_OF'), 'kardeşi');
+  assert.equal(L.formatPredicateTr('SPOUSE_OF'), 'eşi');
+  assert.equal(L.formatPredicateTr('UNCATEGORIZED', 'RESEMBLES'), 'resembles');
+  assert.equal(L.formatPredicateTr('UNCATEGORIZED'), 'ilişkili');
+});

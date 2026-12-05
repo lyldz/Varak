@@ -29,7 +29,7 @@
       line: 1.5, para: 0, indent: 0, maxw: 690, marginL: 12, marginV: 0,
       hyphens: 'auto', lang: 'book', dir: 'book', publisher: true,
       // Görünüm & etkileşim
-      theme: 'cream', nightImg: 'original', showTop: true, showBot: true, fullRead: true,
+      theme: 'auto', nightImg: 'original', showTop: true, showBot: true, fullRead: true,
       edgeTap: true, swipe: true, zone: 28, volKeys: isNative ? 'down' : 'off', textSel: true,
       // Sistem & davranış (yeni dinamik ayarlar)
       wakeLock: true,

@@ -239,6 +239,8 @@ img,svg,video{max-width:100%!important;height:auto!important}
   if (stack) css += `\nbody *:not(code):not(pre):not(kbd):not(samp):not(tt){font-family:inherit!important}`;
   if (!p.publisher) css += `\nbody *{font-family:inherit!important;color:inherit!important;background-color:transparent!important;line-height:inherit!important;text-align:inherit!important;font-size:inherit!important}
 h1,h2,h3,h4,h5,h6{font-size:1.3em!important;font-weight:700!important;text-align:start!important}small,sub,sup{font-size:.8em!important}`;
+  // Koyu temada yayıncı stilleri açık olsa bile yazı rengi/arka planı temaya zorlanır (koyu yazı + siyah zemin okunmaz).
+  if (dark && p.publisher) css += `\nbody *:not(img):not(svg):not(video){color:inherit!important;background-color:transparent!important}`;
   if (dark && p.nightImg === 'dim') css += `\nimg{filter:brightness(.75)}`;
   if (dark && p.nightImg === 'invert') css += `\nimg{filter:invert(1) hue-rotate(180deg);mix-blend-mode:screen}`;
   return css;
@@ -4156,7 +4158,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.42';
+const APP_VERSION = '101.43';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

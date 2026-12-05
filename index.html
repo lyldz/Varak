@@ -16,6 +16,10 @@
 <link rel="stylesheet" href="style.css?v=66">
 </head>
 <body data-theme="cream" data-pane="home">
+<script>/* İlk boyama: kayıtlı/otomatik temayı JS yüklenmeden uygula (geceleri beyaz parlamayı önler) */
+(function(){try{var t=(JSON.parse(localStorage.getItem('varak.prefs')||'{}')||{}).theme||'auto';
+if(t==='auto')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'cream';
+document.body.dataset.theme=t;}catch(e){}})();</script>
 
 <header id="bar">
   <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span>Varak</span><small class="ver"><span id="appVerTxt">v101.41</span><i id="updDot" hidden></i></small></button>

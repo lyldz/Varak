@@ -1,10 +1,9 @@
 {
-  "version": "101.42",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.42.apk",
+  "version": "101.43",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.43.apk",
   "notes": [
-    "Yazı tipi düzeltmesi: 'Yayıncı stillerini koru' açıkken bile seçilen font artık tüm kitap paragraflarına uygulanır",
-    "LORE Sor sekmesi düzeltmesi: pasaj önizleme kutusu artık cevap ve soru alanıyla üst üste binmez",
-    "Yeni LORE v0.3.3 (story-map) motoruyla tam Türkçe uyum ve geliştirilmiş hikâye haritası cevapları",
+    "Koyu temalarda (Siyah, Koyu, Gece Mavi, Orman) kitap yazısı artık 'Yayıncı stillerini koru' açıkken de okunur",
+    "Uygulama artık varsayılan olarak sistem temasını izler; geceleri açılışta ve kenarlarda beyaz parlama giderildi",
     "v101.41 yenilikleri: yeni Konsept C logo/ikonlar, arka plan güncelleme bildirimi, tipografik kapaksız ciltler ve E-Ink sadeleştirme"
   ]
 }

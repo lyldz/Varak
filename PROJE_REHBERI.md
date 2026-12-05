@@ -123,6 +123,8 @@
 
 ### LORE web arayüzü Türkçeleştirme (fork `web/src/messages.ts`, main b1f622f)
 - **Yapıldı:** hata iletileri (`errorMessage`; sunucu "Başvuru no:" ile aynı), tema, Gemini anahtar rehberi, PROVIDERS/ONBOARD/USAGE/ESTIMATE, ADMIN ve ADMIN_USERS, PROFILE, SETTINGS (hesap, MCP, veri), LOCAL_MODEL, KOSYNC_GUIDE, KOSYNC. `tsc --noEmit` temiz.
+- **Çeviri dersi (2026-12-05):** sabit metinlerin yanında *cümle içinde birleşen* etiketler de çevrilmeli: `recap.py chapter_label` ("Bölüm 1–5"; modele giden `chapter_label_en` İngilizce kalır), adım ayrıntıları ("N bölüm · M olay", "N iddia", "başarısız", "bulunamadı"), uyarı notları ("istek sınırında durdu; yazılmayanlar:", `CHECK_SKIPPED_NOTE`). Fork main 04fcf93. Yeni metin eklerken `detail=f"..."`, `note=`, `heading=` ve `label=` aramasını da yap; derin bir cevabı canlıda baştan sona çalıştırıp ekranda kontrol et.
+- Python değişikliğinde sunucuya alma: `cd /root/lore && git pull --ff-only origin main && systemctl restart varak-lore` (web derlemesi gerekmez).
 - **Kalan (çok kullanıcılı/herkese açık sayfalar, tek kullanıcı kurulumda görünmez):** AUTH (giriş/bekleme listesi), HOME (açılış sayfası), BLOG, LEGAL, SELFHOST (kendi sunucu ilk kurulum).
 - Dokunma: sunucu cümlesiyle eşleşen metinler (`readyEmptyServer`, ChatPane işlem metni).
 - **Sunucuya alındı (2026-12-05):** main b1f622f derlendi (`npm run build`), servis yeniden başlatıldı, `/healthz` 200, Ayarlar Türkçe görünüyor. Yedekler: `/root/lore-static-yedek`, `/root/lore-data-yedek-*`.

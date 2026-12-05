@@ -106,6 +106,13 @@
 - Web (`web/src`): üst çubukta sürüm etiketi (`v0.4.0 · #<commit sayısı> (kısa-kod)`, `vite.config.ts` `__LORE_BUILD__`, `deploy/update.sh` `LORE_BUILD` build-arg); `predicates.ts` ile ilişki/profil başlıkları Türkçe (RELATIONSHIPS→İlişkiler vb.).
 - Python görünür sabitler Türkçe: `SHORT_ANSWER_HEADING` "Kısa cevap", `CONTENTS_HEADING` "İçindekiler", `CLOSE_HEADING`, `UNANSWERED_LEAD`, `NO_SUMMARY_LINE`, `REFUSAL`, `NOTHING_VISIBLE`, `SWITCH_REASON`, `GENERIC`.
 
+### LORE sunucusu (dağıtım yapıldı)
+- Konum: `/root/lore` (Docker yok, venv), servis: `varak-lore.service` (`lore ui --host 172.19.0.1 --port 8766`), adres: `https://lore.202-92-21-171.sslip.io/`.
+- 2026-12-05: fork `main` (507f715) sunucuya alındı: `git pull --ff-only`, `web/` içinde `npm ci && npm run build`, servis yeniden başlatıldı. `/healthz` 200.
+- **Sürüm numarası eklendi:** LORE üst çubuğunda `v0.4.0 · #<commit sayısı> (kısa-kod)` etiketi görünüyor (`__LORE_BUILD__`).
+- Veri (`data/`, embedding önbelleği dahil) değişmedi; kitaplar yeniden taranmadı.
+- Geri dönüş: `git reset --hard fef577b`, `/root/lore-static-yedek` geri kopyala, servisi başlat; veri yedeği `/root/lore-data-yedek-*`.
+
 ### Dokunma / bilerek yapılmadı
 - **Embedding önbelleği ve hız ayarı** (SQLite önbellek, Tier 1: 50'lik grup, 0.3 sn; `lore/inference/ollama.py`, `lore/resolve/resolver.py` toplu ön-embed). Tembel gruplama denendi, **geri alındı** (`3d6d5d3`). Free-tier Gemini kotası bu düzene bağlı; 800 sayfalık kitap için kritik.
 - `READY_EMPTY` ve `lore/query/processing.py` cümleleri: web (`messages.ts` `readyEmptyServer`, ChatPane) bunları **İngilizce metin olarak eşleştirir**; sunucuda çevrilirse web çevirisi bozulur.

@@ -118,10 +118,12 @@
 - Veri (`data/`, embedding önbelleği dahil) değişmedi; kitaplar yeniden taranmadı.
 - Geri dönüş: `git reset --hard fef577b`, `/root/lore-static-yedek` geri kopyala, servisi başlat; veri yedeği `/root/lore-data-yedek-*`.
 
-### Devam eden: LORE web arayüzü Türkçeleştirme (fork `web/src/messages.ts`)
-- Zaten Türkçe: sorgu/derin analiz, yükleme, kütüphane, dünyalar, ilişki başlıkları. Kalan İngilizce bloklar: GEMINI_GUIDE, AUTH, PROVIDERS, ONBOARD, USAGE, ADMIN, SETTINGS, HOME, BLOG, LEGAL, LOCAL_MODEL, SELFHOST, KOSYNC.
-- Kural: sunucu cümlesiyle eşleşen metinlere (`readyEmptyServer`, ChatPane işlem metni) dokunma; çeviriden sonra `npx tsc --noEmit` temiz olmalı; sunucuya `git pull` + `cd web && npm ci && npm run build` + `systemctl restart varak-lore` ile alınır.
-- Durum bu notun yazıldığı anda: başladı; bitince buraya "yapıldı" satırı eklenecek.
+### LORE web arayüzü Türkçeleştirme (fork `web/src/messages.ts`, main b1f622f)
+- **Yapıldı:** hata iletileri (`errorMessage`; sunucu "Başvuru no:" ile aynı), tema, Gemini anahtar rehberi, PROVIDERS/ONBOARD/USAGE/ESTIMATE, ADMIN ve ADMIN_USERS, PROFILE, SETTINGS (hesap, MCP, veri), LOCAL_MODEL, KOSYNC_GUIDE, KOSYNC. `tsc --noEmit` temiz.
+- **Kalan (çok kullanıcılı/herkese açık sayfalar, tek kullanıcı kurulumda görünmez):** AUTH (giriş/bekleme listesi), HOME (açılış sayfası), BLOG, LEGAL, SELFHOST (kendi sunucu ilk kurulum).
+- Dokunma: sunucu cümlesiyle eşleşen metinler (`readyEmptyServer`, ChatPane işlem metni).
+- **Sunucuya alma (henüz yapılmadı):** `cd /root/lore && systemctl stop varak-lore && git pull --ff-only origin main && (cd web && npm ci && npm run build) && systemctl start varak-lore`.
+- Web testleri (vitest) İngilizce metinleri bekliyordu; eskiden de ~164'ü kırıktı, güncellenmedi.
 
 ### Dokunma / bilerek yapılmadı
 - **Embedding önbelleği ve hız ayarı** (SQLite önbellek, Tier 1: 50'lik grup, 0.3 sn; `lore/inference/ollama.py`, `lore/resolve/resolver.py` toplu ön-embed). Tembel gruplama denendi, **geri alındı** (`3d6d5d3`). Free-tier Gemini kotası bu düzene bağlı; 800 sayfalık kitap için kritik.

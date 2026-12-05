@@ -387,7 +387,7 @@
     const quote = evObj ? (evObj.quote || evObj.text || '') : (typeof r.evidence === 'string' ? r.evidence : '');
     const ch = (evObj && (evObj.chapter_seq || evObj.chapter)) || r.chapter_seq || r.chapter || '';
     const cid = (evObj && (evObj.chunk_id || evObj.passage_id)) || r.chunk_id || r.passage_id || '';
-    return { otherName, otherId, pred: C.formatPredicateTr(rawPred, predRaw), quote, ch, cid };
+    return { otherName, otherId, pred: C.formatPredicateTr(rawPred, predRaw), rawPred, predRaw, quote, ch, cid };
   }
 
   function renderEntityDetail(ent) {
@@ -459,6 +459,36 @@
     return { width, height: Math.max(600, Math.min(2200, height)), maxNodes: 56, pad: 70 };
   }
 
+  // Ağ özeti yalnız en çok bağlı ~80 kişiyi/yeri ve aralarındaki bağları getirir; odaktaki kişinin kendi
+  // ilişkileri orada yoksa (ör. CERN gibi bir grup) Kişiler sekmesindeki gibi /relations'tan tamamlanır.
+  async function enrichFocus(id) {
+    state.focusRel = state.focusRel || {};
+    if (state.focusRel[id] || !state.graphData) return;
+    state.focusRel[id] = true;
+    let relRaw;
+    try { relRaw = await apiJson(`/api/entity/${encodeURIComponent(id)}/relations` + worldQs(state.loreBook)); } catch (e) { return; }
+    const rels = (Array.isArray(relRaw) ? relRaw : (relRaw.relations || relRaw.edges || [])).map(normRelation);
+    const nodes = state.graphData.nodes, edges = state.graphData.edges;
+    const have = new Set(nodes.map(n => n.id || n.entity_id));
+    const seen = new Set(edges.map(e => `${e.source || e.source_id}>${e.target || e.target_id}:${e.predicate || e.label || ''}`));
+    for (const r of rels) {
+      if (!r.otherId || r.otherId === id) continue;
+      if (!have.has(r.otherId)) {
+        const known = state.entities.find(x => x.id === r.otherId);
+        nodes.push({ id: r.otherId, name: r.otherName || (known && known.name) || r.otherId, kind: (known && known.kind) || 'Person', mentions: 1 });
+        have.add(r.otherId);
+      }
+      const k = `${id}>${r.otherId}:${r.rawPred}`;
+      if (seen.has(k) || seen.has(`${r.otherId}>${id}:${r.rawPred}`)) continue;
+      seen.add(k);
+      edges.push({ source: id, target: r.otherId, predicate: r.rawPred, predicate_raw: r.predRaw, evidence: r.quote, chapter_seq: r.ch || null, chunk_id: r.cid || '' });
+    }
+    if (!have.has(id)) {
+      const known = state.entities.find(x => x.id === id);
+      if (known) nodes.push({ id, name: known.name, kind: known.kind, mentions: 1 });
+    }
+  }
+
   async function renderGraphTab() {
     const body = $('#loreBody');
     if (!state.graphData) {
@@ -467,6 +497,7 @@
       catch (e) { body.innerHTML = `<div class="loreEmpty"><p class="note">${esc(e.message)}</p></div>`; return; }
     }
 
+    if (state.graphFocusId) await enrichFocus(state.graphFocusId);
     let rawNodes = state.graphData.nodes || [];
     let rawEdges = state.graphData.edges || [];
     if (state.graphFilter === 'person') {
@@ -577,6 +608,7 @@
           </g>
         </svg>` : '<div class="loreEmpty"><p class="note">Bu bölüm sınırına kadar grafik verisi yok.</p></div>'}
       </div>
+      ${state.graphFocusId && !laid.edges.length ? '<p class="note" style="margin:8px 2px">Bu varlık için okuduğun bölüme kadar kayıtlı bir ilişki bulunamadı. LORE ilişkileri en çok kişiler arasında çıkarır; gruplar ve yerler için az olabilir.</p>' : ''}
       <div class="lgLegend">${Object.keys(C.REL_GROUPS).concat('other').map(k => `<span class="lgLegItem"><i class="lgSw lgRel-${k}"></i>${k === 'other' ? 'Diğer' : esc(C.REL_GROUPS[k].label)}</span>`).join('')}</div>
       <div id="loreGraphInspector" class="loreInspector">
         ${renderGraphInspectorHtml(focusEnt, state.selectedEdge)}
@@ -1061,7 +1093,7 @@
     state.selectedEntity = null;
     state.askHistory = [];
     state.askBusy = false;
-    state.graphData = null; state.graphChapter = null;
+    state.graphData = null; state.graphChapter = null; state.focusRel = {};
     state.selectedEdge = null;
     state.pathFromId = null;
     state.pathHighlight = null;

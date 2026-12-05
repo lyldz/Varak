@@ -144,3 +144,5 @@
 ### v101.52–v101.53
 - v101.52: LORE ağ ekranında tek parmak sayfayı kaydırır (touch-action:pan-y), iki parmak grafikte gezer/yakınlaştırır; fare/tekerlek aynı.
 - v101.53: Ask sekmesinde **Derin analiz** (Kapalı=`depth:focused` varsayılan / Otomatik=`auto` / Açık=`deep`; `varak.loreDepth` içinde saklanır). Sunucunun `plan`/`section`/`short_answer` SSE olayları bölüm bölüm gösterilir; Sor düğmesi cevap sırasında **Durdur** olur (AbortController). Sunucu tarafı değişmedi.
+
+**Güncelleme notları kuralı:** `version.json` içindeki `notes` her sürümde SADECE son kullanıcının henüz görmediği yenilikleri içerir (eski maddeleri taşıma, en fazla 4-5 madde). Sürümü artırırken `notes` baştan yazılır.

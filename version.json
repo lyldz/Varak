@@ -2,10 +2,9 @@
   "version": "101.53",
   "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.53.apk",
   "notes": [
-    "Uygulama adındaki sürüm numarası artık otomatik: eskiden elle yazılı kalan 'v101.40' düzeltildi (Xiaomi taraması, uygulama listesi)",
-    "LORE artık tam ekran: Ağ sekmesinde isimler üst üste binmiyor (yakınlaştırdıkça açılır), iki parmakla yakınlaştırma ve tekerlek desteği",
-    "LORE Sor sekmesi: Temizle düğmesi eklendi, her açılışta temiz bir soru sayfası gelir",
-    "LORE arayüzündeki tanımsız renk değişkenleri düzeltildi (koyu temalarda görünmeyen etiket ve düğmeler)",
-    "Koyu temalarda (Siyah, Koyu, Gece Mavi, Orman) kitap yazısı artık 'Yayıncı stillerini koru' açıkken de okunur"
+    "Ask sekmesine Derin analiz eklendi: Kapalı / Otomatik / Açık. Açıkken cevap bölüm bölüm yazılır, istediğin an Durdur'a basabilirsin",
+    "LORE ağ ekranında tek parmak artık sayfayı kaydırır; grafikte gezmek ve yakınlaştırmak için iki parmak kullanılır",
+    "Ağda ilişkisi görünmeyen kişi ve yerler (ör. CERN) artık seçilince ilişkileriyle birlikte yüklenir",
+    "Aa > Tema içine Siyah-Beyaz okuma modu eklendi (aç/kapa)"
   ]
 }

@@ -212,6 +212,7 @@ function applyLayout() {
   b.dataset.theme = resolvedTheme(p.theme);
   b.classList.toggle('noTop', !p.showTop); b.classList.toggle('noBot', !p.showBot);
   b.classList.toggle('fullRead', !!p.fullRead);
+  document.documentElement.classList.toggle('bw', !!gp.bw); // siyah-beyaz okuma modu (tema ayarı)
   root.setProperty('--pl', p.marginL + 'px'); root.setProperty('--pr', p.marginL + 'px');
   root.setProperty('--pt', (p.marginV || 0) + 'px'); root.setProperty('--pb', (p.marginV || 0) + 'px');
   root.setProperty('--mw', (p.view === 'spread' ? Math.max(p.maxw, 1080) : p.maxw) + 'px');
@@ -2924,6 +2925,7 @@ const SCHEMA = {
   ],
   view: p => [
     { k: 'theme', t: 'swatches', lab: 'Sayfa teması', desc: 'Okuma yüzeyi ve arayüz renk paletini belirler.' },
+    { k: 'bw', t: 'check', lab: 'Siyah-beyaz mod', desc: 'Tüm ekranı gri tonlara çevirir (telefonların "okuma modu" gibi). Her temayla çalışır; istediğin zaman kapatabilirsin.' },
     { k: 'nightImg', t: 'seg', lab: 'Gece modundaki görseller', desc: 'Koyu temada kitap içi görsellerin parlaklık davranışını seçer.', opts: [['original', 'Orijinal'], ['dim', 'Karart'], ['invert', 'Ters çevir']] },
     { k: 'fullRead', t: 'check', lab: 'Tam ekran okuma', desc: 'Sayfa ekranın tamamını kaplar; üst ve alt çubuklar kitap açılınca gizli gelir, ortaya dokununca görünür.' },
     { k: 'showTop', t: 'check', lab: 'Üst çubukta ilerleme durumunu göster', desc: 'Üst çubukta sayfa ve yüzde bilgisini görüntüler.' },
@@ -3108,7 +3110,7 @@ function paintPreview() {
 const REBUILD = new Set(['view', 'pageDir']);
 const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning',
   'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead']);
-const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'edgeTap', 'autoSync', 'hlColor', 'homeSort']);
+const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'edgeTap', 'autoSync', 'hlColor', 'homeSort']);
 let rebuildT;
 function syncVol() {
   try {
@@ -3118,7 +3120,7 @@ function syncVol() {
 }
 window.varakVol = d => { if (cur && !$$('.modal').some(m => !m.hidden) && !$('#drawer').classList.contains('on')) turn(d); };
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
-const GLOBAL_KEYS = new Set(['dailyGoalMin', 'homeView', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs']);
+const GLOBAL_KEYS = new Set(['bw', 'dailyGoalMin', 'homeView', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs']);
 function setPref(k, v, live) {
   const p = P(); p[k] = v;
   const clean = window.VarakSettings.sanitizePrefs(p, !!window.VarakNative);

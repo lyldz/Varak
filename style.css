@@ -1016,3 +1016,6 @@ body[data-theme="eink"] .loreWorldPill i{background:#111}
 .loreMdLi{padding-left:6px}
 .loreMdGap{height:6px}
 .loreMsgA{white-space:normal}
+
+/* Siyah-beyaz okuma modu */
+html.bw{filter:grayscale(1) contrast(1.1)}

@@ -29,7 +29,7 @@
       line: 1.5, para: 0, indent: 0, maxw: 690, marginL: 12, marginV: 0,
       hyphens: 'auto', lang: 'book', dir: 'book', publisher: true,
       // Görünüm & etkileşim
-      theme: 'auto', nightImg: 'original', showTop: true, showBot: true, fullRead: true,
+      theme: 'auto', bw: false, nightImg: 'original', showTop: true, showBot: true, fullRead: true,
       edgeTap: true, swipe: true, zone: 28, volKeys: isNative ? 'down' : 'off', textSel: true,
       // Sistem & davranış (yeni dinamik ayarlar)
       wakeLock: true,
@@ -99,6 +99,7 @@
       dir: pickEnum(src.dir, DIRS, def.dir),
       publisher: typeof src.publisher === 'boolean' ? src.publisher : def.publisher,
       theme: pickEnum(src.theme, THEMES, def.theme),
+      bw: typeof src.bw === 'boolean' ? src.bw : def.bw,
       nightImg: pickEnum(src.nightImg, NIGHT_IMGS, def.nightImg),
       showTop: typeof src.showTop === 'boolean' ? src.showTop : def.showTop,
       showBot: typeof src.showBot === 'boolean' ? src.showBot : def.showBot,

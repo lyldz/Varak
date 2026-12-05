@@ -24,6 +24,7 @@ body[data-theme=sky]{--bg:#e8eff6;--chrome:#dde7f0;--fg:#1e2a38;--mute:#5e6f84;-
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:none}
+body{--ink:var(--fg);--muted:var(--mute);--surface:var(--card)}
 html,body{margin:0;height:100%;color:var(--fg);font-family:var(--ui);overscroll-behavior:none}
 body{background:var(--bg)}
 [hidden]{display:none!important}
@@ -888,7 +889,17 @@ body[data-theme=eink] .cont,body[data-theme=eink] .updSheet,body[data-theme=eink
 body[data-theme=eink] .cont{background:var(--card) !important;border:1.5px solid var(--fg) !important}
 
 /* ---------- LORE Bilgi Ağı & X-Ray ---------- */
+#mLore{padding:0;align-items:stretch;background:var(--bg);backdrop-filter:none}
+#mLore .card.loreSheet{width:100%;max-width:none;height:100%;max-height:none;border-radius:0;border:0;box-shadow:none;animation:none;padding-top:var(--sat);padding-bottom:var(--sab)}
 .loreSheet{max-height:88dvh;display:flex;flex-direction:column}
+#mLore .aaGrab{display:none}
+#mLore .loreBody{padding:12px max(16px,3vw) 20px}
+@media(min-width:900px){#mLore .loreBody{max-width:1100px;width:100%;margin:0 auto}}
+#mLore .loreAskThread{flex:1 0 auto}
+#mLore .loreAskForm{bottom:0;padding-bottom:calc(var(--sab) + 8px)}
+.loreAskTop{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.loreAskTop .loreChips{flex:1}
+.loreAskClear{flex-shrink:0}
 .loreHead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px 10px}
 .loreHeadMeta{min-width:0;flex:1}
 .loreHeadMeta h2{margin:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -938,7 +949,7 @@ body[data-theme=eink] .cont{background:var(--card) !important;border:1.5px solid
 .loreZoomBtns{display:flex;gap:4px}
 .lorePathBanner{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);font-size:12.5px}
 .lorePathBanner.ok{border-color:var(--accent,#8c6d46)}
-.loreGraphWrap{width:100%;height:320px;border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:none;background:var(--bg)}
+.loreGraphWrap{width:100%;height:max(320px,58dvh);border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:none;background:var(--bg)}
 #loreSvg{width:100%;height:100%;display:block;user-select:none}
 .lgLine{stroke:var(--line);stroke-width:1.4}
 .lgHit{stroke:transparent;stroke-width:14;cursor:pointer}
@@ -952,7 +963,7 @@ body[data-theme=eink] .cont{background:var(--card) !important;border:1.5px solid
 .lgNode.loreK-event polygon{fill:#9c6b49}
 .lgNode.focus circle,.lgNode.focus rect,.lgNode.focus polygon,.lgNode.onPath circle,.lgNode.onPath rect,.lgNode.onPath polygon{stroke:var(--ink);stroke-width:3}
 .lgNode.dim{opacity:.22}
-.lgLbl{font-size:11px;fill:var(--ink);text-anchor:middle;font-weight:600;pointer-events:none}
+.lgLbl{font-size:11px;fill:var(--ink);text-anchor:middle;font-weight:600;pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-linejoin:round}
 .loreInspActs{display:flex;gap:6px}
 .loreTlControls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .loreTlControls select{padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:13px}

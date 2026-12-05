@@ -451,6 +451,14 @@
   }
 
   /* ---------- Sekme 2: İnteraktif İlişki Ağı (SVG Graph) ---------- */
+  // Düzen alanı, ekrandaki grafik kutusuyla aynı oranda olsun (dikey telefonda yatay alan boşa gitmesin).
+  function graphDims() {
+    const bw = Math.max(280, ($('#loreBody') || {}).clientWidth || 380) - 32;
+    const bh = Math.max(320, Math.round((window.innerHeight || 800) * 0.58));
+    const width = 1000, height = Math.round(width * bh / bw);
+    return { width, height: Math.max(600, Math.min(2200, height)), maxNodes: 56, pad: 70 };
+  }
+
   async function renderGraphTab() {
     const body = $('#loreBody');
     if (!state.graphData) {
@@ -477,7 +485,7 @@
       rawEdges = rawEdges.filter(e => nbrs.has(e.source || e.source_id) && nbrs.has(e.target || e.target_id));
     }
 
-    const laid = C.layoutGraph(rawNodes, rawEdges, { width: 720, height: 480, maxNodes: 56 });
+    const laid = C.layoutGraph(rawNodes, rawEdges, graphDims());
     const byId = new Map(laid.nodes.map(n => [n.id, n]));
     const pathNodes = new Set((state.pathHighlight && state.pathHighlight.nodeIds) || []);
     const pathEdgeKeys = new Set((state.pathHighlight && state.pathHighlight.edgeKeys) || []);
@@ -559,33 +567,80 @@
     if ($('#lgCancelPath')) $('#lgCancelPath').onclick = () => { state.pathFromId = null; renderGraphTab(); };
     if ($('#lgClearPath')) $('#lgClearPath').onclick = () => { state.pathHighlight = null; renderGraphTab(); };
 
+    // Etiketler ekran boyutunda sabit kalır; çakışanlar (önemli düğümler öncelikli) gizlenir, yakınlaştıkça açılır.
+    const fitLabels = () => {
+      const svgEl = $('#loreSvg'); if (!svgEl) return;
+      const rect = svgEl.getBoundingClientRect();
+      const k = Math.min(rect.width / laid.width, rect.height / laid.height) || 1;
+      const sc = k * state.vp.s;
+      const placed = [];
+      const hit = (r) => placed.some(p => r.x < p.x + p.w && r.x + r.w > p.x && r.y < p.y + p.h && r.y + r.h > p.y);
+      const nodesPx = laid.nodes.map(n => ({ x: (n.x * state.vp.s + state.vp.x) * k, y: (n.y * state.vp.s + state.vp.y) * k, r: n.r * sc }));
+      laid.nodes.forEach((n, i) => {
+        const g = svgEl.querySelector(`.lgNode[data-nid="${CSS.escape(n.id)}"]`); if (!g) return;
+        const t = g.querySelector('.lgLbl'); if (!t) return;
+        const p = nodesPx[i];
+        const w = n.name.length * 6.3 + 6, h = 15;
+        const must = n.id === state.graphFocusId || n.id === state.pathFromId || pathNodes.has(n.id);
+        const cx0 = Math.max(4, Math.min(rect.width - w - 4, p.x - w / 2));
+        const tries = [[cx0, p.y + p.r + 2, 'b'], [cx0, p.y - p.r - h - 2, 't']];
+        let pick = null;
+        for (const [x, y, side] of tries) { const r = { x, y, w, h }; if (!hit(r)) { pick = { r, side }; break; } }
+        if (!pick && must) pick = { r: { x: tries[0][0], y: tries[0][1], w, h }, side: 'b' };
+        if (!pick) { t.style.display = 'none'; return; }
+        placed.push(pick.r);
+        t.style.display = '';
+        t.style.fontSize = (11.5 / sc).toFixed(2) + 'px';
+        t.style.strokeWidth = (3 / sc).toFixed(2) + 'px';
+        t.setAttribute('x', (n.x + ((pick.r.x + w / 2) - p.x) / sc).toFixed(1));
+        t.setAttribute('y', pick.side === 'b' ? n.y + n.r + 12 / sc : n.y - n.r - 4 / sc);
+      });
+    };
     const applyVp = () => {
       const p = $('#loreSvgPort');
       if (p) p.setAttribute('transform', `translate(${state.vp.x} ${state.vp.y}) scale(${state.vp.s})`);
+      fitLabels();
     };
-    $('#lgZoomIn').onclick = () => { state.vp.s = Math.min(2.8, state.vp.s * 1.25); applyVp(); };
-    $('#lgZoomOut').onclick = () => { state.vp.s = Math.max(0.5, state.vp.s / 1.25); applyVp(); };
+    $('#lgZoomIn').onclick = () => { state.vp.s = Math.min(6, state.vp.s * 1.35); applyVp(); };
+    $('#lgZoomOut').onclick = () => { state.vp.s = Math.max(0.5, state.vp.s / 1.35); applyVp(); };
     $('#lgZoomReset').onclick = () => { state.vp = { x: 0, y: 0, s: 1 }; applyVp(); };
 
-    // Pan support on SVG
+    // Kaydırma + iki parmakla yakınlaştırma + tekerlek
     const svg = $('#loreSvg');
     if (svg) {
-      let drag = null;
+      const ptrs = new Map();
+      let drag = null, pinch = null;
+      const zoomAt = (factor, cx, cy) => {
+        const rect = svg.getBoundingClientRect();
+        const k = Math.min(rect.width / laid.width, rect.height / laid.height) || 1;
+        const ux = (cx - rect.left) / k, uy = (cy - rect.top) / k;
+        const ns = Math.max(0.5, Math.min(6, state.vp.s * factor)), f = ns / state.vp.s;
+        state.vp.x = ux - (ux - state.vp.x) * f; state.vp.y = uy - (uy - state.vp.y) * f; state.vp.s = ns;
+        applyVp();
+      };
+      svg.onwheel = e => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); };
       svg.onpointerdown = e => {
+        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); drag = null; return; }
         if (e.target.closest('.lgNode,.lgEdge')) return;
         drag = { x: e.clientX, y: e.clientY, vx: state.vp.x, vy: state.vp.y };
         svg.setPointerCapture(e.pointerId);
       };
       svg.onpointermove = e => {
+        if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size === 2 && pinch) {
+          const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+          zoomAt(d / pinch, (a.x + b.x) / 2, (a.y + b.y) / 2); pinch = d; return;
+        }
         if (!drag) return;
         const rect = svg.getBoundingClientRect();
-        const scaleX = laid.width / Math.max(1, rect.width);
-        const scaleY = laid.height / Math.max(1, rect.height);
-        state.vp.x = drag.vx + (e.clientX - drag.x) * scaleX;
-        state.vp.y = drag.vy + (e.clientY - drag.y) * scaleY;
+        const k = Math.min(rect.width / laid.width, rect.height / laid.height) || 1;
+        state.vp.x = drag.vx + (e.clientX - drag.x) / k;
+        state.vp.y = drag.vy + (e.clientY - drag.y) / k;
         applyVp();
       };
-      svg.onpointerup = () => { drag = null; };
+      svg.onpointerup = svg.onpointercancel = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; drag = null; };
+      requestAnimationFrame(fitLabels);
 
       svg.querySelectorAll('.lgNode').forEach(g => {
         g.onclick = async () => {
@@ -746,8 +801,11 @@
       'Ana karakterin şu ana kadar kimlerle bağı var?',
     ];
     body.innerHTML = `
-      <div class="loreChips loreQuickAsk">
+      <div class="loreAskTop">
+        <div class="loreChips loreQuickAsk">
         ${quick.map(q => `<button type="button" class="loreChip" data-qq="${esc(q)}">${esc(q)}</button>`).join('')}
+        </div>
+        ${state.askHistory.length ? '<button type="button" id="loreAskClear" class="outline sm loreAskClear">Temizle</button>' : ''}
       </div>
       <div class="loreAskThread" id="loreAskThread">
         ${state.askHistory.length ? state.askHistory.map((m, i) => renderAskMessage(m, i)).join('') : '<p class="note">Okuduğun bölüme kadar olan metinden, her cümlesi alıntılı cevap alabilirsin. Örn: “X ile Y ilk nerede tanıştı?”</p>'}
@@ -759,6 +817,7 @@
       </form>
     `;
     body.querySelectorAll('[data-qq]').forEach(b => (b.onclick = () => submitAsk(b.dataset.qq)));
+    if ($('#loreAskClear')) $('#loreAskClear').onclick = () => { if (state.askBusy) return; state.askHistory = []; renderAskTab(); };
     $('#loreAskForm').onsubmit = e => {
       e.preventDefault();
       const q = $('#loreAskIn').value.trim();
@@ -945,6 +1004,8 @@
     const h = host();
     state.tab = tab;
     state.selectedEntity = null;
+    state.askHistory = [];
+    state.askBusy = false;
     state.graphData = null;
     state.selectedEdge = null;
     state.pathFromId = null;

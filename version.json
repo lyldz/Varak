@@ -1,9 +1,11 @@
 {
-  "version": "101.43",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.43.apk",
+  "version": "101.44",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.44.apk",
   "notes": [
+    "LORE artık tam ekran: Ağ sekmesinde isimler üst üste binmiyor (yakınlaştırdıkça açılır), iki parmakla yakınlaştırma ve tekerlek desteği",
+    "LORE Sor sekmesi: Temizle düğmesi eklendi, her açılışta temiz bir soru sayfası gelir",
+    "LORE arayüzündeki tanımsız renk değişkenleri düzeltildi (koyu temalarda görünmeyen etiket ve düğmeler)",
     "Koyu temalarda (Siyah, Koyu, Gece Mavi, Orman) kitap yazısı artık 'Yayıncı stillerini koru' açıkken de okunur",
-    "Uygulama artık varsayılan olarak sistem temasını izler; geceleri açılışta ve kenarlarda beyaz parlama giderildi",
-    "v101.41 yenilikleri: yeni Konsept C logo/ikonlar, arka plan güncelleme bildirimi, tipografik kapaksız ciltler ve E-Ink sadeleştirme"
+    "Uygulama artık varsayılan olarak sistem temasını izler; geceleri açılışta ve kenarlarda beyaz parlama giderildi"
   ]
 }

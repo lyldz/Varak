@@ -177,7 +177,7 @@
     const byId = new Map(nodes.map(n => [n.id, n]));
     const area = cfg.width * cfg.height;
     const k = Math.sqrt(area / Math.max(4, nCount)) * 0.72;
-    const pad = 44;
+    const pad = cfg.pad || 44;
 
     for (let iter = 0; iter < cfg.iterations; iter++) {
       const temp = Math.max(1.5, (1 - iter / cfg.iterations) * 18);

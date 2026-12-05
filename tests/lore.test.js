@@ -82,3 +82,11 @@ test('formatPredicateTr: akrabalık (LORE v0.4.0) ve kategorisiz ilişki fiili',
   assert.equal(L.formatPredicateTr('UNCATEGORIZED', 'RESEMBLES'), 'resembles');
   assert.equal(L.formatPredicateTr('UNCATEGORIZED'), 'ilişkili');
 });
+
+test('relGroup: ilişki türü gruplanır', () => {
+  const C = require('../lore-core.js');
+  assert.equal(C.relGroup('SPOUSE_OF'), 'family');
+  assert.equal(C.relGroup('kills'), 'conflict');
+  assert.equal(C.relGroup('LOVES'), 'love');
+  assert.equal(C.relGroup('WHATEVER'), 'other');
+});

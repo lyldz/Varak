@@ -1,6 +1,6 @@
 {
-  "version": "101.45",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.45.apk",
+  "version": "101.46",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.46.apk",
   "notes": [
     "Uygulama adındaki sürüm numarası artık otomatik: eskiden elle yazılı kalan 'v101.40' düzeltildi (Xiaomi taraması, uygulama listesi)",
     "LORE artık tam ekran: Ağ sekmesinde isimler üst üste binmiyor (yakınlaştırdıkça açılır), iki parmakla yakınlaştırma ve tekerlek desteği",

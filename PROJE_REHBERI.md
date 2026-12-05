@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-05 • **Aktif Sürüm:** `v101.45` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-05 • **Aktif Sürüm:** `v101.46` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -90,7 +90,7 @@
 
 > Antigravity: bu bölüm bir önceki oturumda (Claude Code) yapılanları ve **bilerek yapılmayanları** anlatır. LORE sunucu tarafında emin olmadığın şeyi değiştirme (aşağıdaki "Dokunma" listesine bak).
 
-### Varak (bu depo, `main`, v101.45)
+### Varak (bu depo, `main`, v101.46)
 - **LORE tam ekran** (`#mLore`, `style.css`): yarım sayfa çekmece yerine tüm ekran; güvenli alanlara saygılı.
 - **Sor sekmesi** (`lore.js`): "Temizle" düğmesi; LORE her açıldığında soru geçmişi sıfırlanır (`open()` içinde `askHistory = []`).
 - **Ağ sekmesi** (`lore.js` `fitLabels`, `graphDims`): etiketler ekran boyutunda sabit, çakışanlar gizlenir (önemli düğümler öncelikli), yakınlaştıkça açılır; iki parmak/tekerlek zoom; yerleşim alanı ekran oranına göre; kenarlarda kesilme yok.
@@ -105,6 +105,11 @@
 - Türkçe unvanlar (`lore/resolve/normalize.py`): Sayın/Bay/Bayan/Hacı/Yüzbaşı… ve sondaki Bey/Hanım/Paşa/Ağa… isim **karşılaştırmasında** sayılır; varlık kimliği (id) değişmez.
 - Web (`web/src`): üst çubukta sürüm etiketi (`v0.4.0 · #<commit sayısı> (kısa-kod)`, `vite.config.ts` `__LORE_BUILD__`, `deploy/update.sh` `LORE_BUILD` build-arg); `predicates.ts` ile ilişki/profil başlıkları Türkçe (RELATIONSHIPS→İlişkiler vb.).
 - Python görünür sabitler Türkçe: `SHORT_ANSWER_HEADING` "Kısa cevap", `CONTENTS_HEADING` "İçindekiler", `CLOSE_HEADING`, `UNANSWERED_LEAD`, `NO_SUMMARY_LINE`, `REFUSAL`, `NOTHING_VISIBLE`, `SWITCH_REASON`, `GENERIC`.
+
+### v101.46 (Varak)
+- Ağ sekmesi: kişi arama kutusu (sonuca dokununca odak), ilişki türüne göre çizgi rengi (aile/sevgi/çatışma/bağlılık/diğer) + açıklama satırı, odaktaki kişinin bağlarında ilişki adı (ekran boyutunda sabit).
+- Sor sekmesi: cevaptaki `##` başlık, `**kalın**` ve `-` madde işaretleri artık ham görünmez (`mdLite`); soru kutusu yer tutucusu kısaltıldı (kesilme yok).
+- `lore-core.js`: `relGroup`, `REL_GROUPS` (test eklendi).
 
 ### LORE sunucusu (dağıtım yapıldı)
 - Konum: `/root/lore` (Docker yok, venv), servis: `varak-lore.service` (`lore ui --host 172.19.0.1 --port 8766`), adres: `https://lore.202-92-21-171.sslip.io/`.

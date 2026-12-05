@@ -116,6 +116,19 @@
     return raw.toLowerCase().replace(/_/g, ' ');
   }
 
+  // İlişki türü grubu: grafikte çizgi rengi ve açıklama için.
+  const REL_GROUPS = {
+    family: { label: 'Aile', preds: ['PARENT_OF', 'CHILD_OF', 'SIBLING_OF', 'SPOUSE_OF', 'FAMILY_OF', 'RELATED_TO'] },
+    love: { label: 'Sevgi / dostluk', preds: ['LOVES', 'HELPS', 'KNOWS', 'MEETS'] },
+    conflict: { label: 'Çatışma', preds: ['OPPOSES', 'KILLS', 'BETRAYS'] },
+    bond: { label: 'Bağlılık / üyelik', preds: ['ALLEGIANCE_TO', 'MEMBER_OF', 'WORKS_FOR', 'LOCATED_IN', 'POSSESSES'] },
+  };
+  function relGroup(pred) {
+    const u = String(pred || '').toUpperCase().replace(/\s+/g, '_');
+    for (const k of Object.keys(REL_GROUPS)) if (REL_GROUPS[k].preds.includes(u)) return k;
+    return 'other';
+  }
+
   function layoutGraph(rawNodes, rawEdges, opts) {
     const cfg = Object.assign({ width: 760, height: 520, iterations: 90, maxNodes: 64 }, opts || {});
     const cx = cfg.width / 2, cy = cfg.height / 2;
@@ -261,6 +274,8 @@
     chapterFromLocation,
     kindMeta,
     formatPredicateTr,
+    relGroup,
+    REL_GROUPS,
     layoutGraph,
     filterDualTimeline,
     worldBadge,

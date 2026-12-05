@@ -500,10 +500,11 @@
       const onPath = pathEdgeKeys.has(key1) || pathEdgeKeys.has(key2);
       const dimmed = pathNodes.size && !onPath;
       const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      return `<g class="lgEdge${onPath ? ' onPath' : ''}${dimmed ? ' dim' : ''}" data-eidx="${idx}">
+      const showLbl = onPath || !!state.graphFocusId;
+      return `<g class="lgEdge lgRel-${C.relGroup(e.predicate)}${onPath ? ' onPath' : ''}${dimmed ? ' dim' : ''}" data-eidx="${idx}">
         <line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="lgLine"/>
         <line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" class="lgHit"/>
-        ${onPath ? `<text x="${mx}" y="${my - 4}" class="lgEdgeLbl">${esc(e.label)}</text>` : ''}
+        ${showLbl ? `<text x="${mx}" y="${my - 4}" class="lgEdgeLbl">${esc(e.label)}</text>` : ''}
       </g>`;
     }).join('');
 
@@ -541,6 +542,10 @@
           <button type="button" id="lgZoomReset" class="outline sm">Sıfırla</button>
         </div>
       </div>
+      <div class="loreGraphFind">
+        <input id="lgFind" class="loreSearch" placeholder="Ağda kişi ara…" autocomplete="off" value="${esc(state.graphFind || '')}">
+        <div id="lgFindRes" class="lgFindRes"></div>
+      </div>
       ${state.pathFromId ? `<div class="lorePathBanner">
         <span><b>${esc(pathFromEnt ? pathFromEnt.name : '')}</b> ile bağ kurmak için ikinci bir kişiye dokun…</span>
         <button type="button" id="lgCancelPath" class="outline sm">İptal</button>
@@ -557,12 +562,28 @@
           </g>
         </svg>` : '<div class="loreEmpty"><p class="note">Bu bölüm sınırına kadar grafik verisi yok.</p></div>'}
       </div>
+      <div class="lgLegend">${Object.keys(C.REL_GROUPS).concat('other').map(k => `<span class="lgLegItem"><i class="lgSw lgRel-${k}"></i>${k === 'other' ? 'Diğer' : esc(C.REL_GROUPS[k].label)}</span>`).join('')}</div>
       <div id="loreGraphInspector" class="loreInspector">
         ${renderGraphInspectorHtml(focusEnt, state.selectedEdge)}
       </div>
     `;
 
     body.querySelectorAll('[data-gf]').forEach(b => (b.onclick = () => { state.graphFilter = b.dataset.gf; state.selectedEdge = null; renderGraphTab(); }));
+    const findIn = $('#lgFind'), findRes = $('#lgFindRes');
+    if (findIn) {
+      const doFind = () => {
+        state.graphFind = findIn.value;
+        const q = C.normalizeTitle(findIn.value);
+        if (!q) { findRes.innerHTML = ''; return; }
+        const hits = (state.graphData.nodes || []).filter(n => C.normalizeTitle(n.name || n.label || '').includes(q)).slice(0, 6);
+        findRes.innerHTML = hits.length
+          ? hits.map(n => `<button type="button" class="loreChip" data-fid="${esc(n.id || n.entity_id)}">${esc(n.name || n.label)}</button>`).join('')
+          : '<span class="note">Eşleşme yok</span>';
+        findRes.querySelectorAll('[data-fid]').forEach(b => (b.onclick = () => { state.graphFocusId = b.dataset.fid; state.graphFind = ''; state.selectedEdge = null; state.vp = { x: 0, y: 0, s: 1 }; renderGraphTab(); }));
+      };
+      findIn.oninput = doFind;
+      if (findIn.value) doFind();
+    }
     if ($('#lgClearFocus')) $('#lgClearFocus').onclick = () => { state.graphFocusId = null; state.selectedEdge = null; renderGraphTab(); };
     if ($('#lgCancelPath')) $('#lgCancelPath').onclick = () => { state.pathFromId = null; renderGraphTab(); };
     if ($('#lgClearPath')) $('#lgClearPath').onclick = () => { state.pathHighlight = null; renderGraphTab(); };
@@ -574,6 +595,7 @@
       const k = Math.min(rect.width / laid.width, rect.height / laid.height) || 1;
       const sc = k * state.vp.s;
       const placed = [];
+      svgEl.querySelectorAll('.lgEdgeLbl').forEach(t => { t.style.fontSize = (10.5 / sc).toFixed(2) + 'px'; t.style.strokeWidth = (3 / sc).toFixed(2) + 'px'; });
       const hit = (r) => placed.some(p => r.x < p.x + p.w && r.x + r.w > p.x && r.y < p.y + p.h && r.y + r.h > p.y);
       const nodesPx = laid.nodes.map(n => ({ x: (n.x * state.vp.s + state.vp.x) * k, y: (n.y * state.vp.s + state.vp.y) * k, r: n.r * sc }));
       laid.nodes.forEach((n, i) => {
@@ -812,7 +834,7 @@
       </div>
       <div id="lorePassBox"></div>
       <form id="loreAskForm" class="loreAskForm">
-        <input id="loreAskIn" placeholder="Kitap hakkında soru sor (Bölüm ${state.chapterSeq}'e kadar)…" ${state.askBusy ? 'disabled' : ''}>
+        <input id="loreAskIn" placeholder="Bir soru sor (Böl. ${state.chapterSeq}'e kadar)…" ${state.askBusy ? 'disabled' : ''}>
         <button type="submit" class="primary" ${state.askBusy ? 'disabled' : ''}>${state.askBusy ? '…' : 'Sor'}</button>
       </form>
     `;
@@ -826,11 +848,24 @@
     bindPassageButtons(body);
   }
 
+  // Cevaptaki basit Markdown'ı (## başlık, **kalın**, - madde) güvenle gösterir; ham işaret kalmaz.
+  function mdLite(text) {
+    return String(text || '').split('\n').map(line => {
+      let h = esc(line);
+      const hd = h.match(/^\s{0,3}#{1,4}\s+(.*)$/);
+      if (hd) return `<div class="loreMdH">${hd[1].replace(/\*\*(.+?)\*\*/g, '$1')}</div>`;
+      h = h.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+      const li = h.match(/^\s*[-*•]\s+(.*)$/);
+      if (li) return `<div class="loreMdLi">• ${li[1]}</div>`;
+      return h.trim() ? `<div>${h}</div>` : '<div class="loreMdGap"></div>';
+    }).join('');
+  }
+
   function renderAskMessage(m) {
     const passages = Array.isArray(m.passages) ? m.passages : [];
     return `<div class="loreMsg">
       <div class="loreMsgQ">${esc(m.q)}</div>
-      <div class="loreMsgA">${esc(m.a || (m.loading ? 'Cevap hazırlanıyor…' : ''))}</div>
+      <div class="loreMsgA">${m.a ? mdLite(m.a) : esc(m.loading ? 'Cevap hazırlanıyor…' : '')}</div>
       ${passages.length ? `<div class="loreCiteRow">
         ${passages.slice(0, 6).map((p, idx) => `<button type="button" class="loreChPill cite" data-cid="${esc(p.chunk_id || p.id || '')}">[${idx + 1}] Böl. ${esc(p.chapter_seq || p.chapter || '?')}</button>`).join('')}
       </div>` : ''}

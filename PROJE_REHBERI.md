@@ -106,7 +106,7 @@
 - Web (`web/src`): üst çubukta sürüm etiketi (`v0.4.0 · #<commit sayısı> (kısa-kod)`, `vite.config.ts` `__LORE_BUILD__`, `deploy/update.sh` `LORE_BUILD` build-arg); `predicates.ts` ile ilişki/profil başlıkları Türkçe (RELATIONSHIPS→İlişkiler vb.).
 - Python görünür sabitler Türkçe: `SHORT_ANSWER_HEADING` "Kısa cevap", `CONTENTS_HEADING` "İçindekiler", `CLOSE_HEADING`, `UNANSWERED_LEAD`, `NO_SUMMARY_LINE`, `REFUSAL`, `NOTHING_VISIBLE`, `SWITCH_REASON`, `GENERIC`.
 
-### v101.48 (Varak)
+### v101.49 (Varak)
 - **Siyah-beyaz mod:** Aa → Tema sekmesinde "Siyah-beyaz mod" kutusu (`bw` ayarı, genel/kitaptan bağımsız). `html.bw{filter:grayscale(1) contrast(1.1)}`; `applyLayout` sınıfı yönetir, `index.html` ilk boyama betiği `varak.prefs.bw` okur. Kapatmak için aynı kutu.
 
 ### v101.46 (Varak)

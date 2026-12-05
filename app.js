@@ -2885,7 +2885,7 @@ const THEME_SWATCHES = [
   ['sage', 'Adaçayı', '#e6eee4', '#223026'],
   ['sky', 'Buz Mavisi', '#e8eff6', '#1e2a38'],
   ['dark', 'Koyu', '#1c1b19', '#dad5c9'],
-  ['navy', 'Gece Mavisi', '#131b2b', '#d6e0ee'],
+  ['navy', 'Lacivert', '#131b2b', '#d6e0ee'],
   ['forest', 'Orman', '#16221c', '#d7e3d8'],
   ['black', 'Siyah', '#000000', '#cbc7bc'],
   ['auto', 'Otomatik', 'linear-gradient(135deg,#f7f4ed 50%,#1c1b19 50%)', '#2b2a27'],
@@ -4160,7 +4160,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.48';
+const APP_VERSION = '101.49';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

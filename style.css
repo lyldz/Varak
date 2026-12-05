@@ -14,7 +14,7 @@
 body[data-theme=eink]{--bg:#e8e7e2;--chrome:#dfded8;--fg:#1a1a18;--mute:#5b5a55;--line:#cfcec7;--card:#f0efe9;--soft:#dad9d2;--accent:#2c2c2a;--accentSoft:#dcdbd4}
 body[data-theme=eink] #reader::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:12;opacity:.06;mix-blend-mode:multiply;box-shadow:inset 0 0 46px rgba(40,38,32,.14);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.75'/%3E%3C/svg%3E")}
 body[data-theme=white]{--bg:#fff;--chrome:#f9f8f5;--soft:#f0eee8}
-body[data-theme=sepia]{--bg:#f1e4c8;--chrome:#ecdfc2;--fg:#3b2f1e;--line:#dccfae;--soft:#e6d7b6;--card:#f8eed8}
+body[data-theme=sepia]{--mute:#6a5a3d;--bg:#f1e4c8;--chrome:#ecdfc2;--fg:#3b2f1e;--line:#dccfae;--soft:#e6d7b6;--card:#f8eed8}
 body[data-theme=dark]{--bg:#1c1b19;--chrome:#242321;--fg:#dad5c9;--mute:#948f83;--line:#363431;--card:#2b2a27;--soft:#33312e;--accent:#d98f6e;--accentSoft:#3a2d26}
 body[data-theme=black]{--bg:#000;--chrome:#0c0c0b;--fg:#cbc7bc;--mute:#8a867c;--line:#222;--card:#151514;--soft:#1b1b19;--accent:#d98f6e;--accentSoft:#2a1f19}
 body[data-theme=navy]{--bg:#131b2b;--chrome:#182236;--fg:#d6e0ee;--mute:#8596b0;--line:#27344d;--card:#1c273d;--soft:#23304a;--accent:#78a9e6;--accentSoft:#20324f}
@@ -881,6 +881,7 @@ body[data-theme=dark] .moreDangerRow button.danger,body[data-theme=black] .moreD
 .homeEmpty p{margin:0;max-width:290px;font-size:13.5px;line-height:1.45}
 .emptyAddBtn{margin-top:10px;padding:11px 20px;border-radius:999px;border:0;background:var(--accent);color:#fff;font-size:13.5px;font-weight:700;cursor:pointer;box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 28%,transparent);transition:transform .12s}
 .emptyAddBtn:active{transform:scale(.97)}
+body[data-theme=dark] .emptyAddBtn,body[data-theme=navy] .emptyAddBtn,body[data-theme=forest] .emptyAddBtn,body[data-theme=black] .emptyAddBtn{color:#16110d}
 
 /* E-Ink teması: hayaletlenmeyi (ghosting) önlemek için animasyon, bulanıklık ve yumuşak gölgeleri kapat */
 body[data-theme=eink] *,body[data-theme=eink] *::before,body[data-theme=eink] *::after{animation-duration:0.001ms !important;animation-iteration-count:1 !important;transition-duration:0.001ms !important}

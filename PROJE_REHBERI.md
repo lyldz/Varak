@@ -122,7 +122,7 @@
 - **Yapıldı:** hata iletileri (`errorMessage`; sunucu "Başvuru no:" ile aynı), tema, Gemini anahtar rehberi, PROVIDERS/ONBOARD/USAGE/ESTIMATE, ADMIN ve ADMIN_USERS, PROFILE, SETTINGS (hesap, MCP, veri), LOCAL_MODEL, KOSYNC_GUIDE, KOSYNC. `tsc --noEmit` temiz.
 - **Kalan (çok kullanıcılı/herkese açık sayfalar, tek kullanıcı kurulumda görünmez):** AUTH (giriş/bekleme listesi), HOME (açılış sayfası), BLOG, LEGAL, SELFHOST (kendi sunucu ilk kurulum).
 - Dokunma: sunucu cümlesiyle eşleşen metinler (`readyEmptyServer`, ChatPane işlem metni).
-- **Sunucuya alma (henüz yapılmadı):** `cd /root/lore && systemctl stop varak-lore && git pull --ff-only origin main && (cd web && npm ci && npm run build) && systemctl start varak-lore`.
+- **Sunucuya alındı (2026-12-05):** main b1f622f derlendi (`npm run build`), servis yeniden başlatıldı, `/healthz` 200, Ayarlar Türkçe görünüyor. Yedekler: `/root/lore-static-yedek`, `/root/lore-data-yedek-*`.
 - Web testleri (vitest) İngilizce metinleri bekliyordu; eskiden de ~164'ü kırıktı, güncellenmedi.
 
 ### Dokunma / bilerek yapılmadı

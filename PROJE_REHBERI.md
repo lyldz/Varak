@@ -146,3 +146,8 @@
 - v101.53: Ask sekmesinde **Derin analiz** (Kapalı=`depth:focused` varsayılan / Otomatik=`auto` / Açık=`deep`; `varak.loreDepth` içinde saklanır). Sunucunun `plan`/`section`/`short_answer` SSE olayları bölüm bölüm gösterilir; Sor düğmesi cevap sırasında **Durdur** olur (AbortController). Sunucu tarafı değişmedi.
 
 **Güncelleme notları kuralı:** `version.json` içindeki `notes` her sürümde SADECE son kullanıcının henüz görmediği yenilikleri içerir (eski maddeleri taşıma, en fazla 4-5 madde). Sürümü artırırken `notes` baştan yazılır.
+
+### v101.54 — LORE dünya seçici
+- Kitabı LORE'a gönderirken `/api/worlds` listesinden kart seçimi (+ "Yeni dünya" alanı); `/api/series-detect` eşleşmesi otomatik seçili gelir.
+- Gönderilmiş kitap: başlıktaki dünya etiketine (✎) dokun → "Kitabın dünyası" paneli → `POST /api/books/{id}/move` `{world, create}`. Taşıma sunucuda yeniden yükleme + özet (codex) yenilemesi yapar; biraz kota harcayabilir.
+- `version.json` push'u APK yüklenmeden önce canlı olur: CI bitmeden "Güncelle" 404 verebilir; CI bitince haber ver.

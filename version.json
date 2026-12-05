@@ -1,10 +1,8 @@
 {
-  "version": "101.53",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.53.apk",
+  "version": "101.54",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.54.apk",
   "notes": [
-    "Ask sekmesine Derin analiz eklendi: Kapalı / Otomatik / Açık. Açıkken cevap bölüm bölüm yazılır, istediğin an Durdur'a basabilirsin",
-    "LORE ağ ekranında tek parmak artık sayfayı kaydırır; grafikte gezmek ve yakınlaştırmak için iki parmak kullanılır",
-    "Ağda ilişkisi görünmeyen kişi ve yerler (ör. CERN) artık seçilince ilişkileriyle birlikte yüklenir",
-    "Aa > Tema içine Siyah-Beyaz okuma modu eklendi (aç/kapa)"
+    "LORE: kitabı gönderirken dünyayı listeden seçebilirsin (eşleşen dünya otomatik seçili gelir), yeni dünya da açabilirsin",
+    "LORE: gönderilmiş bir kitabın dünyasını başlıktaki dünya etiketine dokunarak başka dünyaya taşıyabilirsin"
   ]
 }

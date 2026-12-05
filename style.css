@@ -1040,3 +1040,23 @@ html.bw{filter:grayscale(1) contrast(1.1)}
 .lgDepth{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 2px}
 .lgDepth b{font-size:13px;margin-right:4px}
 .lgDepthHint{font-size:12px;color:var(--mute);margin:2px 0 8px}
+
+.lgWList{display:flex;flex-direction:column;gap:8px;width:100%}
+.lgWCard{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;text-align:left;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+.lgWCard.on{border-color:var(--wc,var(--ink));background:color-mix(in srgb,var(--wc,var(--ink)) 10%,transparent)}
+.lgWDot{width:14px;height:14px;border-radius:50%;background:var(--wc,#6c4b9e);flex:none;font-style:normal}
+.lgWDot.plus{background:transparent;color:var(--mute);font-size:18px;line-height:14px;width:auto;height:auto}
+.lgWTxt{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.lgWTxt b{font-size:15px;overflow-wrap:anywhere}
+.lgWTxt small{color:var(--mute);font-size:12px}
+.lgWTick{opacity:0;font-weight:800;color:var(--wc,var(--ink))}
+.lgWCard.on .lgWTick{opacity:1}
+.lgWNew{--wc:var(--ink)}
+.lgWNew input{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:14px;padding:4px 0;outline:none}
+.lgWPanel{display:flex;flex-direction:column;gap:12px;padding:4px 2px 24px}
+.lgWPanel h3{margin:0}
+.lgWBack{align-self:flex-start;background:transparent;border:0;color:var(--mute);font:inherit;padding:4px 0;cursor:pointer}
+.lgWWarn{font-size:12.5px;line-height:1.5;color:var(--mute);margin:0;padding:10px 12px;border-left:3px solid var(--ink)}
+.lgWGo{width:100%}
+.lgWPillBtn{border:0;font:inherit;cursor:pointer;font-size:11.5px;font-weight:700}
+.loreWorldPick{max-width:380px}

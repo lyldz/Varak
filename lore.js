@@ -27,6 +27,9 @@
     tlItems: [],
     askHistory: [],
     askBusy: false,
+    worlds: null,
+    worldPanel: false,
+    wp: { mode: 'existing', name: '' },
     askAbort: null,
     askDepth: (() => { try { const v = localStorage.getItem('varak.loreDepth'); return v === 'auto' || v === 'deep' ? v : 'focused'; } catch { return 'focused'; } })(),
     pollTimer: null,
@@ -133,7 +136,13 @@
         const wb = C.worldBadge(state.loreBook.world || (cur && cur.series), state.loreBook.series_index || (cur && cur.seriesIndex));
         const pill = wb ? `<span class="loreWorldPill" style="--wc:${wb.color}"><i></i>${esc(wb.label)}</span> ` : '';
         if (bookStatusOf(state.loreBook) !== 'ready') $('#loreSub').innerHTML = `${pill}İşleniyor (${esc(state.loreBook.status || 'sırada')})…`;
-        else $('#loreSub').innerHTML = `${pill}Bölüm ${state.chapterSeq}'e kadar 🔒`;
+        else {
+          const nm = state.loreBook.world || '';
+          const pb = nm ? `<button type="button" class="loreWorldPill lgWPillBtn" id="lgWorldBtn" style="--wc:${wb ? wb.color : '#6c4b9e'}" title="Dünyayı değiştir"><i></i>${esc(wb ? wb.label : nm)} ✎</button> ` : '';
+          $('#loreSub').innerHTML = `${pb}Bölüm ${state.chapterSeq}'e kadar 🔒`;
+          const btn = $('#lgWorldBtn');
+          if (btn) btn.onclick = () => { state.worldPanel = true; renderTab(); };
+        }
       }
     }
   }
@@ -178,6 +187,97 @@
     const nodes = raw.nodes || raw.entities || [];
     const edges = raw.edges || raw.relations || raw.links || [];
     state.graphData = { nodes, edges };
+  }
+
+  /* ---------- Dünya seçici (yükleme ve taşıma ortak) ---------- */
+  async function loadWorlds() {
+    try {
+      const w = await apiJson('/api/worlds');
+      state.worlds = Array.isArray(w) ? w : [];
+    } catch { state.worlds = state.worlds || []; }
+    return state.worlds;
+  }
+  const sameName = (a, b) => String(a || '').trim().toLocaleLowerCase('tr') === String(b || '').trim().toLocaleLowerCase('tr');
+  function findWorld(name) { return (state.worlds || []).find(w => sameName(w.name, name)) || null; }
+  // Seçimi başlat: ad mevcut bir dünyaysa onu seç, yoksa "yeni dünya" olarak sakla.
+  function presetPick(name) {
+    const n = String(name || '').trim();
+    const w = findWorld(n);
+    state.wp = w ? { mode: 'existing', name: w.name } : { mode: 'new', name: n };
+  }
+  function worldPickerHtml(currentName) {
+    const cards = (state.worlds || []).map(w => {
+      const wb = C.worldBadge(w.name, null);
+      const on = state.wp.mode === 'existing' && sameName(state.wp.name, w.name);
+      const here = currentName && sameName(currentName, w.name);
+      const n = (w.books || []).length;
+      return `<button type="button" class="lgWCard${on ? ' on' : ''}" data-wname="${esc(w.name)}" style="--wc:${wb ? wb.color : '#6c4b9e'}">
+        <i class="lgWDot"></i><span class="lgWTxt"><b>${esc(w.name)}</b><small>${n} kitap${here ? ' · şu an burada' : ''}</small></span><span class="lgWTick">✓</span></button>`;
+    }).join('');
+    const newOn = state.wp.mode === 'new';
+    return `<div class="lgWList">${cards || '<p class="note">Henüz dünya yok; aşağıdan yenisini oluştur.</p>'}
+      <label class="lgWCard lgWNew${newOn ? ' on' : ''}" id="lgWNewCard"><i class="lgWDot plus">＋</i>
+        <span class="lgWTxt"><b>Yeni dünya</b><input id="lgWNewIn" type="text" placeholder="Dünya veya seri adı…" value="${newOn ? esc(state.wp.name) : ''}" autocomplete="off"></span><span class="lgWTick">✓</span></label></div>`;
+  }
+  function pickedWorldName() {
+    return state.wp.mode === 'new' ? String(state.wp.name || '').trim() : state.wp.name;
+  }
+  function bindWorldPicker(root, currentName, onChange) {
+    const redraw = () => { root.innerHTML = worldPickerHtml(currentName); bindWorldPicker(root, currentName, onChange); onChange(); };
+    root.querySelectorAll('[data-wname]').forEach(b => (b.onclick = () => { state.wp = { mode: 'existing', name: b.dataset.wname }; redraw(); }));
+    const inp = root.querySelector('#lgWNewIn');
+    if (inp) {
+      inp.onfocus = () => { if (state.wp.mode !== 'new') { state.wp = { mode: 'new', name: inp.value }; root.querySelectorAll('.lgWCard').forEach(c => c.classList.toggle('on', c.id === 'lgWNewCard')); onChange(); } };
+      inp.oninput = () => { state.wp = { mode: 'new', name: inp.value }; root.querySelectorAll('.lgWCard').forEach(c => c.classList.toggle('on', c.id === 'lgWNewCard')); onChange(); };
+    }
+  }
+
+  function renderWorldPanel() {
+    const body = $('#loreBody');
+    const cur = state.loreBook;
+    const curName = (cur && cur.world) || '';
+    presetPick(curName);
+    body.innerHTML = `<div class="lgWPanel">
+      <button type="button" class="lgWBack" id="lgWBack">← Geri</button>
+      <h3>Kitabın dünyası</h3>
+      <p class="note">Aynı dünyadaki kitaplar karakterleri ve ilişkileri paylaşır. Kitabı başka bir dünyaya taşıyabilirsin.</p>
+      <div id="lgWHost"><p class="note">Dünyalar yükleniyor…</p></div>
+      <p class="lgWWarn" id="lgWWarn" hidden>Taşıma kitabı yeni dünyaya yeniden yükler. Özetler sunucuda yeniden kurulur; birkaç dakika sürer ve biraz yapay zeka kotası harcayabilir.</p>
+      <button type="button" class="primary lgWGo" id="lgWGo" disabled>Taşı</button>
+    </div>`;
+    const sync = () => {
+      const name = pickedWorldName();
+      const changed = name && !sameName(name, curName);
+      const go = $('#lgWGo'); if (go) { go.disabled = !changed; go.textContent = changed ? `“${name}” dünyasına taşı` : 'Taşı'; }
+      const w = $('#lgWWarn'); if (w) w.hidden = !changed;
+    };
+    $('#lgWBack').onclick = () => { state.worldPanel = false; renderTab(); };
+    loadWorlds().then(() => {
+      presetPick(curName);
+      const hostEl = $('#lgWHost'); if (!hostEl) return;
+      hostEl.innerHTML = worldPickerHtml(curName);
+      bindWorldPicker(hostEl, curName, sync); sync();
+    });
+    $('#lgWGo').onclick = async () => {
+      const name = pickedWorldName();
+      if (!name || sameName(name, curName)) return;
+      const exists = !!findWorld(name);
+      const go = $('#lgWGo'); go.disabled = true; go.textContent = 'Taşınıyor…';
+      try {
+        const res = await apiFetch(`/api/books/${encodeURIComponent(bookIdOf(cur))}/move`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ world: name, create: !exists }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (j && j.started === false) host().toast('Taşınacak bir şey yok');
+        else host().toast('Taşıma başladı');
+        state.worldPanel = false; state.graphData = null; state.worlds = null;
+        await refreshBookState(); renderTab(); startPollingIfNeeded();
+      } catch (e) {
+        host().toast(e.message || 'Taşıma başarısız');
+        go.disabled = false; go.textContent = `“${name}” dünyasına taşı`;
+      }
+    };
   }
 
   async function uploadCurrentBook(chosenWorld) {
@@ -247,21 +347,29 @@
         <p class="note">Kitabı sunucundaki Lore servisine gönder; karakterler, ilişki ağı ve kronoloji otomatik çıkarılsın.</p>
         <div id="loreSeriesHint" class="loreSeriesBox"><span class="note">Seri / dünya kontrol ediliyor…</span></div>
         <div class="loreWorldPick">
-          <label class="note" for="loreWorldIn">Dünya / Seri adı (aynı dünyadaki kitaplar karakterleri paylaşır):</label>
-          <input id="loreWorldIn" class="loreSearch" value="${esc(defWorld)}" placeholder="Dünya veya seri adı…">
+          <label class="note">Hangi dünyaya eklensin? (aynı dünyadaki kitaplar karakterleri paylaşır)</label>
+          <div id="lgWHost"><p class="note">Dünyalar yükleniyor…</p></div>
         </div>
         <button type="button" id="loreUploadBtn" class="primary">Lore'da İşle</button>
       </div>`;
-      $('#loreUploadBtn').onclick = () => uploadCurrentBook($('#loreWorldIn').value.trim());
+      const paint = () => {
+        const hostEl = $('#lgWHost'); if (!hostEl) return;
+        hostEl.innerHTML = worldPickerHtml('');
+        bindWorldPicker(hostEl, '', () => { const b = $('#loreUploadBtn'); if (b) b.disabled = !pickedWorldName(); });
+        const b = $('#loreUploadBtn'); if (b) b.disabled = !pickedWorldName();
+      };
+      presetPick(defWorld);
+      loadWorlds().then(() => { presetPick(state.wp.name || defWorld); paint(); });
+      $('#loreUploadBtn').onclick = () => uploadCurrentBook(pickedWorldName());
       if (cur && cur.title) {
         apiJson('/api/series-detect', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ title: cur.title, author: cur.author || '' }),
         }).then(det => {
-          const box = $('#loreSeriesHint'), inp = $('#loreWorldIn');
-          if (!box || !inp) return;
-          if (det.suggested_world) inp.value = det.suggested_world;
+          const box = $('#loreSeriesHint');
+          if (!box) return;
+          if (det.suggested_world) { presetPick(det.suggested_world); paint(); }
           const wb = C.worldBadge(det.series || det.suggested_world, det.series_index);
           if (det.matched_existing) {
             box.innerHTML = `${wb ? `<span class="loreWorldPill" style="--wc:${wb.color}"><i></i>${esc(wb.label)}</span>` : ''} <b>Mevcut dünya eşleşti:</b> ${esc(det.reason || det.suggested_world)}`;
@@ -1136,6 +1244,7 @@
 
   function switchTab(tab) {
     state.tab = tab;
+    state.worldPanel = false;
     document.querySelectorAll('#loreTabs button').forEach(b => b.classList.toggle('on', b.dataset.lt === tab));
     renderTab();
   }
@@ -1143,6 +1252,7 @@
   function renderTab() {
     updateHeader();
     if (renderMissingOrProcessing()) return;
+    if (state.worldPanel && state.loreBook) { renderWorldPanel(); return; }
     if (state.tab === 'chars') renderCharsTab();
     else if (state.tab === 'graph') renderGraphTab();
     else if (state.tab === 'timeline') renderTimelineTab();
@@ -1152,6 +1262,7 @@
   async function open(tab = 'chars', entityId = null) {
     const h = host();
     state.tab = tab;
+    state.worldPanel = false;
     state.selectedEntity = null;
     state.askHistory = [];
     state.askBusy = false;

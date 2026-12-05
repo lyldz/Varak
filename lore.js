@@ -486,6 +486,16 @@
     }
 
     const laid = C.layoutGraph(rawNodes, rawEdges, graphDims());
+    // Bölüm kaydırıcısı: yerleşim sabit kalır, seçilen bölümden sonraki ilişkiler ve yalnız onlara bağlı kişiler gizlenir.
+    const maxCh = Math.max(1, Number(state.chapterSeq) || 1);
+    const chNow = Math.min(maxCh, Math.max(1, Number(state.graphChapter) || maxCh));
+    const hasChData = laid.edges.some(e => e.chapter_seq);
+    const edgeOk = e => !hasChData || !e.chapter_seq || Number(e.chapter_seq) <= chNow;
+    const visEdges = new Set(); const visNodes = new Set();
+    laid.edges.forEach((e, i) => { if (edgeOk(e)) { visEdges.add(i); visNodes.add(e.source); visNodes.add(e.target); } });
+    if (state.graphFocusId) visNodes.add(state.graphFocusId);
+    if (state.pathFromId) visNodes.add(state.pathFromId);
+    const nodeVisible = id => !hasChData || chNow >= maxCh || visNodes.has(id);
     const byId = new Map(laid.nodes.map(n => [n.id, n]));
     const pathNodes = new Set((state.pathHighlight && state.pathHighlight.nodeIds) || []);
     const pathEdgeKeys = new Set((state.pathHighlight && state.pathHighlight.edgeKeys) || []);
@@ -495,7 +505,7 @@
 
     const svgEdges = laid.edges.map((e, idx) => {
       const a = byId.get(e.source), b = byId.get(e.target);
-      if (!a || !b) return '';
+      if (!a || !b || !visEdges.has(idx)) return '';
       const key1 = `${e.source}->${e.target}`, key2 = `${e.target}->${e.source}`;
       const onPath = pathEdgeKeys.has(key1) || pathEdgeKeys.has(key2);
       const dimmed = pathNodes.size && !onPath;
@@ -509,6 +519,7 @@
     }).join('');
 
     const svgNodes = laid.nodes.map(n => {
+      if (!nodeVisible(n.id)) return '';
       const onPath = pathNodes.has(n.id);
       const isFocus = n.id === state.graphFocusId || n.id === state.pathFromId;
       const dimmed = pathNodes.size && !onPath;
@@ -542,6 +553,10 @@
           <button type="button" id="lgZoomReset" class="outline sm">Sıfırla</button>
         </div>
       </div>
+      ${hasChData && maxCh > 1 ? `<div class="lgChapter">
+        <label for="lgChSlider">Bölüm <b id="lgChVal">${chNow}</b>'e kadar <small>(en fazla ${maxCh})</small></label>
+        <input id="lgChSlider" type="range" min="1" max="${maxCh}" step="1" value="${chNow}">
+      </div>` : ''}
       <div class="loreGraphFind">
         <input id="lgFind" class="loreSearch" placeholder="Ağda kişi ara…" autocomplete="off" value="${esc(state.graphFind || '')}">
         <div id="lgFindRes" class="lgFindRes"></div>
@@ -569,6 +584,11 @@
     `;
 
     body.querySelectorAll('[data-gf]').forEach(b => (b.onclick = () => { state.graphFilter = b.dataset.gf; state.selectedEdge = null; renderGraphTab(); }));
+    const chSl = $('#lgChSlider');
+    if (chSl) {
+      chSl.oninput = () => { const v = $('#lgChVal'); if (v) v.textContent = chSl.value; };
+      chSl.onchange = () => { state.graphChapter = Number(chSl.value); renderGraphTab(); };
+    }
     const findIn = $('#lgFind'), findRes = $('#lgFindRes');
     if (findIn) {
       const doFind = () => {
@@ -1041,7 +1061,7 @@
     state.selectedEntity = null;
     state.askHistory = [];
     state.askBusy = false;
-    state.graphData = null;
+    state.graphData = null; state.graphChapter = null;
     state.selectedEdge = null;
     state.pathFromId = null;
     state.pathHighlight = null;

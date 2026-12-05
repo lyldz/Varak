@@ -1019,3 +1019,10 @@ body[data-theme="eink"] .loreWorldPill i{background:#111}
 
 /* Siyah-beyaz okuma modu */
 html.bw{filter:grayscale(1) contrast(1.1)}
+
+/* Ağ: bölüm kaydırıcısı ve altta yapışık bilgi kartı */
+.lgChapter{margin:8px 0;font-size:13px}
+.lgChapter label{display:block;margin-bottom:2px}
+.lgChapter small{color:var(--mute)}
+.lgChapter input[type=range]{width:100%}
+#loreGraphInspector:has(.loreInspCard){position:sticky;bottom:0;z-index:3;background:var(--card,var(--bg));padding:6px 0 4px;box-shadow:0 -8px 12px -8px rgba(0,0,0,.25)}

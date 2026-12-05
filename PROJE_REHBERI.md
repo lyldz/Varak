@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-01 • **Aktif Sürüm:** `v101.41` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-05 • **Aktif Sürüm:** `v101.45` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -83,3 +83,35 @@
 - **Kişisel Sunucu URL'si Yasağı:** v101.37'de temizlendi; varsayılan OPDS/KOSync/BookOrbit/`pdf-epub` adresleri boş/kullanıcı tanımlı kalmalıdır.
 - **3D/Curl Uyumluluğu:** `play3d` kaldırılmıştır; `settings-core.js` içindeki `play3d -> book2` geçişi ve kıvrım hareketi sırasındaki Foliate yatay kaydırma kilidi korunmalıdır.
 - **Test & İmza:** Commit öncesi `npm test` (35/35) çalıştırılmalı; `curl.js`, `curl-gl.js`, `settings-core.js`, `pace-core.js` Node'da saf test edilebilir kalmalıdır. `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` (veya önbellekteki `varak-keystore-v1`) sürekliliği bozulmamalıdır.
+
+---
+
+## 6. Son Oturum Notları (2026-12-05) — LORE entegrasyonu ve düzeltmeler
+
+> Antigravity: bu bölüm bir önceki oturumda (Claude Code) yapılanları ve **bilerek yapılmayanları** anlatır. LORE sunucu tarafında emin olmadığın şeyi değiştirme (aşağıdaki "Dokunma" listesine bak).
+
+### Varak (bu depo, `main`, v101.45)
+- **LORE tam ekran** (`#mLore`, `style.css`): yarım sayfa çekmece yerine tüm ekran; güvenli alanlara saygılı.
+- **Sor sekmesi** (`lore.js`): "Temizle" düğmesi; LORE her açıldığında soru geçmişi sıfırlanır (`open()` içinde `askHistory = []`).
+- **Ağ sekmesi** (`lore.js` `fitLabels`, `graphDims`): etiketler ekran boyutunda sabit, çakışanlar gizlenir (önemli düğümler öncelikli), yakınlaştıkça açılır; iki parmak/tekerlek zoom; yerleşim alanı ekran oranına göre; kenarlarda kesilme yok.
+- **Kök hata:** LORE CSS'i tanımsız `--ink/--muted/--surface` değişkenlerini kullanıyordu → `body{--ink:var(--fg);...}` ile temaya bağlandı (koyu temada görünmeyen etiket/düğmeler buradan).
+- **Tema:** koyu temalarda yayıncı stilleri açıkken kitap yazısı okunmuyordu → `contentCSS` (app.js) koyu temada `color/background` zorlar. Varsayılan tema `auto` (sistemi izler); `html{background:none}` + `index.html` içinde ilk-boyama betiği (beyaz parlama giderildi).
+- **Akrabalık ilişkileri** (`lore-core.js` `PREDICATE_TR`): PARENT_OF/CHILD_OF/SIBLING_OF/SPOUSE_OF; `UNCATEGORIZED` ilişkide `predicate_raw` fiili gösterilir.
+- **Uygulama adı sürümü:** `strings.xml`'de elle yazılı "Varak v101.40" kalıyordu → `build.gradle` `resValue` ile `versionName`'den otomatik üretilir (debug: "Varak Deneme"). Artık sürüm yükseltirken 3 yer yeterli.
+- Geri dönüş etiketi: `geri-donus-oncesi-tema` (tema değişikliklerinden önceki durum).
+
+### LORE fork (`lyldz/varak-lore`, `main`)
+- Upstream `Jatin-Roopchandani/LORE` v0.4.0 birleştirildi (akrabalık yüklemleri, yüklem-tür kuralları, yabancı unvanlar, graf performansı). Kurallar **okuma anında** çalışır: **mevcut kitapları yeniden taramaya gerek yok** (maliyet yok).
+- Türkçe unvanlar (`lore/resolve/normalize.py`): Sayın/Bay/Bayan/Hacı/Yüzbaşı… ve sondaki Bey/Hanım/Paşa/Ağa… isim **karşılaştırmasında** sayılır; varlık kimliği (id) değişmez.
+- Web (`web/src`): üst çubukta sürüm etiketi (`v0.4.0 · #<commit sayısı> (kısa-kod)`, `vite.config.ts` `__LORE_BUILD__`, `deploy/update.sh` `LORE_BUILD` build-arg); `predicates.ts` ile ilişki/profil başlıkları Türkçe (RELATIONSHIPS→İlişkiler vb.).
+- Python görünür sabitler Türkçe: `SHORT_ANSWER_HEADING` "Kısa cevap", `CONTENTS_HEADING` "İçindekiler", `CLOSE_HEADING`, `UNANSWERED_LEAD`, `NO_SUMMARY_LINE`, `REFUSAL`, `NOTHING_VISIBLE`, `SWITCH_REASON`, `GENERIC`.
+
+### Dokunma / bilerek yapılmadı
+- **Embedding önbelleği ve hız ayarı** (SQLite önbellek, Tier 1: 50'lik grup, 0.3 sn; `lore/inference/ollama.py`, `lore/resolve/resolver.py` toplu ön-embed). Tembel gruplama denendi, **geri alındı** (`3d6d5d3`). Free-tier Gemini kotası bu düzene bağlı; 800 sayfalık kitap için kritik.
+- `READY_EMPTY` ve `lore/query/processing.py` cümleleri: web (`messages.ts` `readyEmptyServer`, ChatPane) bunları **İngilizce metin olarak eşleştirir**; sunucuda çevrilirse web çevirisi bozulur.
+
+### Bilinen açıklar / yapılacaklar
+- Fork testleri: Python'da eski `main`'de de ~46 test kırık; web'de ~164 test kırık (önceki Türkçeleştirme testleri güncellememiş). `tsc` temiz.
+- Kayıtlı İngilizce çıkarımlar (`lore.db`: olay/geçmiş/değişim özetleri) İngilizce; düzeltme sunucuda yapılmalı. Çıkarım istemi (`lore/extract/prompts.py`) yeni kitaplarda dil kuralını içeriyor ama doğrulanmadı.
+- Cevap içinde İngilizceye kayma ve `##` Markdown başlıklarının Varak'ta ham görünmesi (`renderAskMessage`), soru kutusu yer tutucusunun sağdan kesilmesi: yapılmadı.
+- Fikirler (onay bekliyor): Ağ'da kişi arama + renk açıklaması, odaktaki kişinin bağlarında ilişki adı, ilişki türüne göre çizgi rengi, bölüm kaydırıcısı, düğüme dokununca alt kart, siyah-beyaz okuma modu seçeneği.

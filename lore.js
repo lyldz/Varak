@@ -27,6 +27,8 @@
     tlItems: [],
     askHistory: [],
     askBusy: false,
+    askAbort: null,
+    askDepth: (() => { try { const v = localStorage.getItem('varak.loreDepth'); return v === 'auto' || v === 'deep' ? v : 'focused'; } catch { return 'focused'; } })(),
     pollTimer: null,
     vp: { x: 0, y: 0, s: 1 },
   };
@@ -896,8 +898,12 @@
       <div id="lorePassBox"></div>
       <form id="loreAskForm" class="loreAskForm">
         <input id="loreAskIn" placeholder="Bir soru sor (Böl. ${state.chapterSeq}'e kadar)…" ${state.askBusy ? 'disabled' : ''}>
-        <button type="submit" class="primary" ${state.askBusy ? 'disabled' : ''}>${state.askBusy ? '…' : 'Sor'}</button>
+        ${state.askBusy ? '<button type="button" id="loreAskStop" class="lgStopBtn">■ Durdur</button>' : '<button type="submit" class="primary">Sor</button>'}
       </form>
+      <div class="lgDepth"><b>Derin analiz</b>
+        ${[['focused', 'Kapalı'], ['auto', 'Otomatik'], ['deep', 'Açık']].map(([v, t]) => `<button type="button" class="loreChip${state.askDepth === v ? ' on' : ''}" data-depth="${v}">${t}</button>`).join('')}
+      </div>
+      <p class="lgDepthHint">${state.askDepth === 'deep' ? 'Her soruya uzun, bölüm bölüm cevap yazar. Daha çok yapay zeka kotası harcar.' : state.askDepth === 'auto' ? 'LORE sorunun uzun, bölümlü cevap isteyip istemediğine kendisi karar verir.' : 'Kısa ve odaklı cevap. En az kota harcar.'}</p>
     `;
     body.querySelectorAll('[data-qq]').forEach(b => (b.onclick = () => submitAsk(b.dataset.qq)));
     if ($('#loreAskClear')) $('#loreAskClear').onclick = () => { if (state.askBusy) return; state.askHistory = []; renderAskTab(); };
@@ -906,6 +912,12 @@
       const q = $('#loreAskIn').value.trim();
       if (q) submitAsk(q);
     };
+    body.querySelectorAll('[data-depth]').forEach(b => (b.onclick = () => {
+      state.askDepth = b.dataset.depth;
+      try { localStorage.setItem('varak.loreDepth', state.askDepth); } catch {}
+      renderAskTab();
+    }));
+    if ($('#loreAskStop')) $('#loreAskStop').onclick = () => { if (state.askAbort) state.askAbort.abort(); };
     bindPassageButtons(body);
   }
 
@@ -922,11 +934,29 @@
     }).join('');
   }
 
+  // Derin analiz: bölüm bölüm cevap (sunucu 'plan' / 'section' / 'short_answer' olayları + son sonuç).
+  function renderDeepBody(m) {
+    const secs = Array.isArray(m.sections) ? m.sections : [];
+    if (!secs.length) return '';
+    const head = `<div class="lgDeepHead">DERİN ANALİZ · ${secs.length} BÖLÜM</div>`;
+    const short = m.shortText ? `<div class="lgDeepShort">${mdLite(m.shortText)}</div>` : '';
+    const body = secs.map(x => {
+      let inner;
+      if (x.state === 'done' && x.text) inner = mdLite(x.text);
+      else if (x.state === 'start') inner = '<p class="lgDeepWait">Yazılıyor…</p>';
+      else if (x.state === 'skipped' || x.state === 'failed') inner = '<p class="lgDeepWait">Bu bölüm yazılamadı.</p>';
+      else inner = '<p class="lgDeepWait">Sırada…</p>';
+      return `<div class="lgDeepSec"><h4>${esc(x.heading || '')}</h4>${inner}</div>`;
+    }).join('');
+    const tail = m.a && !m.loading && !short && !secs.some(x => x.text) ? mdLite(m.a) : '';
+    return head + short + body + tail;
+  }
+
   function renderAskMessage(m) {
     const passages = Array.isArray(m.passages) ? m.passages : [];
     return `<div class="loreMsg">
       <div class="loreMsgQ">${esc(m.q)}</div>
-      <div class="loreMsgA">${m.a ? mdLite(m.a) : esc(m.loading ? 'Cevap hazırlanıyor…' : '')}</div>
+      <div class="loreMsgA">${renderDeepBody(m) || (m.a ? mdLite(m.a) : esc(m.loading ? 'Cevap hazırlanıyor…' : ''))}</div>
       ${passages.length ? `<div class="loreCiteRow">
         ${passages.slice(0, 6).map((p, idx) => `<button type="button" class="loreChPill cite" data-cid="${esc(p.chunk_id || p.id || '')}">[${idx + 1}] Böl. ${esc(p.chapter_seq || p.chapter || '?')}</button>`).join('')}
       </div>` : ''}
@@ -936,14 +966,17 @@
   async function submitAsk(question) {
     if (state.askBusy || !state.loreBook) return;
     state.askBusy = true;
-    const entry = { q: question, a: '', passages: [], loading: true };
+    const entry = { q: question, a: '', passages: [], loading: true, sections: [], shortText: '' };
+    const ctrl = new AbortController();
+    state.askAbort = ctrl;
     state.askHistory.push(entry);
     renderAskTab();
     try {
       const res = await apiFetch('/api/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/json' },
-        body: JSON.stringify({ question, world: (state.loreBook && state.loreBook.world) || null }),
+        signal: ctrl.signal,
+        body: JSON.stringify({ question, world: (state.loreBook && state.loreBook.world) || null, depth: state.askDepth }),
       });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (ct.includes('text/event-stream') && res.body) {
@@ -962,7 +995,24 @@
             if (!raw || raw === '[DONE]') continue;
             try {
               const ev = JSON.parse(raw);
-              if (ev.result && typeof ev.result === 'object') {
+              if (ev.type === 'plan' && Array.isArray(ev.sections)) {
+                entry.sections = ev.sections.map((x, i) => ({ index: x.index != null ? x.index : i, heading: x.heading, state: 'wait', text: '' }));
+              } else if (ev.type === 'section') {
+                let x = entry.sections.find(y => y.index === ev.index);
+                if (!x) { x = { index: ev.index, heading: ev.heading, state: 'wait', text: '' }; entry.sections.push(x); entry.sections.sort((p, q) => p.index - q.index); }
+                x.state = ev.state === 'done' ? (ev.style === 'failed' || ev.style === 'empty' ? 'failed' : 'done') : ev.state;
+                if (ev.heading) x.heading = ev.heading;
+                if (typeof ev.text === 'string') x.text = ev.text;
+              } else if (ev.type === 'short_answer') {
+                entry.shortText = ev.text || (Array.isArray(ev.prose) ? ev.prose.map(p => p.text).join(' ') : '');
+              } else if (ev.type === 'stopped') {
+                entry.stopped = true;
+              } else if (ev.result && typeof ev.result === 'object') {
+                const r = ev.result;
+                if (Array.isArray(r.sections) && r.sections.length) {
+                  entry.sections = r.sections.map((x, i) => ({ index: i, heading: x.heading, state: 'done', text: x.text || (x.prose || []).map(p => p.text).join(' ') }));
+                  if (Array.isArray(r.short_answer) && r.short_answer.length) entry.shortText = r.short_answer.map(p => p.text).join(' ');
+                }
                 entry.a = ev.result.answer || ev.result.text || entry.a;
                 if (Array.isArray(ev.result.passages)) entry.passages = ev.result.passages;
               } else if (ev.answer && typeof ev.answer === 'object') {
@@ -980,7 +1030,7 @@
           }
           if (state.tab === 'ask') {
             const th = $('#loreAskThread');
-            if (th) th.innerHTML = state.askHistory.map(renderAskMessage).join('');
+            if (th) { th.innerHTML = state.askHistory.map(renderAskMessage).join(''); bindPassageButtons(th); }
           }
         }
       } else {
@@ -988,12 +1038,15 @@
         entry.a = j.answer || j.text || (j.result && j.result.answer) || JSON.stringify(j);
         entry.passages = j.passages || (j.result && j.result.passages) || (j.answer && j.answer.passages) || [];
       }
-      if (!entry.a) entry.a = 'Bu bölüm sınırına kadar yeterli bilgi bulunamadı.';
+      if (!entry.a && !entry.sections.some(x => x.text)) entry.a = entry.stopped ? 'Durduruldu.' : 'Bu bölüm sınırına kadar yeterli bilgi bulunamadı.';
     } catch (e) {
-      entry.a = 'Hata: ' + (e.message || 'cevap alınamadı');
+      if (e && e.name === 'AbortError') { entry.a = entry.a || 'Durduruldu.'; entry.stopped = true; }
+      else entry.a = 'Hata: ' + (e.message || 'cevap alınamadı');
     } finally {
       entry.loading = false;
+      entry.sections.forEach(x => { if (x.state === 'start' || x.state === 'wait') x.state = x.text ? 'done' : 'skipped'; });
       state.askBusy = false;
+      state.askAbort = null;
       if (state.tab === 'ask') renderAskTab();
     }
   }

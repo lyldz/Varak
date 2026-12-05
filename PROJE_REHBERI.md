@@ -140,3 +140,7 @@
 - Kayıtlı İngilizce çıkarımlar (`lore.db`: olay/geçmiş/değişim özetleri) İngilizce; düzeltme sunucuda yapılmalı. Çıkarım istemi (`lore/extract/prompts.py`) yeni kitaplarda dil kuralını içeriyor ama doğrulanmadı.
 - Cevap içinde İngilizceye kayma ve `##` Markdown başlıklarının Varak'ta ham görünmesi (`renderAskMessage`), soru kutusu yer tutucusunun sağdan kesilmesi: yapılmadı.
 - Fikirler (onay bekliyor): Ağ'da kişi arama + renk açıklaması, odaktaki kişinin bağlarında ilişki adı, ilişki türüne göre çizgi rengi, bölüm kaydırıcısı, düğüme dokununca alt kart, siyah-beyaz okuma modu seçeneği.
+
+### v101.52–v101.53
+- v101.52: LORE ağ ekranında tek parmak sayfayı kaydırır (touch-action:pan-y), iki parmak grafikte gezer/yakınlaştırır; fare/tekerlek aynı.
+- v101.53: Ask sekmesinde **Derin analiz** (Kapalı=`depth:focused` varsayılan / Otomatik=`auto` / Açık=`deep`; `varak.loreDepth` içinde saklanır). Sunucunun `plan`/`section`/`short_answer` SSE olayları bölüm bölüm gösterilir; Sor düğmesi cevap sırasında **Durdur** olur (AbortController). Sunucu tarafı değişmedi.

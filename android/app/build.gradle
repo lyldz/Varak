@@ -8,7 +8,10 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode = Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
-        versionName "101.44"
+        versionName "101.45"
+        // Uygulama adı sürümden otomatik üretilir (eskiden strings.xml'de elle yazılıydı ve eski kalıyordu)
+        resValue "string", "app_name", "Varak v${versionName}"
+        resValue "string", "title_activity_main", "Varak v${versionName}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -34,6 +37,8 @@ android {
             // deneme kurulumu: asıl uygulamanın yanına ayrı kurulur, verisine dokunmaz
             applicationIdSuffix ".deneme"
             versionNameSuffix "-deneme"
+            resValue "string", "app_name", "Varak Deneme"
+            resValue "string", "title_activity_main", "Varak Deneme"
             // CI'da her seferinde yeni debug anahtarı oluşur; aynı imza olsun ki deneme sürümleri üst üste kurulsun
             if (ksFile.exists()) signingConfig signingConfigs.release
         }

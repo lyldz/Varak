@@ -1,11 +1,11 @@
 {
-  "version": "101.44",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.44.apk",
+  "version": "101.45",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.45.apk",
   "notes": [
+    "Uygulama adındaki sürüm numarası artık otomatik: eskiden elle yazılı kalan 'v101.40' düzeltildi (Xiaomi taraması, uygulama listesi)",
     "LORE artık tam ekran: Ağ sekmesinde isimler üst üste binmiyor (yakınlaştırdıkça açılır), iki parmakla yakınlaştırma ve tekerlek desteği",
     "LORE Sor sekmesi: Temizle düğmesi eklendi, her açılışta temiz bir soru sayfası gelir",
     "LORE arayüzündeki tanımsız renk değişkenleri düzeltildi (koyu temalarda görünmeyen etiket ve düğmeler)",
-    "Koyu temalarda (Siyah, Koyu, Gece Mavi, Orman) kitap yazısı artık 'Yayıncı stillerini koru' açıkken de okunur",
-    "Uygulama artık varsayılan olarak sistem temasını izler; geceleri açılışta ve kenarlarda beyaz parlama giderildi"
+    "Koyu temalarda (Siyah, Koyu, Gece Mavi, Orman) kitap yazısı artık 'Yayıncı stillerini koru' açıkken de okunur"
   ]
 }

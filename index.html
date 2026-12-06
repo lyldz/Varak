@@ -551,23 +551,61 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
     <div id="baHero" class="baHero">
       <div id="baBlur" class="baBlur"></div>
       <button class="ib mClose baClose" aria-label="Kapat" data-ic="close"></button>
-      <div id="baCov" class="baCov"></div>
-      <h2 id="baTitle">Kitap</h2>
-      <div id="baAuthor" class="baAuthor"></div>
-      <button type="button" id="baOpen" class="primary baPlay">Okumaya devam et</button>
-    </div>
-    <div class="mBody">
-      <div id="baMetrics" class="baMetrics"></div>
-      <div id="baDesc" class="baDesc" hidden></div>
-      <div id="baChips" class="metaChips"></div>
-      <div class="mRow2" style="margin-top:8px">
-        <button type="button" id="baEdit"><span data-ic="file"></span>Künye & Seri</button>
-        <button type="button" id="baOrbit"><span data-ic="upload"></span>Orbit'e gönder</button>
+      <div class="baHeroRow">
+        <div id="baCov" class="baCov"></div>
+        <div class="baHeadInfo">
+          <h2 id="baTitle">Kitap</h2>
+          <div id="baAuthor" class="baAuthor"></div>
+          <div id="baSubTag" class="baSubTag" hidden></div>
+          <div id="baProgWrap" class="baProgWrap">
+            <div class="baProg"><i id="baProgFill"></i></div>
+            <span id="baProgTxt" class="baProgTxt">%0</span>
+          </div>
+        </div>
       </div>
-      <button type="button" id="baDone" class="outline" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px">Bitirildi olarak işaretle ✓</button>
-      <button type="button" id="baConvert" class="outline" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="sync"></span>Cihaz formatına çevir (Xteink / Kobo)</button>
-      <button type="button" id="baSyncReset" class="outline" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="sync"></span>Sunucu Sync kaydını sıfırla</button>
-      <button type="button" id="baDel" class="danger" style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px"><span data-ic="trash"></span>Kitabı kitaplıktan kaldır</button>
+      <button type="button" id="baOpen" class="primary baPlay">Okumaya başla</button>
+    </div>
+    <div class="mBody baBody">
+      <div id="baPaceCard" class="baPaceCard">
+        <div class="baPaceRow">
+          <div class="baPaceMain">
+            <span class="baPaceLab" id="baPaceLab">Tahmini bitiş</span>
+            <strong id="baPaceVal">—</strong>
+          </div>
+          <span class="baPaceSub" id="baPaceSub"></span>
+        </div>
+        <div id="baMetrics" class="baMetrics"></div>
+      </div>
+
+      <div id="baLoreCard" class="baLoreCard">
+        <button type="button" id="baLoreOpen" class="baLoreBtn">
+          <span class="baLoreIc" data-ic="lore"></span>
+          <span class="baLoreTxt">
+            <b>Lore Bilgi Ağı</b>
+            <small id="baLoreSub">Karakterler, ilişki ağı ve kronoloji</small>
+          </span>
+        </button>
+        <a id="baLoreWeb" class="baLoreExt" target="_blank" rel="noopener noreferrer" aria-label="LORE web sayfasını aç" title="LORE web sayfasını aç" hidden>↗</a>
+      </div>
+
+      <div id="baDescWrap" class="baDescWrap" hidden>
+        <div id="baDesc" class="baDesc"></div>
+        <button type="button" id="baDescToggle" class="baDescToggle" hidden>Devamını gör ▾</button>
+      </div>
+
+      <div id="baChips" class="metaChips"></div>
+
+      <div class="baQuickGrid">
+        <button type="button" id="baEdit" class="baQuickBtn"><span data-ic="file"></span><span>Künye</span></button>
+        <button type="button" id="baOrbit" class="baQuickBtn"><span data-ic="upload"></span><span>Orbit</span></button>
+        <button type="button" id="baDone" class="baQuickBtn"><span data-ic="bookmark"></span><span id="baDoneTxt">Bitirildi</span></button>
+        <button type="button" id="baConvert" class="baQuickBtn"><span data-ic="phone"></span><span>Xteink</span></button>
+      </div>
+
+      <div class="baList">
+        <button type="button" id="baSyncReset" class="baRow"><span data-ic="sync"></span><span>Sunucu Sync kaydını sıfırla</span></button>
+        <button type="button" id="baDel" class="baRow danger"><span data-ic="trash"></span><span>Kitabı kitaplıktan kaldır</span></button>
+      </div>
     </div>
   </div>
 </section>

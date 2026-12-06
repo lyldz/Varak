@@ -1259,8 +1259,21 @@
     else if (state.tab === 'ask') renderAskTab();
   }
 
-  async function open(tab = 'chars', entityId = null) {
+  let _booksFetchedAt = 0;
+  async function lookupBook(book) {
+    if (!book || !apiCfg().url) return null;
+    const now = Date.now();
+    if (!state.books.length || now - _booksFetchedAt > 60000) {
+      const data = await apiJson('/api/books');
+      state.books = Array.isArray(data) ? data : (data.books || []);
+      _booksFetchedAt = now;
+    }
+    return C.matchLoreBook(book, state.books);
+  }
+
+  async function open(tab = 'chars', entityId = null, book = null) {
     const h = host();
+    if (h && h.setTargetBook) h.setTargetBook(book || null);
     state.tab = tab;
     state.worldPanel = false;
     state.selectedEntity = null;
@@ -1275,6 +1288,7 @@
     $('#loreBody').innerHTML = '<div class="loreEmpty"><div class="spin"></div><p>Lore bağlanıyor…</p></div>';
     try {
       if (apiCfg().url) await refreshBookState();
+      _booksFetchedAt = Date.now();
       renderTab();
       if (entityId && state.loreBook && bookStatusOf(state.loreBook) === 'ready') {
         openEntityDetail(entityId);
@@ -1290,6 +1304,10 @@
     }
   }
 
+  function openForBook(book, tab = 'chars') {
+    return open(tab, null, book);
+  }
+
   // Tab & refresh bindings
   document.querySelectorAll('#loreTabs button').forEach(b => {
     b.onclick = () => switchTab(b.dataset.lt);
@@ -1303,6 +1321,8 @@
 
   window.VarakLore = {
     open,
+    openForBook,
+    lookupBook,
     peekName,
     syncPosition: syncReadingPosition,
   };

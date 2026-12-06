@@ -1830,31 +1830,168 @@ function openBookAct(b) {
   $('#baTitle').textContent = b.title;
   $('#baAuthor').textContent = b.author || '';
   const bDone = isBookDone(b);
-  $('#baOpen').textContent = bDone ? 'Tekrar oku (Bitti ✓)' : (b.pct > 0 ? `Okumaya devam et (%${Math.round(b.pct * 100)})` : 'Okumaya başla');
-  if ($('#baDone')) $('#baDone').textContent = bDone ? 'Bitirildi ✓ (okunuyor yap)' : 'Bitirildi olarak işaretle ✓';
+  const pctInt = Math.round((b.pct || 0) * 100);
+  $('#baOpen').textContent = bDone ? 'Tekrar oku · Bitti ✓' : (pctInt > 0 ? `Okumaya devam et · %${pctInt}` : 'Okumaya başla');
+  const subTag = $('#baSubTag');
+  if (subTag) {
+    if (b.originTitle) {
+      subTag.textContent = `🌐 ${b.originTitle}` + (b.originLang ? ` (${String(b.originLang).toUpperCase()})` : '');
+      subTag.hidden = false;
+    } else if (b.series) {
+      subTag.textContent = `${b.series}${b.seriesIndex ? ' #' + b.seriesIndex : ''}`;
+      subTag.hidden = false;
+    } else {
+      subTag.textContent = '';
+      subTag.hidden = true;
+    }
+  }
+  const progFill = $('#baProgFill'), progTxt = $('#baProgTxt');
+  if (progFill) {
+    progFill.style.width = (bDone ? 100 : pctInt) + '%';
+    if (progFill.parentElement) progFill.parentElement.classList.toggle('done', bDone);
+  }
+  if (progTxt) progTxt.textContent = bDone ? 'Bitti ✓' : ('%' + pctInt);
+  if ($('#baDone')) $('#baDone').classList.toggle('on', bDone);
+  if ($('#baDoneTxt')) $('#baDoneTxt').textContent = bDone ? 'Bitirildi ✓' : 'Bitirildi';
   const covUrl = coverCache.get(b.id) || (b.cover ? (() => { const u = URL.createObjectURL(b.cover); coverCache.set(b.id, u); return u; })() : '');
   $('#baCov').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
   $('#baCov').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--line)');
   $('#baBlur').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
   $('#baBlur').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--soft)');
+
+  // Tahmini bitiş & okuma metrikleri
+  const paceLab = $('#baPaceLab'), paceVal = $('#baPaceVal'), paceSub = $('#baPaceSub');
+  const fmtEst = m => {
+    const mins = Math.max(1, Math.round(m));
+    if (mins < 60) return `~${mins} dk`;
+    const h = Math.floor(mins / 60), rm = mins % 60;
+    return rm ? `~${h}s ${rm}d` : `~${h} sa`;
+  };
+  const minPerPage = (b.readSec >= 120 && b.readPages >= 5) ? Math.min(3, Math.max(0.25, (b.readSec / 60) / b.readPages)) : 0.7;
+  const remPages = b.pages ? Math.max(0, Math.round(b.pages * (1 - (b.pct || 0)))) : 0;
+  const pMin = window.Pace ? Pace.remainingMin(b) : null;
+  const estMin = pMin != null ? Math.round(pMin) : (remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0);
+  if (paceLab && paceVal && paceSub) {
+    paceVal.classList.toggle('done', bDone);
+    if (bDone) {
+      paceLab.textContent = 'Tamamlandı';
+      paceVal.textContent = b.finishedAt ? new Date(b.finishedAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Bitirildi ✓';
+      paceSub.textContent = b.readSec ? `Toplam ${fmtDur(b.readSec)}` : '';
+    } else if (estMin > 0) {
+      paceLab.textContent = 'Tahmini kalan süre';
+      paceVal.textContent = fmtEst(estMin);
+      paceSub.textContent = remPages ? `~${remPages} sayfa kaldı` : '';
+    } else {
+      paceLab.textContent = 'Tahmini bitiş';
+      paceVal.textContent = 'Henüz veri yok';
+      paceSub.textContent = 'Okumaya başlayınca hesaplanır';
+    }
+    if (!bDone) {
+      statSummary().then(S => {
+        if (bookActTarget !== b || isBookDone(b)) return;
+        const now = new Date();
+        if (window.Pace && window.VarakPace) {
+          const e = Pace.bookEta(b, S.map, now);
+          if (e && e.date) {
+            paceLab.textContent = 'Tahmini bitiş';
+            paceVal.textContent = VarakPace.fmtDate(e.date, now);
+            paceSub.textContent = `${VarakPace.fmtMinutes(e.minutes)} kaldı · ${e.wpm} klm/dk`;
+            return;
+          }
+          if (e) {
+            paceLab.textContent = 'Tahmini kalan süre';
+            paceVal.textContent = VarakPace.fmtMinutes(e.minutes);
+            paceSub.textContent = `${e.wpm} klm/dk`;
+            return;
+          }
+          if (estMin > 0) {
+            const daily = VarakPace.avgDailyMin(S.map, now) || (gp.dailyGoalMin || 0);
+            if (daily >= 5) {
+              const days = Math.max(1, Math.ceil(estMin / daily));
+              const d = new Date(now.getTime() + days * 86400000);
+              paceLab.textContent = 'Yaklaşık bitiş';
+              paceVal.textContent = VarakPace.fmtDate(d, now);
+              paceSub.textContent = `${fmtEst(estMin)} kaldı · ~${Math.round(daily)} dk/gün`;
+            }
+          }
+        }
+      }).catch(() => {});
+    }
+  }
+
   const metrics = $('#baMetrics');
   metrics.innerHTML = `
     <div class="baMetric"><small>Sayfa</small><b>${b.pages || '—'}</b></div>
     <div class="baMetric"><small>Okuma süresi</small><b>${fmtDur(b.readSec || 0)}</b></div>
     <div class="baMetric"><small>Yayın yılı</small><b>${b.year || '—'}</b></div>`;
-  const descEl = $('#baDesc');
-  if (b.description) { descEl.textContent = b.description; descEl.hidden = false; }
-  else descEl.hidden = true;
+
+  // LORE kartı & web bağlantısı
+  const loreUrl = (conn.lore || '').replace(/\/$/, '');
+  const loreSub = $('#baLoreSub'), loreWeb = $('#baLoreWeb');
+  if (loreWeb) {
+    if (loreUrl) { loreWeb.href = loreUrl; loreWeb.hidden = false; }
+    else { loreWeb.removeAttribute('href'); loreWeb.hidden = true; }
+  }
+  if (loreSub) {
+    if (!loreUrl) {
+      loreSub.textContent = 'Bağlantı ayarlanmadı · Ayarlamak için dokun';
+    } else {
+      loreSub.textContent = 'Karakterler, ilişki ağı ve kronoloji';
+      if (window.VarakLore && window.VarakLore.lookupBook) {
+        window.VarakLore.lookupBook(b).then(lb => {
+          if (bookActTarget !== b) return;
+          if (lb) {
+            const st = String(lb.status || '').toLowerCase();
+            const w = lb.world ? `${lb.world} · ` : '';
+            loreSub.textContent = (st === 'ready' || st === 'done' || st === 'graphed')
+              ? `${w}Hazır · Karakter ağı ve soru-cevap`
+              : `${w}İşleniyor (${lb.status || 'sırada'})…`;
+          } else {
+            loreSub.textContent = 'Henüz işlenmedi · Lore\'da aç veya gönder';
+          }
+        }).catch(() => {});
+      }
+    }
+  }
+
+  const descWrap = $('#baDescWrap'), descEl = $('#baDesc'), descToggle = $('#baDescToggle');
+  if (b.description && descWrap && descEl) {
+    descEl.textContent = b.description;
+    const isLong = b.description.length > 155;
+    descEl.classList.toggle('clamped', isLong);
+    if (descToggle) {
+      descToggle.hidden = !isLong;
+      descToggle.textContent = 'Devamını gör ▾';
+      descToggle.onclick = () => {
+        const c = descEl.classList.toggle('clamped');
+        descToggle.textContent = c ? 'Devamını gör ▾' : 'Daha az ▴';
+      };
+    }
+    descWrap.hidden = false;
+  } else if (descWrap) {
+    descWrap.hidden = true;
+  }
+
   const chips = $('#baChips'); chips.innerHTML = '';
   const addC = (t, cls = '') => { if (!t) return; const s = document.createElement('span'); s.className = 'metaChip' + (cls ? ' ' + cls : ''); s.textContent = t; chips.append(s); };
-  if (bDone) addC(b.finishedAt ? `Bitirildi ✓ · ${new Date(b.finishedAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })}` : 'Bitirildi ✓', 'done');
+  if (isBookTranslated(b)) addC(b.originLang ? `🌐 ${String(b.originLang).toUpperCase()}→TR` : '🌐 Çeviri');
   if (b.series) addC(`Seri: ${b.series}${b.seriesIndex ? ' #' + b.seriesIndex : ''}`);
   if (b.isbn) addC('ISBN: ' + b.isbn);
   if (b.publisher) addC(b.publisher);
   for (const g of (Array.isArray(b.genres) ? b.genres : []).slice(0, 4)) addC(g);
   openModal('#mBookAct');
+  const baBody = $('#mBookAct .mBody');
+  if (baBody) baBody.scrollTop = 0;
 }
 if ($('#baOpen')) $('#baOpen').onclick = () => { const b = bookActTarget; closeModals(); if (b) openBook(b.id); };
+if ($('#baLoreOpen')) $('#baLoreOpen').onclick = () => {
+  const b = bookActTarget;
+  closeModals();
+  if (!b) return;
+  if (!(conn.lore || '').trim()) { openConnModal(); return; }
+  if (window.VarakLore && window.VarakLore.openForBook) window.VarakLore.openForBook(b);
+  else if (window.VarakLore) window.VarakLore.open();
+};
 if ($('#baEdit')) $('#baEdit').onclick = () => { const b = bookActTarget; closeModals(); if (b) openMetaModal(b); };
 if ($('#baOrbit')) $('#baOrbit').onclick = () => { const b = bookActTarget; closeModals(); if (b) sendBookToOrbit(b.id); };
 if ($('#baDone')) $('#baDone').onclick = async () => { const b = bookActTarget; if (!b) return; await setBookDone(b, !isBookDone(b)); openBookAct(b); };
@@ -2066,7 +2203,17 @@ function buildCoverCard(b) {
   el.append(cv);
   const t = document.createElement('div'); t.className = 'st'; t.textContent = b.title;
   const a = document.createElement('div'); a.className = 'sa'; a.textContent = [b.readSec ? fmtDur(b.readSec) : '', b.author || (b.pct ? '%' + Math.round(b.pct * 100) : '')].filter(Boolean).join(' · ');
-  el.append(t, a); el.onclick = () => openBook(b.id);
+  el.append(t, a);
+  let lpT = null, lpFired = false;
+  el.addEventListener('touchstart', e => {
+    if (e.target && e.target.closest && e.target.closest('.cv-act')) return;
+    lpFired = false;
+    lpT = setTimeout(() => { lpFired = true; openBookAct(b); }, gp.longPressMs);
+  }, { passive: true });
+  el.addEventListener('touchmove', () => clearTimeout(lpT), { passive: true });
+  el.addEventListener('touchend', () => clearTimeout(lpT), { passive: true });
+  el.oncontextmenu = e => { e.preventDefault(); openBookAct(b); };
+  el.onclick = () => { if (lpFired) { lpFired = false; return; } openBook(b.id); };
   return el;
 }
 function appendBooksTo(target, books, wrapGrid = false) {
@@ -4193,7 +4340,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.56';
+const APP_VERSION = '101.57';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -4358,21 +4505,25 @@ window.varakCheckIncoming = async () => {
 };
 
 /* ---------- LORE Köprüsü ---------- */
+let loreTargetBook = null;
 window.VarakLoreHost = {
-  getCur: () => cur,
-  getToc: () => tocFlat,
+  getCur: () => loreTargetBook || cur,
+  setTargetBook: b => { loreTargetBook = b || null; },
+  getToc: () => (loreTargetBook && (!cur || cur.id !== loreTargetBook.id) ? [] : tocFlat),
   getHref: () => {
+    if (loreTargetBook && (!cur || cur.id !== loreTargetBook.id)) return '';
     try { const loc = fv && fv.currentLocation(); return (loc && loc.start && loc.start.href) || ''; } catch { return ''; }
   },
   getConn: () => ({ url: (conn.lore || '').replace(/\/$/, ''), token: conn.loreToken || '' }),
   getBookFile: async id => {
     const rec = await DB.get('files', id);
-    return rec && rec.data ? rec.data : null;
+    return rec ? (rec.blob || rec.data || null) : null;
   },
   saveBookLoreId: async (bookId, loreBookId) => {
-    if (!cur || cur.id !== bookId) return;
-    cur.loreBookId = loreBookId;
-    await DB.put('books', cur);
+    const tgt = (loreTargetBook && loreTargetBook.id === bookId) ? loreTargetBook : (cur && cur.id === bookId ? cur : null);
+    if (!tgt) return;
+    tgt.loreBookId = loreBookId;
+    await DB.put('books', tgt);
   },
   toast,
   openModal,

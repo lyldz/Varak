@@ -1993,14 +1993,7 @@ function buildRackEl(chunk, compact = false) {
     const bw = Math.round(Math.max(32, Math.min(78, 26 + pg * 0.085)));
     const hh = b.series ? spineHash(b.series.toLocaleLowerCase('tr')) : h;
     const bh = compact ? (142 + (hh % 28)) : (182 + (hh % 40));
-    if (isBookTranslated(b)) {
-    const trb = document.createElement('span'); trb.className = 'cv-tr';
-    const ol = (b.originLang || '').trim().toUpperCase();
-    trb.textContent = ol ? `🌐 ${ol}→TR` : '🌐 Çeviri';
-    trb.title = b.originTitle ? `Çeviri · Orijinal: ${b.originTitle}` : 'Çeviri kitap';
-    cv.append(trb);
-  }
-  const done = isBookDone(b);
+    const done = isBookDone(b);
     const sp = document.createElement('div');
     sp.className = 'spine' + (done ? ' done' : '');
     sp.style.cssText = `width:${bw}px;height:${bh}px;background:${bgc};color:${fgc}`;
@@ -4200,7 +4193,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.55';
+const APP_VERSION = '101.56';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

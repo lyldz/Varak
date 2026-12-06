@@ -1,8 +1,8 @@
 {
-  "version": "101.54",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.54.apk",
+  "version": "101.55",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.55.apk",
   "notes": [
-    "LORE: kitabı gönderirken dünyayı listeden seçebilirsin (eşleşen dünya otomatik seçili gelir), yeni dünya da açabilirsin",
-    "LORE: gönderilmiş bir kitabın dünyasını başlıktaki dünya etiketine dokunarak başka dünyaya taşıyabilirsin"
+    "Kitaplık: çeviri kitapları için ayrı \"🌐 Çeviri\" sekmesi ve kapak kartlarında kaynak dil rozeti eklendi",
+    "Künye & OPF: varak:translated, varak:origin-title ve varak:origin-lang etiketleri okunuyor; künyede Orijinal Ad gösteriliyor"
   ]
 }

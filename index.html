@@ -96,6 +96,7 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
           <button data-st="reading">Okunuyor</button>
           <button data-st="unread">Okunacak</button>
           <button data-st="done">Bitirildi</button>
+          <button data-st="translated">🌐 Çeviri</button>
         </div>
       </div>
       <div id="colWrap" hidden>
@@ -523,6 +524,7 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
         <label class="fld">Kitap adı <input id="metaTitle" placeholder="Kitap adı"></label>
         <label class="fld">Yazar <input id="metaAuthor" placeholder="Yazar adı"></label>
       </div>
+      <div id="metaOrigin" class="metaOrigin" hidden></div>
       <div class="metaGrid">
         <label class="fld">ISBN <input id="metaIsbn" placeholder="978-..." autocapitalize="off"></label>
         <label class="fld">Yayın yılı <input id="metaYear" placeholder="2022" inputmode="numeric"></label>

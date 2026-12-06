@@ -1200,9 +1200,19 @@ function extractOpfExtras(xml) {
       if (prop === 'belongs-to-collection' && tv && !out.series) out.series = tv;
       if (prop === 'group-position' && tv && !out.seriesIndex) out.seriesIndex = tv;
       if (nm === 'varak:series-books' && ct) { try { out.seriesBooks = JSON.parse(ct); } catch {} }
+      if (nm === 'varak:translated' && ct) out.translated = ct;
+      if (nm === 'varak:origin-title' && ct) out.originTitle = ct;
+      if (nm === 'varak:origin-lang' && ct) out.originLang = ct;
     }
   } catch {}
   return out;
+}
+function isBookTranslated(b) {
+  if (!b) return false;
+  if (b.translated) return true;
+  if (Array.isArray(b.genres) && b.genres.some(g => String(g).trim().toLocaleLowerCase('tr') === 'çeviri')) return true;
+  if (/\(TR\)\s*$/i.test((b.title || '').trim())) return true;
+  return false;
 }
 async function importBlob(blob, filename) {
   const VF = await waitForFoliate();
@@ -1983,7 +1993,14 @@ function buildRackEl(chunk, compact = false) {
     const bw = Math.round(Math.max(32, Math.min(78, 26 + pg * 0.085)));
     const hh = b.series ? spineHash(b.series.toLocaleLowerCase('tr')) : h;
     const bh = compact ? (142 + (hh % 28)) : (182 + (hh % 40));
-    const done = isBookDone(b);
+    if (isBookTranslated(b)) {
+    const trb = document.createElement('span'); trb.className = 'cv-tr';
+    const ol = (b.originLang || '').trim().toUpperCase();
+    trb.textContent = ol ? `🌐 ${ol}→TR` : '🌐 Çeviri';
+    trb.title = b.originTitle ? `Çeviri · Orijinal: ${b.originTitle}` : 'Çeviri kitap';
+    cv.append(trb);
+  }
+  const done = isBookDone(b);
     const sp = document.createElement('div');
     sp.className = 'spine' + (done ? ' done' : '');
     sp.style.cssText = `width:${bw}px;height:${bh}px;background:${bgc};color:${fgc}`;
@@ -2040,6 +2057,13 @@ function buildCoverCard(b) {
     sb.textContent = b.seriesIndex ? ('#' + b.seriesIndex) : (b.series || '').slice(0, 10);
     if (wb) { sb.title = wb.label; sb.style.background = wb.color; sb.style.color = '#fff'; }
     cv.append(sb);
+  }
+  if (isBookTranslated(b)) {
+    const trb = document.createElement('span'); trb.className = 'cv-tr';
+    const ol = (b.originLang || '').trim().toUpperCase();
+    trb.textContent = ol ? `🌐 ${ol}→TR` : '🌐 Çeviri';
+    trb.title = b.originTitle ? `Çeviri · Orijinal: ${b.originTitle}` : 'Çeviri kitap';
+    cv.append(trb);
   }
   const done = isBookDone(b);
   if (done || b.pct > 0) {
@@ -2105,9 +2129,12 @@ function renderShelf() {
   }
   $('#hTabs').hidden = isCol || !homeBooks.length;
   $('#hFilter').hidden = isCol || !homeBooks.length;
-  const doneTotal = homeBooks.filter(isBookDone).length;
+  const doneTotal = homeBooks.filter(b => !isBookTranslated(b) && isBookDone(b)).length;
   const doneTabBtn = $('#hTabs button[data-st="done"]');
   if (doneTabBtn) doneTabBtn.textContent = doneTotal ? `Bitirildi (${doneTotal})` : 'Bitirildi';
+  const trTotal = homeBooks.filter(isBookTranslated).length;
+  const trTabBtn = $('#hTabs button[data-st="translated"]');
+  if (trTabBtn) trTabBtn.textContent = trTotal ? `🌐 Çeviri (${trTotal})` : '🌐 Çeviri';
   if (isCol) { renderCollections(); return; }
   shelf.classList.toggle('spineMode', homeView === 'spine');
   const q = ($('#hFilter').value || '').trim().toLocaleLowerCase('tr');
@@ -2115,6 +2142,9 @@ function renderShelf() {
   let list = homeBooks.filter(b => {
     const hay = (b.title + ' ' + b.author + ' ' + (b.series || '') + ' ' + (Array.isArray(b.genres) ? b.genres.join(' ') : '')).toLocaleLowerCase('tr');
     if (q && !hay.includes(q)) return false;
+    const tr = isBookTranslated(b);
+    if (homeStatus === 'translated') return tr;
+    if (tr) return false;
     const p = b.pct || 0, done = isBookDone(b);
     if (homeStatus === 'reading') return !done && p > 0;
     if (homeStatus === 'unread') return !done && p <= 0;
@@ -4016,6 +4046,16 @@ function openMetaModal(targetBook) {
   metaPendingPages = 0;
   $('#metaTitle').value = b.title || '';
   $('#metaAuthor').value = b.author || '';
+  const origEl = $('#metaOrigin');
+  if (origEl) {
+    if (b.originTitle) {
+      origEl.textContent = `Orijinal Ad: ${b.originTitle}` + (b.originLang ? ` (${String(b.originLang).toUpperCase()})` : '');
+      origEl.hidden = false;
+    } else {
+      origEl.textContent = '';
+      origEl.hidden = true;
+    }
+  }
   $('#metaIsbn').value = b.isbn || '';
   $('#metaYear').value = b.year || '';
   $('#metaPub').value = b.publisher || '';
@@ -4160,7 +4200,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.54';
+const APP_VERSION = '101.55';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

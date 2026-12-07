@@ -994,6 +994,7 @@ body[data-theme=eink] .cont{background:var(--card) !important;border:1.5px solid
 .loreProfileTop h3{margin:0;font-size:16px}
 .loreProfileTop small{color:var(--muted);font-size:12px}
 .loreSummary{margin:0;font-size:14px;line-height:1.55}
+.loreFallbackNote{margin:6px 0 0;font-size:12px;line-height:1.4;color:var(--muted)}
 .loreSecTitle{margin:4px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .loreRelList,.loreMiniTl{display:flex;flex-direction:column;gap:8px}
 .loreRelItem,.loreInspCard,.lorePassCard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}

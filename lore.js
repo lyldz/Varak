@@ -114,8 +114,17 @@
     }
   }
 
+  function chunkBookId(cid) {
+    const s = String(cid || '');
+    const i = s.indexOf(':');
+    return i > 0 ? s.slice(0, i) : '';
+  }
+
   function chapterLabel(seq, short = false, bookId = null) {
-    const secs = (bookId && state.sectionsByBook[bookId]) || bookSectionsOf(state.loreBook);
+    const curBid = bookIdOf(state.loreBook);
+    const secs = bookId
+      ? (state.sectionsByBook[bookId] || (bookId === curBid ? bookSectionsOf(state.loreBook) : null))
+      : bookSectionsOf(state.loreBook);
     return C.formatChapterLabel(secs, seq, { short });
   }
 
@@ -546,7 +555,8 @@
     const quote = evObj ? (evObj.quote || evObj.text || '') : (typeof r.evidence === 'string' ? r.evidence : '');
     const ch = (evObj && (evObj.chapter_seq || evObj.chapter)) || r.chapter_seq || r.chapter || '';
     const cid = (evObj && (evObj.chunk_id || evObj.passage_id)) || r.chunk_id || r.passage_id || '';
-    return { otherName, otherId, pred: C.formatPredicateTr(rawPred, predRaw), rawPred, predRaw, quote, ch, cid };
+    const bookId = (evObj && evObj.book_id) || r.book_id || chunkBookId(cid);
+    return { otherName, otherId, pred: C.formatPredicateTr(rawPred, predRaw), rawPred, predRaw, quote, ch, cid, bookId };
   }
 
   function renderEntityDetail(ent) {
@@ -555,6 +565,10 @@
       || (ent.prof && (ent.prof.summary || ent.prof.intro || ent.prof.description))
       || ent.summary
       || 'Bu bölüm sınırına kadar özet yok.';
+    const isFallbackIntro = Boolean(
+      (ent.intro && ent.intro.intro && ent.intro.source === 'fallback')
+      || (!(ent.intro && ent.intro.intro) && ent.prof && ent.prof.intro && ent.prof.intro_source === 'fallback')
+    );
     const aliases = (ent.prof && ent.prof.aliases) || [];
     const rels = ent.rels || [];
     const tl = (ent.tl || []).slice(0, 6);
@@ -576,6 +590,7 @@
           </div>
         </div>
         <p class="loreSummary">${esc(summary)}</p>
+        ${isFallbackIntro ? '<p class="loreFallbackNote">⚠ Yapay zeka özeti şu an üretilemedi (kota/limit) — ham kayıt özeti gösteriliyor.</p>' : ''}
       </div>
       <h4 class="loreSecTitle">İlişkiler (${rels.length})</h4>
       <div class="loreRelList">
@@ -585,7 +600,7 @@
             <div class="loreRelTop">
               <button type="button" class="loreLink" data-jump-eid="${esc(r.otherId)}"><b>${esc(r.otherName)}</b></button>
               <span class="lorePred">${esc(r.pred)}</span>
-              ${r.ch ? `<span class="loreChPill">Böl. ${esc(r.ch)}</span>` : ''}
+              ${r.ch ? `<span class="loreChPill">${esc(chapterLabel(r.ch, true, r.bookId))}</span>` : ''}
             </div>
             ${r.quote ? `<p class="loreQuote">“${esc(r.quote)}”</p>` : ''}
             ${r.cid ? `<button type="button" class="lorePassBtn" data-cid="${esc(r.cid)}">Pasajı gör</button>` : ''}
@@ -594,10 +609,14 @@
       </div>
       ${tl.length ? `<h4 class="loreSecTitle">Öne Çıkan Anlar</h4>
         <div class="loreMiniTl">
-          ${tl.map(ev => `<div class="loreTlRow">
-            ${ev.chapter_seq || ev.chapter ? `<span class="loreChPill">Böl. ${esc(ev.chapter_seq || ev.chapter)}</span>` : ''}
+          ${tl.map(ev => {
+            const evCh = ev.chapter_seq || ev.chapter;
+            const evBid = ev.book_id || chunkBookId(ev.chunk_id || ev.passage_id);
+            return `<div class="loreTlRow">
+            ${evCh ? `<span class="loreChPill">${esc(chapterLabel(evCh, true, evBid))}</span>` : ''}
             <span>${esc(ev.quote || ev.summary || ev.text || ev.evidence || C.formatPredicateTr(ev.predicate, ev.predicate_raw))}</span>
-          </div>`).join('')}
+          </div>`;
+          }).join('')}
         </div>` : ''}
       <div id="lorePassBox"></div>
     `;
@@ -640,7 +659,7 @@
       const k = `${id}>${r.otherId}:${r.rawPred}`;
       if (seen.has(k) || seen.has(`${r.otherId}>${id}:${r.rawPred}`)) continue;
       seen.add(k);
-      edges.push({ source: id, target: r.otherId, predicate: r.rawPred, predicate_raw: r.predRaw, evidence: r.quote, chapter_seq: r.ch || null, chunk_id: r.cid || '' });
+      edges.push({ source: id, target: r.otherId, predicate: r.rawPred, predicate_raw: r.predRaw, evidence: r.quote, chapter_seq: r.ch || null, chunk_id: r.cid || '', book_id: r.bookId || '' });
     }
     if (!have.has(id)) {
       const known = state.entities.find(x => x.id === id);
@@ -915,7 +934,7 @@
       return `<div class="loreInspCard">
         <div class="loreInspTop">
           <b>${esc(edge.label)}</b>
-          ${edge.chapter_seq ? `<span class="loreChPill">Böl. ${esc(edge.chapter_seq)}</span>` : ''}
+          ${edge.chapter_seq ? `<span class="loreChPill">${esc(chapterLabel(edge.chapter_seq, true, edge.book_id || chunkBookId(edge.chunk_id)))}</span>` : ''}
         </div>
         ${edge.evidence ? `<p class="loreQuote">“${esc(edge.evidence)}”</p>` : ''}
         ${edge.chunk_id ? `<button type="button" class="lorePassBtn" data-cid="${esc(edge.chunk_id)}">Pasajı gör</button>` : ''}
@@ -1012,6 +1031,7 @@
     box.innerHTML = `<div class="loreTimeline">
       ${items.map(ev => {
         const ch = ev.chapter_seq || ev.chapter || '';
+        const bid = ev.book_id || chunkBookId(ev.chunk_id || ev.passage_id);
         const pred = ev.predicate ? C.formatPredicateTr(ev.predicate, ev.predicate_raw) : '';
         const other = ev.other_name || ev.target || (Array.isArray(ev.others) && ev.others.map(o => o.name).filter(Boolean).join(', ')) || '';
         const text = ev.quote || ev.summary || ev.text || ev.evidence || '';
@@ -1020,7 +1040,7 @@
           <div class="loreTlDot"></div>
           <div class="loreTlCardBody">
             <div class="loreTlMeta">
-              ${ch ? `<span class="loreChPill">Bölüm ${esc(ch)}</span>` : ''}
+              ${ch ? `<span class="loreChPill">${esc(chapterLabel(ch, false, bid))}</span>` : ''}
               ${other ? `<b>${esc(other)}</b>` : ''}
               ${pred ? `<span class="lorePred">${esc(pred)}</span>` : ''}
             </div>
@@ -1115,7 +1135,12 @@
       <div class="loreMsgQ">${esc(m.q)}</div>
       <div class="loreMsgA">${renderDeepBody(m) || (m.a ? mdLite(m.a) : esc(m.loading ? 'Cevap hazırlanıyor…' : ''))}</div>
       ${passages.length ? `<div class="loreCiteRow">
-        ${passages.slice(0, 6).map((p, idx) => `<button type="button" class="loreChPill cite" data-cid="${esc(p.chunk_id || p.id || '')}">[${idx + 1}] Böl. ${esc(p.chapter_seq || p.chapter || '?')}</button>`).join('')}
+        ${passages.slice(0, 6).map((p, idx) => {
+          const pch = p.chapter_seq || p.chapter;
+          const pbid = p.book_id || chunkBookId(p.chunk_id || p.id);
+          const lbl = pch != null && pch !== '' ? chapterLabel(pch, true, pbid) : 'Böl. ?';
+          return `<button type="button" class="loreChPill cite" data-cid="${esc(p.chunk_id || p.id || '')}">[${idx + 1}] ${esc(lbl)}</button>`;
+        }).join('')}
       </div>` : ''}
     </div>`;
   }
@@ -1218,9 +1243,12 @@
         box.innerHTML = '<div class="lorePassCard"><p class="note">Pasaj yükleniyor…</p></div>';
         try {
           const p = await apiJson(`/api/passage/${encodeURIComponent(cid)}`);
+          const pch = p.chapter_seq || p.chapter;
+          const pbid = p.book_id || chunkBookId(p.chunk_id || cid);
+          const pLbl = pch != null && pch !== '' ? chapterLabel(pch, false, pbid) : 'Bölüm ?';
           box.innerHTML = `<div class="lorePassCard">
             <div class="loreInspTop">
-              <b>Bölüm ${esc(p.chapter_seq || p.chapter || '?')}</b>
+              <b>${esc(pLbl)}</b>
               <button type="button" class="outline sm" id="loreClosePass">Kapat</button>
             </div>
             <p>${esc(p.text || p.passage || '')}</p>
@@ -1281,6 +1309,7 @@
       const fcText = fc && typeof fc === 'object'
         ? (fc.chapter != null ? chapterLabel(fc.chapter, true, fc.book_id) : '')
         : (fc != null && String(fc).trim() !== '' ? (/^\d+$/.test(String(fc).trim()) ? chapterLabel(Number(fc), true) : String(fc)) : '');
+      const isFallbackIntro = !!(intro && intro.intro && intro.source === 'fallback');
       $('#lorePeekTitle').textContent = first.name || clean;
       $('#lorePeekBody').innerHTML = `
         <div class="lorePeekMeta">
@@ -1289,6 +1318,7 @@
           <span class="loreChPill">🔒 ${esc(curChapterLabel(true))}</span>
         </div>
         <p class="loreSummary">${esc(intro.intro || intro.summary || first.summary || 'Bu karakter için henüz özet yok.')}</p>
+        ${isFallbackIntro ? '<p class="loreFallbackNote">⚠ Yapay zeka özeti şu an üretilemedi (kota/limit) — ham kayıt özeti gösteriliyor.</p>' : ''}
         ${rels.length ? `<div class="loreChips">${rels.map(raw => { const r = normRelation(raw); return `<span class="loreChip">${esc(r.otherName)} · ${esc(r.pred)}</span>`; }).join('')}</div>` : ''}
       `;
       $('#lorePeekOpen').hidden = false;

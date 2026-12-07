@@ -237,6 +237,7 @@
         label: formatPredicateTr(e.predicate || e.label || '', e.predicate_raw),
         chunk_id: e.chunk_id || e.passage_id || '',
         chapter_seq: e.chapter_seq || e.chapter || null,
+        book_id: e.book_id || '',
         evidence: e.evidence || '',
       });
     }

@@ -209,3 +209,26 @@ test('formatChapterLabel: LORE bölüm sırası yerine kullanıcıya kitap böl�
   assert.equal(L.formatChapterLabel(sections, 1), 'Bölüm 1');
   assert.equal(L.formatChapterLabel(null, 29), 'Bölüm 29');
 });
+
+test('layoutGraph: ilişki kenarlarında book_id bilgisini korur', () => {
+  const nodes = [
+    { id: 'n1', name: 'Sylvie', kind: 'Character' },
+    { id: 'n2', name: 'Kohler', kind: 'Character' },
+  ];
+  const edges = [
+    { source: 'n1', target: 'n2', predicate: 'INTERACTS_WITH', chapter_seq: 29, chunk_id: '804045fef9e9310a:29:0', book_id: '804045fef9e9310a' },
+  ];
+  const res = L.layoutGraph(nodes, edges, { width: 500, height: 400 });
+  assert.equal(res.edges.length, 1);
+  assert.equal(res.edges[0].book_id, '804045fef9e9310a');
+  assert.equal(res.edges[0].chapter_seq, 29);
+});
+
+test('formatChapterLabel: seq 29 için gerçek kitap bölümü 28 etiketini üretir', () => {
+  const secs = [
+    { seq: 1, number: 1, heading: null },
+    { seq: 29, number: 29, heading: '28' },
+  ];
+  assert.equal(L.formatChapterLabel(secs, 29, { short: true }), 'Böl. 28');
+  assert.equal(L.formatChapterLabel(secs, 29, { short: false }), 'Bölüm 28');
+});

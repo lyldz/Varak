@@ -1,8 +1,8 @@
 {
-  "version": "101.59",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.59.apk",
+  "version": "101.60",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.60.apk",
   "notes": [
-    "LORE bölüm sınırı artık bölüm başlığıyla eşleştirilir; önsöz/kısım bulunan kitaplarda erken veya eksik karakter kartı kayması giderildi",
-    "Metin içi 'Kimdi?' aramasında gizli heceleme tireleri temizlenir ve başka kitaba geçince doğru kitap taranır"
+    "LORE ilişki, zaman çizelgesi, pasaj ve alıntı etiketlerinde ham sıra yerine gerçek kitap bölümü gösterilir",
+    "Yapay zeka özeti kota/limit nedeniyle üretilemediğinde ham kayıt özetinin altında uyarı notu gösterilir"
   ]
 }

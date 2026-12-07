@@ -2875,7 +2875,10 @@ async function saveSelection(color, askNote) {
 $$('#selBar .hlDot').forEach(b => (b.onclick = () => saveSelection(b.dataset.c, false)));
 $('#btnNoteSel').onclick = () => saveSelection(P().hlColor || '#e0b84a', true);
 if ($('#btnLoreSel')) $('#btnLoreSel').onclick = () => {
-  const txt = pendingSel && pendingSel.text ? pendingSel.text.trim() : '';
+  const raw = pendingSel && pendingSel.text ? pendingSel.text : '';
+  const txt = (window.VarakLoreCore && window.VarakLoreCore.stripSoftHyphens
+    ? window.VarakLoreCore.stripSoftHyphens(raw)
+    : raw.replace(/\u00ad/g, '')).replace(/\s+/g, ' ').trim();
   if (!txt) return;
   try { pendingSel.win && pendingSel.win.getSelection().removeAllRanges(); } catch {}
   pendingSel = null; $('#selBar').hidden = true;
@@ -4465,7 +4468,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.58';
+const APP_VERSION = '101.59';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -4638,6 +4641,10 @@ window.VarakLoreHost = {
   getHref: () => {
     if (loreTargetBook && (!cur || cur.id !== loreTargetBook.id)) return '';
     try { const loc = fv && fv.currentLocation(); return (loc && loc.start && loc.start.href) || ''; } catch { return ''; }
+  },
+  getTocItem: () => {
+    if (loreTargetBook && (!cur || cur.id !== loreTargetBook.id)) return null;
+    try { const loc = fv && fv.currentLocation(); return (loc && loc.tocItem) || null; } catch { return null; }
   },
   getConn: () => ({ url: (conn.lore || '').replace(/\/$/, ''), token: conn.loreToken || '' }),
   getBookFile: async id => {

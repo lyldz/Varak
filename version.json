@@ -1,8 +1,8 @@
 {
-  "version": "101.58",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.58.apk",
+  "version": "101.59",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.59.apk",
   "notes": [
-    "Kitaplık durum sekmeleri, 8 sıralama ölçütü ve artan/azalan (↑/↓) yön düğmesi her zaman görünür şeride taşındı",
-    "Yapısal Seri/Tür filtreleri, orijinal ad araması, tek tık Temizle rozetleri ve sıralamaya duyarlı raf gruplama eklendi"
+    "LORE bölüm sınırı artık bölüm başlığıyla eşleştirilir; önsöz/kısım bulunan kitaplarda erken veya eksik karakter kartı kayması giderildi",
+    "Metin içi 'Kimdi?' aramasında gizli heceleme tireleri temizlenir ve başka kitaba geçince doğru kitap taranır"
   ]
 }

@@ -90,3 +90,122 @@ test('relGroup: ilişki türü gruplanır', () => {
   assert.equal(C.relGroup('LOVES'), 'love');
   assert.equal(C.relGroup('WHATEVER'), 'other');
 });
+
+test('stripSoftHyphens: gizli heceleme tirelerini temizler', () => {
+  assert.equal(L.stripSoftHyphens('Sylvie Ba\u00adude\u00adlo\u00adque'), 'Sylvie Baudeloque');
+  assert.equal(L.stripSoftHyphens(''), '');
+  assert.equal(L.stripSoftHyphens(null), '');
+});
+
+test('chapterFromLocation: LORE sections ile -1/+1/+2+ kayma ve Türkçe başlık eşleştirme', () => {
+  // -1 kayma (Melekler ve Şeytanlar / Kayıp Sembol: seq 1 heading null)
+  const angelsSecs = [
+    { seq: 1, number: 1, heading: null },
+    { seq: 2, number: 2, heading: '1' },
+    { seq: 28, number: 28, heading: '27' },
+    { seq: 29, number: 29, heading: '28' },
+  ];
+  const angelsToc = [
+    { href: 'Text/12.html', label: '1' },
+    { href: 'Text/12-26.html', label: '27' },
+    { href: 'Text/12-27.html', label: '28' },
+  ];
+  assert.equal(L.chapterFromLocation(angelsToc, 'Text/12-27.html', 0.18, { sections: angelsSecs }), 29);
+
+  const symbolSecs = [
+    { seq: 1, number: 1, heading: null },
+    { seq: 2, number: 2, heading: '1. Bölüm' },
+    { seq: 135, number: 135, heading: 'Son -söz' },
+  ];
+  const symbolToc = [
+    { href: 'ch1.xhtml', label: '1. BÖLÜM' },
+    { href: 'epilogue.xhtml', label: 'SONSÖZ' },
+  ];
+  assert.equal(L.chapterFromLocation(symbolToc, 'ch1.xhtml', 0.02, { sections: symbolSecs }), 2);
+  assert.equal(L.chapterFromLocation(symbolToc, 'epilogue.xhtml', 0.99, { sections: symbolSecs }), 135);
+
+  // +1 kayma ve Türkçe I/ı eşleştirme (Soygun & Da Vinci Şifresi)
+  const soygunSecs = [
+    { seq: 1, number: 1, heading: 'Bölüm 1' },
+    { seq: 5, number: 5, heading: 'Ormanda Macera' },
+    { seq: 6, number: 6, heading: 'Tavşan Anlatiyor' },
+  ];
+  const soygunToc = [
+    { href: 's0.html', label: 'Künye' },
+    { href: 's1.html', label: 'BÖLÜM 1' },
+    { href: 's5.html', label: 'ORMANDA MACERA' },
+    { href: 's6.html', label: 'TAVŞAN ANLATIYOR' },
+  ];
+  assert.equal(L.chapterFromLocation(soygunToc, 's6.html', 0.25, { sections: soygunSecs }), 6);
+
+  const davinciToc = Array.from({ length: 10 }, (_, i) => (
+    i < 7 ? { href: `f${i}.html`, label: `Ön ${i}` } : { href: `c${i - 6}.html`, label: String(i - 6) }
+  ));
+  const davinciSecs = [
+    { seq: 6, number: 6, heading: 'Önsöz' },
+    { seq: 7, number: 7, heading: '1' },
+  ];
+  assert.equal(L.chapterFromLocation(davinciToc, 'c1.html', 0.1, { sections: davinciSecs }), 7);
+});
+
+test('chapterFromLocation: NFD Türkçe ve çoklu kısımlarda yinelenen başlıklar (Bay Mercedes)', () => {
+  const sections = [
+    { seq: 1, number: 1, heading: 'Künye' },
+    { seq: 2, number: 2, heading: 'I\u0307ç Kapak' },
+    { seq: 5, number: 5, heading: '1' },
+    { seq: 47, number: 47, heading: '1' },
+    { seq: 77, number: 77, heading: '1' },
+    { seq: 152, number: 152, heading: '1' },
+    { seq: 154, number: 154, heading: 'Yazarin Notu' },
+  ];
+  const toc = [
+    { href: '01.html', label: 'Künye' },
+    { href: '02.html', label: 'İÇ KAPAK' },
+    { href: '05.html', label: '1' },
+    { href: '47.html', label: '1' },
+    { href: '77.html', label: '1' },
+    { href: '152.html', label: '1' },
+    { href: '154.html', label: 'YAZARIN NOTU' },
+  ];
+  assert.equal(L.chapterFromLocation(toc, '02.html', 0.01, { sections }), 2);
+  assert.equal(L.chapterFromLocation(toc, '05.html', 0.03, { sections }), 5);
+  assert.equal(L.chapterFromLocation(toc, '77.html', 0.55, { sections }), 77);
+  assert.equal(L.chapterFromLocation(toc, '152.html', 0.96, { sections }), 152);
+  assert.equal(L.chapterFromLocation(toc, '154.html', 0.99, { sections }), 154);
+});
+
+test('chapterFromLocation: #fragment TOC öğeleri, tocItem ve fallback', () => {
+  const sections = [
+    { seq: 1, number: 1, heading: null },
+    { seq: 2, number: 2, heading: 'Birinci Kısım' },
+    { seq: 3, number: 3, heading: 'İkinci Kısım' },
+  ];
+  const toc = [
+    { href: 'book.xhtml#p1', label: 'Birinci Kısım' },
+    { href: 'book.xhtml#p2', label: 'İkinci Kısım' },
+  ];
+  assert.equal(L.chapterFromLocation(toc, 'book.xhtml#p2', 0.6, { sections }), 3);
+  assert.equal(
+    L.chapterFromLocation(toc, 'book.xhtml', 0.6, { sections }, { href: 'book.xhtml#p2', label: 'İkinci Kısım' }),
+    3
+  );
+  // Başlık eşleşmeyip href TOC dışında kaldığında yüzde fallback
+  assert.equal(L.chapterFromLocation(toc, 'front.xhtml', 0.01, { sections }), 1);
+  // sections yokken mevcut chapter_count davranışı korunur
+  assert.equal(L.chapterFromLocation(toc, 'book.xhtml#p2', 0.6, { chapter_count: 2 }), 2);
+});
+
+test('formatChapterLabel: LORE bölüm sırası yerine kullanıcıya kitap bölüm adını gösterir', () => {
+  const sections = [
+    { seq: 1, number: 1, heading: null },
+    { seq: 2, number: 2, heading: '1. Bölüm' },
+    { seq: 6, number: 6, heading: 'Ormanda Macera' },
+    { seq: 29, number: 29, heading: '28' },
+  ];
+  assert.equal(L.formatChapterLabel(sections, 29), 'Bölüm 28');
+  assert.equal(L.formatChapterLabel(sections, 29, { short: true }), 'Böl. 28');
+  assert.equal(L.formatChapterLabel(sections, 2), '1. Bölüm');
+  assert.equal(L.formatChapterLabel(sections, 6), 'Ormanda Macera');
+  assert.equal(L.formatChapterLabel(sections, 1), 'Bölüm 1');
+  assert.equal(L.formatChapterLabel(null, 29), 'Bölüm 29');
+});

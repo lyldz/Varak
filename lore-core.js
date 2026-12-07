@@ -4,6 +4,20 @@
 })(typeof self !== 'undefined' ? self : globalThis, function () {
   'use strict';
 
+  function stripSoftHyphens(s) {
+    return String(s || '').replace(/\u00ad/g, '');
+  }
+
+  function normalizeHeading(s) {
+    return stripSoftHyphens(s)
+      .normalize('NFC')
+      .toLocaleLowerCase('tr')
+      .replace(/ı/g, 'i')
+      .replace(/['’`"“”.,:;!?()\[\]{}\-–—_/\\]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function normalizeTitle(s) {
     return String(s || '')
       .toLocaleLowerCase('tr')
@@ -45,21 +59,96 @@
     return bestScore >= 60 ? best : null;
   }
 
-  function chapterFromLocation(tocFlat, currentHref, pct, loreBook) {
-    const totalChapters = Math.max(1, Number(loreBook && (loreBook.chapter_count || loreBook.chapters_count || (Array.isArray(loreBook.chapters) ? loreBook.chapters.length : 0))) || 0);
-    if (Array.isArray(tocFlat) && tocFlat.length && currentHref) {
-      const clean = String(currentHref).split('#')[0];
-      const idx = tocFlat.findIndex(item => item && item.href && String(item.href).split('#')[0] === clean);
-      if (idx >= 0) {
-        if (totalChapters > 1 && tocFlat.length > 1) {
-          return Math.max(1, Math.min(totalChapters, Math.round(((idx + 1) / tocFlat.length) * totalChapters)));
-        }
-        return idx + 1;
+  function findTocEntry(tocFlat, currentHref, tocItem) {
+    const rawHref = String((tocItem && tocItem.href) || currentHref || '').trim();
+    let idx = -1;
+    if (Array.isArray(tocFlat) && tocFlat.length && rawHref) {
+      idx = tocFlat.findIndex(item => item && item.href && String(item.href).trim() === rawHref);
+      if (idx < 0) {
+        const clean = rawHref.split('#')[0];
+        idx = tocFlat.findIndex(item => item && item.href && String(item.href).split('#')[0] === clean);
       }
     }
+    const tocLbl = idx >= 0 && tocFlat[idx] && tocFlat[idx].label ? String(tocFlat[idx].label).trim() : '';
+    const itemLbl = tocItem && tocItem.label ? String(tocItem.label).trim() : '';
+    return { idx, label: tocLbl || itemLbl };
+  }
+
+  function chapterFromLocation(tocFlat, currentHref, pct, loreBook, tocItem) {
+    const sections = loreBook && Array.isArray(loreBook.sections) && loreBook.sections.length ? loreBook.sections : null;
+    const entry = findTocEntry(tocFlat, currentHref, tocItem);
     const frac = Math.max(0, Math.min(1, Number(pct) || 0));
+
+    if (sections) {
+      const targetNorm = normalizeHeading(entry.label);
+      if (targetNorm) {
+        const candidates = [];
+        for (let i = 0; i < sections.length; i++) {
+          const sec = sections[i];
+          if (sec && normalizeHeading(sec.heading) === targetNorm) candidates.push({ sec, secIdx: i });
+        }
+        if (!candidates.length) {
+          const compactTarget = targetNorm.replace(/\s+/g, '');
+          if (compactTarget) {
+            for (let i = 0; i < sections.length; i++) {
+              const sec = sections[i];
+              const ch = normalizeHeading(sec && sec.heading).replace(/\s+/g, '');
+              if (ch && ch === compactTarget) candidates.push({ sec, secIdx: i });
+            }
+          }
+        }
+        if (candidates.length === 1) {
+          return Math.max(1, Number(candidates[0].sec.seq) || (candidates[0].secIdx + 1));
+        }
+        if (candidates.length > 1) {
+          const refRatio = (entry.idx >= 0 && Array.isArray(tocFlat) && tocFlat.length > 1)
+            ? (entry.idx / (tocFlat.length - 1))
+            : frac;
+          const denom = Math.max(1, sections.length - 1);
+          let best = candidates[0], bestDist = Infinity;
+          for (const c of candidates) {
+            const dist = Math.abs((c.secIdx / denom) - refRatio);
+            if (dist < bestDist) { bestDist = dist; best = c; }
+          }
+          return Math.max(1, Number(best.sec.seq) || (best.secIdx + 1));
+        }
+      }
+
+      if (entry.idx >= 0 && Array.isArray(tocFlat) && tocFlat.length > 0) {
+        const si = tocFlat.length === sections.length
+          ? entry.idx
+          : (tocFlat.length > 1
+            ? Math.min(sections.length - 1, Math.max(0, Math.round((entry.idx / (tocFlat.length - 1)) * (sections.length - 1))))
+            : 0);
+        return Math.max(1, Number(sections[si] && sections[si].seq) || (si + 1));
+      }
+
+      const si = frac <= 0 ? 0 : Math.min(sections.length - 1, Math.max(0, Math.ceil(frac * sections.length) - 1));
+      return Math.max(1, Number(sections[si] && sections[si].seq) || (si + 1));
+    }
+
+    const totalChapters = Math.max(1, Number(loreBook && (loreBook.chapter_count || loreBook.chapters_count || (Array.isArray(loreBook.chapters) ? loreBook.chapters.length : 0))) || 0);
+    if (entry.idx >= 0 && Array.isArray(tocFlat) && tocFlat.length) {
+      if (totalChapters > 1 && tocFlat.length > 1) {
+        return Math.max(1, Math.min(totalChapters, Math.round(((entry.idx + 1) / tocFlat.length) * totalChapters)));
+      }
+      return entry.idx + 1;
+    }
     if (totalChapters > 1) return Math.max(1, Math.min(totalChapters, Math.ceil(frac * totalChapters) || 1));
     return 1;
+  }
+
+  function formatChapterLabel(sections, seq, opts) {
+    const short = !!(opts && opts.short);
+    const prefix = short ? 'Böl.' : 'Bölüm';
+    const sec = Array.isArray(sections) ? sections.find(s => s && Number(s.seq) === Number(seq)) : null;
+    if (!sec) return `${prefix} ${seq}`;
+    const h = stripSoftHyphens(sec.heading || '').trim();
+    if (!h) return `${prefix} ${sec.number != null ? sec.number : seq}`;
+    if (/^\d+$/.test(h)) return `${prefix} ${h}`;
+    if (/(^|\s)(bölüm|böl\.|chapter|ch\.|kısım|part)(\s|$)/i.test(h)) return h;
+    if (short && h.length > 24) return h.slice(0, 23) + '…';
+    return h;
   }
 
   const KIND_MAP = {
@@ -269,9 +358,12 @@
   }
 
   return {
+    stripSoftHyphens,
+    normalizeHeading,
     normalizeTitle,
     matchLoreBook,
     chapterFromLocation,
+    formatChapterLabel,
     kindMeta,
     formatPredicateTr,
     relGroup,

@@ -16,7 +16,8 @@
   const NIGHT_IMGS = new Set(['original', 'dim', 'invert']);
   const VOL_KEYS = new Set(['off', 'down', 'up']);
   const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);
-  const HOME_SORTS = new Set(['recent', 'added', 'title', 'author']);
+  const HOME_SORTS = new Set(['recent', 'added', 'title', 'author', 'progress', 'series', 'readTime', 'pages']);
+  const HOME_SORT_DIRS = new Set(['desc', 'asc']);
   const HOME_VIEWS = new Set(['spine', 'cover', 'collections']);
 
   function createDefaults(isNative) {
@@ -49,6 +50,7 @@
       streakMinSec: 60,
       donePct: 97,
       homeSort: 'recent',
+      homeSortDir: 'desc',
       pdfSendOrbit: false,
       // Eskiden koda gömülü veya ayrı localStorage anahtarındaydı; varsayılanlar eskisiyle aynı
       dailyGoalMin: 30,
@@ -126,6 +128,7 @@
       streakMinSec: Math.round(clampNum(src.streakMinSec, 30, 3600, def.streakMinSec)),
       donePct: Math.round(clampNum(src.donePct, 80, 100, def.donePct)),
       homeSort: pickEnum(src.homeSort, HOME_SORTS, def.homeSort),
+      homeSortDir: pickEnum(src.homeSortDir, HOME_SORT_DIRS, def.homeSortDir),
       pdfSendOrbit: typeof src.pdfSendOrbit === 'boolean' ? src.pdfSendOrbit : def.pdfSendOrbit,
       dailyGoalMin: Math.round(clampNum(src.dailyGoalMin, 5, 240, def.dailyGoalMin)),
       homeView: pickEnum(src.homeView, HOME_VIEWS, def.homeView),

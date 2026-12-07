@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=67">
+<link rel="stylesheet" href="style.css?v=68">
 </head>
 <body data-theme="cream" data-pane="home">
 <script>/* İlk boyama: kayıtlı/otomatik temayı JS yüklenmeden uygula (geceleri beyaz parlamayı önler) */
@@ -81,22 +81,40 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
         <button type="button" data-v="cover">Kapaklar</button>
         <button type="button" data-v="collections">Koleksiyonlar</button>
       </div>
-      <div id="libToolsDrawer" class="libDrawer" hidden>
-        <div class="libDrawerTop">
-          <input id="hFilter" class="hFilter" style="margin:0;flex:1" placeholder="Kitaplıkta ara (başlık, yazar, seri)…">
-          <select id="hSort" class="libSortSel" aria-label="Sırala">
-            <option value="recent">Son okunan</option>
-            <option value="added">Yeni eklenen</option>
-            <option value="title">Başlık (A-Z)</option>
-            <option value="author">Yazar</option>
-          </select>
-        </div>
+      <div id="libBar" class="libBar">
         <div id="hTabs" class="hTabs" style="margin:0">
           <button data-st="all" class="on">Tümü</button>
           <button data-st="reading">Okunuyor</button>
           <button data-st="unread">Okunacak</button>
           <button data-st="done">Bitirildi</button>
           <button data-st="translated">🌐 Çeviri</button>
+        </div>
+        <div class="libSortRow">
+          <select id="hSort" class="libSortSel" aria-label="Sırala">
+            <option value="recent">Son okunan</option>
+            <option value="added">Yeni eklenen</option>
+            <option value="title">Başlık</option>
+            <option value="author">Yazar</option>
+            <option value="progress">İlerleme (%)</option>
+            <option value="series">Seri sırası</option>
+            <option value="readTime">Okuma süresi</option>
+            <option value="pages">Sayfa sayısı</option>
+          </select>
+          <button type="button" id="hSortDir" class="libDirBtn" aria-label="Sıralama yönü" title="Sıralama yönü">↓</button>
+        </div>
+      </div>
+      <div id="libActiveFilters" class="libActiveFilters" hidden></div>
+      <div id="libToolsDrawer" class="libDrawer" hidden>
+        <div class="libDrawerTop">
+          <input id="hFilter" class="hFilter" style="margin:0;flex:1" placeholder="Başlık, yazar, seri, orijinal ad…">
+        </div>
+        <div class="libFilterRow">
+          <select id="hSeriesFilter" class="libFilterSel" aria-label="Seriye göre filtrele">
+            <option value="">Tüm seriler</option>
+          </select>
+          <select id="hGenreFilter" class="libFilterSel" aria-label="Türe göre filtrele">
+            <option value="">Tüm türler</option>
+          </select>
         </div>
       </div>
       <div id="colWrap" hidden>
@@ -690,13 +708,14 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 </div>
 
 <script src="md5.js"></script>
-<script src="settings-core.js?v=66"></script>
+<script src="settings-core.js?v=67"></script>
+<script src="shelf-core.js?v=1"></script>
 <script src="pace-core.js?v=1"></script>
 <script src="lore-core.js?v=1"></script>
 <script type="module" src="foliate-bridge.js?v=65"></script>
 <script src="curl.js?v=6"></script>
 <script src="curl-gl.js?v=3"></script>
-<script src="app.js?v=82"></script>
+<script src="app.js?v=83"></script>
 <script src="pace.js?v=3"></script>
 <script src="lore.js?v=1"></script>
 </body>

@@ -8,9 +8,9 @@ const BOOL_KEYS = [
   'showHomeStats', 'autoResume', 'autoOpenImport', 'confirmDelete', 'pdfSendOrbit',
 ];
 
-test('all 57 settings are present with valid defaults', () => {
+test('all 58 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 57);
+  assert.equal(Object.keys(def).length, 58);
   assert.deepEqual(sanitizePrefs(def, false), def);
   assert.equal(createDefaults(true).volKeys, 'down');
 });
@@ -35,10 +35,15 @@ test('all custom numeric and enum settings round-trip through JSON backup', () =
     align: 'justify', line: 1.85, para: 60, indent: 1.5, maxw: 920, marginL: 40, marginV: 24,
     hyphens: 'none', lang: 'tr', dir: 'ltr', theme: 'navy', nightImg: 'dim', zone: 38,
     volKeys: 'up', syncDebounceMs: 12000, hlColor: '#6bb577', curlDurationMs: 750,
-    toastMs: 4500, idleTimeoutSec: 300, streakMinSec: 600, donePct: 90, homeSort: 'title',
+    toastMs: 4500, idleTimeoutSec: 300, streakMinSec: 600, donePct: 90, homeSort: 'title', homeSortDir: 'asc',
   };
   const roundTripped = sanitizePrefs(JSON.parse(JSON.stringify(custom)), true);
   assert.deepEqual(roundTripped, custom);
+  for (const s of ['recent', 'added', 'title', 'author', 'progress', 'series', 'readTime', 'pages']) {
+    assert.equal(sanitizePrefs({ homeSort: s }, false).homeSort, s);
+  }
+  assert.equal(sanitizePrefs({ homeSortDir: 'asc' }, false).homeSortDir, 'asc');
+  assert.equal(sanitizePrefs({ homeSortDir: 'desc' }, false).homeSortDir, 'desc');
 });
 
 test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallback safely', () => {
@@ -51,7 +56,7 @@ test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallba
     wakeLock: null, autoSync: 0, syncDebounceMs: 0, footnotePopup: 'x', keyNav: 1,
     showEta: null, showHomeStats: 'y', autoResume: 1, autoOpenImport: null, confirmDelete: 0,
     hlColor: '#000000', curlDurationMs: 0, toastMs: -100, idleTimeoutSec: 0,
-    streakMinSec: 999999, donePct: 0, homeSort: 'random', pdfSendOrbit: 'true',
+    streakMinSec: 999999, donePct: 0, homeSort: 'random', homeSortDir: 'sideways', pdfSendOrbit: 'true',
   };
   const safe = sanitizePrefs(bad, false);
   const def = createDefaults(false);
@@ -76,6 +81,7 @@ test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallba
   assert.equal(safe.donePct, 80);
   assert.equal(safe.hlColor, def.hlColor);
   assert.equal(safe.homeSort, def.homeSort);
+  assert.equal(safe.homeSortDir, def.homeSortDir);
   assert.equal(safe.publisher, def.publisher);
   assert.equal(safe.wakeLock, def.wakeLock);
 });

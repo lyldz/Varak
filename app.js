@@ -1676,7 +1676,7 @@ const rel = ts => {
   if (m < 2) return 'az önce'; if (m < 60) return m + ' dk önce'; if (m < 1440) return Math.round(m / 60) + ' sa önce';
   const d = Math.round(m / 1440); return d < 30 ? d + ' gün önce' : new Date(ts).toLocaleDateString('tr-TR');
 };
-let homeBooks = [], homeStatus = 'all';
+let homeBooks = [], homeStatus = 'all', homeSeriesFilter = '', homeGenreFilter = '', homeAuthorFilter = '';
 function updateHomeMeta() {
   const el = $('#homeMeta');
   if (!el) return;
@@ -1776,7 +1776,7 @@ async function renderHome() {
       $('#hStats').className = 'tiles'; $('#hStats').append(tGoal, tl(S.streak + ' gün', 'Seri'), tl(fmtDurShort(S.week), 'Son 7 gün'));
     } catch {}
   }
-  if ($('#hSort') && gp.homeSort) $('#hSort').value = gp.homeSort;
+  syncSortControls();
   // Ana sayfa hızlı ahşap raf önizlemesi (yalnızca aktif/sıradaki en son 6 kitap)
   const qShelf = $('#hQuickShelf'), qHead = $('#hQuickHead');
   if (qShelf && qHead) {
@@ -2101,8 +2101,14 @@ function renderCollections() {
     it.onclick = () => {
       saveHomeView('spine');
       $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === 'spine'));
-      $('#hFilter').value = g.name;
-      libDrawerOpen = true;
+      homeSeriesFilter = '';
+      homeGenreFilter = '';
+      homeAuthorFilter = '';
+      if (colTab === 'series') homeSeriesFilter = g.name;
+      else if (colTab === 'genres') homeGenreFilter = g.name;
+      else if (colTab === 'authors') homeAuthorFilter = g.name;
+      if ($('#hFilter')) $('#hFilter').value = '';
+      libDrawerOpen = false;
       renderShelf();
     };
     wrap.append(it);
@@ -2218,17 +2224,10 @@ function buildCoverCard(b) {
 }
 function appendBooksTo(target, books, wrapGrid = false) {
   if (homeView === 'spine') {
-    const grouped = [], usedSeries = new Set();
-    for (const b of books) {
-      const sk = (b.series || '').trim().toLocaleLowerCase('tr');
-      if (sk) {
-        if (usedSeries.has(sk)) continue;
-        usedSeries.add(sk);
-        const members = books.filter(x => (x.series || '').trim().toLocaleLowerCase('tr') === sk)
-          .sort((a, c) => (parseFloat(a.seriesIndex) || 999) - (parseFloat(c.seriesIndex) || 999));
-        grouped.push(...members);
-      } else grouped.push(b);
-    }
+    const sort = $('#hSort') ? $('#hSort').value : (gp.homeSort || 'recent');
+    const grouped = window.VarakShelfCore
+      ? window.VarakShelfCore.groupSpineBooks(books, sort)
+      : books.slice();
     const perRack = 6;
     for (let i = 0; i < grouped.length; i += perRack) target.append(buildRackEl(grouped.slice(i, i + perRack)));
     return;
@@ -2254,18 +2253,124 @@ function appendYearlyDone(target, doneBooks) {
   }
 }
 let libDrawerOpen = false;
+function syncSortControls() {
+  const sortEl = $('#hSort');
+  if (sortEl && gp.homeSort) sortEl.value = gp.homeSort;
+  const dirEl = $('#hSortDir');
+  if (dirEl) {
+    const dir = gp.homeSortDir === 'asc' ? 'asc' : 'desc';
+    dirEl.textContent = dir === 'asc' ? '↑' : '↓';
+    const lab = dir === 'asc' ? 'Artan sıralama' : 'Azalan sıralama';
+    dirEl.setAttribute('aria-label', lab);
+    dirEl.title = lab;
+  }
+}
+function populateShelfFilterSelects() {
+  const serEl = $('#hSeriesFilter');
+  const genEl = $('#hGenreFilter');
+  if (!serEl && !genEl) return;
+  const facets = window.VarakShelfCore
+    ? window.VarakShelfCore.collectShelfFacets(homeBooks, { status: homeStatus, isTranslated: isBookTranslated })
+    : { series: [], genres: [] };
+  const fillSelect = (el, emptyLabel, values, currentVal) => {
+    if (!el) return '';
+    el.innerHTML = '';
+    const opt0 = document.createElement('option');
+    opt0.value = '';
+    opt0.textContent = emptyLabel;
+    el.append(opt0);
+    const list = values.slice();
+    if (currentVal && !list.some(v => v.toLocaleLowerCase('tr') === currentVal.toLocaleLowerCase('tr'))) {
+      list.unshift(currentVal);
+    }
+    for (const val of list) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = val;
+      el.append(o);
+    }
+    el.value = currentVal || '';
+    el.disabled = !list.length;
+    return el.value;
+  };
+  homeSeriesFilter = fillSelect(serEl, 'Tüm seriler', facets.series, homeSeriesFilter);
+  homeGenreFilter = fillSelect(genEl, 'Tüm türler', facets.genres, homeGenreFilter);
+}
+function clearAllShelfFilters() {
+  homeStatus = 'all';
+  homeSeriesFilter = '';
+  homeGenreFilter = '';
+  homeAuthorFilter = '';
+  if ($('#hFilter')) $('#hFilter').value = '';
+  $$('#hTabs button').forEach(x => x.classList.toggle('on', x.dataset.st === 'all'));
+  renderShelf();
+}
+function renderActiveFilterChips(isCol) {
+  const bar = $('#libActiveFilters');
+  if (!bar) return;
+  bar.innerHTML = '';
+  if (isCol || !homeBooks.length) { bar.hidden = true; return; }
+  const q = ($('#hFilter')?.value || '').trim();
+  const chips = [];
+  const statusLabels = { reading: 'Okunuyor', unread: 'Okunacak', done: 'Bitirildi', translated: '🌐 Çeviri' };
+  if (homeStatus !== 'all') {
+    chips.push({
+      label: statusLabels[homeStatus] || homeStatus,
+      onClear: () => {
+        homeStatus = 'all';
+        $$('#hTabs button').forEach(x => x.classList.toggle('on', x.dataset.st === 'all'));
+        renderShelf();
+      },
+    });
+  }
+  if (homeSeriesFilter) {
+    chips.push({ label: `Seri: ${homeSeriesFilter}`, onClear: () => { homeSeriesFilter = ''; renderShelf(); } });
+  }
+  if (homeGenreFilter) {
+    chips.push({ label: `Tür: ${homeGenreFilter}`, onClear: () => { homeGenreFilter = ''; renderShelf(); } });
+  }
+  if (homeAuthorFilter) {
+    chips.push({ label: `Yazar: ${homeAuthorFilter}`, onClear: () => { homeAuthorFilter = ''; renderShelf(); } });
+  }
+  if (q) {
+    chips.push({ label: `Ara: "${q}"`, onClear: () => { if ($('#hFilter')) $('#hFilter').value = ''; renderShelf(); } });
+  }
+  if (!chips.length) { bar.hidden = true; return; }
+  for (const ch of chips) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'libChip';
+    const txt = document.createElement('span');
+    txt.textContent = ch.label;
+    const x = document.createElement('b');
+    x.textContent = '×';
+    b.append(txt, x);
+    b.onclick = ch.onClear;
+    bar.append(b);
+  }
+  const clr = document.createElement('button');
+  clr.type = 'button';
+  clr.id = 'btnLibClearFilters';
+  clr.className = 'libChipClear';
+  clr.textContent = 'Temizle';
+  clr.onclick = clearAllShelfFilters;
+  bar.append(clr);
+  bar.hidden = false;
+}
 function renderShelf() {
   const shelf = $('#hShelf'); shelf.innerHTML = '';
   const isCol = homeView === 'collections';
   if ($('#libCount')) $('#libCount').textContent = homeBooks.length ? String(homeBooks.length) : '';
   if ($('#colWrap')) $('#colWrap').hidden = !isCol;
   $('#hShelf').hidden = isCol;
-  const hasFilter = !!(($('#hFilter').value || '').trim() || homeStatus !== 'all');
+  const qRaw = ($('#hFilter')?.value || '').trim();
+  const hasDrawerFilter = !!(qRaw || homeSeriesFilter || homeGenreFilter || homeAuthorFilter);
+  if ($('#libBar')) $('#libBar').hidden = isCol || !homeBooks.length;
   if ($('#libToolsDrawer')) $('#libToolsDrawer').hidden = isCol || !homeBooks.length || !libDrawerOpen;
   if ($('#btnLibSearch')) {
     $('#btnLibSearch').hidden = isCol || !homeBooks.length;
-    $('#btnLibSearch').classList.toggle('on', libDrawerOpen || hasFilter);
-    $('#btnLibSearch').classList.toggle('hasDot', !libDrawerOpen && hasFilter);
+    $('#btnLibSearch').classList.toggle('on', libDrawerOpen || hasDrawerFilter);
+    $('#btnLibSearch').classList.toggle('hasDot', !libDrawerOpen && hasDrawerFilter);
   }
   $('#hTabs').hidden = isCol || !homeBooks.length;
   $('#hFilter').hidden = isCol || !homeBooks.length;
@@ -2275,26 +2380,27 @@ function renderShelf() {
   const trTotal = homeBooks.filter(isBookTranslated).length;
   const trTabBtn = $('#hTabs button[data-st="translated"]');
   if (trTabBtn) trTabBtn.textContent = trTotal ? `🌐 Çeviri (${trTotal})` : '🌐 Çeviri';
+  syncSortControls();
+  populateShelfFilterSelects();
+  renderActiveFilterChips(isCol);
   if (isCol) { renderCollections(); return; }
   shelf.classList.toggle('spineMode', homeView === 'spine');
-  const q = ($('#hFilter').value || '').trim().toLocaleLowerCase('tr');
-  const sort = $('#hSort').value;
-  let list = homeBooks.filter(b => {
-    const hay = (b.title + ' ' + b.author + ' ' + (b.series || '') + ' ' + (Array.isArray(b.genres) ? b.genres.join(' ') : '')).toLocaleLowerCase('tr');
-    if (q && !hay.includes(q)) return false;
-    const tr = isBookTranslated(b);
-    if (homeStatus === 'translated') return tr;
-    if (tr) return false;
-    const p = b.pct || 0, done = isBookDone(b);
-    if (homeStatus === 'reading') return !done && p > 0;
-    if (homeStatus === 'unread') return !done && p <= 0;
-    if (homeStatus === 'done') return done;
-    return true;
-  });
-  if (sort === 'recent') list.sort((a, b) => (b.last || b.added) - (a.last || a.added));
-  else if (sort === 'added') list.sort((a, b) => b.added - a.added);
-  else if (sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title, 'tr'));
-  else if (sort === 'author') list.sort((a, b) => (a.author || '').localeCompare(b.author || '', 'tr'));
+  const sort = $('#hSort') ? $('#hSort').value : (gp.homeSort || 'recent');
+  const dir = gp.homeSortDir === 'asc' ? 'asc' : 'desc';
+  let list = window.VarakShelfCore
+    ? window.VarakShelfCore.filterShelfBooks(homeBooks, {
+      query: qRaw,
+      status: homeStatus,
+      series: homeSeriesFilter,
+      genre: homeGenreFilter,
+      author: homeAuthorFilter,
+      isDone: isBookDone,
+      isTranslated: isBookTranslated,
+    })
+    : homeBooks.slice();
+  list = window.VarakShelfCore
+    ? window.VarakShelfCore.sortShelfBooks(list, { sort, dir, isDone: isBookDone })
+    : list;
   if (!list.length) { shelf.innerHTML = '<p class="note">Eşleşen kitap yok.</p>'; return; }
   if (homeStatus === 'done') {
     const wrap = document.createElement('div'); wrap.className = 'doneArchBody';
@@ -2334,7 +2440,25 @@ $$('#hTabs button').forEach(b => (b.onclick = () => {
   $$('#hTabs button').forEach(x => x.classList.toggle('on', x === b));
   renderShelf();
 }));
-$('#hSort').onchange = () => { gp.homeSort = $('#hSort').value; localStorage.setItem('varak.prefs', JSON.stringify(gp)); renderShelf(); };
+$('#hSort').onchange = () => {
+  gp.homeSort = $('#hSort').value;
+  gp.homeSortDir = window.VarakShelfCore ? window.VarakShelfCore.defaultSortDir(gp.homeSort) : 'desc';
+  savePrefs();
+  renderShelf();
+};
+if ($('#hSortDir')) $('#hSortDir').onclick = () => {
+  gp.homeSortDir = gp.homeSortDir === 'asc' ? 'desc' : 'asc';
+  savePrefs();
+  renderShelf();
+};
+if ($('#hSeriesFilter')) $('#hSeriesFilter').onchange = () => {
+  homeSeriesFilter = $('#hSeriesFilter').value;
+  renderShelf();
+};
+if ($('#hGenreFilter')) $('#hGenreFilter').onchange = () => {
+  homeGenreFilter = $('#hGenreFilter').value;
+  renderShelf();
+};
 $('#hFilter').oninput = renderShelf;
 $('#hAll').onclick = () => openDrawer('books');
 if ($('#hServer')) $('#hServer').onclick = () => switchHomePane('orbit');
@@ -3121,7 +3245,8 @@ const SCHEMA = {
     { k: 'autoOpenImport', t: 'check', lab: 'Tek kitap eklenince otomatik aç', desc: 'Tek bir EPUB dosyası içe aktarıldığında hemen okuyucuyu açar.' },
     { k: 'confirmDelete', t: 'check', lab: 'Kitap silerken onay sor', desc: 'Yanlışlıkla silmeyi önlemek için onay penceresi gösterir.' },
     { k: 'pdfSendOrbit', t: 'check', lab: 'PDF dönüşümünü Orbit\'e de gönder', desc: 'PDF→EPUB dönüşümü bitince kitabı otomatik BookOrbit\'e yükler.' },
-    { k: 'homeSort', t: 'seg', lab: 'Varsayılan kitaplık sıralaması', desc: 'Ana ekrandaki rafın kalıcı sıralama düzeni.', opts: [['recent', 'Son okunan'], ['added', 'Yeni'], ['title', 'Başlık'], ['author', 'Yazar']] },
+    { k: 'homeSort', t: 'select', lab: 'Varsayılan kitaplık sıralaması', desc: 'Ana ekrandaki rafın kalıcı sıralama düzeni.', opts: [['recent', 'Son okunan'], ['added', 'Yeni eklenen'], ['title', 'Başlık'], ['author', 'Yazar'], ['progress', 'İlerleme (%)'], ['series', 'Seri sırası'], ['readTime', 'Okuma süresi'], ['pages', 'Sayfa sayısı']] },
+    { k: 'homeSortDir', t: 'seg', lab: 'Varsayılan sıralama yönü', desc: 'Kitaplık sıralamasının artan veya azalan yönü.', opts: [['desc', 'Azalan ↓'], ['asc', 'Artan ↑']] },
     { k: 'homeView', t: 'seg', lab: 'Ana ekran kitap görünümü', desc: 'Kitaplığın raf, kapak veya koleksiyon düzeninde açılması.', opts: [['spine', 'Raflar'], ['cover', 'Kapaklar'], ['collections', 'Koleksiyonlar']] },
     { k: 'dailyGoalMin', t: 'range', lab: 'Günlük okuma hedefi', desc: 'İstatistik ekranındaki günlük hedef süresi.', min: 5, max: 240, step: 5, fmt: v => v + ' dk' },
     { t: 'adv', lab: 'Gelişmiş davranış süreleri', items: [
@@ -3280,7 +3405,7 @@ function paintPreview() {
 const REBUILD = new Set(['view', 'pageDir']);
 const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning',
   'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead']);
-const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'edgeTap', 'autoSync', 'hlColor', 'homeSort']);
+const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir']);
 let rebuildT;
 function syncVol() {
   try {
@@ -3290,7 +3415,7 @@ function syncVol() {
 }
 window.varakVol = d => { if (cur && !$$('.modal').some(m => !m.hidden) && !$('#drawer').classList.contains('on')) turn(d); };
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
-const GLOBAL_KEYS = new Set(['bw', 'dailyGoalMin', 'homeView', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs']);
+const GLOBAL_KEYS = new Set(['bw', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs']);
 function setPref(k, v, live) {
   const p = P(); p[k] = v;
   const clean = window.VarakSettings.sanitizePrefs(p, !!window.VarakNative);
@@ -4340,7 +4465,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.57';
+const APP_VERSION = '101.58';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

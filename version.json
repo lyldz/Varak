@@ -1,8 +1,8 @@
 {
-  "version": "101.57",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.57.apk",
+  "version": "101.58",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.58.apk",
   "notes": [
-    "Kitap detay menüsü yenilendi: kompakt kapak üst alanı, tahmini bitiş süresi/tarihi kartı, doğrudan LORE bağlantısı, açılır-kapanır özet ve 4'lü hızlı eylem ızgarası",
-    "Kitaplık kapak görünümünde de uzun basarak detay menüsünü açabilirsin"
+    "Kitaplık durum sekmeleri, 8 sıralama ölçütü ve artan/azalan (↑/↓) yön düğmesi her zaman görünür şeride taşındı",
+    "Yapısal Seri/Tür filtreleri, orijinal ad araması, tek tık Temizle rozetleri ve sıralamaya duyarlı raf gruplama eklendi"
   ]
 }

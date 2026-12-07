@@ -5,6 +5,7 @@ on:
     branches: [main, 'deneme/**']
     paths:
       - 'settings-core.js'
+      - 'shelf-core.js'
       - 'pace-core.js'
       - 'pace.js'
       - 'lore-core.js'

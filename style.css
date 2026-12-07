@@ -873,10 +873,23 @@ body[data-theme=dark] #paneLib,body[data-theme=black] #paneLib,body[data-theme=n
 body[data-theme=dark] .libAddPill,body[data-theme=black] .libAddPill,body[data-theme=navy] .libAddPill,body[data-theme=forest] .libAddPill{color:#11231a}
 #paneLib .hViewSeg.full{margin:0 0 12px}
 #paneLib .hViewSeg button.on{color:var(--lib-accent)}
+.libBar{display:flex;flex-direction:column;gap:8px;margin:0 0 10px}
+.libSortRow{display:flex;align-items:center;gap:6px}
+.libSortSel{flex:1;min-width:0;width:auto;margin:0;padding:8px 28px 8px 10px;font-size:12.5px;font-weight:600;border-radius:11px;background-position:right 8px center}
+.libDirBtn{width:34px;height:34px;padding:0;border-radius:11px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:15px;font-weight:700;display:grid;place-items:center;flex:none;cursor:pointer}
+.libDirBtn:active{transform:scale(.96)}
 .libDrawer{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px;margin:0 0 12px;display:flex;flex-direction:column;gap:8px;animation:rise .18s ease-out}
 .libDrawerTop{display:flex;align-items:center;gap:6px}
 .libDrawerTop .hFilter{padding:9px 12px;font-size:13px;border-radius:11px;background:var(--soft);border-color:transparent}
-.libSortSel{width:auto;margin:0;padding:8px 28px 8px 10px;font-size:12px;font-weight:600;border-radius:11px;background-position:right 8px center;flex:none}
+.libFilterRow{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.libFilterSel{width:100%;min-width:0;margin:0;padding:8px 26px 8px 10px;font-size:12px;font-weight:600;border-radius:11px;background-position:right 8px center}
+.libFilterSel:disabled{opacity:.55}
+.libActiveFilters{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
+.libChip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid color-mix(in srgb,var(--lib-accent) 42%,var(--line));background:color-mix(in srgb,var(--lib-accent) 12%,var(--card));color:var(--fg);cursor:pointer}
+.libChip b{font-weight:700;color:var(--lib-accent)}
+.libChipClear{margin-left:auto;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid var(--line);background:var(--soft);color:var(--fg);cursor:pointer}
+body[data-theme=eink] .libDrawer{animation:none;box-shadow:none}
+body[data-theme=eink] .libDirBtn,body[data-theme=eink] .libChip,body[data-theme=eink] .libChipClear{border-color:var(--fg)}
 #paneLib .hTabs button.on{background:var(--lib-accent);border-color:var(--lib-accent);color:#fff}
 body[data-theme=dark] #paneLib .hTabs button.on,body[data-theme=black] #paneLib .hTabs button.on,body[data-theme=navy] #paneLib .hTabs button.on,body[data-theme=forest] #paneLib .hTabs button.on{color:#11231a}
 /* Modern Kitap İçi "…" Bottom Sheet */

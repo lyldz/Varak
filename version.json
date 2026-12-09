@@ -1,8 +1,8 @@
 {
-  "version": "101.60",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.60.apk",
+  "version": "101.61",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.61.apk",
   "notes": [
-    "LORE ilişki, zaman çizelgesi, pasaj ve alıntı etiketlerinde ham sıra yerine gerçek kitap bölümü gösterilir",
-    "Yapay zeka özeti kota/limit nedeniyle üretilemediğinde ham kayıt özetinin altında uyarı notu gösterilir"
+    "Orbit > PDF Çevirici: yeni 🌐 EN→TR Kitap Çevirisi profili; iş ilerlemesi, günlük kota ve hata sonrası 'Çeviriye devam et'",
+    "Çevrilen EPUB bitince doğrudan 🌐 Çeviri kitaplığına eklenir"
   ]
 }

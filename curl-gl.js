@@ -2,7 +2,7 @@
 // Model: parmağın tuttuğu nokta P0 → parmağın şimdiki yeri P1. Kıvrım ekseni P0→P1'e diktir; eksenin
 // ötesindeki kâğıt yarıçapı R olan silindire sarılır, πR'den sonrası arka yüzü üstte düz yatar.
 // Köşeden (eğik) çekişte yarıçap eksen boyunca büyür → konik görünüm; kenar ortasından çekişte silindir.
-// Ön yüz: sayfa; arka yüz: kâğıt + aynalı, %18 (karanlıkta %5) sızan yazı. Altta kalan sayfaya yükseklikle yumuşayan gölge.
+// Ön yüz: sayfa; arka yüz: kâğıt + aynalı, %7 (karanlıkta %4) sızan yazı. Altta kalan sayfaya yükseklikle yumuşayan gölge.
 (function () {
   const PI = Math.PI;
 
@@ -80,8 +80,8 @@ void main(){
   } else {
     // arka yüz: kâğıt; aynı uv'den okunan yazı yüz ters döndüğü için aynalı görünür
     vec3 t = uHasFront > 0.5 ? texture2D(uTex, vUv).rgb : uPaper;
-    // karanlıkta açık yazı kâğıda %18 karışınca alttaki sayfanın yazısı gibi sızar; orada yalnız %5
-    c = mix(uPaper, t, mix(0.18, 0.05, uDark));
+    // %18 karışım her iki temada da alttaki sayfanın yazısı gibi sızıyordu (koyuda daha belirgin): %7 / karanlıkta %4
+    c = mix(uPaper, t, mix(0.07, 0.04, uDark));
     lit = dot(-n, L);
   }
   float curl = (vTheta > 0.0 && vTheta < 3.1415) ? 1.0 : 0.0;

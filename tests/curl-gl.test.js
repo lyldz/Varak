@@ -31,6 +31,6 @@ test('Kitap 3D: cilt sınırı — sayfa sol kenardan kopmaz', () => {
 test('Kitap 3D: fragment shader highp, karanlıkta arka yüz sızıntısı ve parlama kısılı', () => {
   const FS = window.VarakCurlGL.shaders.FS;
   assert.match(FS, /GL_FRAGMENT_PRECISION_HIGH[\s\S]*precision highp float/);
-  assert.match(FS, /mix\(0\.18, 0\.05, uDark\)/);
+  assert.match(FS, /mix\(0\.07, 0\.04, uDark\)/);
   assert.match(FS, /\(1\.0 - uDark\) \* 0\.18/);
 });

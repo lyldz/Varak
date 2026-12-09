@@ -421,6 +421,13 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
         <button type="button" data-t="xtch"><b>Xteink (.xtch)</b><small>4-ton gri · X4/X3 yerel</small></button>
         <button type="button" data-t="xtc"><b>Xteink (.xtc)</b><small>1-bit S/B · Küçük boyut</small></button>
         <button type="button" data-t="xteink"><b>Xteink EPUB</b><small>480×800 Gri JPEG</small></button>
+        <button type="button" data-t="translate"><b>🌐 EN→TR Kitap Çevirisi</b><small>Yabancı kitap → Türkçe EPUB · Çeviri kitaplığı</small></button>
+      </div>
+      <div id="pdfTrOpts" class="metaGrid" style="margin:8px 0" hidden>
+        <label class="fld">Çeviri modeli
+          <select id="pdfTrModel"><option value="">Sunucu varsayılanı</option><option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option></select>
+        </label>
+        <p class="note" id="pdfQuota" style="grid-column:1/-1;margin:0"></p>
       </div>
       <div id="pdfXtcOpts" class="metaGrid" style="margin:8px 0" hidden>
         <label class="fld">Xteink Modeli

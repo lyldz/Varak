@@ -1,41 +1,204 @@
+<div align="center">
+
+<img src="icon-192.png" alt="Varak simgesi" width="112" height="112">
+
 # Varak
 
-Sessiz, çevrimdışı çalışan epub okuyucu (PWA + Android). Okuma ve içe aktarma: foliate-js. Kitaplar cihazda (IndexedDB) saklanır.
+**Sessiz, çevrimdışı çalışan EPUB okuyucu — PWA ve Android.**
 
-- Kütüphane, içindekiler, yer işaretleri ve vurgular, kitapta arama
-- Okuma ayarları: yazı tipi, aralık, düzen, görüntüleme, sayfa çevirme efekti (kitap — parmağı izleyen kâğıt kıvrımı, kitap 2 — Play Kitaplar gibi parmağı izleyen, sola kayan sayfa, Android / kaydır / kıvrım / kart / 3D çevir / solma / yok), tam ekran okuma, E-Paper teması, ses tuşlarıyla sayfa çevirme
-- Kitap başına ayar, kendi yazı tipini içe aktarma, odak modu
-- Okuma hızı: sayfa geçişlerinden kitap başına kelime/dk ölçülür; "Daha fazla" kartında, İstatistikler > Kitaplar'da ve alttaki kalan süre tahmininde görünür, günlük ortalama okumana göre tahmini bitiş tarihini verir
-- İstatistikler, JSON yedekleme / geri yükleme
-- Kitabı tek dokunuşla BookOrbit'e gönderme (kütüphane kartlarından veya PDF çevirisi sonrası otomatik)
-- OPDS ile sunucudan kitap çekme (BookOrbit vb.)
-- KOSync ile okuma ilerlemesi senkronu (KOReader / CrossPoint uyumlu)
+[![Android](https://img.shields.io/badge/platform-Android%206.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/lyldz/Varak/releases/tag/android-latest)
+[![PWA](https://img.shields.io/badge/PWA-çevrimdışı-5A0FC8?logo=pwa&logoColor=white)](manifest.json)
+[![Capacitor](https://img.shields.io/badge/Capacitor-7-119EFF?logo=capacitor&logoColor=white)](https://capacitorjs.com)
+[![JavaScript](https://img.shields.io/badge/JavaScript-vanilla-F7DF1E?logo=javascript&logoColor=black)](app.js)
+[![Son sürüm](https://img.shields.io/github/v/release/lyldz/Varak?display_name=release&label=son%20s%C3%BCr%C3%BCm)](https://github.com/lyldz/Varak/releases/tag/android-latest)
+[![Android APK](https://img.shields.io/github/actions/workflow/status/lyldz/Varak/android.yml?label=Android%20APK)](https://github.com/lyldz/Varak/actions/workflows/android.yml)
 
-## Test
+</div>
 
-`npm test` (Node 18+).
+---
 
-## Yayınlama
+## Genel bakış
 
-Statik dosyalardır, derleme gerekmez. GitHub Pages: Settings → Pages → Branch `main` / root.
+Varak, kitaplarını bulut hesabına bağlamadan okumak isteyenler için geliştirilmiş, derleme gerektirmeyen statik bir web uygulamasıdır. Aynı kod tabanı hem tarayıcıda PWA olarak hem de [Capacitor](https://capacitorjs.com) kabuğuyla Android uygulaması olarak çalışır. Okuma ve içe aktarma motoru [foliate-js](https://github.com/johnfactotum/foliate-js)'dir; kitaplar cihazda (IndexedDB) saklanır.
 
-## PDF → epub
+Varak şunlar için uygundur:
 
-Ana ekran / Kütüphane → **PDF çevir**. Dosya, [pdf-epub](https://github.com/lyldz/pdf-epub) servisine gönderilir; bitince epub kütüphaneye eklenir.
-Servis adresi **Bağlantı** bölümünden değiştirilir. Servisin yalnızca `Access-Control-Allow-Origin: https://lyldz.github.io` başlığını göndermesi yeterlidir (Caddy'de `epub.…` sitesine `header Access-Control-Allow-Origin "https://lyldz.github.io"`).
+- Kitaplarını cihazında tutan ve internetsiz okuyan okurlar,
+- Kendi OPDS kütüphanesinden (ör. BookOrbit) kitap çekmek ve okuma ilerlemesini KOSync ile (KOReader / CrossPoint uyumlu) eşitlemek isteyenler,
+- E-Paper ekranlı veya Xteink cihazlı kullanıcılar.
 
-## Okuma istatistikleri
+### Ekran görüntüleri
 
-Süre (ekran açık ve son 90 sn içinde dokunma varsa sayılır), okunan sayfa, seri, kitap başına süre. Veriler cihazda tutulur.
-Sayfa numaraları 1800 karakterlik sabit "sayfa"lardır; yazı boyutu değişince değişmez.
+<!-- Ekran görüntüsü buraya eklenecek -->
 
-## Sunucu bağlantısı (CORS)
+## Özellikler
 
-OPDS ve KOSync sunucularının `https://lyldz.github.io` kaynağına CORS izni vermesi gerekir
-(`Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: authorization, x-auth-user, x-auth-key, content-type, accept`).
-Caddy örneği:
+### Okuma deneyimi
+- Sayfalı, çift sayfa ve kaydırmalı görünüm; tam ekran okuma ve odak modu.
+- Yazı tipi, boyut, kalınlık, satır/harf/kelime aralığı, hizalama, heceleme, kerning, ligatür, dil ve yön ayarları.
+- 22 gömülü çevrimdışı yazı tipi ailesi (varsayılan Literata; OpenDyslexic ve Atkinson Hyperlegible dahil) ve kendi yazı tipini içe aktarma.
+- 11 tema: `cream`, `eink` (E-Paper), `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black` ve sistemi izleyen `auto`; ayrıca siyah-beyaz mod ve karanlık temada görsel seçenekleri (orijinal / kıs / ters çevir).
+- Kitap başına ayar, dipnot açılır penceresi, ses tuşlarıyla (Android) ve kenara dokunarak sayfa çevirme.
 
+### Sayfa çevirme efektleri
+- `slide` (kaydır), `fade` (solma), `none` (yok).
+- `book` ve `book2`: 2D Canvas ile parmağı izleyen kâğıt kıvrımı / sola kayan sayfa (Play Kitaplar benzeri).
+- `book3`: WebGL ile "Kitap 3D" sayfa çevirme.
+
+### Kütüphane ve düzenleme
+- Raf, kapak ve koleksiyon görünümleri; son okunan, eklenme, başlık, yazar, ilerleme, seri, okuma süresi ve sayfa sayısına göre sıralama.
+- İçindekiler, yer işaretleri, vurgular (4 renk), notlar, kitapta arama (Türkçe harf duyarlı) ve vurgu/notları Markdown olarak paylaşma.
+- Kitap künyesi ve seri bilgisi düzenleme.
+
+### İstatistik ve okuma hızı
+- Okuma süresi, okunan sayfa, seri ve kitap başına süre; günlük hedef. Veriler cihazda tutulur.
+- Sayfa geçişlerinden kitap başına kelime/dk ölçümü, kalan süre ve tahmini bitiş tarihi. Sayfa numaraları 1800 karakterlik sabit "sayfa"lardır; yazı boyutu değişince değişmez. Süre, ekran açıkken ve son 90 sn içinde dokunma varsa sayılır.
+- JSON yedekleme ve geri yükleme.
+
+### Bağlantılar (hepsi kullanıcı tanımlı)
+- **OPDS / BookOrbit:** sunucudaki kütüphaneden kitap arama ve indirme; kitabı tek dokunuşla BookOrbit'e gönderme.
+- **KOSync:** okuma ilerlemesi eşitleme (KOReader / CrossPoint uyumlu).
+- **PDF/CBZ → EPUB dönüştürücü:** [pdf-epub](https://github.com/lyldz/pdf-epub) servisi; ayrıca Xteink (`.xtch`, `.xtc`, Xteink EPUB) çıktıları.
+- **LORE:** karakter ve ilişki ağı, kronoloji, soru-cevap ve metinde seçili ada "Kimdi?" hızlı kartı. Kullanıcının kendi LORE sunucusunu gerektirir.
+
+### Android'e özgü
+- `.epub` ve `.pdf` dosyalarını "Varak ile aç / paylaş" ile alma.
+- Uygulama içi APK güncelleyici ve 12 saatte bir arka plan güncelleme bildirimi (WorkManager).
+- OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
+- Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
+
+## Teknoloji yığını ve mimari
+
+| Katman | Teknoloji |
+|---|---|
+| Arayüz | Vanilla JavaScript, HTML, CSS (derleme adımı yok) |
+| EPUB motoru | foliate-js (`lib/foliate/`) |
+| Depolama | IndexedDB, `localStorage` |
+| PWA | Service Worker (`sw.js`), `manifest.json` |
+| Android | Capacitor 7, Java (`MainActivity`, `VarakNotifications`, `UpdateCheckWorker`), WorkManager |
+| Sayfa efektleri | 2D Canvas (`curl.js`), WebGL (`curl-gl.js`) |
+| Test / CI | Node yerleşik test çalıştırıcısı, GitHub Actions |
+
+```mermaid
+flowchart LR
+    subgraph Web["Statik web uygulaması"]
+        UI["index.html / style.css / app.js"]
+        FOL["foliate-bridge.js + lib/foliate"]
+        FX["curl.js (2D) / curl-gl.js (WebGL)"]
+        CORE["settings-core / shelf-core / pace-core / lore-core"]
+        SW["sw.js (Service Worker)"]
+        DB[("IndexedDB")]
+    end
+    UI --> FOL
+    UI --> FX
+    UI --> CORE
+    UI --> DB
+    SW -. önbellek .-> UI
+    subgraph Android["Android kabuğu (Capacitor 7)"]
+        MA["MainActivity — VarakNative köprüsü"]
+        UW["UpdateCheckWorker + VarakNotifications"]
+    end
+    UI <--> MA
+    UW --> MA
+    subgraph Ext["Kullanıcı tanımlı hizmetler"]
+        OPDS["OPDS / BookOrbit"]
+        KOS["KOSync"]
+        PDF["pdf-epub"]
+        LORE["LORE"]
+    end
+    UI --> OPDS
+    UI --> KOS
+    UI --> PDF
+    UI --> LORE
 ```
+
+```text
+Varak/
+├── index.html, style.css, app.js     # arayüz ve ana denetleyici
+├── settings-core.js, shelf-core.js,
+│   pace-core.js, lore-core.js        # Node'da test edilebilen saf modüller
+├── pace.js, lore.js                  # okuma hızı ve LORE arayüzü
+├── foliate-bridge.js, lib/foliate/   # EPUB motoru ve köprü
+├── curl.js, curl-gl.js               # sayfa çevirme efektleri
+├── sw.js, manifest.json, version.json
+├── fonts/                            # arayüz + 22 çevrimdışı okuma yazı tipi
+├── android/                          # Capacitor Android projesi
+├── scripts/build-www.js              # www/ paketleyici
+├── tests/                            # Node birim testleri
+└── .github/workflows/android.yml     # test + APK derleme
+```
+
+Ayrıntılı mimari notlar için [PROJE_REHBERI.md](PROJE_REHBERI.md) dosyasına bakın.
+
+## Kurulum
+
+### Önkoşullar
+
+| Araç | Sürüm | Ne için |
+|---|---|---|
+| Node.js | 22 (CI bunu kullanır; testler Node 18+ ile de çalışır) | test, `www/` üretimi |
+| JDK | 21 (CI: Temurin) | yalnız Android derlemesi |
+| Android SDK | `minSdk 23`, `compileSdk`/`targetSdk 35` | yalnız Android derlemesi |
+
+### Web (PWA)
+
+Derleme gerekmez; kök dizin statik olarak sunulabilir.
+
+```bash
+git clone https://github.com/lyldz/Varak.git
+cd Varak
+python3 -m http.server 8080   # veya herhangi bir statik dosya sunucusu
+```
+
+Ardından `http://localhost:8080` adresini açın. GitHub Pages ile yayınlamak için: Settings → Pages → Branch `main` / root.
+
+### Test
+
+```bash
+npm install
+npm test
+```
+
+### Android
+
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`).
+
+Kendiniz derlemek için:
+
+```bash
+npm install
+npm run sync                  # www/ üretir ve npx cap sync android çalıştırır
+cd android
+./gradlew assembleDebug       # Varak Deneme (.deneme) APK
+```
+
+Release derlemesi `android/app/keystore.properties` içindeki imza bilgisini bekler; bu dosya ve anahtar deposu repoda tutulmaz (`.gitignore`). CI'da anahtar, GitHub Secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`) üzerinden sağlanır.
+
+### Ortam değişkenleri
+
+Uygulama `.env` kullanmaz; sunucu adresleri ve anahtarlar uygulamada **Bağlantı** bölümünden girilir. Aşağıdakiler yalnızca CI / derleme içindir:
+
+| Değişken | Zorunlu mu? | Açıklama | Örnek Değer |
+|---|---|---|---|
+| `GITHUB_RUN_NUMBER` | Hayır | Android `versionCode` değeri; verilmezse `1` olur. | `123` |
+| `ANDROID_KEYSTORE_B64` | CI'da imzalı release için | Base64 kodlu imza anahtarı deposu (GitHub Secret). | `your-base64-keystore` |
+| `ANDROID_KEYSTORE_PASSWORD` | CI'da imzalı release için | Anahtar deposu parolası (GitHub Secret). | `your-keystore-password` |
+
+Docker veya `docker-compose` yapılandırması bulunmamaktadır.
+
+## Kullanım ve yapılandırma
+
+- **Kitap ekleme:** Kitap Ekle ile dosya seçin, dosyayı Varak ile açın/paylaşın veya OPDS kaynağından indirin.
+- **Okuma ayarları:** Okurken **Aa** menüsü (yazı tipi, düzen, tema, efektler) ve kitap başına ayar.
+- **Bağlantı:** OPDS, KOSync, BookOrbit, `pdf-epub` ve LORE adresleri / anahtarları **Bağlantı** bölümünden girilir. Varsayılan olarak hiçbir sunucu tanımlı değildir.
+- **PDF → epub:** Ana ekran / Kütüphane → **PDF çevir**. Dosya [pdf-epub](https://github.com/lyldz/pdf-epub) servisine gönderilir; bitince epub kütüphaneye eklenir. Servis adresi **Bağlantı** bölümünden değiştirilir.
+- **Yedekleme:** İstatistikler ve ayarlar dahil JSON yedeğini indirip geri yükleyebilirsiniz.
+
+### Sunucu bağlantısı (CORS)
+
+PWA'yı GitHub Pages üzerinden kullanıyorsanız OPDS, KOSync ve `pdf-epub` sunucularının `https://lyldz.github.io` kaynağına CORS izni vermesi gerekir (`Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: authorization, x-auth-user, x-auth-key, content-type, accept`). Caddy örneği:
+
+```caddyfile
 header Access-Control-Allow-Origin "https://lyldz.github.io"
 header Access-Control-Allow-Headers "authorization, x-auth-user, x-auth-key, content-type, accept"
 header Access-Control-Allow-Methods "GET, PUT, POST, OPTIONS"
@@ -43,4 +206,26 @@ header Access-Control-Allow-Methods "GET, PUT, POST, OPTIONS"
 respond @options 204
 ```
 
-Üçüncü parti: foliate-js (MIT), DM Sans ve Fraunces (OFL).
+## Geliştirme notları
+
+- Sürüm yükseltirken üç yer birlikte güncellenir: `android/app/build.gradle` (`versionName`), `app.js` (`APP_VERSION`) ve `version.json`.
+- Kök dizine yeni bir JS/CSS/varlık dosyası eklenirse `scripts/build-www.js`, `sw.js` (`SHELL`) ve `.github/workflows/android.yml` (`paths`) listelerine de eklenmelidir.
+- Kod içine kişisel sunucu adresi yazılmaz; her commit öncesi `npm test` çalıştırılır.
+- `main` dalına her push'ta CI testleri çalıştırır ve imzalı APK'yı `android-latest` sürümüne yükler; `deneme/**` dalları yalnızca `.deneme` debug APK artifact'ı üretir.
+
+## Yol haritası
+
+[PROJE_REHBERI.md](PROJE_REHBERI.md) içinde belgelenen planlar:
+
+- [ ] Vurgu/not dışa aktarımı (Markdown) ve gelişmiş seri/raf filtreleme
+- [ ] Otomatik arka plan KOSync eşitleme ve tablet çift sayfa yerleşim iyileştirmeleri
+- [ ] Gerçek cihazda 3D / E-Ink ve bildirim doğrulaması
+
+## Lisans
+
+Depoda bir `LICENSE` dosyası bulunmadığından **lisans belirtilmemiştir**.
+
+### Üçüncü parti bileşenler
+
+- [foliate-js](https://github.com/johnfactotum/foliate-js) — MIT
+- DM Sans ve Fraunces — OFL

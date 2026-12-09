@@ -2,7 +2,7 @@
 // Model: parmağın tuttuğu nokta P0 → parmağın şimdiki yeri P1. Kıvrım ekseni P0→P1'e diktir; eksenin
 // ötesindeki kâğıt yarıçapı R olan silindire sarılır, πR'den sonrası arka yüzü üstte düz yatar.
 // Köşeden (eğik) çekişte yarıçap eksen boyunca büyür → konik görünüm; kenar ortasından çekişte silindir.
-// Ön yüz: sayfa; arka yüz: kâğıt + aynalı, %18 sızan yazı. Altta kalan sayfaya yükseklikle yumuşayan gölge.
+// Ön yüz: sayfa; arka yüz: kâğıt + aynalı, %7 (karanlıkta %4) sızan yazı. Altta kalan sayfaya yükseklikle yumuşayan gölge.
 (function () {
   const PI = Math.PI;
 
@@ -58,8 +58,14 @@ void main(){
   }
   gl_Position = vec4(o.x/uSize.x*2.0-1.0, 1.0-o.y/uSize.y*2.0, -o.z/(uSize.x*4.0), 1.0);
 }`;
+  // Doku koordinatı (vUv) mediump'ta ~10 bit mantisle taşınır: ≥1000 px'lik dokuda texel'ler arası kayar, beyaz harfler karıncalanır.
+  // Bu yüzden mümkünse highp; yoksa (eski GPU) mediump'a düşülür.
   const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform sampler2D uTex; uniform vec3 uPaper; uniform float uShade; uniform float uHasFront; uniform float uDark;
 varying vec2 vUv; varying float vTheta; varying float vD;
 void main(){
@@ -74,14 +80,15 @@ void main(){
   } else {
     // arka yüz: kâğıt; aynı uv'den okunan yazı yüz ters döndüğü için aynalı görünür
     vec3 t = uHasFront > 0.5 ? texture2D(uTex, vUv).rgb : uPaper;
-    c = mix(uPaper, t, 0.18);
+    // %18 karışım her iki temada da alttaki sayfanın yazısı gibi sızıyordu (koyuda daha belirgin): %7 / karanlıkta %4
+    c = mix(uPaper, t, mix(0.07, 0.04, uDark));
     lit = dot(-n, L);
   }
   float curl = (vTheta > 0.0 && vTheta < 3.1415) ? 1.0 : 0.0;
   float k = mix(1.0, 0.62 + 0.38 * max(lit, 0.0), curl); // oluk içi gölge
   k = 1.0 - (1.0 - k) * uShade;
   vec2 nn = gl_FrontFacing ? n : -n;
-  float spec = curl * pow(max(dot(reflect(-L, nn), vec2(0.0, 1.0)), 0.0), 24.0) * (0.18 - 0.12 * uDark);
+  float spec = curl * pow(max(dot(reflect(-L, nn), vec2(0.0, 1.0)), 0.0), 24.0) * (1.0 - uDark) * 0.18; // toplamalı parlama karanlıkta harflerin üstünde pus yapar: kapalı
   gl_FragColor = vec4(c * k + spec, 1.0);
 }`;
   // Alttaki sayfa (geri çevirmede yakalanan sayfa) ve düşen gölge: tam ekran dörtgen
@@ -207,5 +214,5 @@ void main(){
     st.img = null;
   }
 
-  window.VarakCurlGL = { geom, deform, draw, release };
+  window.VarakCurlGL = { geom, deform, draw, release, shaders: { FS } };
 })();

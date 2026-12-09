@@ -1,8 +1,7 @@
 {
-  "version": "101.60",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.60.apk",
+  "version": "101.61",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.61.apk",
   "notes": [
-    "LORE ilişki, zaman çizelgesi, pasaj ve alıntı etiketlerinde ham sıra yerine gerçek kitap bölümü gösterilir",
-    "Yapay zeka özeti kota/limit nedeniyle üretilemediğinde ham kayıt özetinin altında uyarı notu gösterilir"
+    "Kitap 3D sayfa çevirmede karanlık temada harf parıltısı/titremesi ve arka yüzden sızan yazı giderildi"
   ]
 }

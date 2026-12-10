@@ -17,7 +17,7 @@
       const v = n => cs.getPropertyValue(n).trim();
       const ms = (n, d) => { const x = v(n); return x ? parseFloat(x) * (/ms$/.test(x) ? 1 : 1000) : d; };
       tokens = {
-        d1: ms('--dur-1', 150), d2: ms('--dur-2', 220), d3: ms('--dur-3', 300), count: ms('--dur-count', 400),
+        d1: ms('--dur-1', 180), d2: ms('--dur-2', 280), d3: ms('--dur-3', 380), count: ms('--dur-count', 600),
         out: v('--ease-out') || 'ease-out', spring: v('--ease-spring') || 'ease-out',
       };
     }
@@ -75,14 +75,14 @@
     const t = tok();
     for (const [el, a, b] of moves) {
       if (!a) {
-        el.animate([{ opacity: 0, transform: 'translateY(10px) scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: t.d3, easing: t.spring });
+        el.animate([{ opacity: 0, transform: 'translateY(18px) scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: t.d3, easing: t.spring });
         continue;
       }
       const dx = a.left - b.left, dy = a.top - b.top;
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
       // Raf değiştiren sırt, rafın kırpma alanından geçemez: yerinde belirir
       if (Math.abs(dy) > b.height / 2 && el.classList.contains('spine')) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: t.d2 });
-      else el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: t.d3, easing: t.out });
+      else el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: t.d3, easing: t.spring });
     }
   }
 

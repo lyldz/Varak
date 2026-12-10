@@ -1,0 +1,344 @@
+{
+ "before1": {
+  "kaydirma": {
+   "layout": 0,
+   "style": 0,
+   "layoutMs": 0,
+   "styleMs": 0,
+   "scriptMs": 358,
+   "longTasks": 13,
+   "longMs": 996,
+   "frameP95": 50,
+   "slowFrames": 23
+  },
+  "pencere": {
+   "layout": 29,
+   "style": 60,
+   "layoutMs": 204.3,
+   "styleMs": 193.2,
+   "scriptMs": 907,
+   "longTasks": 21,
+   "longMs": 2541,
+   "frameP95": 116.7,
+   "slowFrames": 51
+  },
+  "detay": {
+   "layout": 16,
+   "style": 36,
+   "layoutMs": 193.1,
+   "styleMs": 129.1,
+   "scriptMs": 331,
+   "longTasks": 12,
+   "longMs": 872,
+   "frameP95": 99.9,
+   "slowFrames": 30
+  },
+  "yenidenCizim": {
+   "layout": 5,
+   "style": 605,
+   "layoutMs": 1599.7,
+   "styleMs": 929.5,
+   "scriptMs": 230,
+   "longTasks": 11,
+   "longMs": 5666,
+   "frameP95": 83.3,
+   "slowFrames": 9
+  },
+  "silme": {
+   "layout": 10,
+   "style": 388,
+   "layoutMs": 848.3,
+   "styleMs": 1165.3,
+   "scriptMs": 314,
+   "longTasks": 15,
+   "longMs": 4542,
+   "frameP95": 116.6,
+   "slowFrames": 22
+  }
+ },
+ "before2": {
+  "kaydirma": {
+   "layout": 0,
+   "style": 0,
+   "layoutMs": 0,
+   "styleMs": 0,
+   "scriptMs": 356,
+   "longTasks": 13,
+   "longMs": 1077,
+   "frameP95": 50.1,
+   "slowFrames": 26
+  },
+  "pencere": {
+   "layout": 30,
+   "style": 63,
+   "layoutMs": 235.9,
+   "styleMs": 168.2,
+   "scriptMs": 824,
+   "longTasks": 21,
+   "longMs": 1779,
+   "frameP95": 83.4,
+   "slowFrames": 44
+  },
+  "detay": {
+   "layout": 16,
+   "style": 37,
+   "layoutMs": 201.2,
+   "styleMs": 126.8,
+   "scriptMs": 357,
+   "longTasks": 12,
+   "longMs": 925,
+   "frameP95": 100,
+   "slowFrames": 28
+  },
+  "yenidenCizim": {
+   "layout": 5,
+   "style": 605,
+   "layoutMs": 1079.5,
+   "styleMs": 669.7,
+   "scriptMs": 226,
+   "longTasks": 10,
+   "longMs": 3991,
+   "frameP95": 66.7,
+   "slowFrames": 8
+  },
+  "silme": {
+   "layout": 10,
+   "style": 389,
+   "layoutMs": 891.3,
+   "styleMs": 1468.5,
+   "scriptMs": 468,
+   "longTasks": 17,
+   "longMs": 5939,
+   "frameP95": 133.3,
+   "slowFrames": 26
+  }
+ },
+ "before3": {
+  "kaydirma": {
+   "layout": 0,
+   "style": 0,
+   "layoutMs": 0,
+   "styleMs": 0,
+   "scriptMs": 313,
+   "longTasks": 14,
+   "longMs": 1271,
+   "frameP95": 66.6,
+   "slowFrames": 25
+  },
+  "pencere": {
+   "layout": 30,
+   "style": 67,
+   "layoutMs": 189.4,
+   "styleMs": 163.7,
+   "scriptMs": 661,
+   "longTasks": 12,
+   "longMs": 1387,
+   "frameP95": 100,
+   "slowFrames": 46
+  },
+  "detay": {
+   "layout": 16,
+   "style": 39,
+   "layoutMs": 119.6,
+   "styleMs": 110.9,
+   "scriptMs": 386,
+   "longTasks": 6,
+   "longMs": 434,
+   "frameP95": 83.4,
+   "slowFrames": 27
+  },
+  "yenidenCizim": {
+   "layout": 5,
+   "style": 605,
+   "layoutMs": 979.6,
+   "styleMs": 628.9,
+   "scriptMs": 238,
+   "longTasks": 11,
+   "longMs": 3789,
+   "frameP95": 583.3,
+   "slowFrames": 10
+  },
+  "silme": {
+   "layout": 10,
+   "style": 385,
+   "layoutMs": 1084.8,
+   "styleMs": 1571,
+   "scriptMs": 435,
+   "longTasks": 16,
+   "longMs": 5953,
+   "frameP95": 150,
+   "slowFrames": 29
+  }
+ },
+ "after1": {
+  "kaydirma": {
+   "layout": 0,
+   "style": 0,
+   "layoutMs": 0,
+   "styleMs": 0,
+   "scriptMs": 520,
+   "longTasks": 9,
+   "longMs": 653,
+   "frameP95": 50,
+   "slowFrames": 19
+  },
+  "pencere": {
+   "layout": 36,
+   "style": 85,
+   "layoutMs": 421.6,
+   "styleMs": 471.6,
+   "scriptMs": 815,
+   "longTasks": 34,
+   "longMs": 3214,
+   "frameP95": 133.4,
+   "slowFrames": 76
+  },
+  "detay": {
+   "layout": 20,
+   "style": 51,
+   "layoutMs": 188.7,
+   "styleMs": 371.5,
+   "scriptMs": 454,
+   "longTasks": 18,
+   "longMs": 1368,
+   "frameP95": 133.3,
+   "slowFrames": 41
+  },
+  "yenidenCizim": {
+   "layout": 5,
+   "style": 5,
+   "layoutMs": 27.7,
+   "styleMs": 13.4,
+   "scriptMs": 178,
+   "longTasks": 4,
+   "longMs": 215,
+   "frameP95": 33.3,
+   "slowFrames": 7
+  },
+  "silme": {
+   "layout": 25,
+   "style": 100,
+   "layoutMs": 182.8,
+   "styleMs": 940.4,
+   "scriptMs": 669,
+   "longTasks": 26,
+   "longMs": 3311,
+   "frameP95": 83.4,
+   "slowFrames": 48
+  }
+ },
+ "after2": {
+  "kaydirma": {
+   "layout": 0,
+   "style": 0,
+   "layoutMs": 0,
+   "styleMs": 0,
+   "scriptMs": 296,
+   "longTasks": 9,
+   "longMs": 735,
+   "frameP95": 49.9,
+   "slowFrames": 14
+  },
+  "pencere": {
+   "layout": 36,
+   "style": 86,
+   "layoutMs": 321.5,
+   "styleMs": 499.4,
+   "scriptMs": 1059,
+   "longTasks": 33,
+   "longMs": 3345,
+   "frameP95": 133.3,
+   "slowFrames": 72
+  },
+  "detay": {
+   "layout": 20,
+   "style": 51,
+   "layoutMs": 192.3,
+   "styleMs": 299.6,
+   "scriptMs": 697,
+   "longTasks": 18,
+   "longMs": 1725,
+   "frameP95": 133.3,
+   "slowFrames": 47
+  },
+  "yenidenCizim": {
+   "layout": 5,
+   "style": 5,
+   "layoutMs": 46.2,
+   "styleMs": 8.6,
+   "scriptMs": 215,
+   "longTasks": 5,
+   "longMs": 328,
+   "frameP95": 16.8,
+   "slowFrames": 6
+  },
+  "silme": {
+   "layout": 24,
+   "style": 106,
+   "layoutMs": 160.2,
+   "styleMs": 1350.6,
+   "scriptMs": 727,
+   "longTasks": 26,
+   "longMs": 3541,
+   "frameP95": 83.4,
+   "slowFrames": 48
+  }
+ },
+ "after3": {
+  "kaydirma": {
+   "layout": 0,
+   "style": 0,
+   "layoutMs": 0,
+   "styleMs": 0,
+   "scriptMs": 432,
+   "longTasks": 11,
+   "longMs": 755,
+   "frameP95": 33.4,
+   "slowFrames": 14
+  },
+  "pencere": {
+   "layout": 36,
+   "style": 87,
+   "layoutMs": 287.7,
+   "styleMs": 366.3,
+   "scriptMs": 646,
+   "longTasks": 20,
+   "longMs": 2267,
+   "frameP95": 133.3,
+   "slowFrames": 65
+  },
+  "detay": {
+   "layout": 20,
+   "style": 56,
+   "layoutMs": 183.3,
+   "styleMs": 235.7,
+   "scriptMs": 398,
+   "longTasks": 11,
+   "longMs": 871,
+   "frameP95": 116.7,
+   "slowFrames": 45
+  },
+  "yenidenCizim": {
+   "layout": 5,
+   "style": 5,
+   "layoutMs": 19.9,
+   "styleMs": 6.9,
+   "scriptMs": 152,
+   "longTasks": 5,
+   "longMs": 321,
+   "frameP95": 16.8,
+   "slowFrames": 5
+  },
+  "silme": {
+   "layout": 24,
+   "style": 88,
+   "layoutMs": 305.3,
+   "styleMs": 1636.6,
+   "scriptMs": 817,
+   "longTasks": 36,
+   "longMs": 6944,
+   "frameP95": 150,
+   "slowFrames": 57
+  }
+ }
+}

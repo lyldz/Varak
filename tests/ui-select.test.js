@@ -24,3 +24,8 @@ test('giriş alanları ve kopyalanabilir metinler seçilebilir', () => {
     assert.ok(has(s, '-webkit-user-select:text'), s);
   }
 });
+
+test('kitap detayı gövdesinde bölümler ezilmez, gövde kayar', () => {
+  // Esnek sütunda overflow:hidden kartlar 0 yüksekliğe kadar büzülür; kaydırma oluşmaz
+  assert.ok(has('.baBody>*', 'flex-shrink:0'));
+});

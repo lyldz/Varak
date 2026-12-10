@@ -10,6 +10,7 @@ on:
       - 'pace.js'
       - 'lore-core.js'
       - 'lore.js'
+      - 'motion.js'
       - 'foliate-bridge.js'
       - 'app.js'
       - 'curl.js'

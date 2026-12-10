@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=68">
+<link rel="stylesheet" href="style.css?v=69">
 </head>
 <body data-theme="cream" data-pane="home">
 <script>/* İlk boyama: kayıtlı/otomatik temayı JS yüklenmeden uygula (geceleri beyaz parlamayı önler) */
@@ -677,6 +677,7 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 <input id="metaCovFile" type="file" accept="image/*" hidden>
 <button id="pdfFloat" hidden><span class="spin sm"></span><span id="pdfFloatTxt">Çevriliyor…</span></button>
 <div id="toast" role="status" aria-live="polite" hidden></div>
+<div id="undoBar" role="status" aria-live="polite" hidden><span id="undoTxt"></span><button type="button" id="undoBtn">· Geri al</button></div>
 <input id="file" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf,*/*" multiple style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
 <input id="pdfFile" type="file" accept=".pdf,.epub,.cbz,.zip,application/pdf,application/epub+zip,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
 <input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
@@ -708,15 +709,16 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 </div>
 
 <script src="md5.js"></script>
-<script src="settings-core.js?v=67"></script>
+<script src="settings-core.js?v=68"></script>
 <script src="shelf-core.js?v=1"></script>
 <script src="pace-core.js?v=1"></script>
 <script src="lore-core.js?v=1"></script>
 <script type="module" src="foliate-bridge.js?v=65"></script>
+<script src="motion.js?v=1"></script>
 <script src="curl.js?v=6"></script>
 <script src="curl-gl.js?v=3"></script>
-<script src="app.js?v=83"></script>
+<script src="app.js?v=84"></script>
 <script src="pace.js?v=3"></script>
-<script src="lore.js?v=1"></script>
+<script src="lore.js?v=2"></script>
 </body>
 </html>

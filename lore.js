@@ -454,7 +454,7 @@
       const reason = job.stopped_reason ? `<p class="note" style="font-size:12px">${esc(job.stopped_reason)}</p>` : '';
       body.innerHTML = `<div class="loreEmpty">
         ${st === 'failed' ? '<h3>İşleme durakladı</h3>' : '<div class="spin"></div><h3>Kitap Lore\'da işleniyor…</h3>'}
-        ${pctNum != null ? `<div class="pbar" style="width:100%;max-width:260px"><i style="width:${pctNum}%"></i></div>` : ''}
+        ${pctNum != null ? `<div class="pbar" style="width:100%;max-width:260px"><i style="transform:scaleX(${pctNum / 100})"></i></div>` : ''}
         <p class="note"><b>${esc(progLine)}</b></p>
         ${reason}
         <p class="note">İşlem arka planda sunucuda devam eder; uygulamayı kapatabilirsin. Tamamlanınca karakterler ve ilişki ağı otomatik açılır.</p>

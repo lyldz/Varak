@@ -38,6 +38,7 @@
 | `app.js` | Ana kontrolcü: IndexedDB, kütüphane, okuyucu, yer imi/vurgular, istatistikler, OPDS/KOSync/BookOrbit/`pdf-epub`, JSON yedekleme, bildirim ayarları ve güncelleyici (`APP_VERSION`). |
 | `settings-core.js`, `pace-core.js`, `pace.js`, `md5.js` | Ayar şeması/migrasyonları, WPM & bitiş tarihi motoru, KOSync MD5 yardımcısı. |
 | `foliate-bridge.js`, `lib/foliate/*` | Gömülü `foliate-js` EPUB motoru ve Türkçe arama/hız köprüsü. |
+| `motion.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu, "Geri al" kuyruğu). Süre/eğri tokenları `style.css` `:root` içinde; hareket azaltma ve E-Ink'te kapalı. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
 | `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v101-41`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |

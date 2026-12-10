@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Varak epub okuyucu — Android kabuğu (Capacitor)",
   "scripts": {
-    "test": "node --test tests/settings.test.js tests/settings-tam.test.js tests/shelf.test.js tests/curl.test.js tests/pace.test.js tests/curl-gl.test.js tests/lore.test.js",
+    "test": "node --test tests/settings.test.js tests/settings-tam.test.js tests/shelf.test.js tests/curl.test.js tests/pace.test.js tests/curl-gl.test.js tests/lore.test.js tests/ui-select.test.js",
     "www": "node scripts/build-www.js",
     "sync": "npm run www && npx cap sync android"
   },

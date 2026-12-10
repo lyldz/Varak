@@ -27,6 +27,10 @@ html{background:none}
 body{--ink:var(--fg);--muted:var(--mute);--surface:var(--card)}
 html,body{margin:0;height:100%;color:var(--fg);font-family:var(--ui);overscroll-behavior:none}
 body{background:var(--bg)}
+/* Arayüzde uzun basınca metin seçimi yok (#22); giriş alanları ve okunacak metinler seçilebilir. */
+html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,[contenteditable="true"],
+#fnBody,#noteQuote,#baDesc,#savedList q,.hlNote,.loreSummary,.loreMsgA{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 [hidden]{display:none!important}
 button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer;transition:background .15s,border-color .15s,transform .12s,opacity .15s}
 button:active{transform:scale(.98)}

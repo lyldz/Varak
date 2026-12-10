@@ -1,10 +1,9 @@
 {
-  "version": "101.64",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.64.apk",
+  "version": "101.65",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.65.apk",
   "notes": [
-    "Kitap detayı penceresi artık kayıyor: alttaki \"Kitabı kitaplıktan kaldır\" satırına ulaşılabiliyor",
-    "Kitaplık daha akıcı: kartlar baştan çizilmiyor, ekleme ve silmede yerlerine kayıyor",
-    "Silme artık onay sormuyor: 5 saniye içinde \"Geri al\" diyebilirsin",
-    "Sekmeler, pencereler, bildirimler ve açılır bölümler yumuşak hareket ediyor (E-Ink ve hareket azaltmada kapalı)"
+    "Hareketler daha belirgin: pencereler ve alt paneller alttan kayarak açılıp kapanıyor, bildirimler hafif yaylanıyor",
+    "Düğme ve kartlara basınca hafifçe küçülüyor",
+    "Pencereler daha akıcı açılıyor: arka plan bulanıklığı hareket bittikten sonra geliyor"
   ]
 }

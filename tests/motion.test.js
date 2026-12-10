@@ -167,3 +167,29 @@ test('motion.js paket listelerinde', () => {
     assert.match(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), /motion\.js/, f);
   }
 });
+
+const rule = sel => { const i = css.indexOf('\n' + sel + '{'); assert.ok(i >= 0, sel); return css.slice(i, css.indexOf('}', i) + 1); };
+
+test('süre tokenları: CSS ve motion.js yedekleri aynı', () => {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'motion.js'), 'utf8');
+  for (const [name, key, ms] of [['--dur-1', 'd1', 180], ['--dur-2', 'd2', 280], ['--dur-3', 'd3', 380], ['--dur-count', 'count', 600]]) {
+    assert.match(css, new RegExp(name + ':' + ms + 'ms'), name);
+    assert.ok(js.includes(`${key}: ms('${name}', ${ms})`), 'yedek ' + name);
+  }
+});
+
+test('perde: karartma soluklaşır, blur hareket bitene kadar kapalı', () => {
+  for (const sel of ['.modal', '.modal.sheet', '.updOverlay']) assert.doesNotMatch(rule(sel), /animation:/, sel);
+  assert.match(css, /:is\(\.modal,\.updOverlay\)\{backdrop-filter:none;[^}]*animation:blurOn 1ms linear var\(--dur-3\) forwards\}/);
+  assert.match(css, /:is\(\.modal,\.updOverlay\)\.closing\{animation:none\}/);
+  assert.match(css, /\.modal::before,\.updOverlay::before\{[^}]*animation:fadeIn/);
+  assert.match(css, /\.modal\.closing::before,\.updOverlay\.closing::before\{animation:fadeOut/);
+  // blur taşıyan hiçbir kural kapanışta opacity ile canlanmaz
+  assert.doesNotMatch(css, /\.modal\.closing,[^{]*\{[^}]*animation:fadeOut/);
+  assert.match(css, /prefers-reduced-motion:reduce\)\{\*,[^{]*\.modal::before,\.updOverlay::before/);
+});
+
+test('basma geri bildirimi tek yerde; E-Ink ve hareket azaltmada yok', () => {
+  assert.match(css, /@media \(prefers-reduced-motion:no-preference\)\{\s*body:not\(\[data-theme=eink\]\) :is\(button,[^)]*\):active\{scale:\.97\}/);
+  assert.doesNotMatch(css, /:active\{transform:scale/);
+});

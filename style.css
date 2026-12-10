@@ -624,6 +624,7 @@ body[data-theme=dark] .rackPlank,body[data-theme=black] .rackPlank,body[data-the
 .baProgTxt{font-size:11.5px;font-weight:700;color:var(--mute);white-space:nowrap}
 .baPlay{position:relative;z-index:2;width:100%;padding:11px 20px;border-radius:999px;font-size:14.5px;font-weight:700;background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 32%,transparent)}
 .baBody{display:flex;flex-direction:column;gap:12px;padding-top:14px}
+.baBody>*{flex-shrink:0} /* ezilmesinler, gövde kaysın */
 .baPaceCard{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:11px 12px;display:flex;flex-direction:column;gap:10px}
 .baPaceRow{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .baPaceMain{display:flex;flex-direction:column;gap:2px}

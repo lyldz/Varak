@@ -1,8 +1,8 @@
 {
-  "version": "101.66",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.66.apk",
+  "version": "101.67",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v101.67.apk",
   "notes": [
-    "Atlama koruması: dipnota, içindekilere ya da kitabın sonuna bakınca kaldığın yer bozulmuyor",
-    "Atladığın yerden birkaç sayfa okursan yeni yer kaydediliyor; geri dönersen eskisi korunuyor"
+    "Atlama koruması artık büyük bir kartla gösteriliyor: korunan yerin ve büyük bir \"Geri dön\" düğmesi",
+    "Atladığın yerde okudukça 3 bölmeli gösterge doluyor; dolunca \"Yeni yerin kaydedildi\""
   ]
 }

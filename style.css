@@ -1216,3 +1216,41 @@ body[data-theme=eink] #undoBar,body[data-theme=eink] #toast{box-shadow:none}
 @media (prefers-reduced-motion:no-preference){
   body:not([data-theme=eink]) :is(button,.book,.cont,.tile,.hFootCard,.shelf-b,.addOpt,.orbHubCard,.orbCatCard,.orbActRow,.colItem):active{scale:.97}
 }
+
+/* Kitaba sor: şerit metnin altında kendine ayrılan yerde durur, yazıyı örtmez */
+body.hasBook.askOn #reader{padding-bottom:calc(max(20px,var(--pb)) + 32px)}
+body.hasBook.askOn.fullRead #reader{padding-bottom:calc(max(6px,var(--pb)) + 32px)}
+#askBar{position:fixed;left:0;right:0;bottom:calc(var(--sab) + 3px);z-index:14;display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:0 10px;pointer-events:none}
+body:not(.hasBook) #askBar,body:not(.askOn) #askBar{display:none}
+body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40px);z-index:21}
+#askBar button{pointer-events:auto;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--mute);font-size:12.5px;font-weight:600;white-space:nowrap}
+#askChips{display:flex;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;pointer-events:auto}
+#askChips[hidden]{display:none}
+#askChips button{color:var(--fg)}
+#askBar #askBtn{flex:none;color:var(--accent)}
+#askBar.chips{justify-content:center}
+#askBar.chips #askBtn span{display:none}
+.modal.sheet .card.askSheet{width:min(100%,640px);height:78dvh;max-height:100%;border-radius:26px 26px 0 0;border-bottom:0}
+.askTitle{min-width:0;flex:1}
+.askTitle small{display:block;color:var(--mute);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.modal.sheet #askThread{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
+#askThread>*{flex:none}
+.askHint{color:var(--mute);font-size:14px;margin:0}
+.askQ{align-self:flex-end;max-width:85%;background:var(--accent);color:#fff;border-radius:18px 18px 4px 18px;padding:9px 14px;font-size:14.5px}
+.askA{align-self:flex-start;max-width:95%;border-left:3px solid var(--accent);padding:2px 0 2px 12px;font-size:15px;line-height:1.55;-webkit-user-select:text;user-select:text}
+.askA p{margin:0 0 8px}.askA p:last-child,.askA ul:last-child{margin-bottom:0}
+.askA ul{margin:0 0 8px;padding-left:18px}
+.askA.err{border-color:var(--line);color:var(--mute)}
+.askA.wait{display:flex;align-items:center;gap:9px;color:var(--mute)}
+#askSugs{flex:0 1 auto;display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px;max-height:30%;overflow-y:auto;border-top:1px solid var(--line)}
+#askSugs[hidden],#askForm[hidden]{display:none}
+#askSugs button{border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:7px 12px;font-size:13px;text-align:left}
+#askSugs small{align-self:center;color:var(--mute);font-size:12px}
+#askForm{display:flex;gap:8px;padding:8px 16px calc(var(--sab) + 12px)}
+#askForm input{flex:1;min-width:0;margin:0}
+.askRetry{display:block;margin-top:8px;border-radius:999px;border:1px solid var(--accent);background:none;color:var(--accent);font-weight:700;font-size:13px;padding:6px 14px}
+#sAskProxy[hidden],#sAskDirect[hidden]{display:none}
+#sAskDirect{display:flex;flex-direction:column;gap:inherit}
+/* atlama kartı şeridin üstünde durur: düğme hep ulaşılır kalsın */
+body.hasBook.askOn #jumpCard{bottom:calc(var(--sab) + 40px)}
+body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc(var(--sab) + 76px)}

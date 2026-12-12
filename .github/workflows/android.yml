@@ -11,6 +11,8 @@ on:
       - 'jump-core.js'
       - 'lore-core.js'
       - 'lore.js'
+      - 'ask-core.js'
+      - 'ask.js'
       - 'motion.js'
       - 'foliate-bridge.js'
       - 'app.js'

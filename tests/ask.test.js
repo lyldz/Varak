@@ -1,0 +1,180 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const A = require('../ask-core.js');
+
+const reply = (status, json) => async (url, opts) => {
+  reply.last = { url, opts, body: JSON.parse(opts.body) };
+  return { ok: status >= 200 && status < 300, status, json: async () => json };
+};
+const okJson = text => ({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] });
+const base = { key: 'sahte-anahtar', bookText: 'Ali eve geldi.', history: [], question: 'Ali kim?' };
+
+test('istek: model, adres, anahtar yalnız başlıkta', async () => {
+  const f = reply(200, okJson('Bir adam.'));
+  const out = await A.ask({ ...base, fetch: f });
+  assert.strictEqual(out, 'Bir adam.');
+  assert.strictEqual(reply.last.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+  assert.strictEqual(reply.last.opts.method, 'POST');
+  assert.strictEqual(reply.last.opts.headers['x-goog-api-key'], 'sahte-anahtar');
+  assert.ok(!reply.last.url.includes('sahte-anahtar'));
+  assert.ok(!reply.last.opts.body.includes('sahte-anahtar'));
+  assert.strictEqual(reply.last.body.generationConfig.thinkingConfig, undefined);
+});
+
+test('istek: model ayarı boşsa varsayılan, doluysa o; adres bozulamaz', () => {
+  assert.ok(A.buildRequest({ ...base, model: '  ' }).url.includes('/gemini-3.5-flash-lite:'));
+  assert.ok(A.buildRequest({ ...base, model: 'gemini-3.1-flash-lite' }).url.includes('/gemini-3.1-flash-lite:'));
+  assert.ok(A.buildRequest({ ...base, model: '../x?key=1' }).url.includes('/models/..%2Fx%3Fkey%3D1:generateContent'));
+});
+
+test('önbellek: talimat ve kitap metni başta, sorular arasında değişmez', () => {
+  const a = A.buildRequest({ ...base, chapter: '1. Bölüm' }).body;
+  const b = A.buildRequest({ ...base, question: 'Ne oldu?', chapter: '2. Bölüm', history: [{ q: 'Ali kim?', a: 'Bir adam.' }] }).body;
+  assert.deepStrictEqual(a.systemInstruction, b.systemInstruction);
+  assert.deepStrictEqual(a.contents[0].parts[0], b.contents[0].parts[0]);
+  assert.ok(a.contents[0].parts[0].text.includes('Ali eve geldi.'));
+  assert.ok(!a.contents[0].parts[0].text.includes('1. Bölüm'));
+  // okudukça metin yalnız sondan uzar: eski metin yeni isteğin ön eki olarak kalır
+  const c = A.buildRequest({ ...base, bookText: base.bookText + ' Sonra uyudu.' }).body;
+  assert.ok(c.contents[0].parts[0].text.startsWith(a.contents[0].parts[0].text));
+});
+
+test('sohbet: roller sırayla, son soru bölüm bilgisiyle en sonda', () => {
+  const history = Array.from({ length: 9 }, (_, i) => ({ q: 's' + i, a: 'c' + i }));
+  const { contents } = A.buildRequest({ ...base, history, chapter: 'İkinci Bölüm' }).body;
+  assert.deepStrictEqual(contents.map(c => c.role), ['user', 'model', 'user', 'model', 'user', 'model', 'user', 'model', 'user', 'model', 'user', 'model', 'user']);
+  assert.strictEqual(contents[0].parts[1].text, 's3'); // yalnız son 6
+  const last = contents.at(-1).parts.at(-1).text;
+  assert.ok(last.includes('İkinci Bölüm') && last.endsWith('Ali kim?'));
+});
+
+test('talimat: yalnız kitap, Türkçe, spoiler yok, "Kitapta bulamadım"', () => {
+  const sys = A.buildRequest(base).body.systemInstruction.parts[0].text;
+  for (const s of ['yalnız', 'Türkçe', 'Kitapta bulamadım', 'ilerisi']) assert.ok(sys.includes(s), s);
+});
+
+const errors = [
+  ['dakikalık', 429, { error: { status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, please check your plan and billing details.', details: [{ violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel' }] }] } }, /dakikalık/],
+  ['günlük', 429, { error: { status: 'RESOURCE_EXHAUSTED', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }, /Yarın/],
+  ['günlük (yeni biçim)', 429, { error: { code: 'quota_exceeded', message: 'You have exceeded your daily quota.' } }, /Yarın/],
+  ['harcama tavanı', 429, { error: { status: 'RESOURCE_EXHAUSTED', message: 'Your project has exceeded its monthly spending cap.' } }, /AI Studio/],
+  ['kredi bitti', 402, { error: { code: 'payment_required', message: 'Your Prepay credit balance is depleted.' } }, /AI Studio/],
+  ['faturalandırma kapalı', 400, { error: { status: 'FAILED_PRECONDITION', message: 'Billing is disabled' } }, /AI Studio/],
+  ['anahtar', 400, { error: { status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] } }, /anahtarı geçersiz/],
+  ['izin', 403, {}, /anahtarı geçersiz/],
+  ['model', 404, {}, /modeli bulunamadı/],
+  ['yoğun', 503, { error: { status: 'UNAVAILABLE', message: 'The model is overloaded.' } }, /yoğun/],
+  ['bilinmeyen', 418, { error: { message: 'weird failure' } }, /Cevap alınamadı/],
+  ['gövdesiz', 400, null, /Cevap alınamadı/],
+];
+for (const [name, status, json, re] of errors) {
+  test('uyarı: ' + name, async () => {
+    await assert.rejects(A.ask({ ...base, fetch: reply(status, json) }), e => {
+      assert.match(e.message, re);
+      assert.doesNotMatch(e.message, /\d{3}|sahte|quota|error|billing|overloaded|[A-Z]{4}_/);
+      return true;
+    });
+  });
+}
+
+test('uyarı: internet yok ve anahtar yok', async () => {
+  await assert.rejects(A.ask({ ...base, fetch: async () => { throw new TypeError('Failed to fetch'); } }), /İnternet bağlantısı yok/);
+  await assert.rejects(A.ask({ ...base, key: '', fetch: reply(200, okJson('x')) }), /anahtar/i);
+});
+
+test('aktarma sunucusu: kendi adresine, kodla, yalnız varsayılan model', async () => {
+  const f = reply(200, okJson('Tamam'));
+  await A.ask({ ...base, key: 'sahte-kod', base: 'https://ornek.invalid/varak-sor/', model: 'gemini-baska', fetch: f });
+  assert.strictEqual(reply.last.url, 'https://ornek.invalid/varak-sor/v1beta/models/gemini-3.5-flash-lite:generateContent');
+  assert.strictEqual(reply.last.opts.headers.Authorization, 'Bearer sahte-kod');
+  assert.strictEqual(reply.last.opts.headers['x-goog-api-key'], undefined);
+  await assert.rejects(A.ask({ ...base, base: 'https://ornek.invalid', fetch: reply(401, {}) }), /Sunucu bağlantısı tanınmadı/);
+});
+
+test('tek dokunuşluk bağlantı: yalnız https ve düzgün kod', () => {
+  const code = 'a'.repeat(32);
+  const link = (u, k = code, s = 'varakdeneme') => `${s}://varak-sor?u=${encodeURIComponent(u)}&k=${k}`;
+  assert.deepStrictEqual(A.parseLink(link('https://ornek.invalid/varak-sor/')), { base: 'https://ornek.invalid/varak-sor', code, host: 'ornek.invalid' });
+  assert.ok(A.parseLink(link('https://ornek.invalid', code, 'varak')));
+  for (const bad of [link('http://ornek.invalid'), link('https://a:b@ornek.invalid'), link('https://ornek.invalid?x=1'), link('https://ornek.invalid', 'kisa'),
+    link('https://ornek.invalid', code, 'https'), 'varak://baska?u=https://ornek.invalid&k=' + code, 'saçma']) assert.strictEqual(A.parseLink(bad), null, bad);
+});
+
+test('iptal: AbortError olduğu gibi geçer', async () => {
+  const err = Object.assign(new Error('x'), { name: 'AbortError' });
+  await assert.rejects(A.ask({ ...base, fetch: async () => { throw err; } }), e => e.name === 'AbortError');
+});
+
+test('cevap: boş/engellenmiş yanıt ve yarıda kesilme', () => {
+  assert.throws(() => A.parseAnswer({ promptFeedback: { blockReason: 'SAFETY' } }), /cevap vermedi/);
+  assert.throws(() => A.parseAnswer({ candidates: [{ finishReason: 'SAFETY' }] }), /cevap vermedi/);
+  assert.strictEqual(A.parseAnswer({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'Yarım' }] } }] }), 'Yarım…');
+  assert.strictEqual(A.parseAnswer({ candidates: [{ content: { parts: [{ text: 'gizli', thought: true }, { text: 'Açık' }] } }] }), 'Açık');
+});
+
+test('metin birleştirme: başlıklar yerinde, sınırdan sonrası yok', () => {
+  const s1 = { text: 'Kapak\nBirinci metin.', marks: [{ offset: 6, label: 'Bölüm 1' }] };
+  const s2 = { text: 'İkinci metin. Gizli son.', marks: [{ offset: 0, label: 'Bölüm 2' }, { offset: 14, label: 'Bölüm 3' }] };
+  const out = A.joinBook([s1, s2], 14);
+  assert.strictEqual(out, 'Kapak\n\n\n## Bölüm 1\nBirinci metin.\n\n\n## Bölüm 2\nİkinci metin. ');
+  assert.ok(!out.includes('Gizli') && !out.includes('Bölüm 3'));
+  assert.ok(A.joinBook([s1, s2], 24).startsWith(out));
+  assert.strictEqual(A.joinBook([s1], 0), '');
+});
+
+test('çok uzun metin: sondan tutulur', () => {
+  assert.strictEqual(A.clipBook('abc', 10), 'abc');
+  assert.ok(A.clipBook('x'.repeat(50) + 'SON', 10).endsWith('SON'));
+});
+
+test('şu anki bölüm adı', () => {
+  const secs = [{ marks: [{ offset: 0, label: 'Bir' }] }, { marks: [] }, { marks: [{ offset: 100, label: 'İki' }] }];
+  assert.strictEqual(A.chapterAt(secs, 1, 50), 'Bir');
+  assert.strictEqual(A.chapterAt(secs, 2, 40), 'Bir');
+  assert.strictEqual(A.chapterAt(secs, 2, 100), 'İki');
+  assert.strictEqual(A.chapterAt([{ marks: [] }], 0, 5), '');
+});
+
+test('bölüm sonu', () => {
+  const marks = [{ offset: 0, label: 'Bir' }, { offset: 5000, label: 'İki' }];
+  const end = o => A.isChapterEnd({ marks, len: 9000, next: 'chapter', hasTitle: true, ...o });
+  assert.strictEqual(end({ start: 1000, end: 2000 }), false);
+  assert.strictEqual(end({ start: 4500, end: 4990 }), true);   // sıradaki başlık hemen altta
+  assert.strictEqual(end({ start: 4500, end: 5600 }), true);   // aynı sayfada yeni bölüm başlıyor
+  assert.strictEqual(end({ start: 8200, end: 8990 }), true);   // dosya sonu, sırada yeni bölüm
+  assert.strictEqual(end({ start: 8200, end: 8990, next: 'continues' }), false); // bölüm sonraki dosyada sürüyor
+  assert.strictEqual(end({ start: 8200, end: 8990, next: 'none' }), true);
+  assert.strictEqual(end({ start: 0, end: 390, marks: [], len: 400 }), false);   // kapak/künye gibi kısa sayfa
+  assert.strictEqual(end({ start: 100, end: 690, marks: [{ offset: 0, label: 'İçindekiler' }], len: 700 }), false);
+  assert.strictEqual(end({ start: 8200, end: 8990, hasTitle: false }), false);    // henüz bölüm başlamadı
+});
+
+test('seçimden soru', () => {
+  assert.strictEqual(A.selQuestion('  Raskol­nikov, '), '“Raskolnikov” kim?');
+  assert.strictEqual(A.selQuestion('Sofya Semyonovna'), '“Sofya Semyonovna” kim?');
+  assert.ok(A.selQuestion('o gün köprünün üstünde olanları kimse unutmadı').startsWith('Şu kısmı açıklar mısın:'));
+  assert.strictEqual(A.selQuestion('   '), '');
+});
+
+test('cevap biçimi: HTML kaçışlı, kalın ve madde', () => {
+  assert.strictEqual(A.mdLite('<img src=x>'), '<p>&lt;img src=x&gt;</p>');
+  assert.strictEqual(A.mdLite('**Ali** geldi.\n\n- bir\n* iki'), '<p><b>Ali</b> geldi.</p><ul><li>bir</li><li>iki</li></ul>');
+});
+
+test('bölüme özel sorular: yalnız verilen bölüm metni gider, en çok 3 soru', async () => {
+  const f = reply(200, okJson('İşte sorular:\n1. Ali neden eve döndü?\n- **Veli kimdi?**\nKapıyı kim açtı?\nSonra ne oldu?'));
+  const qs = await A.suggest({ fetch: f, key: 'sahte-anahtar', text: 'Bölüm metni.' });
+  assert.deepStrictEqual(qs, ['Ali neden eve döndü?', 'Veli kimdi?', 'Kapıyı kim açtı?']);
+  assert.deepStrictEqual(reply.last.body.contents, [{ role: 'user', parts: [{ text: 'Bölüm metni.' }] }]);
+  assert.ok(reply.last.body.systemInstruction.parts[0].text.includes('sonrasını ima etme'));
+  assert.ok(!reply.last.opts.body.includes('sahte-anahtar'));
+});
+
+test('bölümün okunan kısmı: başlıktan okunan yere kadar', () => {
+  const secs = [{ text: 'Önceki. Bölüm iki başı.', marks: [{ offset: 0, label: 'Bir' }, { offset: 8, label: 'İki' }] }, { text: 'Devamı okundu. Gizli.', marks: [] }];
+  const from = A.chapterStart(secs, 1, 5);
+  assert.deepStrictEqual(from, { sec: 0, offset: 8, label: 'İki' });
+  assert.strictEqual(A.chapterSlice(secs, from, 14), 'Bölüm iki başı.\nDevamı okundu.');
+  assert.strictEqual(A.chapterSlice(secs.slice(0, 1), from, 13), 'Bölüm');
+  assert.strictEqual(A.chapterStart([{ marks: [] }], 0, 3), null);
+});

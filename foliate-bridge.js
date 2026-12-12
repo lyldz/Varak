@@ -268,6 +268,43 @@ async function createView(container, file, callbacks = {}) {
         },
       };
     },
+    /* "Kitaba sor": bölüm düz metni + CFI/TOC konumlarının bu metindeki sırası. */
+    async askSection(index) {
+      const sec = view.book && view.book.sections && view.book.sections[index];
+      if (!sec || !sec.createDocument) return null;
+      const doc = await sec.createDocument();
+      const { text, entries } = buildPaceText(doc);
+      const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const offsetOfPoint = (node, off) => {
+        const child = node.nodeType === 1 ? node.childNodes[off] : null;
+        const past = node.nodeType === 1 && !child; // öğenin sonu
+        for (const e of entries) {
+          if (e.node === node) return e.textStart + paceNorm((node.nodeValue || '').slice(0, off)).length;
+          if (child && (child === e.node || child.contains(e.node) || after(child, e.node))) return e.textStart;
+          if (!child && after(node, e.node) && !(past && node.contains(e.node))) return e.textStart;
+        }
+        return text.length;
+      };
+      return {
+        text,
+        // Aralık CFI'sının başı ya da sonu; çözülemezse 0 (spoiler olmasın diye hiçbir şey gönderilmez)
+        offsetOfCfi(cfi, atEnd) {
+          try {
+            const r = view.resolveCFI(cfi).anchor(doc);
+            return atEnd ? offsetOfPoint(r.endContainer, r.endOffset) : offsetOfPoint(r.startContainer, r.startOffset);
+          } catch { return 0; }
+        },
+        offsetOfAnchor(anchor) {
+          try {
+            const el = typeof anchor === 'function' ? anchor(doc) : null;
+            return el && el.nodeType ? offsetOfPoint(el, 0) : 0;
+          } catch { return 0; }
+        },
+      };
+    },
+    resolveHref(href) {
+      try { return view.book.resolveHref(href) || null; } catch { return null; }
+    },
     // Her (doğrusal) bölümün kelime sayısı; arayüzü bırakarak sayar. Okunamayan bölüm 0 sayılır ve dizide `failed` işaretlenir.
     async paceCount(onProgress, shouldStop) {
       const secs = (view.book && view.book.sections) || [];

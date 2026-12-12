@@ -1,0 +1,295 @@
+/* "Kitaba sor": okunan metni toplar, sohbet penceresini ve sayfa altı şeridini yönetir. */
+(() => {
+  'use strict';
+
+  const C = window.VarakAskCore;
+  const $ = s => document.querySelector(s);
+  const host = () => window.VarakAskHost;
+  const RECAP = 'Bu bölümde ne oldu?';
+  const PEOPLE = 'Bu bölümde kimler vardı?';
+  const SO_FAR = 'Buraya kadar neyi unutmamalıyım?';
+
+  const threads = new Map(); // kitap id → [{q, a, err, n}] (yalnız bellekte)
+  let view = null;           // açık kitabın metin önbelleği: {fv, secs, marks, live}
+  let busy = null;           // süren soru: AbortController
+  let sugs = [];             // bu bölüme özel sorular
+  let sugNote = '';
+  let endT = 0, seq = 0;
+  const suggesting = new Set();
+
+  /* ---------- Metin ve konum ---------- */
+  function bookView(fv) {
+    if (!view || view.fv !== fv) view = { fv, secs: new Map(), marks: null, live: null };
+    return view;
+  }
+
+  function tocByFile(v) {
+    if (v.marks) return v.marks;
+    v.marks = new Map();
+    for (const t of host().getToc()) {
+      const r = t.href && v.fv.resolveHref(t.href);
+      const label = String(t.label || '').replace(/­/g, '').replace(/\s+/g, ' ').trim();
+      if (!r || !label) continue;
+      if (!v.marks.has(r.index)) v.marks.set(r.index, []);
+      v.marks.get(r.index).push({ anchor: r.anchor, label });
+    }
+    return v.marks;
+  }
+
+  async function liveSection(v, i) { // CFI çözmek için belge (yalnız sonuncusu tutulur)
+    if (!v.live || v.live.i !== i) v.live = { i, s: await v.fv.askSection(i) };
+    return v.live.s;
+  }
+
+  async function sectionData(v, i) {
+    let d = v.secs.get(i);
+    if (d) return d;
+    d = { text: '', marks: [] };
+    const s = v.fv.sectionLinear(i) ? await v.fv.askSection(i) : null;
+    if (s) {
+      d.text = s.text;
+      for (const m of (tocByFile(v).get(i) || []).map(m => ({ offset: s.offsetOfAnchor(m.anchor), label: m.label })).sort((a, b) => a.offset - b.offset)) {
+        if (!d.marks.length || d.marks[d.marks.length - 1].offset !== m.offset) d.marks.push(m);
+      }
+    }
+    v.secs.set(i, d);
+    return d;
+  }
+
+  /* Okunan yerin sınırı: ekrandaki sayfa ile "kaldığın yer"den geride olanı (spoiler olmasın). */
+  async function position() {
+    const h = host(), fv = h.getFv(), cur = h.getCur();
+    if (!fv || !cur) return null;
+    const v = bookView(fv);
+    const loc = fv.currentLocation();
+    const shown = (h.getView() && h.getView().cfi) || (loc && loc.start.cfi) || '';
+    const saved = cur.cfi || '';
+    let behind = !!(saved && shown && saved !== shown && window.VarakFoliate.compareCFI(saved, shown) < 0);
+    let cfi = behind ? saved : shown;
+    let idx = cfi ? fv.cfiSectionIndex(cfi) : -1;
+    // dipnot/ek dosyasındayken: kitabın sonundaki notlar "her şeyi okudu" sayılmasın
+    if (idx >= 0 && !fv.sectionLinear(idx) && saved && saved !== cfi) { cfi = saved; behind = true; idx = fv.cfiSectionIndex(cfi); }
+    if (idx < 0 || !fv.sectionLinear(idx)) return null;
+    const s = await liveSection(v, idx);
+    if (!s) return null;
+    return { v, idx, behind, start: s.offsetOfCfi(cfi, false), end: s.offsetOfCfi(cfi, true) };
+  }
+
+  async function collect() {
+    const p = await position();
+    if (!p) return null;
+    const secs = [];
+    for (let i = 0; i <= p.idx; i++) {
+      secs.push(await sectionData(p.v, i));
+      if (i % 8 === 7) await new Promise(r => setTimeout(r, 0));
+    }
+    const text = C.joinBook(secs, p.end);
+    const from = C.chapterStart(secs, p.idx, p.start + 2);
+    return { ...p, secs, text, from, chapter: from ? from.label : '' };
+  }
+
+  /* ---------- Bölüm sonu: hazır soru düğmeleri ---------- */
+  function setChips(on) {
+    const box = $('#askChips');
+    if (box.hidden === !on) return;
+    box.hidden = !on;
+    $('#askBar').classList.toggle('chips', on);
+    host().reshot();
+  }
+
+  async function checkChapterEnd(my) {
+    try {
+      const p = await position();
+      if (!p || my !== seq) return;
+      if (p.behind) return setChips(false);
+      const d = await sectionData(p.v, p.idx);
+      const fv = p.v.fv;
+      let j = p.idx + 1;
+      while (j < fv.sectionCount() && !fv.sectionLinear(j)) j++;
+      let next = 'none';
+      if (j < fv.sectionCount()) {
+        const n = await sectionData(p.v, j);
+        next = n.marks.length && n.marks[0].offset <= 40 ? 'chapter' : 'continues';
+      }
+      let hasTitle = d.marks.some(m => m.offset <= p.start + 2);
+      for (let i = p.idx - 1; !hasTitle && i >= 0; i--) hasTitle = !!(tocByFile(p.v).get(i) || []).length;
+      if (my === seq) setChips(C.isChapterEnd({ start: p.start, end: p.end, len: d.text.length, marks: d.marks, next, hasTitle }));
+    } catch { setChips(false); }
+  }
+
+  function onRelocate() {
+    const my = ++seq;
+    clearTimeout(endT);
+    if (!host().cfg().show) return;
+    setChips(false);
+    endT = setTimeout(() => checkChapterEnd(my), 350); // sayfa çevirme bittikten sonra
+  }
+
+  function onBookClose() {
+    seq++; clearTimeout(endT);
+    if (busy) busy.abort();
+    view = null; sugs = []; sugNote = '';
+    $('#askChips').hidden = true;
+    $('#askBar').classList.remove('chips');
+  }
+
+  /* ---------- Bölüme özel sorular (yalnız pencere açılınca; bölüm başına bir kez) ---------- */
+  const sugStore = id => { try { return JSON.parse(localStorage.getItem('varak.askQs.' + id) || '{}'); } catch { return {}; } };
+
+  async function loadSugs(ctx, id) {
+    const cfg = host().cfg();
+    if (!ctx || !ctx.from || !cfg.key) return;
+    const key = ctx.from.sec + ':' + ctx.from.offset;
+    const read = C.chapterSlice(ctx.secs, ctx.from, ctx.end);
+    const show = list => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = ''; renderSugs(); } };
+    const hit = sugStore(id)[key];
+    if (hit) return show(read.length + 40 >= hit.n ? hit.q : []); // daha geride: saklanan soru ileriyi ele verebilir
+    const flight = id + '/' + key;
+    if (read.length < 1500 || suggesting.has(flight)) return show([]);
+    suggesting.add(flight);
+    sugNote = 'Bölüm soruları hazırlanıyor…'; renderSugs();
+    try {
+      const q = await C.suggest({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, text: read, signal: AbortSignal.timeout(60000) });
+      const all = sugStore(id);
+      all[key] = { q, n: read.length };
+      try { localStorage.setItem('varak.askQs.' + id, JSON.stringify(all)); } catch {}
+      show(q);
+    } catch { show([]); } // asıl soru sorulunca hata orada gösterilir
+    finally { suggesting.delete(flight); }
+  }
+
+  /* ---------- Sohbet ---------- */
+  const thread = () => {
+    const cur = host().getCur();
+    if (!cur) return [];
+    if (!threads.has(cur.id)) threads.set(cur.id, []);
+    return threads.get(cur.id);
+  };
+
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+
+  function render() {
+    const box = $('#askThread'), key = host().cfg().key;
+    box.innerHTML = '';
+    if (!key) {
+      box.append(el('p', 'askHint', 'Sorabilmek için kendi Gemini API anahtarını bir kez girmen gerekiyor.'));
+      const b = el('button', 'primary', 'Anahtarı gir');
+      b.type = 'button';
+      b.onclick = () => host().openSettings();
+      box.append(b);
+    } else if (!thread().length) {
+      box.append(el('p', 'askHint', 'Bölümü, olayları ya da kişileri sor. Yalnız okuduğun yere kadarki metne bakar; ilerisini söylemez.'));
+    }
+    for (const t of thread()) {
+      box.append(el('div', 'askQ', t.q));
+      if (t.a) { const a = el('div', 'askA'); a.innerHTML = C.mdLite(t.a); box.append(a); }
+      else if (t.err) {
+        const err = el('div', 'askA err', t.err);
+        const again = el('button', 'askRetry', 'Tekrar dene'); // soru yukarıda durur; yeniden yazmak gerekmez
+        again.type = 'button';
+        again.disabled = !!busy;
+        again.onclick = () => { const list = thread(), i = list.indexOf(t); if (i < 0 || busy) return; list.splice(i, 1); send(t.q); };
+        err.append(again);
+        box.append(err);
+      }
+      else { const w = el('div', 'askA wait'); w.append(el('span', 'spin sm'), el('span', '', 'Kitaba bakıyor…')); box.append(w); }
+    }
+    $('#askForm').hidden = !key;
+    $('#askGo').textContent = busy ? 'Durdur' : 'Sor';
+    box.scrollTop = box.scrollHeight;
+    renderSugs();
+  }
+
+  function renderSugs() {
+    const box = $('#askSugs');
+    box.innerHTML = '';
+    box.hidden = !host().cfg().key;
+    for (const q of [RECAP, PEOPLE, SO_FAR, ...sugs]) {
+      const b = el('button', '', q);
+      b.type = 'button';
+      b.onclick = () => send(q);
+      box.append(b);
+    }
+    if (sugNote) box.append(el('small', '', sugNote));
+  }
+
+  async function send(question, ctxPromise) {
+    const q = String(question || '').trim();
+    const cfg = host().cfg(), cur = host().getCur();
+    if (!q || !cur || busy || !cfg.key) return;
+    const list = thread(), turn = { q };
+    const history = list.filter(t => t.a);
+    list.push(turn);
+    const ctl = busy = new AbortController();
+    let slow = false;
+    const timer = setTimeout(() => { slow = true; ctl.abort(); }, 90000);
+    render();
+    try {
+      const ctx = await (ctxPromise || collect());
+      if (!ctx || !ctx.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
+      if (ctl.signal.aborted) throw new DOMException('', 'AbortError');
+      turn.n = ctx.text.length;
+      turn.a = await C.ask({
+        fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, signal: ctl.signal,
+        bookText: C.clipBook(ctx.text), chapter: ctx.chapter, question: q,
+        history: history.filter(t => t.n <= turn.n), // geri dönüldüyse ilerideki cevaplar gitmez
+      });
+    } catch (e) {
+      turn.err = e.name === 'AbortError' ? (slow ? 'Cevap çok uzun sürdü.' : 'Durduruldu.')
+        : (/[çğıöşüÇĞİÖŞÜ]/.test(e.message) ? e.message : 'Kitabın metni okunamadı.'); // tarayıcının İngilizce iletisi görünmesin
+    } finally {
+      clearTimeout(timer);
+      if (busy === ctl) busy = null;
+      const now = host().getCur();
+      if (now && now.id === cur.id) render();
+    }
+  }
+
+  async function open(question) {
+    const cur = host().getCur();
+    if (!cur || !host().getFv()) return host().toast('Önce bir kitap aç');
+    sugs = []; sugNote = '';
+    $('#askSub').textContent = 'Yalnız okuduğun yere kadar';
+    host().openModal('#mAsk');
+    render();
+    if (!host().cfg().key) return;
+    const ctx = collect().catch(() => null);
+    if (question) send(question, ctx);
+    const c = await ctx;
+    if (!c || !host().getCur() || host().getCur().id !== cur.id) return;
+    if (c.chapter) $('#askSub').textContent = 'Yalnız okuduğun yere kadar · ' + c.chapter;
+    loadSugs(c, cur.id);
+  }
+
+  $('#askBtn').onclick = () => open();
+  $('#askRecap').onclick = () => open(RECAP);
+  $('#askPeople').onclick = () => open(PEOPLE);
+  $('#askForm').onsubmit = e => {
+    e.preventDefault();
+    if (busy) return busy.abort();
+    const q = $('#askIn').value;
+    $('#askIn').value = '';
+    $('#askIn').blur();
+    send(q);
+  };
+  $('#btnAskSel').onclick = () => {
+    const q = C.selQuestion(host().takeSelection());
+    if (q) open(q);
+  };
+
+  /* Tek dokunuşluk bağlantı (yalnız Android): onay sorulur, kod güvenli depoya yazılır. */
+  window.varakAskLink = link => {
+    const l = C.parseLink(link);
+    if (!l) return host().toast('Bağlantı tanınmadı');
+    if (!window.confirm(`Varak'a sor şu sunucu üzerinden çalışsın mı?\n${l.host}\n\nSorduğunda kitabın okuduğun kısmı bu sunucudan geçer. Yalnız kendi bağlantına onay ver.`)) return;
+    host().setProxy(l.base, l.code);
+    host().toast("Varak'a sor hazır");
+  };
+
+  window.VarakAsk = { open, onRelocate, onBookClose };
+})();

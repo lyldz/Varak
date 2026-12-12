@@ -48,6 +48,16 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
 - Ücretsiz katman (dakikada 250 bin giriş tokeni): bölüm soruları artık yalnız düğmeye basınca üretilir;
   sınır uyarısı kaç saniye bekleneceğini söyler.
 
+## İkinci telefon denemesi (2026-12-12)
+- Sohbet tam ekran; başlık altı satır kesilmez, alt satıra geçer.
+- Cevaplar emin ve doğrudan: "metne göre" gibi kaynak gösteren kalıp yok; önce tek cümle cevap, sonra 2-4 cümle;
+  bilinmeyen için "henüz belli değil". Kişi rolünde de aynı. Spoiler ve kitap dışı bilgi yasağı değişmedi.
+
+## Sade ekran (2026-12-12)
+- Hazır sorular yalnız sohbet boşken, en fazla 3 düğme; Temizle (çöp simgesi) geri getirir.
+- Sohbette yalnız başlık, soru-cevaplar ve yazı kutusu. Kişi listesi başlıktaki ada dokununca açılır.
+- Yeni soru üstte görünecek şekilde kaydırılır.
+
 ## Kitap kişileriyle soru-cevap (sahibi onayladı, 2026-12-12)
 - Sohbette kiminle konuşulacağı seçilir: "Varak" ya da okunan yere kadar geçen en fazla 6 kişi. Yalnız yazı.
 - Model en fazla 10 aday verir; uygulama okunan metinde sayarak süzer: en az 6 kez geçmeli, birden çok bölümde

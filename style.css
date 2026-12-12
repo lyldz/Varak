@@ -1230,11 +1230,13 @@ body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40
 #askBar #askBtn{flex:none;color:var(--accent)}
 #askBar.chips{justify-content:center}
 #askBar.chips #askBtn span{display:none}
-.modal.sheet .card.askSheet{width:min(100%,640px);height:78dvh;max-height:100%;border-radius:26px 26px 0 0;border-bottom:0}
+/* tam ekran; geniş ekranda içerik ortada. Klavye açılınca pencere küçülür, yazı kutusu altta kalır */
+.modal.sheet .card.askSheet{width:100%;height:100%;max-height:100%;border:0;border-radius:0;box-shadow:none;padding:var(--sat) max(env(safe-area-inset-right,0px),calc((100% - 720px)/2)) 0 max(env(safe-area-inset-left,0px),calc((100% - 720px)/2))}
 .askTitle{min-width:0;flex:1}
-.askTitle small{display:block;color:var(--mute);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.askTitle small{display:block;color:var(--mute);font-size:12.5px;line-height:1.35;overflow-wrap:anywhere}
 .modal.sheet #askThread{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
 #askThread>*{flex:none}
+.askPad{margin-top:-10px}
 .askHint{color:var(--mute);font-size:14px;margin:0}
 .askQ{align-self:flex-end;max-width:85%;background:var(--accent);color:#fff;border-radius:18px 18px 4px 18px;padding:9px 14px;font-size:14.5px}
 .askA{align-self:flex-start;max-width:95%;border-left:3px solid var(--accent);padding:2px 0 2px 12px;font-size:15px;line-height:1.55;-webkit-user-select:text;user-select:text}
@@ -1254,18 +1256,16 @@ body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40
 /* atlama kartı şeridin üstünde durur: düğme hep ulaşılır kalsın */
 body.hasBook.askOn #jumpCard{bottom:calc(var(--sab) + 40px)}
 body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc(var(--sab) + 76px)}
-/* sohbet başlayınca: Temizle, hazır sorular tek satırda yana kayar */
-.askClear{flex:none;border:1px solid var(--line);background:none;color:var(--mute);border-radius:999px;font-size:12.5px;font-weight:600;padding:6px 12px;margin-right:4px}
-.askClear[hidden]{display:none}
-#askSugs.compact{flex:none;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-height:none}
-#askSugs.compact>*{flex:none;white-space:nowrap}
-#askSugs.compact button{padding:5px 11px;font-size:12.5px}
+#askClear{color:var(--mute)}
+#askClear[hidden]{display:none}
 #askSugs button.askOffer{color:var(--accent);border-color:var(--accent);font-weight:600}
-/* kiminle konuşuluyor: Varak ya da kitaptan biri */
-#askWho{flex:none;display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 16px 8px;border-bottom:1px solid var(--line)}
+/* kiminle konuşuluyor: başlıktaki ada dokununca açılan liste */
+#askName{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left}
+#askName::after{content:' ▾';color:var(--mute);font-size:.75em}
+#askWho{flex:0 1 auto;min-height:0;max-height:55%;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:4px 16px 10px;border-bottom:1px solid var(--line)}
 #askWho[hidden]{display:none}
-#askWho>*{flex:none;white-space:nowrap}
-#askWho button{border-radius:999px;border:1px solid var(--line);background:none;color:var(--fg);font-size:12.5px;font-weight:600;padding:6px 12px}
+#askWho>*{flex:none}
+#askWho button{border-radius:14px;border:1px solid var(--line);background:none;color:var(--fg);font-size:14px;font-weight:600;padding:10px 14px;text-align:left}
 #askWho button.on{background:var(--fg);border-color:var(--fg);color:var(--bg)}
 #askWho button.askMore{color:var(--accent);border-color:var(--accent)}
 #askWho small{color:var(--mute);font-size:12px}

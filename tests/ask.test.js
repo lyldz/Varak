@@ -161,9 +161,9 @@ test("İçindekiler'den atlayınca: ekrandaki sayfaya kadar gider, kaldığın y
 
 test('talimat: kesin cevap yoksa bilineni söyler; bulamadım yalnız hiç bilgi yoksa', () => {
   const sys = A.buildRequest(base).body.systemInstruction.parts[0].text;
-  assert.ok(sys.includes('okunan kısımda o konuda ne biliniyorsa anlat'));
-  assert.ok(sys.includes('yalnız okunan kısımda konuyla ilgili hiçbir şey yoksa'));
-  assert.ok(sys.includes('3-5 cümle') && sys.includes('kitap dışı bilgiyi kullanma'));
+  assert.ok(sys.includes('o konuda bilineni anlat'));
+  assert.ok(sys.includes('yalnız konuyla ilgili hiçbir şey yoksa'));
+  assert.ok(sys.includes('2-4 cümle') && sys.includes('kitap dışı bilgiyi kullanma'));
 });
 
 test('düşünme düzeyi ayarlanır; eski modele gönderilmez', () => {
@@ -219,6 +219,12 @@ test('kişi listesi: en fazla 6; boş liste hata değil; bozuk yanıt sade uyar�
   assert.deepStrictEqual(A.pickCast([], text), []);
   assert.deepStrictEqual(A.parseCast('[]'), []);
   for (const bad of ['olmadı', '{"a":1}', '[{"name":']) assert.throws(() => A.parseCast(bad), /Kişiler çıkarılamadı/);
+});
+
+test('cevap üslubu: emin ve doğrudan; spoiler ve kitap dışı bilgi yasağı durur, rolde de', () => {
+  const s = A.buildRequest({ ...base, bookText: 'metin' }).body.systemInstruction.parts[0].text;
+  for (const part of ['"metne göre"', 'henüz belli değil', 'tek cümleyle cevap', 'rolde de geçerli', 'kitap dışı bilgiyi kullanma', 'ilerisi hakkında hiçbir şey söyleme']) assert.ok(s.includes(part), part);
+  assert.ok(!s.includes('çıkarım olduğunu belli ederek'));
 });
 
 test('seçimden soru', () => {

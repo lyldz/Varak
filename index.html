@@ -499,8 +499,7 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 </div>
 <section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-label="Varak'a sor" hidden>
   <div class="card askSheet">
-    <div class="aaGrab"></div>
-    <div class="mHead"><div class="askTitle"><h2 id="askName">Varak'a sor</h2><small id="askSub"></small></div><button type="button" id="askClear" class="askClear" hidden>Temizle</button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><div class="askTitle"><h2><button type="button" id="askName" aria-controls="askWho" aria-expanded="false">Varak'a sor</button></h2><small id="askSub"></small></div><button type="button" id="askClear" class="ib" aria-label="Sohbeti temizle" title="Temizle" data-ic="trash" hidden></button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div id="askWho" role="group" aria-label="Kiminle konuşulacağı" hidden></div>
     <div class="mBody" id="askThread" aria-live="polite"></div>
     <div id="askSugs"></div>

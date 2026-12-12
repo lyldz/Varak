@@ -18,6 +18,7 @@
   let endT = 0, seq = 0;
   const suggesting = new Set();
   let who = '';              // '' = Varak, yoksa konuşulan kitap kişisi
+  let whoOpen = false;
   let readLen = 0;           // okunan metnin uzunluğu (saklanan kişiler ileriyi ele vermesin)
   let castNote = '';
   const casting = new Set();
@@ -132,7 +133,7 @@
     seq++; clearTimeout(endT);
     if (busy) busy.abort();
     view = null; sugs = []; sugNote = ''; offer = null;
-    who = ''; readLen = 0; castNote = '';
+    who = ''; readLen = 0; castNote = ''; whoOpen = false;
     $('#askChips').hidden = true;
     $('#askBar').classList.remove('chips');
   }
@@ -184,7 +185,7 @@
   const person = () => { const c = who && castStore(); return (c && c.list.find(p => p.name === who)) || null; };
 
   function pick(name) {
-    who = name; castNote = '';
+    who = name; castNote = ''; whoOpen = false;
     render();
   }
 
@@ -210,7 +211,8 @@
   function renderWho() {
     const box = $('#askWho'), cur = host().getCur();
     box.innerHTML = '';
-    box.hidden = !cur || !host().cfg().key;
+    box.hidden = !whoOpen || !cur || !host().cfg().key;
+    $('#askName').setAttribute('aria-expanded', String(!box.hidden));
     if (box.hidden) return;
     const chip = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; box.append(b); };
     const c = castStore();
@@ -264,19 +266,29 @@
     }
     $('#askForm').hidden = !key;
     $('#askClear').hidden = !thread().length;
-    $('#askSugs').classList.toggle('compact', !!thread().length); // sohbet başlayınca tek satır
     $('#askGo').textContent = busy ? 'Durdur' : 'Sor';
-    box.scrollTop = box.scrollHeight;
     renderWho();
     renderSugs();
+    showLastQuestion(box); // en son: öbür parçalar yerini aldıktan sonra
+  }
+
+  // son soru üstte durur; uzun cevabın başı kaçmaz
+  function showLastQuestion(box) {
+    const all = box.querySelectorAll('.askQ'), q = all[all.length - 1];
+    if (!q) { box.scrollTop = 0; return; }
+    const top = q.getBoundingClientRect().top;
+    const room = box.clientHeight - (box.lastElementChild.getBoundingClientRect().bottom - top) - 28;
+    if (room > 0) { const pad = el('div', 'askPad'); pad.style.height = room + 'px'; box.append(pad); }
+    box.scrollTop += q.getBoundingClientRect().top - box.getBoundingClientRect().top - 10;
   }
 
   function renderSugs() {
     const box = $('#askSugs');
     box.innerHTML = '';
-    box.hidden = !host().cfg().key;
+    box.hidden = !host().cfg().key || !!thread().length; // yalnız boş sohbette, en fazla 3 düğme
+    if (box.hidden) return;
     const p = person();
-    for (const q of p ? p.qs : [RECAP, PEOPLE, SO_FAR, ...sugs]) {
+    for (const q of p ? p.qs.slice(0, 3) : sugs.length ? sugs.slice(0, 3) : offer ? [RECAP, PEOPLE] : [RECAP, PEOPLE, SO_FAR]) {
       const b = el('button', '', q);
       b.type = 'button';
       b.onclick = () => send(q);
@@ -326,7 +338,7 @@
   async function open(question) {
     const cur = host().getCur();
     if (!cur || !host().getFv()) return host().toast('Önce bir kitap aç');
-    sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0;
+    sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0; whoOpen = false;
     if (question) who = ''; // hazır soru ve "kim?" hep Varak'a
     $('#askSub').textContent = 'Yalnız okuduğun yere kadar';
     host().openModal('#mAsk');
@@ -352,6 +364,7 @@
     threads.delete(threadKey());
     render();
   };
+  $('#askName').onclick = () => { whoOpen = !whoOpen; renderWho(); };
   $('#askBtn').onclick = () => open();
   $('#askRecap').onclick = () => open(RECAP);
   $('#askPeople').onclick = () => open(PEOPLE);

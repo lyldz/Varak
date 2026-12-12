@@ -189,6 +189,16 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
             </div>
             <span id="orbStLore" class="orbCardPill"><i></i><b>Kapalı</b></span>
           </button>
+
+          <button type="button" class="orbHubCard orbHubWide" id="orbAskCard">
+            <div class="orbHubWideL">
+              <div class="orbHubIc orbIcAsk">
+                <svg viewBox="-5 -4.2 34 34" fill="white"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg>
+              </div>
+              <div class="orbHubMeta"><strong>Varak'a sor</strong><small>Kitaba soru · Ayarlar</small></div>
+            </div>
+            <span id="orbStAsk" class="orbCardPill"><i></i><b>Kapalı</b></span>
+          </button>
         </div>
       </div>
 
@@ -350,17 +360,6 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
       <input id="sLore" placeholder="LORE adresi, ör. https://lore.…" autocapitalize="off">
       <div class="passWrap"><input id="sLoreToken" placeholder="LORE API anahtarı (token)" type="password"><button type="button" class="passEye" data-for="sLoreToken" aria-label="Anahtarı göster" data-ic="eye"></button></div>
       <div class="syncTestRow"><button type="button" id="sTestLore" class="outline">Lore'u test et</button><span id="sLoreMsg" class="note"></span></div>
-      <h3>Varak'a sor (yapay zeka)</h3>
-      <div id="sAskProxy" class="syncTestRow" hidden><span class="note">Kendi sunucun üzerinden bağlı ✓</span><button type="button" id="sAskUnlink" class="outline">Bağlantıyı kaldır</button></div>
-      <div id="sAskDirect">
-      <div class="passWrap"><input id="sGeminiKey" placeholder="Gemini API anahtarı" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sGeminiKey" aria-label="Anahtarı göster" data-ic="eye"></button></div>
-      <input id="sAskModel" placeholder="Model (boş bırak: gemini-3.5-flash-lite)" autocapitalize="off" spellcheck="false">
-      </div>
-      <label class="fld">Cevap verirken düşünme
-        <select id="sAskThink"><option value="">Orta (önerilen)</option><option value="MINIMAL">En az, en hızlı</option><option value="LOW">Az</option><option value="HIGH">Çok, en yavaş</option></select>
-      </label>
-      <label class="chk"><input type="checkbox" id="sAskShow"><span>Okuma ekranında "Varak'a sor" düğmesini göster</span></label>
-      <p class="note">Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</p>
       <label class="fld">Belge kimliği
         <select id="sDocId"><option value="content">İçerik (KOReader)</option><option value="filename">Dosya adı</option></select>
       </label>
@@ -373,6 +372,34 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
     </div>
   </div>
 </section>
+
+<!-- Varak'a sor ayarları (Merkez'deki kutudan açılır) -->
+<section id="mAskSet" class="modal" hidden>
+  <div class="card tall">
+    <div class="mHead"><h2>Varak'a sor</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody">
+      <h3>Bağlantı</h3>
+      <div id="sAskProxy" class="syncTestRow" hidden><span class="note">Kendi sunucun üzerinden bağlı ✓</span><button type="button" id="sAskUnlink" class="outline">Bağlantıyı kaldır</button></div>
+      <div id="sAskDirect">
+      <div class="passWrap"><input id="sGeminiKey" placeholder="Gemini API anahtarı" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sGeminiKey" aria-label="Anahtarı göster" data-ic="eye"></button></div>
+      <input id="sAskModel" placeholder="Model (boş bırak: gemini-3.5-flash-lite)" autocapitalize="off" spellcheck="false">
+      </div>
+      <h3>Cevap ve görünüm</h3>
+      <label class="fld">Cevap verirken düşünme
+        <select id="sAskThink"><option value="">Orta (önerilen)</option><option value="MINIMAL">En az, en hızlı</option><option value="LOW">Az</option><option value="HIGH">Çok, en yavaş</option></select>
+      </label>
+      <label class="chk"><input type="checkbox" id="sAskShow"><span>Okuma ekranında "Varak'a sor" düğmesini göster</span></label>
+      <p class="note">Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</p>
+      <div class="syncTestRow"><span class="note">Sohbet yazısı: <b id="sAskSize">17</b></span><button type="button" id="sAskSmall" class="outline" aria-label="Sohbet yazısını küçült">A−</button><button type="button" id="sAskBig" class="outline" aria-label="Sohbet yazısını büyüt">A+</button></div>
+      <div class="syncTestRow"><button type="button" id="sAskClearAll" class="outline">Sohbetleri temizle</button></div>
+    </div>
+    <div class="mFoot row">
+      <button type="button" class="outline mClose">Vazgeç</button>
+      <button id="sAskSave" class="primary">Kaydet</button>
+    </div>
+  </div>
+</section>
+
 
 <!-- Yedekleme -->
 <section id="mBackup" class="modal" role="dialog" aria-modal="true" hidden>

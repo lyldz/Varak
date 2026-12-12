@@ -3885,15 +3885,25 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => { flushMeta(); flushStats(); syncPush(true); syncSessionPush(true); });
 
 /* ---------- Bağlantı ayarları ---------- */
-const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass', sLore: 'lore', sLoreToken: 'loreToken', sGeminiKey: 'geminiKey', sAskModel: 'askModel', sAskThink: 'askThink' };
-const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim(); conn.askOff = !$('#sAskShow').checked; };
+const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass', sLore: 'lore', sLoreToken: 'loreToken' };
+const ASK_FIELDS = { sGeminiKey: 'geminiKey', sAskModel: 'askModel', sAskThink: 'askThink' }; // kendi penceresinde
+const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim(); };
 $$('.passEye').forEach(b => (b.onclick = () => { const i = $('#' + b.dataset.for); i.type = i.type === 'password' ? 'text' : 'password'; }));
 function askProxyRow() { $('#sAskProxy').hidden = !conn.askUrl; $('#sAskDirect').hidden = !!conn.askUrl; }
 $('#sAskUnlink').onclick = () => { conn.askUrl = ''; conn.askCode = ''; saveConn(); askProxyRow(); toast('Sunucu bağlantısı kaldırıldı'); };
-function openConnModal() { closeDrawer(); $('#sAskShow').checked = !conn.askOff; $('#sGeminiKey').type = 'password'; askProxyRow(); for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; $('#sSyncMsg').textContent = ''; if ($('#sLoreMsg')) $('#sLoreMsg').textContent = ''; openModal('#mConn'); }
-$('#sSave').onclick = () => {
+function openConnModal() { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; $('#sSyncMsg').textContent = ''; if ($('#sLoreMsg')) $('#sLoreMsg').textContent = ''; openModal('#mConn'); }
+$('#sSave').onclick = () => { readFields(); saveConn(); closeModals(); toast('Kaydedildi'); };
+function openAskSettings() {
+  closeDrawer(); $('#sAskShow').checked = !conn.askOff; $('#sGeminiKey').type = 'password'; askProxyRow();
+  for (const [id, k] of Object.entries(ASK_FIELDS)) $('#' + id).value = conn[k] || '';
+  openModal('#mAskSet');
+}
+$('#orbAskCard').onclick = openAskSettings;
+$('#sAskSave').onclick = () => {
   const was = !!conn.askOff;
-  readFields(); saveConn(); closeModals(); toast('Kaydedildi');
+  for (const [id, k] of Object.entries(ASK_FIELDS)) conn[k] = $('#' + id).value.trim();
+  conn.askOff = !$('#sAskShow').checked;
+  saveConn(); closeModals(); toast('Kaydedildi');
   if (was !== !!conn.askOff) { applyLayout(); if (cur) reflow(0, true); }
 };
 $('#sTestSync').onclick = async () => {
@@ -4131,6 +4141,7 @@ function renderOrbitStatus() {
   setPill('#orbStSync', syncOk, 'Aktif');
   setPill('#orbStPdf', pdfOk, 'Hazır');
   setPill('#orbStLore', loreOk, 'Bağlı');
+  setPill('#orbStAsk', !!(conn.geminiKey || (conn.askUrl && conn.askCode)), 'Bağlı');
   if (orbitSub === 'sync') renderOrbitSubSync();
   if (orbitSub === 'pdf') renderOrbitSubPdf();
   if (orbitSub === 'backup') renderOrbitSubBackup();
@@ -4696,7 +4707,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.67';
+const APP_VERSION = '102.00';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -4917,8 +4928,7 @@ window.VarakAskHost = {
     return sel.text || '';
   },
   openSettings: () => {
-    closeModals(); openConnModal();
-    setTimeout(() => $('#sAskShow').scrollIntoView({ block: 'center' }), 350); // uzun formun altındaki alan
+    closeModals(); openAskSettings();
   },
   openModal,
   reshot: () => jcReshot(), // şerit değişti: 3D çevirme görüntüsü tazelensin

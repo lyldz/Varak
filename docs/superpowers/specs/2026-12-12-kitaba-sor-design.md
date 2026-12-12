@@ -64,6 +64,16 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
 
 - Sohbet yazısı Lexend (uygulamayla gelir, çevrimdışı), 17px; başlıkta A− / A+ (saklanır). Alt satır tek satır ("35. bölüm").
 
+- Büyük istekler (soru, kişi listesi) sırayla gider; kişi listesi yalnız düğmeyle üretilir.
+
+## İleri atlama koruması ve cevapsız kalma (2026-12-12)
+- Sayfa sayfa okudukça "okunan en ileri yer" tutulur. Ekran bundan 2 bölümden fazla (ya da çok uzun) ilerideyse ilk
+  soruda onay sorulur; "Hayır" denirse yalnız o yere kadarki metin gider, yer bilinmiyorsa okuduğu sayfaya dönmesi söylenir.
+- Geriye dönünce (2-3 sayfadan fazla) ilerideki sohbet ve kişi listesi gösterilmez, gönderilmez.
+- Boş/engellenmiş cevapta soru ekranda kalır, sade cümle ve "Tekrar dene"; klavye kapanınca son soru üstte kalır.
+
+- Ayarlar Merkez'de LORE kutusunun altındaki "Varak'a sor" kutusunda. Sürüm numarası 102.00.
+
 ## Kitap kişileriyle soru-cevap (sahibi onayladı, 2026-12-12)
 - Sohbette kiminle konuşulacağı seçilir: "Varak" ya da okunan yere kadar geçen en fazla 6 kişi. Yalnız yazı.
 - Model en fazla 10 aday verir; uygulama okunan metinde sayarak süzer: en az 6 kez geçmeli, birden çok bölümde

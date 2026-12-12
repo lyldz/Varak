@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-12 • **Aktif Sürüm:** `v101.67` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-12 • **Aktif Sürüm:** `v102.00` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -158,6 +158,10 @@
 - `jump-core.js` (`VarakJump.step`, test: `tests/jump.test.js`): kayıtlı yerden %10+ (ve en az 5 sayfa) ileri atlama "kaldığın yer" sayılmaz; atlanan yerden 3 sayfa (her biri ≥5 sn) okunursa kaydedilir, eski yerin yakınına dönülürse unutulur. Sabitler dosyanın başında.
 - `app.js`: `cur.cfi/cur.pct` = kayıtlı yer (IndexedDB, kitaplık, KOSync); `view` = ekrandaki yer. Ekranla ilgili yeni kod `viewPct()` kullanmalı.
 - Elle eşitleme (`pushHere`) ve "Oraya git" (`trustNav`) beklemez.
+
+### v102.00 — Varak'a sor (#32, henüz yayınlanmadı)
+- `ask-core.js`, `ask.js`: okunan yere kadarki metinle soru-cevap ve kitap kişileri; ileri atlamada onay. Ayarlar Merkez'deki "Varak'a sor" kutusunda.
+- Tasarım: `docs/superpowers/specs/2026-12-12-kitaba-sor-design.md`
 
 ### v101.67 — Atlama koruması kartı (#30)
 - `#jumpCard` (`index.html`, `style.css`, `app.js` `jc*`): bekleyen atlamayı gösterir; korunan yüzde, "Geri dön", `jump.count` / `PAGES_READ` göstergesi, "Yeni yerin kaydedildi". Koruma kuralı (`jump-core.js`) değişmedi.

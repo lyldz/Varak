@@ -19,6 +19,9 @@
   const suggesting = new Set();
   let who = '';              // '' = Varak, yoksa konuşulan kitap kişisi
   let whoOpen = false;
+  const oneBig = C.queue();
+  let declined = false;      // "Hayır, yalnız okuduğum yere kadar" dendi (sohbet açıkken geçerli)
+  let castAsk = null, trackT = 0;
   let readLen = 0;           // okunan metnin uzunluğu (saklanan kişiler ileriyi ele vermesin)
   let castNote = '';
   const casting = new Set();
@@ -92,6 +95,60 @@
     return { ...p, secs, text, from, chapter: from ? from.label : '' };
   }
 
+  /* ---------- İleri atlama koruması: okuyarak gelinen en ileri yer ---------- */
+  const NOPLACE = 'Okuduğun yeri henüz bilmiyorum. Okuduğun son sayfaya dönüp oradan sor; ilerisini anlatmam.';
+  const readMark = id => {
+    try { const m = JSON.parse(localStorage.getItem('varak.askRead.' + id)); if (m && m.s >= 0 && m.o >= 0) return m; } catch {}
+    return { s: 0, o: 0 };
+  };
+  const saveMark = (id, s, o) => { try { localStorage.setItem('varak.askRead.' + id, JSON.stringify({ s, o })); } catch {} };
+  const beyond = (p, m) => p.idx > m.s || (p.idx === m.s && p.end > m.o);
+
+  async function isFar(p, m) {
+    if (!beyond(p, m)) return false;
+    if (p.idx - m.s > 12) return true; // ara parçaları yüklemeye gerek yok
+    const secs = [];
+    for (let i = m.s; i <= p.idx; i++) secs.push(await sectionData(p.v, i));
+    return C.farAhead(secs, m.o, p.end);
+  }
+
+  async function track() { // sayfa sayfa okudukça ilerler; büyük atlamada yerinde kalır
+    try {
+      const cur = host().getCur(), p = cur && await position();
+      if (!p || p.held || host().getCur() !== cur) return;
+      const m = readMark(cur.id);
+      if (beyond(p, m) && !(await isFar(p, m))) saveMark(cur.id, p.idx, p.end);
+    } catch {}
+  }
+
+  // Ekran okunan yerden belirgin ilerideyse metin oraya kadar kısaltılır; ask: henüz onay sorulmadı
+  async function guard(ctx) {
+    const m = readMark(host().getCur().id);
+    if (!(await isFar(ctx, m))) return { ctx };
+    const secs = ctx.secs.slice(0, m.s + 1), from = C.chapterStart(secs, m.s, m.o);
+    let text = C.joinBook(secs, m.o);
+    if (text.trim().length < 200) text = ''; // yalnız kapak/başlık: okunmuş sayılmaz
+    return { ask: !declined, ctx: { ...ctx, idx: m.s, end: m.o, text, from, chapter: from ? from.label : '' } };
+  }
+
+  function askBox(info, yes, no) {
+    const c = String(info.chapter || '').trim();
+    const where = /^\d+\.?$/.test(c) ? `Şu an ${parseInt(c, 10)}. bölümdesin.` : c ? `Şu an şuradasın: ${c}.` : 'Şu an kitabın ilerisindesin.';
+    const box = el('div', 'askSure', where + ' Buraya kadarını okudun mu?');
+    for (const [text, fn] of [['Evet, buraya kadar anlat', yes], ['Hayır, yalnız okuduğum yere kadar', no]]) {
+      const b = el('button', 'askRetry', text);
+      b.type = 'button';
+      b.onclick = fn;
+      box.append(b);
+    }
+    return box;
+  }
+
+  function confirmRead(info, ok) {
+    declined = !ok;
+    if (ok) saveMark(host().getCur().id, info.s, info.o);
+  }
+
   /* ---------- Bölüm sonu: hazır soru düğmeleri ---------- */
   function setChips(on) {
     const box = $('#askChips');
@@ -124,13 +181,14 @@
   function onRelocate() {
     const my = ++seq;
     clearTimeout(endT);
+    clearTimeout(trackT); trackT = setTimeout(track, 500);
     if (!host().cfg().show) return;
     setChips(false);
     endT = setTimeout(() => checkChapterEnd(my), 350); // sayfa çevirme bittikten sonra
   }
 
   function onBookClose() {
-    seq++; clearTimeout(endT);
+    seq++; clearTimeout(endT); clearTimeout(trackT); declined = false; castAsk = null;
     if (busy) busy.abort();
     view = null; sugs = []; sugNote = ''; offer = null;
     who = ''; readLen = 0; castNote = ''; whoOpen = false;
@@ -174,6 +232,9 @@
     return threads.get(threadKey());
   };
 
+  // geriye dönüldüyse ileride konuşulanlar görünmez (2-3 sayfalık geri dönüş sayılmaz)
+  const shown = () => thread().filter(t => !t.n || t.n <= readLen + 4000);
+
   /* ---------- Kitap kişileri (yalnız istenince üretilir, kitap başına saklanır) ---------- */
   const castStore = () => {
     const cur = host().getCur();
@@ -193,11 +254,20 @@
     const cfg = host().cfg(), cur = host().getCur();
     if (!cur || !cfg.key || casting.has(cur.id)) return;
     const here = () => host().getCur() && host().getCur().id === cur.id;
-    casting.add(cur.id); castNote = ''; renderWho();
+    casting.add(cur.id); castNote = ''; castAsk = null; renderWho();
     try {
-      const ctx = await collect();
-      if (!ctx || !ctx.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
-      const list = await C.cast({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text), signal: AbortSignal.timeout(90000) });
+      let ctx;
+      const list = await oneBig(async () => {
+        if (!here()) throw new Error('Kitap kapandı.'); // sırada beklerken kitap değiştiyse gönderme
+        const full = await collect();
+        if (!full || !full.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
+        const g = await guard(full);
+        if (g.ask) { castAsk = { chapter: full.chapter, s: full.idx, o: full.end }; return null; }
+        ctx = g.ctx;
+        if (!ctx.text) throw new Error(NOPLACE);
+        return C.cast({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text), signal: AbortSignal.timeout(90000) });
+      });
+      if (!list) return; // önce onay
       try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: 2, n: ctx.text.length, list })); } catch {}
       if (here()) readLen = ctx.text.length;
     } catch (e) {
@@ -226,6 +296,10 @@
       if (readLen - c.n > (c.list.length ? 20000 : 5000)) chip('↻ Kişileri yenile', 'askMore', makeCast);
     }
     if (castNote) box.append(el('small', '', castNote));
+    if (castAsk) {
+      const info = castAsk, answer = ok => () => { confirmRead(info, ok); castAsk = null; refresh(); makeCast(); };
+      box.append(askBox(info, answer(true), answer(false)));
+    }
   }
 
   const el = (tag, cls, text) => {
@@ -247,12 +321,23 @@
       b.type = 'button';
       b.onclick = () => host().openSettings();
       box.append(b);
-    } else if (!thread().length && !p) {
+    } else if (!shown().length && !p) {
       box.append(el('p', 'askHint', 'Bölümü, olayları ya da kişileri sor. Yalnız okuduğun yere kadarki metne bakar; ilerisini söylemez.'));
     }
-    for (const t of thread()) {
+    for (const t of shown()) {
       box.append(el('div', 'askQ', t.q));
-      if (t.a) { const a = el('div', 'askA'); a.innerHTML = C.mdLite(t.a); box.append(a); }
+      if (t.ask) {
+        const answer = ok => () => {
+          const list = thread(), i = list.indexOf(t);
+          if (i < 0 || busy) return;
+          confirmRead(t.ask, ok);
+          list.splice(i, 1);
+          send(t.q);
+          refresh();
+        };
+        box.append(askBox(t.ask, answer(true), answer(false)));
+      }
+      else if (t.a) { const a = el('div', 'askA'); a.innerHTML = C.mdLite(t.a); box.append(a); }
       else if (t.err) {
         const err = el('div', 'askA err', t.err);
         const again = el('button', 'askRetry', 'Tekrar dene'); // soru yukarıda durur; yeniden yazmak gerekmez
@@ -262,10 +347,10 @@
         err.append(again);
         box.append(err);
       }
-      else { const w = el('div', 'askA wait'); w.append(el('span', 'spin sm'), el('span', '', 'Kitaba bakıyor…')); box.append(w); }
+      else { const w = el('div', 'askA wait'); w.append(el('span', 'spin sm'), el('span', '', casting.size ? 'Önce kişi listesi bitiyor…' : 'Kitaba bakıyor…')); box.append(w); }
     }
     $('#askForm').hidden = !key;
-    $('#askClear').hidden = !thread().length;
+    $('#askClear').hidden = !shown().length;
     $('#askGo').textContent = busy ? 'Durdur' : 'Sor';
     renderWho();
     renderSugs();
@@ -285,7 +370,7 @@
   function renderSugs() {
     const box = $('#askSugs');
     box.innerHTML = '';
-    box.hidden = !host().cfg().key || !!thread().length; // yalnız boş sohbette, en fazla 3 düğme
+    box.hidden = !host().cfg().key || !!shown().length; // yalnız boş sohbette, en fazla 3 düğme
     if (box.hidden) return;
     const p = person();
     for (const q of p ? p.qs.slice(0, 3) : sugs.length ? sugs.slice(0, 3) : offer ? [RECAP, PEOPLE] : [RECAP, PEOPLE, SO_FAR]) {
@@ -307,23 +392,30 @@
     const q = String(question || '').trim();
     const cfg = host().cfg(), cur = host().getCur();
     if (!q || !cur || busy || !cfg.key) return;
-    const list = thread(), turn = { q };
+    const list = thread(), turn = { q }, asked = who;
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].ask) list.splice(i, 1); // cevaplanmamış onay düşer
     const before = list.slice();
     list.push(turn);
     const ctl = busy = new AbortController();
-    let slow = false;
-    const timer = setTimeout(() => { slow = true; ctl.abort(); }, 90000);
+    let slow = false, timer;
     render();
     try {
-      const ctx = await (ctxPromise || collect());
-      if (!ctx || !ctx.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
+      const full = await (ctxPromise || collect());
+      if (!full || !full.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
+      const { ask, ctx } = await guard(full);
       if (ctl.signal.aborted) throw new DOMException('', 'AbortError');
+      readLen = ctx.text.length; // bu soru hep görünür kalsın
+      if (ask) { turn.ask = { chapter: full.chapter, s: full.idx, o: full.end }; return; }
+      if (!ctx.text) throw new Error(NOPLACE);
       turn.n = ctx.text.length;
-      turn.a = await C.ask({
-        fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, signal: ctl.signal,
-        bookText: C.clipBook(ctx.text), chapter: ctx.chapter, question: q,
-        thinking: cfg.think, who, history: C.usableHistory(before, turn.n),
-      });
+      turn.a = await oneBig(() => {
+        timer = setTimeout(() => { slow = true; ctl.abort(); }, 90000); // süre sıra gelince başlar
+        return C.ask({
+          fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, signal: ctl.signal,
+          bookText: C.clipBook(ctx.text), chapter: ctx.chapter, question: q,
+          thinking: cfg.think, who: asked, history: C.usableHistory(before, turn.n),
+        });
+      }, ctl.signal);
     } catch (e) {
       turn.err = e.name === 'AbortError' ? (slow ? 'Cevap çok uzun sürdü.' : 'Durduruldu.')
         : (/[çğıöşüÇĞİÖŞÜ]/.test(e.message) ? e.message : 'Kitabın metni okunamadı.'); // tarayıcının İngilizce iletisi görünmesin
@@ -338,7 +430,7 @@
   async function open(question) {
     const cur = host().getCur();
     if (!cur || !host().getFv()) return host().toast('Önce bir kitap aç');
-    sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0; whoOpen = false;
+    sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0; whoOpen = false; declined = false; castAsk = null;
     if (question) who = ''; // hazır soru ve "kim?" hep Varak'a
     $('#askSub').textContent = 'Yalnız okuduğun yere kadar';
     host().openModal('#mAsk');
@@ -346,15 +438,22 @@
     if (!host().cfg().key) return;
     const ctx = collect().catch(() => null);
     if (question) send(question, ctx);
-    const c = await ctx;
-    if (!c || !host().getCur() || host().getCur().id !== cur.id) return;
+    await refresh(ctx);
+  }
+
+  // başlık altı, görünen geçmiş ve bölüm soruları: yalnız okunduğu bilinen yere göre
+  async function refresh(pending) {
+    const cur = host().getCur();
+    const full = await (pending || collect().catch(() => null));
+    if (!full || !host().getCur() || host().getCur().id !== cur.id) return;
+    const g = await guard(full), c = g.ctx;
     readLen = c.text.length;
     if (who && !person()) who = ''; // geriye dönüldü: o kişi henüz tanınmıyor olabilir
     render();
     // gönderilen metnin büyüklüğü görünsün: eksik gidip gitmediği telefonda anlaşılır
     const words = (c.text.match(/\S+/g) || []).length;
-    $('#askSub').textContent = C.subLine(c.chapter, words);
-    loadSugs(c, cur.id);
+    $('#askSub').textContent = words ? C.subLine(c.chapter, words) : 'Yalnız okuduğun yere kadar';
+    if (c.idx === full.idx && c.end === full.end) loadSugs(c, cur.id); // ileri atlamada bölüm sorusu yok
   }
 
   $('#askClear').onclick = () => {
@@ -373,11 +472,26 @@
     $('#mAsk').style.setProperty('--askfs', SIZES[size] + 'px');
     $('#askSmall').disabled = size === 0;
     $('#askBig').disabled = size === SIZES.length - 1;
+    $('#sAskSize').textContent = SIZES[size];
     if (step) { try { localStorage.setItem('varak.askSize', SIZES[size]); } catch {} }
   }
   setSize(0);
   $('#askSmall').onclick = () => setSize(-1);
   $('#askBig').onclick = () => setSize(1);
+  $('#sAskSmall').onclick = () => setSize(-1);
+  $('#sAskBig').onclick = () => setSize(1);
+  $('#sAskClearAll').onclick = () => {
+    if (busy) { busy.abort(); busy = null; }
+    threads.clear();
+    host().toast('Sohbetler temizlendi');
+  };
+  // klavye kapanınca kutu büyür: son soru yine üstte kalsın
+  let boxH = 0;
+  if (window.ResizeObserver) new ResizeObserver(([e]) => {
+    const box = $('#askThread'), h = e.contentRect.height, pad = box.querySelector('.askPad');
+    if (h > boxH + 40) { if (pad) pad.remove(); showLastQuestion(box); }
+    boxH = h;
+  }).observe($('#askThread'));
   $('#askName').onclick = () => { whoOpen = !whoOpen; renderWho(); };
   $('#askBtn').onclick = () => open();
   document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg', document.hidden)); // arka planda logo atmasın

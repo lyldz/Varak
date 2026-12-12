@@ -107,8 +107,8 @@ test('iptal: AbortError olduğu gibi geçer', async () => {
 });
 
 test('cevap: boş/engellenmiş yanıt ve yarıda kesilme', () => {
-  assert.throws(() => A.parseAnswer({ promptFeedback: { blockReason: 'SAFETY' } }), /cevap vermedi/);
-  assert.throws(() => A.parseAnswer({ candidates: [{ finishReason: 'SAFETY' }] }), /cevap vermedi/);
+  assert.throws(() => A.parseAnswer({ promptFeedback: { blockReason: 'SAFETY' } }), /güvenlik süzgecine/);
+  assert.throws(() => A.parseAnswer({ candidates: [{ finishReason: 'SAFETY' }] }), /güvenlik süzgecine/);
   assert.strictEqual(A.parseAnswer({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'Yarım' }] } }] }), 'Yarım…');
   assert.strictEqual(A.parseAnswer({ candidates: [{ content: { parts: [{ text: 'gizli', thought: true }, { text: 'Açık' }] } }] }), 'Açık');
 });
@@ -244,6 +244,42 @@ test('başlık altı tek satır: sayı olan bölüm adı "35. bölüm" olur', ()
   assert.strictEqual(A.subLine('35', 25300), '35. bölüm · 25 bin kelime okundu');
   assert.strictEqual(A.subLine('Giriş', 400), 'Giriş · 400 kelime okundu');
   assert.strictEqual(A.subLine('', 1200), '1 bin kelime okundu');
+});
+
+test('büyük istekler sırayla: ikincisi birincisi bitmeden başlamaz; sırada iptal edilen gönderilmez', async () => {
+  const one = A.queue(), log = [];
+  let free;
+  const first = one(() => { log.push('kişiler'); return new Promise(r => (free = r)); });
+  const ctl = new AbortController();
+  const dropped = one(async () => log.push('iptal'), ctl.signal);
+  const second = one(async () => { log.push('soru'); return 'cevap'; });
+  ctl.abort();
+  await assert.rejects(dropped, { name: 'AbortError' }); // beklemeden
+  await new Promise(r => setImmediate(r));
+  assert.deepStrictEqual(log, ['kişiler']);
+  free();
+  await first;
+  assert.strictEqual(await second, 'cevap');
+  assert.deepStrictEqual(log, ['kişiler', 'soru']);
+  await assert.rejects(one(async () => { throw new Error('kota'); }), /kota/);
+  assert.strictEqual(await one(async () => 'sürer'), 'sürer'); // hata sırayı tıkamaz
+});
+
+test('ileri atlama: 2 bölümden fazla ya da çok uzun sıçrama belirgin sayılır; sayfa sayfa okuma sayılmaz', () => {
+  const sec = (len, ...offs) => ({ text: 'a'.repeat(len), marks: offs.map(offset => ({ offset, label: 'B' })) });
+  assert.strictEqual(A.farAhead([sec(9000, 0)], 1000, 2500), false); // aynı bölümde ilerleme
+  assert.strictEqual(A.farAhead([sec(9000, 0), sec(9000, 0), sec(9000, 0)], 8000, 500), false); // 2 bölüm
+  assert.strictEqual(A.farAhead([sec(9000, 0), sec(9000, 0), sec(9000, 0), sec(9000, 0)], 100, 500), true); // 3 bölüm
+  assert.strictEqual(A.farAhead([sec(0, 0), sec(100, 0), sec(100, 0), sec(100, 0)], 0, 80), false); // kısa ön sayfalar
+  assert.strictEqual(A.farAhead([sec(90000, 0)], 0, 70000), true); // başlıksız uzun sıçrama
+});
+
+test('boş ya da engellenmiş cevap sade cümle olur; yarım cevap belli edilir', () => {
+  assert.throws(() => A.parseAnswer({ candidates: [{ finishReason: 'RECITATION' }] }), /telif/);
+  assert.throws(() => A.parseAnswer({ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }), /güvenlik/);
+  assert.throws(() => A.parseAnswer({ candidates: [{ content: {}, finishReason: 'STOP' }] }), /cevap vermedi/);
+  assert.strictEqual(A.parseAnswer({ candidates: [{ content: { parts: [{ text: 'Yarım' }] }, finishReason: 'RECITATION' }] }), 'Yarım…');
+  assert.strictEqual(A.parseAnswer({ candidates: [{ content: { parts: [{ text: 'Tam.' }] }, finishReason: 'STOP' }] }), 'Tam.');
 });
 
 test('seçimden soru', () => {

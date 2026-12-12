@@ -832,6 +832,7 @@ body[data-theme=dark] .orbHubBadge.all,body[data-theme=black] .orbHubBadge.all,b
 .orbIcPdf{background:linear-gradient(145deg,#b84a32,#d97a4a)}
 .orbIcBackup{background:linear-gradient(145deg,#5c4b3b,#8a6d52)}
 .orbIcLore{background:linear-gradient(145deg,#5b3a70,#8b5a9e)}
+.orbIcAsk{background:linear-gradient(145deg,#2b2a27,#55514a)}
 .orbHubWide{grid-column:1 / -1;min-height:auto;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding:14px 15px}
 .orbHubWideL{display:flex;align-items:center;gap:12px;min-width:0}
 .orbHubWide .orbHubMeta{margin-top:0}
@@ -1262,6 +1263,8 @@ body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40
 #askSugs small{align-self:center;color:var(--mute);font-size:12px}
 #askForm{display:flex;gap:8px;padding:8px 16px calc(var(--sab) + 12px)}
 #askForm input{flex:1;min-width:0;margin:0}
+.askSure{align-self:stretch;border:1px solid var(--accent);border-radius:16px;padding:12px 14px;font-size:var(--askfs,17px);line-height:1.5}
+.askSure .askRetry{width:100%;text-align:center;font-size:14px;padding:10px 14px}
 .askRetry{display:block;margin-top:8px;border-radius:999px;border:1px solid var(--accent);background:none;color:var(--accent);font-weight:700;font-size:13px;padding:6px 14px}
 #sAskProxy[hidden],#sAskDirect[hidden]{display:none}
 #sAskDirect{display:flex;flex-direction:column;gap:inherit}

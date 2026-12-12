@@ -40,6 +40,29 @@
     return [/^\d+\.?$/.test(c) ? parseInt(c, 10) + '. bölüm' : c, words >= 1000 ? `${Math.round(words / 1000)} bin kelime okundu` : `${words} kelime okundu`].filter(Boolean).join(' · ');
   }
 
+  // Büyük istekler (soru, kişi listesi) sırayla gider: ikisi birden dakikalık sınırı doldurmasın.
+  // Sırada beklerken iptal edilen iş hiç gönderilmez, iptal hemen bildirilir.
+  function queue() {
+    let tail = Promise.resolve();
+    return (job, signal) => new Promise((resolve, reject) => {
+      const stop = () => reject(new DOMException('', 'AbortError'));
+      if (signal) signal.addEventListener('abort', stop, { once: true });
+      tail = tail.then(() => (signal && signal.aborted ? stop() : job().then(resolve, reject))).catch(reject);
+    });
+  }
+
+  /* İleri atlama: son okunan yer (fo, secs[0] içinde) ile ekran (end, son parçada) arası okumayla geçilmiş
+     olamayacak kadar açık mı? 2 bölümden fazla (ön sayfalar gibi kısa parçalar sayılmasın diye az da olsa metin) ya da çok uzun. */
+  function farAhead(secs, fo, end) {
+    let chars = 0, chapters = 0;
+    secs.forEach((s, i) => {
+      const from = i ? 0 : fo, to = i === secs.length - 1 ? end : s.text.length;
+      chars += Math.max(0, to - from);
+      for (const m of s.marks) if (m.offset >= (i ? 0 : fo + 1) && m.offset < to) chapters++;
+    });
+    return chars > 60000 || (chapters > 2 && chars > 6000);
+  }
+
   function buildRequest({ base, model, thinking, bookText, history, question, chapter, who }) {
     const turns = (history || []).slice(-MAX_TURNS);
     const contents = [];
@@ -65,11 +88,19 @@
 
   const NO_ANSWER = 'Gemini bu soruya cevap vermedi. Soruyu başka türlü sormayı dene.';
 
+  const EMPTY = {
+    RECITATION: 'Gemini bu cevabı telif korumasına takıldığı için vermedi. Soruyu başka türlü sormayı dene.',
+    SAFETY: 'Gemini bu soruyu güvenlik süzgecine takıldığı için cevaplamadı. Soruyu başka türlü sormayı dene.',
+    PROHIBITED_CONTENT: 'Gemini bu soruyu güvenlik süzgecine takıldığı için cevaplamadı. Soruyu başka türlü sormayı dene.',
+    MAX_TOKENS: 'Cevap yarım kaldı. Tekrar dene.',
+  };
+
   function parseAnswer(json) {
     const c = json && json.candidates && json.candidates[0];
     const text = ((c && c.content && c.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
-    if (!text) throw new Error(NO_ANSWER);
-    return c.finishReason === 'MAX_TOKENS' ? text + '…' : text;
+    const why = (c && c.finishReason) || (json && json.promptFeedback && json.promptFeedback.blockReason) || '';
+    if (!text) throw new Error(EMPTY[why] || NO_ANSWER);
+    return why && why !== 'STOP' ? text + '…' : text; // yarıda kesildiyse belli olsun
   }
 
   // Ekranda hata kodu ya da İngilizce sunucu metni gösterilmez.
@@ -335,5 +366,5 @@ JSON dizi döndür; her öğe: {"name": kişinin metindeki en tam adı, "aliases
     return html + (list ? '</ul>' : '');
   }
 
-  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
+  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, farAhead, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
 });

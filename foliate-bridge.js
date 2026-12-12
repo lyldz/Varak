@@ -51,7 +51,8 @@ const PACE_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,artic
 // görsel/tablo/svg içeriği ve script/style sayılmaz. entries: metin düğümü + metindeki başlangıç sırası
 // (karakter başına harita tutulmaz: tek dosyalık büyük kitaplarda bellek/süre yememesi için).
 const paceNorm = s => s.replace(/­/g, '').replace(/\s+/g, ' ');
-function buildPaceText(doc) {
+// full: "Varak'a sor" için — etiketler arası boşluk korunur, tablo içindeki yazı da alınır.
+function buildPaceText(doc, full) {
   const entries = [];
   const parts = [];
   let len = 0;
@@ -63,13 +64,16 @@ function buildPaceText(doc) {
     if (skipEl && skipEl.contains(node)) continue;
     if (node.nodeType === 1) {
       if (node.localName === 'br') sawBr = true;
-      else if (PACE_SKIP.has(node.localName)) skipEl = node;
+      else if (PACE_SKIP.has(node.localName) && !(full && node.localName === 'table')) skipEl = node;
       continue;
     }
     const par = node.parentElement;
     if (par && par.closest('script,style,noscript')) continue;
     const norm = paceNorm(node.nodeValue || '');
-    if (!/\S/.test(norm)) continue;
+    if (!/\S/.test(norm)) {
+      if (full && norm && len && !/\s$/.test(parts[parts.length - 1])) { parts.push(' '); len += 1; }
+      continue;
+    }
     const block = par && par.closest(PACE_BLOCK);
     if (len && (block !== prevBlock || sawBr)) { parts.push('\n'); len += 1; }
     sawBr = false;
@@ -273,7 +277,7 @@ async function createView(container, file, callbacks = {}) {
       const sec = view.book && view.book.sections && view.book.sections[index];
       if (!sec || !sec.createDocument) return null;
       const doc = await sec.createDocument();
-      const { text, entries } = buildPaceText(doc);
+      const { text, entries } = buildPaceText(doc, true);
       const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
       const offsetOfPoint = (node, off) => {
         const child = node.nodeType === 1 ? node.childNodes[off] : null;

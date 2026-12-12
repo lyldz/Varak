@@ -1254,3 +1254,10 @@ body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40
 /* atlama kartı şeridin üstünde durur: düğme hep ulaşılır kalsın */
 body.hasBook.askOn #jumpCard{bottom:calc(var(--sab) + 40px)}
 body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc(var(--sab) + 76px)}
+/* sohbet başlayınca: Temizle, hazır sorular tek satırda yana kayar */
+.askClear{flex:none;border:1px solid var(--line);background:none;color:var(--mute);border-radius:999px;font-size:12.5px;font-weight:600;padding:6px 12px;margin-right:4px}
+.askClear[hidden]{display:none}
+#askSugs.compact{flex:none;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;max-height:none}
+#askSugs.compact>*{flex:none;white-space:nowrap}
+#askSugs.compact button{padding:5px 11px;font-size:12.5px}
+#askSugs button.askOffer{color:var(--accent);border-color:var(--accent);font-weight:600}

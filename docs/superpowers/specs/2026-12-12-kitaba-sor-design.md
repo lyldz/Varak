@@ -13,8 +13,8 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
 ## Kararlar
 - **Model:** `gemini-3.5-flash-lite` (ayardan değiştirilebilir). `generateContent`, anahtar `x-goog-api-key` başlığında.
   `thinkingConfig` gönderilmez: Flash-Lite'ta varsayılan zaten "minimal".
-- **Spoiler yok:** yalnız okunan yere kadarki metin gider; sınır, ekrandaki sayfanın sonu ile "kaldığın yer"den geride olanıdır
-  (atlama koruması beklerken ileri sayfa gönderilmez). Kitap adı ve yazar gönderilmez (model kitabı hatırlamasın).
+- **Spoiler yok:** baştan ekrandaki sayfanın sonuna kadarki metin gider (İçindekiler'den atlansa da). Atlama korumasının
+  "kaldığın yer"i yalnız dipnot bağlantısıyla bakarken ya da metin sırası dışındaki ek dosyalarda sınır olur. Kitap adı ve yazar gönderilmez (model kitabı hatırlamasın).
 - **Önbellek:** istekte önce sabit talimat, sonra kitap metni (bölüm başlıklarıyla, hep aynı biçimde), en sona geçmiş ve soru.
   Okudukça metin yalnız sondan uzar.
 - **Okuma ekranı:** sayfanın altında metne ayrılmış ince bir şerit; "✦ Varak'a sor" düğmesi orada durur, metni örtmez.
@@ -38,3 +38,12 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
 - **Aktarma sunucusu (uygulama tarafı hazır, sunucu tarafı BEKLİYOR):** `varakdeneme://varak-sor?u=<https adresi>&k=<kod>`
   bağlantısı onay sorup kodu güvenli depoya yazar; istekler `Authorization: Bearer <kod>` ile o adrese gider.
   Adres ve kod repoda yoktur, yedeğe girmez. Elle anahtar girme yolu aynen çalışır.
+
+## Telefon denemesi sonrası (2026-12-12)
+- "Metin yok" hatası: sınır "kaldığın yer"e çekiliyordu; İçindekiler'den atlayınca orası hâlâ kapaktı.
+- Talimat gevşetildi: kesin cevap yoksa okunan kısımda bilinen anlatılır; 3-5 cümle, sohbet dili.
+- "Temizle" düğmesi (o kitabın sohbeti); sohbet başlayınca hazır sorular tek satır.
+- Düşünme düzeyi ayarı (varsayılan LOW); "neden/nasıl" sorularında çıkarım. "Bulamadım" ve hata cevapları geçmişe girmez.
+- Metin toplarken etiketler arası boşluk korunur ve tablo içi de alınır (okuma hızı hesabı değişmedi).
+- Ücretsiz katman (dakikada 250 bin giriş tokeni): bölüm soruları artık yalnız düğmeye basınca üretilir;
+  sınır uyarısı kaç saniye bekleneceğini söyler.

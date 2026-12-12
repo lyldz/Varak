@@ -18,7 +18,7 @@ test('istek: model, adres, anahtar yalnız başlıkta', async () => {
   assert.strictEqual(reply.last.opts.headers['x-goog-api-key'], 'sahte-anahtar');
   assert.ok(!reply.last.url.includes('sahte-anahtar'));
   assert.ok(!reply.last.opts.body.includes('sahte-anahtar'));
-  assert.strictEqual(reply.last.body.generationConfig.thinkingConfig, undefined);
+  assert.deepStrictEqual(reply.last.body.generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
 });
 
 test('istek: model ayarı boşsa varsayılan, doluysa o; adres bozulamaz', () => {
@@ -147,6 +147,39 @@ test('bölüm sonu', () => {
   assert.strictEqual(end({ start: 0, end: 390, marks: [], len: 400 }), false);   // kapak/künye gibi kısa sayfa
   assert.strictEqual(end({ start: 100, end: 690, marks: [{ offset: 0, label: 'İçindekiler' }], len: 700 }), false);
   assert.strictEqual(end({ start: 8200, end: 8990, hasTitle: false }), false);    // henüz bölüm başlamadı
+});
+
+test("İçindekiler'den atlayınca: ekrandaki sayfaya kadar gider, kaldığın yer sınır olmaz", () => {
+  assert.strictEqual(A.useSavedPlace({ hasSaved: true, shownLinear: true, peekingNote: false }), false);
+  assert.strictEqual(A.useSavedPlace({ hasSaved: true, shownLinear: true, peekingNote: true }), true);   // dipnota bakılıyor
+  assert.strictEqual(A.useSavedPlace({ hasSaved: true, shownLinear: false, peekingNote: false }), true); // ek dosya
+  assert.strictEqual(A.useSavedPlace({ hasSaved: false, shownLinear: false, peekingNote: true }), false);
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'ask.js'), 'utf8');
+  assert.ok(!src.includes('compareCFI'), 'sınır yine "kaldığın yer"e çekilmesin');
+});
+
+test('talimat: kesin cevap yoksa bilineni söyler; bulamadım yalnız hiç bilgi yoksa', () => {
+  const sys = A.buildRequest(base).body.systemInstruction.parts[0].text;
+  assert.ok(sys.includes('okunan kısımda o konuda ne biliniyorsa anlat'));
+  assert.ok(sys.includes('yalnız okunan kısımda konuyla ilgili hiçbir şey yoksa'));
+  assert.ok(sys.includes('3-5 cümle') && sys.includes('kitap dışı bilgiyi kullanma'));
+});
+
+test('düşünme düzeyi ayarlanır; eski modele gönderilmez', () => {
+  const cfg = o => A.buildRequest({ ...base, ...o }).body.generationConfig.thinkingConfig;
+  assert.deepStrictEqual(cfg({ thinking: 'HIGH' }), { thinkingLevel: 'HIGH' });
+  assert.deepStrictEqual(cfg({ thinking: 'saçma' }), { thinkingLevel: 'LOW' });
+  assert.strictEqual(cfg({ model: 'gemini-2.5-flash-lite' }), undefined);
+});
+
+test('dakikalık sınır: kaç saniye bekleneceği söylenir (ücretsiz katman yanıtı)', async () => {
+  const json = { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 250000, model: gemini-3.5-flash-lite\nPlease retry in 55.89s.' } };
+  await assert.rejects(A.ask({ ...base, fetch: reply(429, json) }), e => /Dakikalık sınır doldu\. Yaklaşık 56 saniye/.test(e.message));
+});
+
+test('geçmiş: hata, "bulamadım" ve ilerideki cevaplar gönderilmez', () => {
+  const turns = [{ q: '1', a: 'Kitapta bulamadım.', n: 5 }, { q: '2', err: 'x', n: 5 }, { q: '3', a: 'Vittoria bir fizikçi.', n: 5 }, { q: '4', a: 'İleriden', n: 50 }];
+  assert.deepStrictEqual(A.usableHistory(turns, 10).map(t => t.q), ['3']);
 });
 
 test('seçimden soru', () => {

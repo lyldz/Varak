@@ -99,7 +99,7 @@ const conn = loadJ('varak.conn', {
   opds: '', opdsUser: '', opdsPass: '',
   sync: '', syncUser: '', syncPass: '',
   docId: 'content', device: 'Varak', pdfSvc: '', pdfUser: '', pdfPass: '',
-  lore: '', loreToken: '', geminiKey: '', askModel: '', askOff: false, askUrl: '', askCode: '',
+  lore: '', loreToken: '', geminiKey: '', askModel: '', askOff: false, askUrl: '', askCode: '', askThink: '',
 });
 const _loadConnSecrets = () => {
   try { if (window.VarakNative && window.VarakNative.getSecrets) return JSON.parse(window.VarakNative.getSecrets() || '{}') || {}; } catch {}
@@ -369,6 +369,7 @@ function closeBook(keepHome) {
 /* Atlama koruması (jump-core.js): cur.cfi/cur.pct "kaldığın yer"dir (kayıt, kitaplık, senkron);
    view ekranda görünen yerdir. Büyük ileri atlama bekletilirken ikisi ayrılır. */
 let view = null, jump = null, trustNav = false;
+let noteNav = false, noteSec = -1; // dipnot bağlantısıyla gidilen dosya ("Varak'a sor" oraya kadar okunmuş saymaz)
 const viewPct = () => (view ? view.pct : (cur && cur.pct) || 0);
 function adoptView() { // ekrandaki yer "kaldığın yer" olur
   if (!cur || !view) return;
@@ -494,6 +495,7 @@ async function onRelocated(loc) {
   pendingSel = null; $('#selBar').hidden = true;
   const p = typeof loc.fraction === 'number' ? loc.fraction : 0;
   view = { cfi: loc.start.cfi || (view && view.cfi) || '', pct: p };
+  if (noteNav) { noteNav = false; noteSec = fv ? fv.cfiSectionIndex(view.cfi) : -1; }
   cur.last = Date.now();
   const pi = pageInfo(loc);
   if (pi && pi.total > 0 && cur.pages !== pi.total) cur.pages = pi.total;
@@ -1126,7 +1128,11 @@ function hookFoliateDoc(doc, index) {
           return;
         }
       }
-      if (href && fv) { e.preventDefault(); pushJumpBack(); fv.goTo(href); return; }
+      if (href && fv) {
+        e.preventDefault(); pushJumpBack();
+        noteNav = /noteref/i.test((a.getAttribute('epub:type') || '') + ' ' + (a.getAttribute('role') || '')) || !!(a.closest('sup') || a.querySelector('sup'));
+        fv.goTo(href); return;
+      }
     }
     const vr = $('#viewer').getBoundingClientRect();
     const gx = lastTouchX >= 0 ? lastTouchX : (e.screenX - (window.screenX || 0));
@@ -3879,7 +3885,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => { flushMeta(); flushStats(); syncPush(true); syncSessionPush(true); });
 
 /* ---------- Bağlantı ayarları ---------- */
-const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass', sLore: 'lore', sLoreToken: 'loreToken', sGeminiKey: 'geminiKey', sAskModel: 'askModel' };
+const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass', sLore: 'lore', sLoreToken: 'loreToken', sGeminiKey: 'geminiKey', sAskModel: 'askModel', sAskThink: 'askThink' };
 const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim(); conn.askOff = !$('#sAskShow').checked; };
 $$('.passEye').forEach(b => (b.onclick = () => { const i = $('#' + b.dataset.for); i.type = i.type === 'password' ? 'text' : 'password'; }));
 function askProxyRow() { $('#sAskProxy').hidden = !conn.askUrl; $('#sAskDirect').hidden = !!conn.askUrl; }
@@ -4896,10 +4902,11 @@ window.VarakAskHost = {
   getFv: () => fv,
   getView: () => view,
   getToc: () => tocFlat,
+  noteSection: () => (jump ? noteSec : -1), // yalnız atlama beklerken (dipnota bakılıyor)
   cfg: () => {
     const show = !conn.askOff;
-    if (conn.askUrl && conn.askCode) return { key: conn.askCode, base: conn.askUrl, model: '', show };
-    return { key: conn.geminiKey || '', base: '', model: conn.askModel || '', show };
+    if (conn.askUrl && conn.askCode) return { key: conn.askCode, base: conn.askUrl, model: '', think: conn.askThink || '', show };
+    return { key: conn.geminiKey || '', base: '', model: conn.askModel || '', think: conn.askThink || '', show };
   },
   setProxy: (url, code) => { conn.askUrl = url; conn.askCode = code; saveConn(); closeModals(); },
   takeSelection: () => {

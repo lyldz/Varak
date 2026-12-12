@@ -14,6 +14,7 @@
   let busy = null;           // süren soru: AbortController
   let sugs = [];             // bu bölüme özel sorular
   let sugNote = '';
+  let offer = null;          // bu bölüm için soru üretme düğmesi
   let endT = 0, seq = 0;
   const suggesting = new Set();
 
@@ -56,23 +57,21 @@
     return d;
   }
 
-  /* Okunan yerin sınırı: ekrandaki sayfa ile "kaldığın yer"den geride olanı (spoiler olmasın). */
+  /* Okunan yerin sınırı: ekrandaki sayfanın sonu (bkz. useSavedPlace). */
   async function position() {
     const h = host(), fv = h.getFv(), cur = h.getCur();
     if (!fv || !cur) return null;
     const v = bookView(fv);
     const loc = fv.currentLocation();
-    const shown = (h.getView() && h.getView().cfi) || (loc && loc.start.cfi) || '';
-    const saved = cur.cfi || '';
-    let behind = !!(saved && shown && saved !== shown && window.VarakFoliate.compareCFI(saved, shown) < 0);
-    let cfi = behind ? saved : shown;
+    let cfi = (h.getView() && h.getView().cfi) || (loc && loc.start.cfi) || '';
     let idx = cfi ? fv.cfiSectionIndex(cfi) : -1;
-    // dipnot/ek dosyasındayken: kitabın sonundaki notlar "her şeyi okudu" sayılmasın
-    if (idx >= 0 && !fv.sectionLinear(idx) && saved && saved !== cfi) { cfi = saved; behind = true; idx = fv.cfiSectionIndex(cfi); }
+    const saved = cur.cfi || '';
+    const held = C.useSavedPlace({ hasSaved: saved && saved !== cfi, shownLinear: idx >= 0 && fv.sectionLinear(idx), peekingNote: idx === h.noteSection() });
+    if (held) { cfi = saved; idx = fv.cfiSectionIndex(cfi); }
     if (idx < 0 || !fv.sectionLinear(idx)) return null;
     const s = await liveSection(v, idx);
     if (!s) return null;
-    return { v, idx, behind, start: s.offsetOfCfi(cfi, false), end: s.offsetOfCfi(cfi, true) };
+    return { v, idx, held, start: s.offsetOfCfi(cfi, false), end: s.offsetOfCfi(cfi, true) };
   }
 
   async function collect() {
@@ -101,7 +100,7 @@
     try {
       const p = await position();
       if (!p || my !== seq) return;
-      if (p.behind) return setChips(false);
+      if (p.held) return setChips(false);
       const d = await sectionData(p.v, p.idx);
       const fv = p.v.fv;
       let j = p.idx + 1;
@@ -128,7 +127,7 @@
   function onBookClose() {
     seq++; clearTimeout(endT);
     if (busy) busy.abort();
-    view = null; sugs = []; sugNote = '';
+    view = null; sugs = []; sugNote = ''; offer = null;
     $('#askChips').hidden = true;
     $('#askBar').classList.remove('chips');
   }
@@ -136,16 +135,19 @@
   /* ---------- Bölüme özel sorular (yalnız pencere açılınca; bölüm başına bir kez) ---------- */
   const sugStore = id => { try { return JSON.parse(localStorage.getItem('varak.askQs.' + id) || '{}'); } catch { return {}; } };
 
-  async function loadSugs(ctx, id) {
+  // generate yalnız düğmeye basınca true: ücretsiz sınırdan habersiz harcanmasın
+  async function loadSugs(ctx, id, generate) {
     const cfg = host().cfg();
     if (!ctx || !ctx.from || !cfg.key) return;
     const key = ctx.from.sec + ':' + ctx.from.offset;
     const read = C.chapterSlice(ctx.secs, ctx.from, ctx.end);
-    const show = list => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = ''; renderSugs(); } };
+    const show = (list, note = '') => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = note; offer = null; renderSugs(); } };
     const hit = sugStore(id)[key];
     if (hit) return show(read.length + 40 >= hit.n ? hit.q : []); // daha geride: saklanan soru ileriyi ele verebilir
     const flight = id + '/' + key;
     if (read.length < 1500 || suggesting.has(flight)) return show([]);
+    if (!generate) { sugs = []; sugNote = ''; offer = () => loadSugs(ctx, id, true); return renderSugs(); }
+    offer = null;
     suggesting.add(flight);
     sugNote = 'Bölüm soruları hazırlanıyor…'; renderSugs();
     try {
@@ -154,7 +156,7 @@
       all[key] = { q, n: read.length };
       try { localStorage.setItem('varak.askQs.' + id, JSON.stringify(all)); } catch {}
       show(q);
-    } catch { show([]); } // asıl soru sorulunca hata orada gösterilir
+    } catch (e) { show([], /[çğıöşü]/.test(e.message) ? e.message : ''); }
     finally { suggesting.delete(flight); }
   }
 
@@ -200,6 +202,8 @@
       else { const w = el('div', 'askA wait'); w.append(el('span', 'spin sm'), el('span', '', 'Kitaba bakıyor…')); box.append(w); }
     }
     $('#askForm').hidden = !key;
+    $('#askClear').hidden = !thread().length;
+    $('#askSugs').classList.toggle('compact', !!thread().length); // sohbet başlayınca tek satır
     $('#askGo').textContent = busy ? 'Durdur' : 'Sor';
     box.scrollTop = box.scrollHeight;
     renderSugs();
@@ -215,6 +219,12 @@
       b.onclick = () => send(q);
       box.append(b);
     }
+    if (offer) {
+      const b = el('button', 'askOffer', '✦ Bu bölüme özel sorular');
+      b.type = 'button';
+      b.onclick = () => offer && offer();
+      box.append(b);
+    }
     if (sugNote) box.append(el('small', '', sugNote));
   }
 
@@ -223,7 +233,7 @@
     const cfg = host().cfg(), cur = host().getCur();
     if (!q || !cur || busy || !cfg.key) return;
     const list = thread(), turn = { q };
-    const history = list.filter(t => t.a);
+    const before = list.slice();
     list.push(turn);
     const ctl = busy = new AbortController();
     let slow = false;
@@ -237,7 +247,7 @@
       turn.a = await C.ask({
         fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, signal: ctl.signal,
         bookText: C.clipBook(ctx.text), chapter: ctx.chapter, question: q,
-        history: history.filter(t => t.n <= turn.n), // geri dönüldüyse ilerideki cevaplar gitmez
+        thinking: cfg.think, history: C.usableHistory(before, turn.n),
       });
     } catch (e) {
       turn.err = e.name === 'AbortError' ? (slow ? 'Cevap çok uzun sürdü.' : 'Durduruldu.')
@@ -253,7 +263,7 @@
   async function open(question) {
     const cur = host().getCur();
     if (!cur || !host().getFv()) return host().toast('Önce bir kitap aç');
-    sugs = []; sugNote = '';
+    sugs = []; sugNote = ''; offer = null;
     $('#askSub').textContent = 'Yalnız okuduğun yere kadar';
     host().openModal('#mAsk');
     render();
@@ -262,10 +272,19 @@
     if (question) send(question, ctx);
     const c = await ctx;
     if (!c || !host().getCur() || host().getCur().id !== cur.id) return;
-    if (c.chapter) $('#askSub').textContent = 'Yalnız okuduğun yere kadar · ' + c.chapter;
+    // gönderilen metnin büyüklüğü görünsün: eksik gidip gitmediği telefonda anlaşılır
+    const words = (c.text.match(/\S+/g) || []).length;
+    $('#askSub').textContent = ['Okuduğun yere kadar', words >= 1000 ? `${Math.round(words / 1000)} bin kelime` : `${words} kelime`, c.chapter].filter(Boolean).join(' · ');
     loadSugs(c, cur.id);
   }
 
+  $('#askClear').onclick = () => {
+    const cur = host().getCur();
+    if (!cur) return;
+    if (busy) { busy.abort(); busy = null; }
+    threads.delete(cur.id);
+    render();
+  };
   $('#askBtn').onclick = () => open();
   $('#askRecap').onclick = () => open(RECAP);
   $('#askPeople').onclick = () => open(PEOPLE);

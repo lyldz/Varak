@@ -356,6 +356,9 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
       <div class="passWrap"><input id="sGeminiKey" placeholder="Gemini API anahtarı" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sGeminiKey" aria-label="Anahtarı göster" data-ic="eye"></button></div>
       <input id="sAskModel" placeholder="Model (boş bırak: gemini-3.5-flash-lite)" autocapitalize="off" spellcheck="false">
       </div>
+      <label class="fld">Cevap verirken düşünme
+        <select id="sAskThink"><option value="">Az (önerilen)</option><option value="MINIMAL">En az, en hızlı</option><option value="MEDIUM">Orta, daha yavaş</option><option value="HIGH">Çok, en yavaş</option></select>
+      </label>
       <label class="chk"><input type="checkbox" id="sAskShow"><span>Okuma ekranında "Varak'a sor" düğmesini göster</span></label>
       <p class="note">Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</p>
       <label class="fld">Belge kimliği
@@ -497,7 +500,7 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 <section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-label="Varak'a sor" hidden>
   <div class="card askSheet">
     <div class="aaGrab"></div>
-    <div class="mHead"><div class="askTitle"><h2>Varak'a sor</h2><small id="askSub"></small></div><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><div class="askTitle"><h2>Varak'a sor</h2><small id="askSub"></small></div><button type="button" id="askClear" class="askClear" hidden>Temizle</button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody" id="askThread" aria-live="polite"></div>
     <div id="askSugs"></div>
     <form id="askForm"><input id="askIn" placeholder="Sorunu yaz…" maxlength="500" autocomplete="off" enterkeyhint="send"><button id="askGo" class="primary" type="submit">Sor</button></form>

@@ -178,7 +178,7 @@
     const cur = host().getCur();
     try {
       const c = cur && JSON.parse(localStorage.getItem('varak.askWho.' + cur.id) || 'null');
-      return c && readLen + 40 >= c.n ? c : null; // daha geriye dönülmüşse gösterme
+      return c && c.v === 2 && Array.isArray(c.list) && readLen + 40 >= c.n ? c : null; // daha geriye dönülmüşse gösterme
     } catch { return null; }
   };
   const person = () => { const c = who && castStore(); return (c && c.list.find(p => p.name === who)) || null; };
@@ -197,7 +197,7 @@
       const ctx = await collect();
       if (!ctx || !ctx.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
       const list = await C.cast({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text), signal: AbortSignal.timeout(90000) });
-      try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ n: ctx.text.length, list })); } catch {}
+      try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: 2, n: ctx.text.length, list })); } catch {}
       if (here()) readLen = ctx.text.length;
     } catch (e) {
       if (here()) castNote = /[çğıöşü]/.test(e.message) ? e.message : 'Kişiler hazırlanamadı. Tekrar dene.';
@@ -218,7 +218,11 @@
     for (const p of c ? c.list : []) chip(p.name, who === p.name ? 'on' : '', () => pick(p.name));
     if (casting.has(cur.id)) box.append(el('small', '', 'Kişiler hazırlanıyor…'));
     else if (!c) chip('✦ Kitaptan biriyle konuş', 'askMore', makeCast);
-    else if (readLen - c.n > 20000) chip('↻ Yeni kişiler', 'askMore', makeCast);
+    else {
+      // boş çıktıysa biraz daha okununca yeniden denenebilir; her sayfada çağrı yok
+      if (!c.list.length) box.append(el('small', '', 'Henüz öne çıkan kişi yok, biraz daha oku.'));
+      if (readLen - c.n > (c.list.length ? 20000 : 5000)) chip('↻ Kişileri yenile', 'askMore', makeCast);
+    }
     if (castNote) box.append(el('small', '', castNote));
   }
 

@@ -149,8 +149,10 @@ Okurun sonradan da hatırlaması gereken şeylere odaklanan 3 kısa soru yaz, ş
     parseSuggestions(await send(f, key, !!rest.base, buildSuggestRequest(rest), signal));
 
   /* Sohbet edilebilecek kitap kişileri: liste, karşılama ve örnek sorular tek istekte (dakikalık sınır dar). */
-  const CAST_ASK = `Yukarıdaki metinde okunan yere kadar öne çıkan en fazla 6 kitap kişisini seç. Okur bu kişilerle sohbet edecek.
-JSON dizi döndür; her öğe: {"name": kişinin metindeki adı, "greet": o kişinin ağzından 1-2 cümlelik kısa karşılama, "questions": okurun ona sorabileceği 3 kısa Türkçe soru}.
+  const CAST_ASK = `Yukarıdaki metinde okunan yere kadar olay örgüsünde önemli rolü olan, konuşan kitap kişilerini önem sırasıyla seç (en fazla 10). Okur bu kişilerle sohbet edecek.
+JSON dizi döndür; her öğe: {"name": kişinin metindeki en tam adı, "aliases": metinde aynı kişi için kullanılan öbür adlar, "greet": o kişinin ağzından 1-2 cümlelik kısa karşılama, "questions": okurun ona sorabileceği 3 kısa Türkçe soru}.
+- Güvenlik görevlisi, şoför, pilot, kapıcı, sekreter gibi yalnız birkaç cümlelik kişileri alma.
+- Aynı kişiyi farklı adlarla iki kez yazma.
 - Yalnız okunan metni kullan; sonrasını ima etme.
 - Kimliği henüz açıklanmamış kişileri (yalnız lakap ya da "katil" gibi anılanlar) listeye alma, kim olduklarını yazma.
 - Karşılama Türkçe ve birinci ağızdan olsun.`;
@@ -164,17 +166,78 @@ JSON dizi döndür; her öğe: {"name": kişinin metindeki adı, "greet": o kiş
   function parseCast(text) {
     let list = null;
     try { list = JSON.parse(String(text).replace(/^\s*```(json)?|```\s*$/g, '')); } catch {}
+    if (!Array.isArray(list)) throw new Error('Kişiler çıkarılamadı. Tekrar dene.');
     const line = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
-    const out = (Array.isArray(list) ? list : []).map(p => ({
+    return list.map(p => ({
       name: cleanName(p && p.name),
+      aliases: (p && Array.isArray(p.aliases) ? p.aliases : []).map(cleanName).filter(Boolean).slice(0, 6),
       greet: line(p && p.greet, 300),
       qs: (p && Array.isArray(p.questions) ? p.questions : []).map(q => line(q, 110)).filter(Boolean).slice(0, 3),
-    })).filter(p => p.name).slice(0, 6);
-    if (!out.length) throw new Error('Kişiler çıkarılamadı. Tekrar dene.');
-    return out;
+    })).filter(p => p.name).slice(0, 12);
   }
 
-  const cast = async ({ fetch: f, key, signal, ...rest }) => parseCast(await send(f, key, !!rest.base, buildCastRequest(rest), signal));
+  /* Modelin seçimi okunan metinde sayılarak süzülür. */
+  const HONORIFIC = new Set(['bay', 'bayan', 'sayın', 'doktor', 'dr', 'profesör', 'prof', 'mr', 'mrs', 'miss', 'sir', 'peder', 'rahip', 'rahibe', 'kardinal', 'komutan', 'yüzbaşı', 'teğmen', 'albay']);
+  const MIN_MENTIONS = 6;   // bundan az geçen kişi listeye girmez
+  const ONE_CHAPTER = 15;   // tek bölümde kalan kişi ancak bu kadar geçiyorsa önemli
+  const SILENT = 3 * MIN_MENTIONS; // hiç konuşmayan (ör. ölmüş) kişi ancak bu kadar anılıyorsa
+  const MAX_CAST = 6;
+
+  const low = s => s.replace(/­/g, '').toLocaleLowerCase('tr');
+  const tokens = name => {
+    const all = low(name).split(/\s+/).filter(Boolean), bare = all.filter(t => !HONORIFIC.has(t.replace(/\.$/, '')));
+    return bare.length ? bare : all;
+  };
+  const within = (a, b) => a.every(t => b.includes(t));
+
+  // "Kohler", "Maximilian Kohler", "Bay Kohler" tek kişi. Soyadı iki kişiye uyuyorsa birleştirilmez.
+  function mergeCast(list) {
+    const out = [];
+    for (const p of [...list].map((p, i) => ({ ...p, i, t: tokens(p.name) })).sort((a, b) => b.t.length - a.t.length || a.i - b.i)) {
+      const hits = out.filter(o => within(p.t, o.t) || [o.name, ...o.aliases].some(n => tokens(n).join(' ') === p.t.join(' ')));
+      if (hits.length === 1) hits[0].aliases.push(p.name, ...p.aliases);
+      else if (!hits.length) out.push({ ...p, aliases: [...p.aliases] });
+    }
+    return out.sort((a, b) => a.i - b.i);
+  }
+
+  function pickCast(list, bookText) {
+    const people = mergeCast(list);
+    const forms = people.map(p => {
+      const set = new Set([p.name, ...p.aliases].map(n => tokens(n).join(' ')));
+      for (const t of p.t) set.add(t); // yalnız adı ya da yalnız soyadı
+      return [...set].filter(f => f.length > 2 && !HONORIFIC.has(f));
+    });
+    const chapters = low(String(bookText || '')).split('\n## ');
+    const scored = people.map((p, i) => {
+      // başka bir kişiye de uyan biçim (ortak soyadı) sayılmaz
+      const own = forms[i].filter(f => !forms.some((other, j) => j !== i && other.includes(f))).sort((a, b) => b.length - a.length);
+      let mentions = 0, seen = 0, speaks = false;
+      if (own.length) {
+        const re = new RegExp('(?<![\\p{L}\\p{N}])(?:' + own.map(f => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\p{L}\\p{N}])', 'gu');
+        for (const ch of chapters) {
+          let here = 0;
+          for (const par of ch.split('\n')) {
+            const n = (par.match(re) || []).length;
+            if (n && /["“”«»]|^\s*[—–]/.test(par)) speaks = true;
+            here += n;
+          }
+          mentions += here;
+          if (here >= 2) seen++; // tek bir anılma "o bölümde var" sayılmaz
+        }
+      }
+      return { p, mentions, seen, speaks };
+    });
+    const many = chapters.length > 2;
+    return scored
+      .filter(x => x.mentions >= MIN_MENTIONS && (!many || x.seen >= 2 || x.mentions >= ONE_CHAPTER) && (x.speaks || x.mentions >= SILENT))
+      .sort((a, b) => b.mentions - a.mentions)
+      .slice(0, MAX_CAST)
+      .map(({ p }) => ({ name: p.name, greet: p.greet, qs: p.qs }));
+  }
+
+  const cast = async ({ fetch: f, key, signal, ...rest }) =>
+    pickCast(parseCast(await send(f, key, !!rest.base, buildCastRequest(rest), signal)), rest.bookText);
 
   // Bölümün okunan kısmı: from = başlığın yeri (dosya sırası + konum), end = son dosyada okunan konum.
   function chapterSlice(sections, from, end) {
@@ -266,5 +329,5 @@ JSON dizi döndür; her öğe: {"name": kişinin metindeki adı, "greet": o kiş
     return html + (list ? '</ul>' : '');
   }
 
-  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, buildCastRequest, parseCast, cast, usableHistory, parseLink, mdLite };
+  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
 });

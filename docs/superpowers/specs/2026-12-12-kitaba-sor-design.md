@@ -50,6 +50,9 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
 
 ## Kitap kişileriyle soru-cevap (sahibi onayladı, 2026-12-12)
 - Sohbette kiminle konuşulacağı seçilir: "Varak" ya da okunan yere kadar geçen en fazla 6 kişi. Yalnız yazı.
+- Model en fazla 10 aday verir; uygulama okunan metinde sayarak süzer: en az 6 kez geçmeli, birden çok bölümde
+  (ya da 15+ kez) olmalı, konuşmalı (ya da 18+ kez anılmalı); "Kohler / Maximilian Kohler / Bay Kohler" tek sayılır.
+  En çok anılan 6 kişi kalır. Liste boş ya da yanıt bozuksa "Varak" aynen çalışır.
 - Liste, karşılama ve 3 örnek soru tek istekte, yalnız düğmeye basınca üretilir; kitap başına saklanır. Daha geriye
   dönülürse gösterilmez; 20 bin karakterden fazla okunduysa "Yeni kişiler" düğmesi çıkar.
 - Rol kuralı sabit talimatta; son soruya yalnız "ROL: ad" eklenir (metin önbelleği bozulmaz). Her kişinin sohbeti ayrıdır.

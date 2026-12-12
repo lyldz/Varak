@@ -194,15 +194,31 @@ test('kitap kişisi: rol son soruda; talimat ve metin (önbellek) aynı kalır',
   assert.ok(sys.includes('birinci ağızdan') && sys.includes('henüz açıklanmamış') && sys.includes('Sonrasında olacakları bilme'));
 });
 
-test('kişi listesi: tek istekte ad, karşılama ve 3 soru; bozuk yanıt sade uyarı', async () => {
-  const json = JSON.stringify([{ name: 'Vittoria', greet: 'Merhaba.', questions: ['a?', 'b?', 'c?', 'd?'] }, { greet: 'adsız' }]);
+const person = (name, extra = {}) => ({ name, greet: 'Merhaba.', questions: ['a?', 'b?', 'c?', 'd?'], ...extra });
+const chapterText = (n, lines) => `\n\n## Bölüm ${n}\n` + lines.join('\n');
+const rep = (s, n) => Array.from({ length: n }, () => s);
+const story = chapterText(1, [...rep('Kohler "Gel" dedi.', 4), ...rep('Güvenlik görevlisi Rocher "Dur" dedi.', 7), ...rep('Vittoria Vetra "Baba" dedi.', 4), ...rep('Leonardo Vetra ölmüştü.', 10), 'Pilot "İndik" dedi.'])
+  + chapterText(2, [...rep('Maximilian Kohler\'in sesi geldi: "Hayır."', 3), ...rep('Bay Kohler sustu.', 3), ...rep('Vittoria "Gidelim" dedi.', 4), ...rep('Leonardo için ağladılar.', 9)]);
+
+test('kişi listesi: tek istekte; yalnız metinde öne çıkanlar, aynı kişi tek', async () => {
+  const json = JSON.stringify([person('Maximilian Kohler'), person('Kohler'), person('Bay Kohler'), person('Vittoria Vetra'), person('Leonardo Vetra'), person('Rocher'), person('Pilot'), person('Hayali Biri'), { greet: 'adsız' }]);
   const f = reply(200, okJson('```json\n' + json + '\n```'));
-  const list = await A.cast({ fetch: f, key: 'sahte-anahtar', bookText: 'Metin.' });
-  assert.deepStrictEqual(list, [{ name: 'Vittoria', greet: 'Merhaba.', qs: ['a?', 'b?', 'c?'] }]);
+  const list = await A.cast({ fetch: f, key: 'sahte-anahtar', bookText: story });
+  // Rocher tek bölümde ve az, pilot bir kez, "Hayali Biri" metinde yok; ölü Leonardo konuşmasa da çok anılıyor
+  assert.deepStrictEqual(list.map(p => p.name), ['Leonardo Vetra', 'Maximilian Kohler', 'Vittoria Vetra']);
+  assert.deepStrictEqual(list[1], { name: 'Maximilian Kohler', greet: 'Merhaba.', qs: ['a?', 'b?', 'c?'] });
   assert.strictEqual(reply.last.body.generationConfig.responseMimeType, 'application/json');
-  assert.deepStrictEqual(reply.last.body.contents[0].parts[0], A.buildRequest({ ...base, bookText: 'Metin.' }).body.contents[0].parts[0]);
+  assert.deepStrictEqual(reply.last.body.contents[0].parts[0], A.buildRequest({ ...base, bookText: story }).body.contents[0].parts[0]);
   assert.ok(reply.last.body.contents[0].parts[1].text.includes('henüz açıklanmamış'));
-  assert.throws(() => A.parseCast('olmadı'), /Kişiler çıkarılamadı/);
+});
+
+test('kişi listesi: en fazla 6; boş liste hata değil; bozuk yanıt sade uyarı', () => {
+  const names = ['Ayşe', 'Banu', 'Cem', 'Derya', 'Emre', 'Figen', 'Gül', 'Hakan'];
+  const text = names.map(n => rep(`${n} "Evet" dedi.`, 8).join('\n')).join('\n');
+  assert.strictEqual(A.pickCast(names.map(n => ({ name: n, aliases: [], qs: [] })), text).length, 6);
+  assert.deepStrictEqual(A.pickCast([], text), []);
+  assert.deepStrictEqual(A.parseCast('[]'), []);
+  for (const bad of ['olmadı', '{"a":1}', '[{"name":']) assert.throws(() => A.parseCast(bad), /Kişiler çıkarılamadı/);
 });
 
 test('seçimden soru', () => {

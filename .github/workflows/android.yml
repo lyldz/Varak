@@ -9,8 +9,6 @@ on:
       - 'pace-core.js'
       - 'pace.js'
       - 'jump-core.js'
-      - 'lore-core.js'
-      - 'lore.js'
       - 'ask-core.js'
       - 'ask.js'
       - 'motion.js'

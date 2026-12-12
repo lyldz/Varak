@@ -19,7 +19,7 @@ test('arayüz genelinde metin seçimi kapalı', () => {
 });
 
 test('giriş alanları ve kopyalanabilir metinler seçilebilir', () => {
-  for (const s of ['input', 'textarea', '[contenteditable="true"]', '#fnBody', '#noteQuote', '#baDesc', '#savedList q', '.hlNote', '.loreSummary', '.loreMsgA']) {
+  for (const s of ['input', 'textarea', '[contenteditable="true"]', '#fnBody', '#noteQuote', '#baDesc', '#savedList q', '.hlNote']) {
     assert.ok(has(s, 'user-select:text'), s);
     assert.ok(has(s, '-webkit-user-select:text'), s);
   }

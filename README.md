@@ -59,7 +59,6 @@ Varak şunlar için uygundur:
 - **OPDS / BookOrbit:** sunucudaki kütüphaneden kitap arama ve indirme; kitabı tek dokunuşla BookOrbit'e gönderme.
 - **KOSync:** okuma ilerlemesi eşitleme (KOReader / CrossPoint uyumlu).
 - **PDF/CBZ → EPUB dönüştürücü:** [pdf-epub](https://github.com/lyldz/pdf-epub) servisi; ayrıca Xteink (`.xtch`, `.xtc`, Xteink EPUB) çıktıları.
-- **LORE:** karakter ve ilişki ağı, kronoloji, soru-cevap ve metinde seçili ada "Kimdi?" hızlı kartı. Kullanıcının kendi LORE sunucusunu gerektirir.
 
 ### Android'e özgü
 - `.epub` ve `.pdf` dosyalarını "Varak ile aç / paylaş" ile alma.
@@ -85,7 +84,7 @@ flowchart LR
         UI["index.html / style.css / app.js"]
         FOL["foliate-bridge.js + lib/foliate"]
         FX["curl.js (2D) / curl-gl.js (WebGL)"]
-        CORE["settings-core / shelf-core / pace-core / lore-core"]
+        CORE["settings-core / shelf-core / pace-core"]
         SW["sw.js (Service Worker)"]
         DB[("IndexedDB")]
     end
@@ -104,20 +103,18 @@ flowchart LR
         OPDS["OPDS / BookOrbit"]
         KOS["KOSync"]
         PDF["pdf-epub"]
-        LORE["LORE"]
     end
     UI --> OPDS
     UI --> KOS
     UI --> PDF
-    UI --> LORE
 ```
 
 ```text
 Varak/
 ├── index.html, style.css, app.js     # arayüz ve ana denetleyici
 ├── settings-core.js, shelf-core.js,
-│   pace-core.js, lore-core.js        # Node'da test edilebilen saf modüller
-├── pace.js, lore.js                  # okuma hızı ve LORE arayüzü
+│   pace-core.js                      # Node'da test edilebilen saf modüller
+├── pace.js                           # okuma hızı
 ├── foliate-bridge.js, lib/foliate/   # EPUB motoru ve köprü
 ├── curl.js, curl-gl.js               # sayfa çevirme efektleri
 ├── sw.js, manifest.json, version.json
@@ -190,7 +187,7 @@ Docker veya `docker-compose` yapılandırması bulunmamaktadır.
 
 - **Kitap ekleme:** Kitap Ekle ile dosya seçin, dosyayı Varak ile açın/paylaşın veya OPDS kaynağından indirin.
 - **Okuma ayarları:** Okurken **Aa** menüsü (yazı tipi, düzen, tema, efektler) ve kitap başına ayar.
-- **Bağlantı:** OPDS, KOSync, BookOrbit, `pdf-epub` ve LORE adresleri / anahtarları **Bağlantı** bölümünden girilir. Varsayılan olarak hiçbir sunucu tanımlı değildir.
+- **Bağlantı:** OPDS, KOSync, BookOrbit, `pdf-epub` adresleri / anahtarları **Bağlantı** bölümünden girilir. Varsayılan olarak hiçbir sunucu tanımlı değildir.
 - **PDF → epub:** Ana ekran / Kütüphane → **PDF çevir**. Dosya [pdf-epub](https://github.com/lyldz/pdf-epub) servisine gönderilir; bitince epub kütüphaneye eklenir. Servis adresi **Bağlantı** bölümünden değiştirilir.
 - **Yedekleme:** İstatistikler ve ayarlar dahil JSON yedeğini indirip geri yükleyebilirsiniz.
 

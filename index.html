@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=72">
+<link rel="stylesheet" href="style.css?v=73">
 </head>
 <body data-theme="cream" data-pane="home">
 <script>/* İlk boyama: kayıtlı/otomatik temayı JS yüklenmeden uygula (geceleri beyaz parlamayı önler) */
@@ -189,6 +189,16 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
             </div>
             <span id="orbStLore" class="orbCardPill"><i></i><b>Kapalı</b></span>
           </button>
+
+          <button type="button" class="orbHubCard orbHubWide" id="orbAskCard">
+            <div class="orbHubWideL">
+              <div class="orbHubIc orbIcAsk">
+                <svg viewBox="-5 -4.2 34 34" fill="white"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg>
+              </div>
+              <div class="orbHubMeta"><strong>Varak'a sor</strong><small>Kitaba soru · Ayarlar</small></div>
+            </div>
+            <span id="orbStAsk" class="orbCardPill"><i></i><b>Kapalı</b></span>
+          </button>
         </div>
       </div>
 
@@ -250,6 +260,7 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
     <div id="progLine"><i></i></div>
   </div>
   <div class="fl"><div id="footTitle"></div><div id="footAuthor"></div></div>
+  <button type="button" id="footAsk" aria-label="Varak'a sor"><svg viewBox="1 1.8 22 22" aria-hidden="true" focusable="false"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg></button>
   <div class="fr"><div id="footPage"></div><div id="footPct"></div></div>
 </footer>
 
@@ -362,6 +373,36 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
     </div>
   </div>
 </section>
+
+<!-- Varak'a sor ayarları (Merkez'deki kutudan açılır) -->
+<section id="mAskSet" class="modal" hidden>
+  <div class="card tall">
+    <div class="mHead"><h2>Varak'a sor</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody">
+      <h3>Bağlantı</h3>
+      <div id="sAskProxy" class="syncTestRow" hidden><span class="note">Kendi sunucun üzerinden bağlı ✓</span><button type="button" id="sAskUnlink" class="outline">Bağlantıyı kaldır</button></div>
+      <div id="sAskDirect">
+      <div class="passWrap"><input id="sGeminiKey" placeholder="Gemini API anahtarı" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sGeminiKey" aria-label="Anahtarı göster" data-ic="eye"></button></div>
+      <input id="sAskModel" placeholder="Model (boş bırak: gemini-3.5-flash-lite)" autocapitalize="off" spellcheck="false">
+      </div>
+      <h3>Cevap ve görünüm</h3>
+      <label class="fld">Cevap verirken düşünme
+        <select id="sAskThink"><option value="">Orta (önerilen)</option><option value="MINIMAL">En az, en hızlı</option><option value="LOW">Az</option><option value="HIGH">Çok, en yavaş</option></select>
+      </label>
+      <label class="chk"><input type="checkbox" id="sAskWarn"><span>Spoiler uyarısı</span></label>
+      <p class="note">Okumadığın bir yere atlayıp soru sorarsan önce uyarır. Sayfa çevirerek okurken çıkmaz.</p>
+      <label class="chk"><input type="checkbox" id="sAskShow"><span>Okuma ekranında "Varak'a sor" düğmesini göster</span></label>
+      <p class="note">Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</p>
+      <div class="syncTestRow"><span class="note">Sohbet yazısı: <b id="sAskSize">17</b></span><button type="button" id="sAskSmall" class="outline" aria-label="Sohbet yazısını küçült">A−</button><button type="button" id="sAskBig" class="outline" aria-label="Sohbet yazısını büyüt">A+</button></div>
+      <div class="syncTestRow"><button type="button" id="sAskClearAll" class="outline">Sohbetleri temizle</button></div>
+    </div>
+    <div class="mFoot row">
+      <button type="button" class="outline mClose">Vazgeç</button>
+      <button id="sAskSave" class="primary">Kaydet</button>
+    </div>
+  </div>
+</section>
+
 
 <!-- Yedekleme -->
 <section id="mBackup" class="modal" role="dialog" aria-modal="true" hidden>
@@ -479,7 +520,26 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
   </div>
   <button id="btnNoteSel">Not</button>
   <button id="btnLoreSel" type="button">Kimdi?</button>
+  <button id="btnAskSel" type="button">✦ Sor</button>
 </div>
+<!-- Varak'a sor: sayfa altı şeridi (metne ayrılmış boşlukta) ve sohbet -->
+<div id="askBar">
+  <div id="askChips" hidden><button type="button" id="askRecap">Bu bölümde ne oldu?</button><button type="button" id="askPeople">Kimler vardı?</button></div>
+  <button type="button" id="askBtn" aria-label="Varak'a sor"><svg viewBox="1 1.8 22 22" aria-hidden="true" focusable="false"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg></button>
+</div>
+<section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-label="Varak'a sor" hidden>
+  <div class="card askSheet">
+    <div class="mHead"><div class="askTitle"><h2 id="askName">Varak'a sor</h2></div><button type="button" id="askSmall" class="askSize" aria-label="Yazıyı küçült">A−</button><button type="button" id="askBig" class="askSize" aria-label="Yazıyı büyüt">A+</button><button type="button" id="askClear" class="ib" aria-label="Sohbeti temizle" title="Temizle" data-ic="trash" hidden></button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <small id="askSub"></small>
+    <small id="askSpoil"></small>
+    <div id="askWarn" role="alert" hidden></div>
+    <div id="askWho" role="group" aria-label="Kiminle konuşulacağı" hidden></div>
+    <small id="askWhoNote" hidden></small>
+    <div class="mBody" id="askThread" aria-live="polite"></div>
+    <div id="askSugs"></div>
+    <form id="askForm"><input id="askIn" placeholder="Sorunu yaz…" maxlength="500" autocomplete="off" enterkeyhint="send"><button id="askGo" class="primary" type="submit">Sor</button></form>
+  </div>
+</section>
 <div id="dropZone" hidden><div><b>Bırakarak ekle</b><span>EPUB doğrudan kitaplığa eklenir, PDF dönüştürücüye gönderilir.</span></div></div>
 <div id="syncBanner" hidden><span id="syncBannerTxt"></span><div class="sbActs"><button id="syncGo" class="primary">Oraya git</button><button id="syncDismiss" class="outline">Kapat</button></div></div>
 <div id="fnPop" class="modal" hidden><div class="card"><div class="mHead"><h2>Dipnot</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div><div class="mBody" id="fnBody"></div><div class="mFoot row"><button id="fnGo" class="outline">Sayfaya git</button><button class="primary mClose">Kapat</button></div></div></div>
@@ -722,12 +782,14 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 <script src="pace-core.js?v=1"></script>
 <script src="jump-core.js?v=2"></script>
 <script src="lore-core.js?v=1"></script>
-<script type="module" src="foliate-bridge.js?v=65"></script>
+<script src="ask-core.js?v=1"></script>
+<script type="module" src="foliate-bridge.js?v=66"></script>
 <script src="motion.js?v=2"></script>
 <script src="curl.js?v=6"></script>
 <script src="curl-gl.js?v=3"></script>
-<script src="app.js?v=88"></script>
+<script src="app.js?v=89"></script>
 <script src="pace.js?v=3"></script>
 <script src="lore.js?v=3"></script>
+<script src="ask.js?v=1"></script>
 </body>
 </html>

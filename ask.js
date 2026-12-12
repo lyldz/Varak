@@ -18,11 +18,11 @@
   let endT = 0, seq = 0;
   const suggesting = new Set();
   let who = '';              // '' = Varak, yoksa konuşulan kitap kişisi
-  let whoOpen = false;
   const oneBig = C.queue();
   const nextWait = C.deck(C.WAITS);
   let declined = false;      // "Hayır, yalnız okuduğum yere kadar" dendi (sohbet açıkken geçerli)
-  let castAsk = null, trackT = 0;
+  let warn = null; // ekranın üstündeki spoiler uyarısı
+  const inOrder = C.queue(); // sayfalar çevrildikleri sırayla işlenir
   let readLen = 0;           // okunan metnin uzunluğu (saklanan kişiler ileriyi ele vermesin)
   let castNote = '';
   const casting = new Set();
@@ -67,12 +67,12 @@
   }
 
   /* Okunan yerin sınırı: ekrandaki sayfanın sonu (bkz. useSavedPlace). */
-  async function position() {
+  async function position(at) {
     const h = host(), fv = h.getFv(), cur = h.getCur();
     if (!fv || !cur) return null;
     const v = bookView(fv);
     const loc = fv.currentLocation();
-    let cfi = (h.getView() && h.getView().cfi) || (loc && loc.start.cfi) || '';
+    let cfi = at || (h.getView() && h.getView().cfi) || (loc && loc.start.cfi) || '';
     let idx = cfi ? fv.cfiSectionIndex(cfi) : -1;
     const saved = cur.cfi || '';
     const held = C.useSavedPlace({ hasSaved: saved && saved !== cfi, shownLinear: idx >= 0 && fv.sectionLinear(idx), peekingNote: idx === h.noteSection() });
@@ -98,11 +98,12 @@
 
   /* ---------- İleri atlama koruması: okuyarak gelinen en ileri yer ---------- */
   const NOPLACE = 'Okuduğun yeri henüz bilmiyorum. Okuduğun son sayfaya dönüp oradan sor; ilerisini anlatmam.';
+  // 'askRead2': eski kayıtlar küçük atlamaları da okunmuş saymıştı; bir kez yeniden sorulur
   const readMark = id => {
-    try { const m = JSON.parse(localStorage.getItem('varak.askRead.' + id)); if (m && m.s >= 0 && m.o >= 0) return m; } catch {}
+    try { const m = JSON.parse(localStorage.getItem('varak.askRead2.' + id)); if (m && m.s >= 0 && m.o >= 0) return m; } catch {}
     return { s: 0, o: 0 };
   };
-  const saveMark = (id, s, o) => { try { localStorage.setItem('varak.askRead.' + id, JSON.stringify({ s, o })); } catch {} };
+  const saveMark = (id, s, o) => { try { localStorage.setItem('varak.askRead2.' + id, JSON.stringify({ s, o })); } catch {} };
   const beyond = (p, m) => p.idx > m.s || (p.idx === m.s && p.end > m.o);
 
   async function isFar(p, m) {
@@ -110,12 +111,14 @@
     if (p.idx - m.s > 12) return true; // ara parçaları yüklemeye gerek yok
     const secs = [];
     for (let i = m.s; i <= p.idx; i++) secs.push(await sectionData(p.v, i));
-    return C.farAhead(secs, m.o, p.end);
+    return C.gapAhead(secs, m.o, p.start) > C.SLACK_AHEAD;
   }
 
-  async function track() { // sayfa sayfa okudukça ilerler; büyük atlamada yerinde kalır
+  // her sayfada çağrılır: okunan yerin devamıysa ilerler, atlamada yerinde kalır
+  async function track(cur, cfi) {
     try {
-      const cur = host().getCur(), p = cur && await position();
+      if (host().getCur() !== cur) return;
+      const p = await position(cfi);
       if (!p || p.held || host().getCur() !== cur) return;
       const m = readMark(cur.id);
       if (beyond(p, m) && !(await isFar(p, m))) saveMark(cur.id, p.idx, p.end);
@@ -124,6 +127,7 @@
 
   // Ekran okunan yerden belirgin ilerideyse metin oraya kadar kısaltılır; ask: henüz onay sorulmadı
   async function guard(ctx) {
+    if (!host().cfg().warn) return { ctx }; // uyarı kapalı: ekrandaki yer sessizce kullanılır (ilerisi yine gitmez)
     const m = readMark(host().getCur().id);
     if (!(await isFar(ctx, m))) return { ctx };
     const secs = ctx.secs.slice(0, m.s + 1), from = C.chapterStart(secs, m.s, m.o);
@@ -132,17 +136,35 @@
     return { ask: !declined, ctx: { ...ctx, idx: m.s, end: m.o, text, from, chapter: from ? from.label : '' } };
   }
 
-  function askBox(info, yes, no) {
+  const pos = full => ({ chapter: full.chapter, s: full.idx, o: full.end });
+
+  function renderWarn() {
+    $('#askSpoil').textContent = 'Spoiler uyarısı: ' + (host().cfg().warn ? 'açık' : 'kapalı');
+    const box = $('#askWarn'), info = warn;
+    box.innerHTML = '';
+    box.hidden = !info || !host().cfg().key;
+    if (box.hidden) return;
     const c = String(info.chapter || '').trim();
     const where = /^\d+\.?$/.test(c) ? `Şu an ${parseInt(c, 10)}. bölümdesin.` : c ? `Şu an şuradasın: ${c}.` : 'Şu an kitabın ilerisindesin.';
-    const box = el('div', 'askSure', where + ' Buraya kadarını okudun mu?');
-    for (const [text, fn] of [['Evet, buraya kadar anlat', yes], ['Hayır, yalnız okuduğum yere kadar', no]]) {
-      const b = el('button', 'askRetry', text);
+    box.append(el('b', '', '⚠ Spoiler uyarısı'), el('span', '', where + ' Buraya kadarını okudun mu?'));
+    for (const [text, ok] of [['Evet, buraya kadar anlat', true], ['Hayır, yalnız okuduğum yere kadar', false]]) {
+      const b = el('button', ok ? 'primary' : 'askRetry', text);
       b.type = 'button';
-      b.onclick = fn;
+      b.onclick = () => answerWarn(info, ok);
       box.append(b);
     }
-    return box;
+  }
+
+  // yanıt verilince bekleyen soru ya da kişi listesi kaldığı yerden sürer
+  function answerWarn(info, ok) {
+    if (busy) return;
+    confirmRead(info, ok);
+    warn = null;
+    const list = thread(), i = list.findIndex(t => t.ask), t = list[i];
+    if (t) { list.splice(i, 1); send(t.q); }
+    render();
+    refresh();
+    if (info.cast) makeCast();
   }
 
   function confirmRead(info, ok) {
@@ -182,17 +204,18 @@
   function onRelocate() {
     const my = ++seq;
     clearTimeout(endT);
-    clearTimeout(trackT); trackT = setTimeout(track, 500);
+    const at = host().getCur(), view = host().getView(); // beklemeden: hızlı çevirmede ara sayfalar kaybolmasın
+    if (at && view && view.cfi) inOrder(() => track(at, view.cfi));
     if (!host().cfg().show) return;
     setChips(false);
     endT = setTimeout(() => checkChapterEnd(my), 350); // sayfa çevirme bittikten sonra
   }
 
   function onBookClose() {
-    seq++; clearTimeout(endT); clearTimeout(trackT); declined = false; castAsk = null;
+    seq++; clearTimeout(endT); declined = false; warn = null;
     if (busy) busy.abort();
     view = null; sugs = []; sugNote = ''; offer = null;
-    who = ''; readLen = 0; castNote = ''; whoOpen = false;
+    who = ''; readLen = 0; castNote = '';
     $('#askChips').hidden = true;
     $('#askBar').classList.remove('chips');
   }
@@ -247,7 +270,7 @@
   const person = () => { const c = who && castStore(); return (c && c.list.find(p => p.name === who)) || null; };
 
   function pick(name) {
-    who = name; castNote = ''; whoOpen = false;
+    who = name; castNote = '';
     render();
   }
 
@@ -255,7 +278,7 @@
     const cfg = host().cfg(), cur = host().getCur();
     if (!cur || !cfg.key || casting.has(cur.id)) return;
     const here = () => host().getCur() && host().getCur().id === cur.id;
-    casting.add(cur.id); castNote = ''; castAsk = null; renderWho();
+    casting.add(cur.id); castNote = ''; renderWho();
     try {
       let ctx;
       const list = await oneBig(async () => {
@@ -263,12 +286,12 @@
         const full = await collect();
         if (!full || !full.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
         const g = await guard(full);
-        if (g.ask) { castAsk = { chapter: full.chapter, s: full.idx, o: full.end }; return null; }
+        if (g.ask) { warn = { ...pos(full), cast: true }; return null; }
         ctx = g.ctx;
         if (!ctx.text) throw new Error(NOPLACE);
         return C.cast({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text), signal: AbortSignal.timeout(90000) });
       });
-      if (!list) return; // önce onay
+      if (!list) return render(); // önce onay: uyarı üstte
       try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: 2, n: ctx.text.length, list })); } catch {}
       if (here()) readLen = ctx.text.length;
     } catch (e) {
@@ -282,8 +305,10 @@
   function renderWho() {
     const box = $('#askWho'), cur = host().getCur();
     box.innerHTML = '';
-    box.hidden = !whoOpen || !cur || !host().cfg().key;
-    $('#askName').setAttribute('aria-expanded', String(!box.hidden));
+    box.hidden = !cur || !host().cfg().key;
+    const note = $('#askWhoNote');
+    note.textContent = '';
+    note.hidden = true;
     if (box.hidden) return;
     const chip = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; box.append(b); };
     const c = castStore();
@@ -293,14 +318,10 @@
     else if (!c) chip('✦ Kitaptan biriyle konuş', 'askMore', makeCast);
     else {
       // boş çıktıysa biraz daha okununca yeniden denenebilir; her sayfada çağrı yok
-      if (!c.list.length) box.append(el('small', '', 'Henüz öne çıkan kişi yok, biraz daha oku.'));
+      if (!c.list.length) { note.textContent = 'Henüz öne çıkan kişi yok, biraz daha oku.'; note.hidden = false; }
       if (readLen - c.n > (c.list.length ? 20000 : 5000)) chip('↻ Kişileri yenile', 'askMore', makeCast);
     }
-    if (castNote) box.append(el('small', '', castNote));
-    if (castAsk) {
-      const info = castAsk, answer = ok => () => { confirmRead(info, ok); castAsk = null; refresh(); makeCast(); };
-      box.append(askBox(info, answer(true), answer(false)));
-    }
+    if (castNote) { note.textContent = castNote; note.hidden = false; }
   }
 
   const el = (tag, cls, text) => {
@@ -328,17 +349,7 @@
     }
     for (const t of shown()) {
       box.append(el('div', 'askQ', t.q));
-      if (t.ask) {
-        const answer = ok => () => {
-          const list = thread(), i = list.indexOf(t);
-          if (i < 0 || busy) return;
-          confirmRead(t.ask, ok);
-          list.splice(i, 1);
-          send(t.q);
-          refresh();
-        };
-        box.append(askBox(t.ask, answer(true), answer(false)));
-      }
+      if (t.ask) box.append(el('p', 'askHint', 'Cevap için yukarıdaki uyarıyı yanıtla.'));
       else if (t.a) { const a = el('div', 'askA'); a.innerHTML = C.mdLite(t.a); box.append(a); }
       else if (t.err) {
         const err = el('div', 'askA err', t.err);
@@ -354,6 +365,7 @@
     $('#askForm').hidden = !key;
     $('#askClear').hidden = !shown().length;
     $('#askGo').textContent = busy ? 'Durdur' : 'Sor';
+    renderWarn();
     renderWho();
     renderSugs();
     showLastQuestion(box); // en son: öbür parçalar yerini aldıktan sonra
@@ -409,7 +421,7 @@
       const { ask, ctx } = await guard(full);
       if (ctl.signal.aborted) throw new DOMException('', 'AbortError');
       readLen = ctx.text.length; // bu soru hep görünür kalsın
-      if (ask) { turn.ask = { chapter: full.chapter, s: full.idx, o: full.end }; return; }
+      if (ask) { turn.ask = true; warn = pos(full); return; }
       if (!ctx.text) throw new Error(NOPLACE);
       turn.n = ctx.text.length;
       turn.a = await oneBig(() => {
@@ -434,7 +446,7 @@
   async function open(question) {
     const cur = host().getCur();
     if (!cur || !host().getFv()) return host().toast('Önce bir kitap aç');
-    sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0; whoOpen = false; declined = false; castAsk = null;
+    sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0; declined = false; warn = null;
     if (question) who = ''; // hazır soru ve "kim?" hep Varak'a
     $('#askSub').textContent = 'Yalnız okuduğun yere kadar';
     host().openModal('#mAsk');
@@ -452,6 +464,7 @@
     if (!full || !host().getCur() || host().getCur().id !== cur.id) return;
     const g = await guard(full), c = g.ctx;
     readLen = c.text.length;
+    warn = g.ask ? { ...pos(full), cast: warn && warn.cast } : null; // sormadan, ekran açılır açılmaz görünür
     if (who && !person()) who = ''; // geriye dönüldü: o kişi henüz tanınmıyor olabilir
     render();
     // gönderilen metnin büyüklüğü görünsün: eksik gidip gitmediği telefonda anlaşılır
@@ -496,7 +509,6 @@
     if (h > boxH + 40) { if (pad) pad.remove(); showLastQuestion(box); }
     boxH = h;
   }).observe($('#askThread'));
-  $('#askName').onclick = () => { whoOpen = !whoOpen; renderWho(); };
   $('#askBtn').onclick = () => open();
   $('#footAsk').onclick = () => open();
   document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg', document.hidden)); // arka planda logo atmasın

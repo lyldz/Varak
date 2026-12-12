@@ -82,6 +82,15 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
   ortada. Menüler açıkken bölüm sonu soru düğmeleri gizlenir (metnin üstüne çıkmasınlar).
 - Kişi rolü (sahibinin kalıcı kuralı, her kişi için): ilk sözcükten "ben"; hatırlatma sorunun yanında da gider. Başlıkta kişi yoksa rol de gönderilmez.
 
+## Spoiler uyarısı ayarı (2026-12-13)
+- Ayar kutusunda "Spoiler uyarısı" (varsayılan açık). Açıkken uyarı ekran açılır açılmaz başlığın altında görünür.
+- Kapalıyken sormaz; ekrandaki sayfaya kadarki metin kullanılır, ilerisi yine gitmez. Geriye dönünce gizleme aynı.
+- "Evet" denen yer kitap başına saklanır (güncellemede de kalır); aynı kitapta oraya kadar bir daha sorulmaz.
+
+- Kural düzeltildi: okunan yer yalnız sayfa sayfa okuyunca ilerler (devamından en çok birkaç sayfa); her atlama
+  (İçindekiler, ilerleme çubuğu, küçük de olsa) uyarır. Ekranda "Spoiler uyarısı: açık/kapalı" yazar.
+- Kişi seçimi başlık altında tek sıra, yana kayan küçük düğmeler; "Varak" ilk.
+
 ## Kitap kişileriyle soru-cevap (sahibi onayladı, 2026-12-12)
 - Sohbette kiminle konuşulacağı seçilir: "Varak" ya da okunan yere kadar geçen en fazla 6 kişi. Yalnız yazı.
 - Model en fazla 10 aday verir; uygulama okunan metinde sayarak süzer: en az 6 kez geçmeli, birden çok bölümde

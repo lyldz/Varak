@@ -52,17 +52,11 @@
     });
   }
 
-  /* İleri atlama: son okunan yer (fo, secs[0] içinde) ile ekran (end, son parçada) arası okumayla geçilmiş
-     olamayacak kadar açık mı? 2 bölümden fazla (ön sayfalar gibi kısa parçalar sayılmasın diye az da olsa metin) ya da çok uzun. */
-  function farAhead(secs, fo, end) {
-    let chars = 0, chapters = 0;
-    secs.forEach((s, i) => {
-      const from = i ? 0 : fo, to = i === secs.length - 1 ? end : s.text.length;
-      chars += Math.max(0, to - from);
-      for (const m of s.marks) if (m.offset >= (i ? 0 : fo + 1) && m.offset < to) chapters++;
-    });
-    return chars > 60000 || (chapters > 2 && chars > 6000);
-  }
+  /* Okuyarak ilerleme: yeni sayfa, okunan son yerin hemen devamındaysa okunmuş sayılır. Daha ilerideyse
+     (İçindekiler, ilerleme çubuğu, arama: büyüklüğü ne olursa olsun) atlamadır. */
+  const SLACK_AHEAD = 4000; // birkaç sayfa
+  // secs[0] içindeki `fo` (okunan son yer) ile son parçadaki `start` (ekrandaki sayfanın başı) arası harf sayısı
+  const gapAhead = (secs, fo, start) => secs.reduce((n, s, i) => n + (i === secs.length - 1 ? start : s.text.length), 0) - fo;
 
   // Bekleme cümleleri: hepsi gösterilmeden tekrar etmez, art arda aynısı gelmez
   const WAITS = [
@@ -420,5 +414,5 @@ JSON dizi döndür; her öğe: {"name": kişinin metindeki en tam adı, "aliases
     return html + (list ? '</ul>' : '');
   }
 
-  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, farAhead, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
+  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
 });

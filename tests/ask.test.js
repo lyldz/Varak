@@ -276,13 +276,13 @@ test('büyük istekler sırayla: ikincisi birincisi bitmeden başlamaz; sırada 
   assert.strictEqual(await one(async () => 'sürer'), 'sürer'); // hata sırayı tıkamaz
 });
 
-test('ileri atlama: 2 bölümden fazla ya da çok uzun sıçrama belirgin sayılır; sayfa sayfa okuma sayılmaz', () => {
-  const sec = (len, ...offs) => ({ text: 'a'.repeat(len), marks: offs.map(offset => ({ offset, label: 'B' })) });
-  assert.strictEqual(A.farAhead([sec(9000, 0)], 1000, 2500), false); // aynı bölümde ilerleme
-  assert.strictEqual(A.farAhead([sec(9000, 0), sec(9000, 0), sec(9000, 0)], 8000, 500), false); // 2 bölüm
-  assert.strictEqual(A.farAhead([sec(9000, 0), sec(9000, 0), sec(9000, 0), sec(9000, 0)], 100, 500), true); // 3 bölüm
-  assert.strictEqual(A.farAhead([sec(0, 0), sec(100, 0), sec(100, 0), sec(100, 0)], 0, 80), false); // kısa ön sayfalar
-  assert.strictEqual(A.farAhead([sec(90000, 0)], 0, 70000), true); // başlıksız uzun sıçrama
+test('okuyarak ilerleme: hemen devamı okunmuş sayılır; küçük ya da büyük her atlama sayılmaz', () => {
+  const sec = len => ({ text: 'a'.repeat(len), marks: [] });
+  assert.ok(A.gapAhead([sec(9000)], 2000, 2000) <= A.SLACK_AHEAD);            // sonraki sayfa
+  assert.ok(A.gapAhead([sec(9000), sec(9000)], 9000, 0) <= A.SLACK_AHEAD);     // sonraki bölümün ilk sayfası
+  assert.ok(A.gapAhead([sec(9000), sec(9000)], 2000, 0) > A.SLACK_AHEAD);      // bölümün ortasından sonrakine atlama
+  assert.ok(A.gapAhead([sec(9000), sec(9000), sec(9000)], 9000, 0) > A.SLACK_AHEAD); // bir bölüm atlandı
+  assert.ok(A.gapAhead([sec(90000)], 0, 10000) > A.SLACK_AHEAD);
 });
 
 test('boş ya da engellenmiş cevap sade cümle olur; yarım cevap belli edilir', () => {
@@ -312,6 +312,15 @@ test('kişi rolü: hep birinci ağız, anlatıcı ağzı yok; rol yokken kimseni
   for (const part of ['ilk sözcükten son sözcüğe birinci ağızdan', 'adınla söz etme', 'anlatıcı cümlelerini kopyalama', 'satırı yoksa hiçbir kitap kişisinin yerine geçip']) assert.ok(sys.includes(part), part);
   assert.ok(q.startsWith('ROL: Vittoria Vetra\n(Sen Vittoria Vetra kişisisin.') && q.endsWith('Neden gittin?'));
   assert.ok(!A.buildRequest({ ...base, bookText: 'metin' }).body.contents.at(-1).parts.at(-1).text.includes('Sen '));
+});
+
+test('spoiler uyarısı: ayarda aç/kapa (varsayılan açık); uyarı başlığın altında, sohbetin dışında', () => {
+  const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
+  const html = read('index.html'), app = read('app.js'), ask = read('ask.js');
+  assert.ok(html.indexOf('id="askSub"') < html.indexOf('id="askWarn"') && html.indexOf('id="askWarn"') < html.indexOf('id="askThread"'));
+  assert.ok(html.includes('<input type="checkbox" id="sAskWarn"><span>Spoiler uyarısı</span>'));
+  assert.ok(app.includes('askNoWarn: false') && app.includes('warn = !conn.askNoWarn'));
+  assert.ok(ask.includes('if (!host().cfg().warn) return { ctx };'));
 });
 
 test('seçimden soru', () => {

@@ -1272,8 +1272,11 @@ body:not(.askOn) #footAsk{display:none}
 #askForm{display:flex;gap:8px;padding:8px 16px calc(var(--sab) + 12px)}
 #askForm input{flex:1;min-width:0;margin:0;font-size:var(--askfs,17px)}
 #askGo{font-size:calc(var(--askfs,17px)*.94)}
-.askSure{align-self:stretch;border:1px solid var(--accent);border-radius:16px;padding:12px 14px;font-size:var(--askfs,17px);line-height:1.5}
-.askSure .askRetry{width:100%;text-align:center;font-size:14px;padding:10px 14px}
+/* spoiler uyarısı: başlığın hemen altında, gözden kaçmayacak biçimde */
+#askWarn{flex:0 1 auto;min-height:0;overflow-y:auto;margin:0 12px 8px;padding:12px 14px;border:2px solid var(--accent);border-radius:16px;background:var(--accentSoft);color:var(--fg);font-size:var(--askfs,17px);line-height:1.45;display:flex;flex-direction:column;gap:8px}
+#askWarn[hidden]{display:none}
+#askWarn>*{flex:none}
+#askWarn button{width:100%;margin:0;text-align:center;font-size:14px;font-weight:700;padding:11px 14px;border-radius:999px}
 .askRetry{display:block;margin-top:8px;border-radius:999px;border:1px solid var(--accent);background:none;color:var(--accent);font-weight:700;font-size:13px;padding:6px 14px}
 #sAskProxy[hidden],#sAskDirect[hidden]{display:none}
 #sAskDirect{display:flex;flex-direction:column;gap:inherit}
@@ -1283,13 +1286,14 @@ body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc
 #askClear{color:var(--mute)}
 #askClear[hidden]{display:none}
 #askSugs button.askOffer{color:var(--accent);border-color:var(--accent);font-weight:600}
-/* kiminle konuşuluyor: başlıktaki ada dokununca açılan liste */
-#askName{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left}
-#askName::after{content:' ▾';color:var(--mute);font-size:.75em}
-#askWho{flex:0 1 auto;min-height:0;max-height:55%;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:4px 16px 10px;border-bottom:1px solid var(--line)}
-#askWho[hidden]{display:none}
-#askWho>*{flex:none}
-#askWho button{border-radius:14px;border:1px solid var(--line);background:none;color:var(--fg);font-size:14px;font-weight:600;padding:10px 14px;text-align:left}
+/* kiminle konuşuluyor: tek sıra küçük düğme, yana kayar */
+#askWho{flex:none;display:flex;align-items:center;gap:7px;overflow-x:auto;scrollbar-width:none;padding:2px 16px 8px;border-bottom:1px solid var(--line)}
+#askWho::-webkit-scrollbar{display:none}
+#askWho[hidden],#askWhoNote[hidden]{display:none}
+#askWho>*{flex:none;white-space:nowrap}
+#askWho button{border-radius:999px;border:1px solid var(--line);background:none;color:var(--fg);font-size:13.5px;font-weight:600;padding:7px 13px}
 #askWho button.on{background:var(--fg);border-color:var(--fg);color:var(--bg)}
 #askWho button.askMore{color:var(--accent);border-color:var(--accent)}
-#askWho small{color:var(--mute);font-size:12px}
+#askWho small,#askWhoNote{color:var(--mute);font-size:12.5px}
+#askWhoNote{flex:none;padding:6px 16px 0;line-height:1.35}
+#askSpoil{flex:none;display:block;padding:0 16px 8px 20px;margin-top:-4px;color:var(--mute);font-size:calc(var(--askfs,17px)*.76)}

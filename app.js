@@ -99,7 +99,7 @@ const conn = loadJ('varak.conn', {
   opds: '', opdsUser: '', opdsPass: '',
   sync: '', syncUser: '', syncPass: '',
   docId: 'content', device: 'Varak', pdfSvc: '', pdfUser: '', pdfPass: '',
-  lore: '', loreToken: '', geminiKey: '', askModel: '', askOff: false, askUrl: '', askCode: '', askThink: '',
+  lore: '', loreToken: '', geminiKey: '', askModel: '', askOff: false, askNoWarn: false, askUrl: '', askCode: '', askThink: '',
 });
 const _loadConnSecrets = () => {
   try { if (window.VarakNative && window.VarakNative.getSecrets) return JSON.parse(window.VarakNative.getSecrets() || '{}') || {}; } catch {}
@@ -3894,7 +3894,7 @@ $('#sAskUnlink').onclick = () => { conn.askUrl = ''; conn.askCode = ''; saveConn
 function openConnModal() { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; $('#sSyncMsg').textContent = ''; if ($('#sLoreMsg')) $('#sLoreMsg').textContent = ''; openModal('#mConn'); }
 $('#sSave').onclick = () => { readFields(); saveConn(); closeModals(); toast('Kaydedildi'); };
 function openAskSettings() {
-  closeDrawer(); $('#sAskShow').checked = !conn.askOff; $('#sGeminiKey').type = 'password'; askProxyRow();
+  closeDrawer(); $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn; $('#sGeminiKey').type = 'password'; askProxyRow();
   for (const [id, k] of Object.entries(ASK_FIELDS)) $('#' + id).value = conn[k] || '';
   openModal('#mAskSet');
 }
@@ -3903,6 +3903,7 @@ $('#sAskSave').onclick = () => {
   const was = !!conn.askOff;
   for (const [id, k] of Object.entries(ASK_FIELDS)) conn[k] = $('#' + id).value.trim();
   conn.askOff = !$('#sAskShow').checked;
+  conn.askNoWarn = !$('#sAskWarn').checked;
   saveConn(); closeModals(); toast('Kaydedildi');
   if (was !== !!conn.askOff) { applyLayout(); if (cur) reflow(0, true); }
 };
@@ -4915,9 +4916,9 @@ window.VarakAskHost = {
   getToc: () => tocFlat,
   noteSection: () => (jump ? noteSec : -1), // yalnız atlama beklerken (dipnota bakılıyor)
   cfg: () => {
-    const show = !conn.askOff;
-    if (conn.askUrl && conn.askCode) return { key: conn.askCode, base: conn.askUrl, model: '', think: conn.askThink || '', show };
-    return { key: conn.geminiKey || '', base: '', model: conn.askModel || '', think: conn.askThink || '', show };
+    const show = !conn.askOff, warn = !conn.askNoWarn;
+    if (conn.askUrl && conn.askCode) return { key: conn.askCode, base: conn.askUrl, model: '', think: conn.askThink || '', show, warn };
+    return { key: conn.geminiKey || '', base: '', model: conn.askModel || '', think: conn.askThink || '', show, warn };
   },
   setProxy: (url, code) => { conn.askUrl = url; conn.askCode = code; saveConn(); closeModals(); },
   takeSelection: () => {

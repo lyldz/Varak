@@ -43,7 +43,13 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
 - "Metin yok" hatası: sınır "kaldığın yer"e çekiliyordu; İçindekiler'den atlayınca orası hâlâ kapaktı.
 - Talimat gevşetildi: kesin cevap yoksa okunan kısımda bilinen anlatılır; 3-5 cümle, sohbet dili.
 - "Temizle" düğmesi (o kitabın sohbeti); sohbet başlayınca hazır sorular tek satır.
-- Düşünme düzeyi ayarı (varsayılan LOW); "neden/nasıl" sorularında çıkarım. "Bulamadım" ve hata cevapları geçmişe girmez.
+- Düşünme düzeyi ayarı (varsayılan MEDIUM, koordinatörün gerçek model denemesine göre; hazır soru üretimi minimal); "neden/nasıl" sorularında çıkarım. "Bulamadım" ve hata cevapları geçmişe girmez.
 - Metin toplarken etiketler arası boşluk korunur ve tablo içi de alınır (okuma hızı hesabı değişmedi).
 - Ücretsiz katman (dakikada 250 bin giriş tokeni): bölüm soruları artık yalnız düğmeye basınca üretilir;
   sınır uyarısı kaç saniye bekleneceğini söyler.
+
+## Kitap kişileriyle soru-cevap (sahibi onayladı, 2026-12-12)
+- Sohbette kiminle konuşulacağı seçilir: "Varak" ya da okunan yere kadar geçen en fazla 6 kişi. Yalnız yazı.
+- Liste, karşılama ve 3 örnek soru tek istekte, yalnız düğmeye basınca üretilir; kitap başına saklanır. Daha geriye
+  dönülürse gösterilmez; 20 bin karakterden fazla okunduysa "Yeni kişiler" düğmesi çıkar.
+- Rol kuralı sabit talimatta; son soruya yalnız "ROL: ad" eklenir (metin önbelleği bozulmaz). Her kişinin sohbeti ayrıdır.

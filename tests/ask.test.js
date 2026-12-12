@@ -18,7 +18,8 @@ test('istek: model, adres, anahtar yalnız başlıkta', async () => {
   assert.strictEqual(reply.last.opts.headers['x-goog-api-key'], 'sahte-anahtar');
   assert.ok(!reply.last.url.includes('sahte-anahtar'));
   assert.ok(!reply.last.opts.body.includes('sahte-anahtar'));
-  assert.deepStrictEqual(reply.last.body.generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
+  assert.deepStrictEqual(reply.last.body.generationConfig.thinkingConfig, { thinkingLevel: 'MEDIUM' });
+  assert.strictEqual(reply.last.body.generationConfig.maxOutputTokens, 8192);
 });
 
 test('istek: model ayarı boşsa varsayılan, doluysa o; adres bozulamaz', () => {
@@ -168,7 +169,9 @@ test('talimat: kesin cevap yoksa bilineni söyler; bulamadım yalnız hiç bilgi
 test('düşünme düzeyi ayarlanır; eski modele gönderilmez', () => {
   const cfg = o => A.buildRequest({ ...base, ...o }).body.generationConfig.thinkingConfig;
   assert.deepStrictEqual(cfg({ thinking: 'HIGH' }), { thinkingLevel: 'HIGH' });
-  assert.deepStrictEqual(cfg({ thinking: 'saçma' }), { thinkingLevel: 'LOW' });
+  assert.deepStrictEqual(cfg({ thinking: 'saçma' }), { thinkingLevel: 'MEDIUM' });
+  assert.strictEqual(A.buildCastRequest(base).body.generationConfig.thinkingConfig.thinkingLevel, 'MEDIUM');
+  assert.strictEqual(A.buildSuggestRequest({ text: 'x' }).body.generationConfig.thinkingConfig, undefined);
   assert.strictEqual(cfg({ model: 'gemini-2.5-flash-lite' }), undefined);
 });
 
@@ -180,6 +183,26 @@ test('dakikalık sınır: kaç saniye bekleneceği söylenir (ücretsiz katman y
 test('geçmiş: hata, "bulamadım" ve ilerideki cevaplar gönderilmez', () => {
   const turns = [{ q: '1', a: 'Kitapta bulamadım.', n: 5 }, { q: '2', err: 'x', n: 5 }, { q: '3', a: 'Vittoria bir fizikçi.', n: 5 }, { q: '4', a: 'İleriden', n: 50 }];
   assert.deepStrictEqual(A.usableHistory(turns, 10).map(t => t.q), ['3']);
+});
+
+test('kitap kişisi: rol son soruda; talimat ve metin (önbellek) aynı kalır', () => {
+  const a = A.buildRequest(base).body, b = A.buildRequest({ ...base, who: 'Vittoria\n"x"' }).body;
+  assert.deepStrictEqual(a.systemInstruction, b.systemInstruction);
+  assert.deepStrictEqual(a.contents[0].parts[0], b.contents[0].parts[0]);
+  assert.ok(b.contents.at(-1).parts.at(-1).text.startsWith('ROL: Vittoria x\n'));
+  const sys = a.systemInstruction.parts[0].text;
+  assert.ok(sys.includes('birinci ağızdan') && sys.includes('henüz açıklanmamış') && sys.includes('Sonrasında olacakları bilme'));
+});
+
+test('kişi listesi: tek istekte ad, karşılama ve 3 soru; bozuk yanıt sade uyarı', async () => {
+  const json = JSON.stringify([{ name: 'Vittoria', greet: 'Merhaba.', questions: ['a?', 'b?', 'c?', 'd?'] }, { greet: 'adsız' }]);
+  const f = reply(200, okJson('```json\n' + json + '\n```'));
+  const list = await A.cast({ fetch: f, key: 'sahte-anahtar', bookText: 'Metin.' });
+  assert.deepStrictEqual(list, [{ name: 'Vittoria', greet: 'Merhaba.', qs: ['a?', 'b?', 'c?'] }]);
+  assert.strictEqual(reply.last.body.generationConfig.responseMimeType, 'application/json');
+  assert.deepStrictEqual(reply.last.body.contents[0].parts[0], A.buildRequest({ ...base, bookText: 'Metin.' }).body.contents[0].parts[0]);
+  assert.ok(reply.last.body.contents[0].parts[1].text.includes('henüz açıklanmamış'));
+  assert.throws(() => A.parseCast('olmadı'), /Kişiler çıkarılamadı/);
 });
 
 test('seçimden soru', () => {

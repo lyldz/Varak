@@ -457,6 +457,7 @@ async function openBook(id) {
     const fileObj = new File([file.blob], fname, { type: file.blob.type || 'application/epub+zip' });
     fv = await VF.createView($('#viewer'), fileObj, {
       onLoad: (doc, index) => hookFoliateDoc(doc, index),
+      onLink: openLink,
       onRelocate: loc => onRelocated(loc),
       onShowAnnotation: item => { if (item) openNoteModal(item); },
     });
@@ -1097,44 +1098,16 @@ function hookFoliateDoc(doc, index) {
     const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
     if (Math.abs(dx) > 12 || Math.abs(dy) > 12) swiped = true;
   }, { passive: true });
-  doc.addEventListener('click', async e => {
+  doc.addEventListener('click', e => {
     const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a && e.target && e.target.tagName === 'IMG' && $('#mImg')) {
       const src = e.target.currentSrc || e.target.src;
       if (src) { e.preventDefault(); e.stopPropagation(); $('#imgLightEl').src = src; Mo.show($('#mImg')); syncVol(); return; }
     }
-    if (a) {
+    if (a) { // kitap içi bağlantılar openLink'te (foliate 'link' olayı)
       const href = a.getAttribute('href') || '';
-      if (/^https?:/i.test(href)) { e.preventDefault(); window.open(href, '_blank', 'noopener'); return; }
-      const hashIdx = href.indexOf('#');
-      if (P().footnotePopup && hashIdx >= 0 && fv) {
-        const frag = href.slice(hashIdx + 1);
-        const path = href.slice(0, hashIdx);
-        let targetEl = null;
-        try {
-          if (!path) targetEl = doc.getElementById(frag);
-          else {
-            const sec = fv.sections.find(s => s.id && (s.id === path || s.id.endsWith(path)));
-            if (sec && sec.createDocument) {
-              const xdoc = await sec.createDocument();
-              if (xdoc && xdoc.getElementById) targetEl = xdoc.getElementById(frag);
-            }
-          }
-        } catch {}
-        const fnText = targetEl ? (targetEl.closest('aside,li,p,div') || targetEl).textContent.trim().replace(/\s+/g, ' ') : '';
-        if (fnText && fnText.length <= 1600) {
-          e.preventDefault(); e.stopPropagation();
-          $('#fnBody').textContent = fnText;
-          $('#fnGo').onclick = () => { closeModals(); fv.goTo(href); };
-          openModal('#fnPop');
-          return;
-        }
-      }
-      if (href && fv) {
-        e.preventDefault(); pushJumpBack();
-        noteNav = /noteref/i.test((a.getAttribute('epub:type') || '') + ' ' + (a.getAttribute('role') || '')) || !!(a.closest('sup') || a.querySelector('sup'));
-        fv.goTo(href); return;
-      }
+      if (/^https?:/i.test(href)) { e.preventDefault(); window.open(href, '_blank', 'noopener'); }
+      return;
     }
     const vr = $('#viewer').getBoundingClientRect();
     const gx = lastTouchX >= 0 ? lastTouchX : (e.screenX - (window.screenX || 0));
@@ -1174,6 +1147,32 @@ function hookFoliateDoc(doc, index) {
     if (e.key === 'ArrowRight') turn(rtl ? 'p' : 'n');
     if (e.key === 'ArrowLeft') turn(rtl ? 'n' : 'p');
   });
+}
+// Kitap içi bağlantı. href bölüme göre çözülmüş tam yoldur ("OEBPS/Text/notlar.xhtml#n1").
+async function openLink(a, href) {
+  if (!fv) return;
+  const note = /noteref/i.test((a.getAttribute('epub:type') || '') + ' ' + (a.getAttribute('role') || '')) || !!(a.closest('sup') || a.querySelector('sup'));
+  const go = isNote => { pushJumpBack(); noteNav = isNote; fv.goTo(href); };
+  const hashIdx = href.indexOf('#');
+  if (P().footnotePopup && hashIdx >= 0) {
+    let targetEl = null;
+    try {
+      const path = href.slice(0, hashIdx);
+      const sec = fv.sections.find(s => s.id === path);
+      if (sec && sec.createDocument) {
+        const xdoc = await sec.createDocument();
+        if (xdoc && xdoc.getElementById) targetEl = xdoc.getElementById(href.slice(hashIdx + 1));
+      }
+    } catch {}
+    const fnText = targetEl ? (targetEl.closest('aside,li,p,div') || targetEl).textContent.trim().replace(/\s+/g, ' ') : '';
+    if (fnText && fnText.length <= 1600) {
+      $('#fnBody').textContent = fnText;
+      $('#fnGo').onclick = () => { closeModals(); go(true); };
+      openModal('#fnPop');
+      return;
+    }
+  }
+  go(note);
 }
 function closeUiOnEsc() {
   if (anyModalOpen()) { closeModals(); return true; }
@@ -4641,7 +4640,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '102.01';
+const APP_VERSION = '102.02';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

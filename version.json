@@ -1,8 +1,7 @@
 {
-  "version": "102.01",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.01.apk",
+  "version": "102.02",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.02.apk",
   "notes": [
-    "Sadeleşme: karakter ağı özelliği ve ona ait bağlantı ayarları kaldırıldı",
-    "Varak'a sor aynı yerde: Merkez → Varak'a sor"
+    "Dipnota dokununca arkadaki sayfa artık yerinden oynamıyor"
   ]
 }

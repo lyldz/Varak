@@ -126,6 +126,13 @@ async function createView(container, file, callbacks = {}) {
     if (callbacks.onRelocate) callbacks.onRelocate(loc);
   });
 
+  // İptal edilmezse foliate bağlantıyı kendisi de açar (dipnot penceresinin arkasında sayfa kayar): gezinme uygulamada.
+  view.addEventListener('link', e => {
+    e.preventDefault();
+    const { a, href } = e.detail || {};
+    if (a && href && callbacks.onLink) callbacks.onLink(a, href);
+  });
+
   view.addEventListener('create-overlay', () => {
     for (const ann of annotations.values()) {
       try { view.addAnnotation(ann); } catch {}

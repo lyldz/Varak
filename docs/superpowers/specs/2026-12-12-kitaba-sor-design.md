@@ -58,6 +58,12 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
 - Sohbette yalnız başlık, soru-cevaplar ve yazı kutusu. Kişi listesi başlıktaki ada dokununca açılır.
 - Yeni soru üstte görünecek şekilde kaydırılır.
 
+## Alt düğme (2026-12-12)
+- Yazılı düğme yerine yalnız Varak yaprak-V logosu, yazı renginde, 44px dokunma alanı; kitap açılınca üç kez çift atış (2,4 sn), sonra soluk (%60) durur (sahibi B seçeneğini seçti).
+- E-Ink, azaltılmış hareket, açık sohbet ve arka planda hareketsiz. Bölüm sonu soru düğmeleri aynen.
+
+- Sohbet yazısı Lexend (uygulamayla gelir, çevrimdışı), 17px; başlıkta A− / A+ (saklanır). Alt satır tek satır ("35. bölüm").
+
 ## Kitap kişileriyle soru-cevap (sahibi onayladı, 2026-12-12)
 - Sohbette kiminle konuşulacağı seçilir: "Varak" ya da okunan yere kadar geçen en fazla 6 kişi. Yalnız yazı.
 - Model en fazla 10 aday verir; uygulama okunan metinde sayarak süzer: en az 6 kez geçmeli, birden çok bölümde

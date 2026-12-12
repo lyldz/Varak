@@ -1218,28 +1218,40 @@ body[data-theme=eink] #undoBar,body[data-theme=eink] #toast{box-shadow:none}
 }
 
 /* Kitaba sor: şerit metnin altında kendine ayrılan yerde durur, yazıyı örtmez */
-body.hasBook.askOn #reader{padding-bottom:calc(max(20px,var(--pb)) + 32px)}
-body.hasBook.askOn.fullRead #reader{padding-bottom:calc(max(6px,var(--pb)) + 32px)}
-#askBar{position:fixed;left:0;right:0;bottom:calc(var(--sab) + 3px);z-index:14;display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:0 10px;pointer-events:none}
+body.hasBook.askOn #reader{padding-bottom:calc(max(20px,var(--pb)) + 38px)}
+body.hasBook.askOn.fullRead #reader{padding-bottom:calc(max(6px,var(--pb)) + 38px)}
+#askBar{position:fixed;left:0;right:0;bottom:var(--sab);z-index:14;display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:0 10px;pointer-events:none}
 body:not(.hasBook) #askBar,body:not(.askOn) #askBar{display:none}
 body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40px);z-index:21}
 #askBar button{pointer-events:auto;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--mute);font-size:12.5px;font-weight:600;white-space:nowrap}
 #askChips{display:flex;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;pointer-events:auto}
 #askChips[hidden]{display:none}
 #askChips button{color:var(--fg)}
-#askBar #askBtn{flex:none;color:var(--accent)}
+/* yalnız yaprak-V: şeritte 44px dokunma alanı, metne girmez */
+#askBar #askBtn{flex:none;width:44px;height:44px;padding:0;border:0;background:none;color:var(--fg);display:flex;align-items:center;justify-content:center}
+#askBtn svg{width:24px;height:24px;fill:currentColor;opacity:.6}
+/* kitap açılınca (şerit görünür olunca) üç kez kalp atışı, sonra durur; sohbet açıkken ve arka planda bekler */
+@media (prefers-reduced-motion:no-preference){
+  body:not([data-theme=eink]) #askBtn svg{animation:askBeat 2.4s ease-in-out 3}
+  body:is(.bg,:has(#mAsk:not([hidden]))) #askBtn svg{animation-play-state:paused!important}
+}
+@keyframes askBeat{0%,34%,100%{transform:scale(1);opacity:.6}8%{transform:scale(1.14);opacity:1}17%{transform:scale(1);opacity:.75}25%{transform:scale(1.1);opacity:.95}}
 #askBar.chips{justify-content:center}
-#askBar.chips #askBtn span{display:none}
 /* tam ekran; geniş ekranda içerik ortada. Klavye açılınca pencere küçülür, yazı kutusu altta kalır */
 .modal.sheet .card.askSheet{width:100%;height:100%;max-height:100%;border:0;border-radius:0;box-shadow:none;padding:var(--sat) max(env(safe-area-inset-right,0px),calc((100% - 720px)/2)) 0 max(env(safe-area-inset-left,0px),calc((100% - 720px)/2))}
 .askTitle{min-width:0;flex:1}
-.askTitle small{display:block;color:var(--mute);font-size:12.5px;line-height:1.35;overflow-wrap:anywhere}
+.askTitle h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#askSub{flex:none;display:block;padding:0 16px 6px 20px;color:var(--mute);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.askSize{flex:none;background:none;border:0;color:var(--mute);font-size:14px;font-weight:700;min-width:32px;height:40px;padding:0 4px}
+.askSize:disabled{opacity:.35}
 .modal.sheet #askThread{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
 #askThread>*{flex:none}
 .askPad{margin-top:-10px}
 .askHint{color:var(--mute);font-size:14px;margin:0}
-.askQ{align-self:flex-end;max-width:85%;background:var(--accent);color:#fff;border-radius:18px 18px 4px 18px;padding:9px 14px;font-size:14.5px}
-.askA{align-self:flex-start;max-width:95%;border-left:3px solid var(--accent);padding:2px 0 2px 12px;font-size:15px;line-height:1.55;-webkit-user-select:text;user-select:text}
+#askThread,#askIn{font-family:'Lexend',var(--ui)}
+#askThread{color:var(--fg)}
+.askQ{align-self:flex-end;max-width:85%;background:var(--accent);color:#fff;border-radius:18px 18px 4px 18px;padding:9px 14px;font-size:calc(var(--askfs,17px) - 1px);line-height:1.45}
+.askA{align-self:flex-start;max-width:95%;border-left:3px solid var(--accent);padding:2px 0 2px 12px;font-size:var(--askfs,17px);line-height:1.65;color:var(--fg);-webkit-user-select:text;user-select:text}
 .askA p{margin:0 0 8px}.askA p:last-child,.askA ul:last-child{margin-bottom:0}
 .askA ul{margin:0 0 8px;padding-left:18px}
 .askA.err{border-color:var(--line);color:var(--mute)}
@@ -1254,8 +1266,8 @@ body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40
 #sAskProxy[hidden],#sAskDirect[hidden]{display:none}
 #sAskDirect{display:flex;flex-direction:column;gap:inherit}
 /* atlama kartı şeridin üstünde durur: düğme hep ulaşılır kalsın */
-body.hasBook.askOn #jumpCard{bottom:calc(var(--sab) + 40px)}
-body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc(var(--sab) + 76px)}
+body.hasBook.askOn #jumpCard{bottom:calc(var(--sab) + 50px)}
+body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc(var(--sab) + 88px)}
 #askClear{color:var(--mute)}
 #askClear[hidden]{display:none}
 #askSugs button.askOffer{color:var(--accent);border-color:var(--accent);font-weight:600}

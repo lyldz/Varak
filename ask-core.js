@@ -34,6 +34,12 @@
 
   const THINKING = ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'];
 
+  // başlık altı tek satır: "35. bölüm · 25 bin kelime"
+  function subLine(chapter, words) {
+    const c = String(chapter || '').trim();
+    return [/^\d+\.?$/.test(c) ? parseInt(c, 10) + '. bölüm' : c, words >= 1000 ? `${Math.round(words / 1000)} bin kelime okundu` : `${words} kelime okundu`].filter(Boolean).join(' · ');
+  }
+
   function buildRequest({ base, model, thinking, bookText, history, question, chapter, who }) {
     const turns = (history || []).slice(-MAX_TURNS);
     const contents = [];
@@ -329,5 +335,5 @@ JSON dizi döndür; her öğe: {"name": kişinin metindeki en tam adı, "aliases
     return html + (list ? '</ul>' : '');
   }
 
-  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
+  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
 });

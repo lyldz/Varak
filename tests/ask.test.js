@@ -227,6 +227,25 @@ test('cevap üslubu: emin ve doğrudan; spoiler ve kitap dışı bilgi yasağı 
   assert.ok(!s.includes('çıkarım olduğunu belli ederek'));
 });
 
+test('alt düğme yalnız logo: bildirim simgesiyle aynı çizim, etiketli; hareket E-Ink, arka plan ve açık sohbette durur', () => {
+  const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
+  const btn = read('index.html').match(/<button[^>]*id="askBtn"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(btn[0].includes('aria-label="Varak\'a sor"'));
+  assert.strictEqual(btn[1].replace(/<[^>]+>/g, '').trim(), '');
+  const icon = read('android/app/src/main/res/drawable/ic_stat_varak.xml');
+  for (const [, d] of icon.matchAll(/pathData="([^"]+)"/g)) assert.ok(btn[1].includes(d));
+  const css = read('style.css');
+  assert.ok(css.includes('body:not([data-theme=eink]) #askBtn svg{animation:askBeat 2.4s ease-in-out 3}')); // üç atış, sonra durur
+  assert.ok(/prefers-reduced-motion:no-preference\)\{\s*body[^\n]*#askBtn svg\{animation/.test(css));
+  assert.ok(css.includes('body:is(.bg,:has(#mAsk:not([hidden]))) #askBtn svg{animation-play-state:paused'));
+});
+
+test('başlık altı tek satır: sayı olan bölüm adı "35. bölüm" olur', () => {
+  assert.strictEqual(A.subLine('35', 25300), '35. bölüm · 25 bin kelime okundu');
+  assert.strictEqual(A.subLine('Giriş', 400), 'Giriş · 400 kelime okundu');
+  assert.strictEqual(A.subLine('', 1200), '1 bin kelime okundu');
+});
+
 test('seçimden soru', () => {
   assert.strictEqual(A.selQuestion('  Raskol­nikov, '), '“Raskolnikov” kim?');
   assert.strictEqual(A.selQuestion('Sofya Semyonovna'), '“Sofya Semyonovna” kim?');

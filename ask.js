@@ -353,7 +353,7 @@
     render();
     // gönderilen metnin büyüklüğü görünsün: eksik gidip gitmediği telefonda anlaşılır
     const words = (c.text.match(/\S+/g) || []).length;
-    $('#askSub').textContent = ['Okuduğun yere kadar', words >= 1000 ? `${Math.round(words / 1000)} bin kelime` : `${words} kelime`, c.chapter].filter(Boolean).join(' · ');
+    $('#askSub').textContent = C.subLine(c.chapter, words);
     loadSugs(c, cur.id);
   }
 
@@ -364,8 +364,23 @@
     threads.delete(threadKey());
     render();
   };
+  /* Sohbet yazısının boyu: kullanıcı seçer, saklanır */
+  const SIZES = [15, 16, 17, 19, 21, 24];
+  let size = SIZES.indexOf(+localStorage.getItem('varak.askSize'));
+  if (size < 0) size = 2;
+  function setSize(step) {
+    size = Math.max(0, Math.min(SIZES.length - 1, size + step));
+    $('#mAsk').style.setProperty('--askfs', SIZES[size] + 'px');
+    $('#askSmall').disabled = size === 0;
+    $('#askBig').disabled = size === SIZES.length - 1;
+    if (step) { try { localStorage.setItem('varak.askSize', SIZES[size]); } catch {} }
+  }
+  setSize(0);
+  $('#askSmall').onclick = () => setSize(-1);
+  $('#askBig').onclick = () => setSize(1);
   $('#askName').onclick = () => { whoOpen = !whoOpen; renderWho(); };
   $('#askBtn').onclick = () => open();
+  document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg', document.hidden)); // arka planda logo atmasın
   $('#askRecap').onclick = () => open(RECAP);
   $('#askPeople').onclick = () => open(PEOPLE);
   $('#askForm').onsubmit = e => {

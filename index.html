@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=71">
+<link rel="stylesheet" href="style.css?v=72">
 </head>
 <body data-theme="cream" data-pane="home">
 <script>/* İlk boyama: kayıtlı/otomatik temayı JS yüklenmeden uygula (geceleri beyaz parlamayı önler) */
@@ -484,6 +484,14 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 <div id="syncBanner" hidden><span id="syncBannerTxt"></span><div class="sbActs"><button id="syncGo" class="primary">Oraya git</button><button id="syncDismiss" class="outline">Kapat</button></div></div>
 <div id="fnPop" class="modal" hidden><div class="card"><div class="mHead"><h2>Dipnot</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div><div class="mBody" id="fnBody"></div><div class="mFoot row"><button id="fnGo" class="outline">Sayfaya git</button><button class="primary mClose">Kapat</button></div></div></div>
 <div id="brightHud" hidden></div>
+<div id="jumpCard" role="region" aria-label="Atlama koruması" hidden>
+  <button type="button" id="jcClose" aria-label="Kapat" data-ic="close"></button>
+  <i class="jcRib" aria-hidden="true"></i>
+  <div class="jcHead" role="status"><span id="jcLab"></span> <b id="jcPct"></b></div>
+  <button type="button" id="jcBack">↩ Geri dön</button>
+  <div class="jcDots" aria-hidden="true"><s></s><s></s><s></s></div>
+  <small id="jcHint"></small>
+</div>
 <button id="jumpBack" hidden>← Önceki konuma dön</button>
 <div id="mImg" class="imgLight" hidden><img id="imgLightEl" alt=""></div>
 
@@ -712,13 +720,13 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 <script src="settings-core.js?v=68"></script>
 <script src="shelf-core.js?v=1"></script>
 <script src="pace-core.js?v=1"></script>
-<script src="jump-core.js?v=1"></script>
+<script src="jump-core.js?v=2"></script>
 <script src="lore-core.js?v=1"></script>
 <script type="module" src="foliate-bridge.js?v=65"></script>
 <script src="motion.js?v=2"></script>
 <script src="curl.js?v=6"></script>
 <script src="curl-gl.js?v=3"></script>
-<script src="app.js?v=87"></script>
+<script src="app.js?v=88"></script>
 <script src="pace.js?v=3"></script>
 <script src="lore.js?v=3"></script>
 </body>

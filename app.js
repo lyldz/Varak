@@ -349,6 +349,7 @@ function closeBook(keepHome) {
   fv = cur = null; view = jump = null; trustNav = false; locReady = false; bookDirty = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
   if ($('#jumpBack')) $('#jumpBack').hidden = true;
+  jcHide();
   if ($('#scrubTip')) $('#scrubTip').hidden = true;
   if ($('#mImg')) $('#mImg').hidden = true;
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
@@ -363,11 +364,64 @@ let view = null, jump = null, trustNav = false;
 const viewPct = () => (view ? view.pct : (cur && cur.pct) || 0);
 function adoptView() { // ekrandaki yer "kaldığın yer" olur
   if (!cur || !view) return;
+  if (jump) jcHide(); // elle eşitleme: bekleyen atlama kalmadı
   jump = null;
   if (view.cfi) cur.cfi = view.cfi;
   cur.pct = view.pct;
 }
 function savePlace() { adoptView(); queueMeta(); bookDirty = true; scheduleSync(); }
+
+/* Atlama koruması kartı: yalnız bekleyen atlamayı (jump) gösterir, karar jump-core.js'indir.
+   Büyük açılır; atlanan yerde okumaya başlayınca ya da süre dolunca küçülür. */
+let jcT = 0;
+const jcAnim = () => Mo.on() && !document.documentElement.classList.contains('bw'); // siyah-beyaz modda da animasyon yok
+function jcHide(soft) {
+  clearTimeout(jcT);
+  const c = $('#jumpCard');
+  if (soft && jcAnim()) Mo.hide(c);
+  else { clearTimeout(c._hideT); c.classList.remove('closing'); c.hidden = true; }
+}
+// Kart küçülünce/kapanınca kıvrım görüntüsü yenilenir (yoksa eski boş alan kalır)
+const jcReshot = () => setTimeout(() => { b3.img = null; book3dIdleCapture(); }, 400);
+const jcMini = () => { $('#jumpCard').classList.add('mini'); jcReshot(); };
+function jcClose() { jcHide(true); jcReshot(); }
+function jcText(lab, pct, hint, filled) {
+  $('#jcLab').textContent = lab;
+  $('#jcPct').textContent = '%' + Math.round(pct * 100);
+  $('#jcHint').textContent = hint;
+  $$('#jumpCard .jcDots s').forEach((s, i) => s.classList.toggle('full', i < filled));
+}
+// before: adımdan önceki bekleyen atlama, saved: adımdan önceki kayıtlı yer, p: ekrandaki yer
+function jcUpdate(before, p, saved, trusted) {
+  const c = $('#jumpCard'), need = VarakJump.PAGES_READ;
+  if (!jump) {
+    if (!before) return;
+    // Kayıtlı yerin yakınındaysa geri dönülmüştür; uzaktaysa sayfalar okunmuştur
+    if (trusted || Math.abs(p - saved) < VarakJump.BIG || !Mo.isOpen(c)) return jcHide(true);
+    c.classList.add('saved');
+    jcText('Yeni yerin kaydedildi', p, '', need);
+    clearTimeout(jcT);
+    jcT = setTimeout(jcClose, 3000);
+    return;
+  }
+  if (!before || Math.abs(p - before.prev) >= VarakJump.BIG) { // yeni bir atlama bekliyor
+    jcHide();
+    c.classList.remove('mini', 'saved');
+    jcText('Yerin korunuyor', saved, `${need} sayfa okursan yeni yer kaydedilir`, 0);
+    clearTimeout(jumpT); $('#jumpBack').hidden = true; // kartın "Geri dön"ü aynı işi görür
+    c.hidden = false;
+    jcT = setTimeout(jcMini, gp.jumpBannerMs);
+    return;
+  }
+  if (p !== before.prev && Date.now() - before.at > 800) c.classList.add('mini'); // okumaya başladı
+  $$('#jumpCard .jcDots s').forEach((s, i) => s.classList.toggle('full', i < jump.count));
+}
+$('#jcClose').onclick = jcClose;
+$('#jcBack').onclick = () => {
+  if (!cur || !fv) return;
+  jcHide(true);
+  if (cur.cfi) fv.goTo(cur.cfi); else fv.goToFraction(cur.pct || 0);
+};
 
 async function openBook(id) {
   if (cur && cur.id === id) return;
@@ -436,8 +490,10 @@ async function onRelocated(loc) {
   const pi = pageInfo(loc);
   if (pi && pi.total > 0 && cur.pages !== pi.total) cur.pages = pi.total;
   if (locReady) {
-    const r = trustNav ? { state: null, save: true } : VarakJump.step(jump, cur.pct || 0, p, Date.now(), pi ? pi.total : 0);
+    const before = jump, saved = cur.pct || 0;
+    const r = trustNav ? { state: null, save: true } : VarakJump.step(jump, saved, p, Date.now(), pi ? pi.total : 0);
     jump = r.state;
+    jcUpdate(before, p, saved, trustNav);
     if (r.save) savePlace();
   }
   const pct = Math.round(p * 100);
@@ -621,6 +677,7 @@ function book3dCapture() {
   return new Promise(res => {
     const id = ++b3.seq, t0 = performance.now();
     const r = book3dRect(), d = window.devicePixelRatio || 1;
+    const jc = $('#jumpCard'), mask = jc.hidden ? null : [jc.offsetLeft, jc.offsetTop, jc.offsetWidth, jc.offsetHeight].map(v => v * d);
     const to = setTimeout(() => { delete b3.pend[id]; res(null); }, 900);
     b3.pend[id] = (url, ms) => {
       clearTimeout(to);
@@ -628,10 +685,19 @@ function book3dCapture() {
       const i = new Image();
       i.onload = async () => {
         try { await i.decode(); } catch {} // ilk çizimde çözme beklemesi olmasın
+        let shot = i;
+        if (mask) { // kartın altı kâğıt rengiyle kapatılır
+          shot = document.createElement('canvas');
+          shot.width = i.width; shot.height = i.height;
+          const g = shot.getContext('2d');
+          g.drawImage(i, 0, 0);
+          g.fillStyle = getComputedStyle(document.body).backgroundColor || '#fff';
+          g.fillRect(...mask);
+        }
         // yakalama sürerken sayfa değiştiyse görüntü eskidir
-        if (book3dKey() === key) { b3.img = i; b3.key = key; }
+        if (book3dKey() === key) { b3.img = shot; b3.key = key; }
         b3.stats = `yakalama ${ms} ms, toplam ${Math.round(performance.now() - t0)} ms, ${i.width}×${i.height}`;
-        res(book3dKey() === key ? i : null);
+        res(book3dKey() === key ? shot : null);
       };
       i.onerror = () => res(null);
       i.src = url;
@@ -4609,7 +4675,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '101.66';
+const APP_VERSION = '101.67';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

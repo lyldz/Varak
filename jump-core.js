@@ -28,5 +28,5 @@
     return { state: { prev: pct, at: now, count, mark }, save: false };
   }
 
-  return { step };
+  return { step, BIG, PAGES_READ };
 });

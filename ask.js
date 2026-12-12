@@ -20,6 +20,7 @@
   let who = '';              // '' = Varak, yoksa konuşulan kitap kişisi
   let whoOpen = false;
   const oneBig = C.queue();
+  const nextWait = C.deck(C.WAITS);
   let declined = false;      // "Hayır, yalnız okuduğum yere kadar" dendi (sohbet açıkken geçerli)
   let castAsk = null, trackT = 0;
   let readLen = 0;           // okunan metnin uzunluğu (saklanan kişiler ileriyi ele vermesin)
@@ -347,7 +348,7 @@
         err.append(again);
         box.append(err);
       }
-      else { const w = el('div', 'askA wait'); w.append(el('span', 'spin sm'), el('span', '', casting.size ? 'Önce kişi listesi bitiyor…' : 'Kitaba bakıyor…')); box.append(w); }
+      else { const w = el('div', 'askA wait'); w.append($('#askBtn svg').cloneNode(true), el('span', '', casting.size ? 'Önce kişi listesi bitiyor…' : t.wait)); box.append(w); }
     }
     $('#askForm').hidden = !key;
     $('#askClear').hidden = !shown().length;
@@ -392,7 +393,8 @@
     const q = String(question || '').trim();
     const cfg = host().cfg(), cur = host().getCur();
     if (!q || !cur || busy || !cfg.key) return;
-    const list = thread(), turn = { q }, asked = who;
+    const list = thread(), asked = who;
+    const turn = { q, wait: asked ? C.shortName(asked) + ' düşünüyor…' : nextWait() };
     for (let i = list.length - 1; i >= 0; i--) if (list[i].ask) list.splice(i, 1); // cevaplanmamış onay düşer
     const before = list.slice();
     list.push(turn);

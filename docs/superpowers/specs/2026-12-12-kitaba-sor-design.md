@@ -74,6 +74,9 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
 
 - Ayarlar Merkez'de LORE kutusunun altındaki "Varak'a sor" kutusunda. Sürüm numarası 102.00.
 
+- İlk açılış ekranı (alt başlık, açıklama, hazır sorular, giriş kutusu) ölçülü büyütüldü ve A− / A+ ile değişir;
+  sohbet yazısı aynı. Beklerken atan küçük logo + her soruda değişen cümle (30 cümle); kişide "Ad düşünüyor…".
+
 ## Kitap kişileriyle soru-cevap (sahibi onayladı, 2026-12-12)
 - Sohbette kiminle konuşulacağı seçilir: "Varak" ya da okunan yere kadar geçen en fazla 6 kişi. Yalnız yazı.
 - Model en fazla 10 aday verir; uygulama okunan metinde sayarak süzer: en az 6 kez geçmeli, birden çok bölümde

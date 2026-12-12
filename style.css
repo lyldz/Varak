@@ -1242,13 +1242,13 @@ body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40
 .modal.sheet .card.askSheet{width:100%;height:100%;max-height:100%;border:0;border-radius:0;box-shadow:none;padding:var(--sat) max(env(safe-area-inset-right,0px),calc((100% - 720px)/2)) 0 max(env(safe-area-inset-left,0px),calc((100% - 720px)/2))}
 .askTitle{min-width:0;flex:1}
 .askTitle h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#askSub{flex:none;display:block;padding:0 16px 6px 20px;color:var(--mute);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#askSub{flex:none;display:block;padding:0 16px 6px 20px;color:var(--mute);font-size:calc(var(--askfs,17px)*.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .askSize{flex:none;background:none;border:0;color:var(--mute);font-size:14px;font-weight:700;min-width:32px;height:40px;padding:0 4px}
 .askSize:disabled{opacity:.35}
 .modal.sheet #askThread{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
 #askThread>*{flex:none}
 .askPad{margin-top:-10px}
-.askHint{color:var(--mute);font-size:14px;margin:0}
+.askHint{color:var(--mute);font-size:var(--askfs,17px);line-height:1.55;margin:0}
 #askThread,#askIn{font-family:'Lexend',var(--ui)}
 #askThread{color:var(--fg)}
 .askQ{align-self:flex-end;max-width:85%;background:var(--accent);color:#fff;border-radius:18px 18px 4px 18px;padding:9px 14px;font-size:calc(var(--askfs,17px) - 1px);line-height:1.45}
@@ -1257,12 +1257,16 @@ body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40
 .askA ul{margin:0 0 8px;padding-left:18px}
 .askA.err{border-color:var(--line);color:var(--mute)}
 .askA.wait{display:flex;align-items:center;gap:9px;color:var(--mute)}
-#askSugs{flex:0 1 auto;display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px;max-height:30%;overflow-y:auto;border-top:1px solid var(--line)}
+/* beklerken küçük logo kalp gibi atar (E-Ink ve azaltılmış harekette durur) */
+.askA.wait svg{flex:none;width:22px;height:22px;fill:var(--accent)}
+@media (prefers-reduced-motion:no-preference){body:not([data-theme=eink]) .askA.wait svg{animation:askBeat 1.6s ease-in-out infinite}}
+#askSugs{flex:0 1 auto;display:flex;flex-wrap:wrap;gap:7px;padding:9px 16px;max-height:38%;overflow-y:auto;border-top:1px solid var(--line)}
 #askSugs[hidden],#askForm[hidden]{display:none}
-#askSugs button{border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:7px 12px;font-size:13px;text-align:left}
+#askSugs button{border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:9px 14px;font-size:calc(var(--askfs,17px)*.94);line-height:1.3;text-align:left}
 #askSugs small{align-self:center;color:var(--mute);font-size:12px}
 #askForm{display:flex;gap:8px;padding:8px 16px calc(var(--sab) + 12px)}
-#askForm input{flex:1;min-width:0;margin:0}
+#askForm input{flex:1;min-width:0;margin:0;font-size:var(--askfs,17px)}
+#askGo{font-size:calc(var(--askfs,17px)*.94)}
 .askSure{align-self:stretch;border:1px solid var(--accent);border-radius:16px;padding:12px 14px;font-size:var(--askfs,17px);line-height:1.5}
 .askSure .askRetry{width:100%;text-align:center;font-size:14px;padding:10px 14px}
 .askRetry{display:block;margin-top:8px;border-radius:999px;border:1px solid var(--accent);background:none;color:var(--accent);font-weight:700;font-size:13px;padding:6px 14px}

@@ -282,6 +282,18 @@ test('boş ya da engellenmiş cevap sade cümle olur; yarım cevap belli edilir'
   assert.strictEqual(A.parseAnswer({ candidates: [{ content: { parts: [{ text: 'Tam.' }] }, finishReason: 'STOP' }] }), 'Tam.');
 });
 
+test('bekleme cümleleri: 30 tane, hepsi bitmeden tekrar yok, art arda aynısı yok; kişide kısa ad', () => {
+  assert.strictEqual(new Set(A.WAITS).size, 30);
+  for (const rnd of [Math.random, () => 0, () => 0.999]) {
+    const next = A.deck(A.WAITS, rnd), seen = Array.from({ length: 90 }, next);
+    for (const k of [0, 30, 60]) assert.strictEqual(new Set(seen.slice(k, k + 30)).size, 30);
+    seen.forEach((s, i) => i && assert.notStrictEqual(s, seen[i - 1]));
+  }
+  assert.strictEqual(A.shortName('Vittoria Vetra'), 'Vittoria');
+  assert.strictEqual(A.shortName('Kardinal Mortati'), 'Mortati');
+  assert.strictEqual(A.shortName('Bay Kohler'), 'Kohler');
+});
+
 test('seçimden soru', () => {
   assert.strictEqual(A.selQuestion('  Raskol­nikov, '), '“Raskolnikov” kim?');
   assert.strictEqual(A.selQuestion('Sofya Semyonovna'), '“Sofya Semyonovna” kim?');

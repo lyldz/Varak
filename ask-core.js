@@ -63,6 +63,56 @@
     return chars > 60000 || (chapters > 2 && chars > 6000);
   }
 
+  // Bekleme cümleleri: hepsi gösterilmeden tekrar etmez, art arda aynısı gelmez
+  const WAITS = [
+    'Sayfaları karıştırıyorum…',
+    'Ayracı nereye koymuştum…',
+    'Satır aralarına bakıyorum…',
+    'Spoiler vermemek için dilimi tutuyorum…',
+    'Altını çizdiğim yeri arıyorum…',
+    'Gözlüğümü takıyorum, bir saniye…',
+    'Kıvırdığım köşeyi buluyorum…',
+    'Mürekkebin izini sürüyorum…',
+    'Harfleri tek tek sorguya çekiyorum…',
+    'İpuçlarını yan yana diziyorum…',
+    'Büyütecimi çıkarıyorum…',
+    'Dipnotların arasında geziniyorum…',
+    'Kahramanlara kulak misafiri oluyorum…',
+    'Bunu bir yerde okumuştum, buluyorum…',
+    'Sayfaları hışırdatıyorum…',
+    'Kitabın tozunu üflüyorum…',
+    'Sonuna bakmadan cevaplıyorum, söz…',
+    'Notlarımı toparlıyorum…',
+    'Cümleleri demliyorum…',
+    'Hafıza raflarını karıştırıyorum…',
+    'Virgüllere bile soruyorum…',
+    'Olayları sıraya koyuyorum…',
+    'Kim ne demişti, bakıyorum…',
+    'Parmağımla satırları takip ediyorum…',
+    'Güzel soru, düşünüyorum…',
+    'Kapağın altına bakıyorum…',
+    'Kütüphaneciye fısıldıyorum…',
+    'Paragrafların peşindeyim…',
+    'Okuduğun yere kadar geri dönüyorum…',
+    'Çayımı bırakıp bakıyorum…',
+  ];
+  function deck(list, rnd = Math.random) {
+    let left = [], last;
+    return () => {
+      if (!left.length) left = list.slice();
+      let i = Math.floor(rnd() * left.length);
+      if (left[i] === last && left.length > 1) i = (i + 1) % left.length;
+      [last] = left.splice(i, 1);
+      return last;
+    };
+  }
+
+  // "Bay Maximilian Kohler" → "Maximilian", "Kardinal Mortati" → "Mortati"
+  const shortName = name => {
+    const all = String(name || '').split(/\s+/).filter(Boolean);
+    return all.find(t => !HONORIFIC.has(low(t).replace(/\.$/, ''))) || all[0] || '';
+  };
+
   function buildRequest({ base, model, thinking, bookText, history, question, chapter, who }) {
     const turns = (history || []).slice(-MAX_TURNS);
     const contents = [];
@@ -366,5 +416,5 @@ JSON dizi döndür; her öğe: {"name": kişinin metindeki en tam adı, "aliases
     return html + (list ? '</ul>' : '');
   }
 
-  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, farAhead, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
+  return { DEFAULT_MODEL, MAX_CHARS, buildRequest, parseAnswer, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, farAhead, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
 });

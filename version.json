@@ -1,10 +1,8 @@
 {
-  "version": "102.00",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.00.apk",
+  "version": "102.01",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.01.apk",
   "notes": [
-    "Yeni: Varak'a sor. Okuduğun yere kadarki kitap hakkında soru sor; ilerisini söylemez",
-    "Kitaptaki önemli kişilerle sohbet edebilirsin",
-    "Sayfanın altındaki yaprak logosuna dokun; yazı boyutunu A− / A+ ile ayarla",
-    "Kendi Gemini anahtarın gerekir: Merkez → Varak'a sor"
+    "Sadeleşme: karakter ağı özelliği ve ona ait bağlantı ayarları kaldırıldı",
+    "Varak'a sor aynı yerde: Merkez → Varak'a sor"
   ]
 }

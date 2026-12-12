@@ -27,13 +27,12 @@ body[data-theme=sky]{--bg:#e8eff6;--chrome:#dde7f0;--fg:#1e2a38;--mute:#5e6f84;-
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:none}
-body{--ink:var(--fg);--muted:var(--mute);--surface:var(--card)}
 html,body{margin:0;height:100%;color:var(--fg);font-family:var(--ui);overscroll-behavior:none}
 body{background:var(--bg)}
 /* Arayüzde uzun basınca metin seçimi yok (#22); giriş alanları ve okunacak metinler seçilebilir. */
 html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea,[contenteditable="true"],
-#fnBody,#noteQuote,#baDesc,#savedList q,.hlNote,.loreSummary,.loreMsgA{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+#fnBody,#noteQuote,#baDesc,#savedList q,.hlNote{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 [hidden]{display:none!important}
 button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer;transition:background .15s,border-color .15s,transform .12s,opacity .15s}
 button.primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}
@@ -324,7 +323,7 @@ details.adv.show .advBody{grid-template-rows:1fr;opacity:1}
 #undoBtn{flex:none;background:transparent;border:0;color:inherit;font-weight:800;padding:8px 12px;border-radius:999px;text-decoration:underline;text-underline-offset:3px}
 
 /* Ana ekran */
-body:not(.hasBook) #reader,body:not(.hasBook) #foot,body:not(.hasBook) #btnBackHome,body:not(.hasBook) #btnMark,body:not(.hasBook) #btnLore,body:not(.hasBook) #btnAa,body:not(.hasBook) #btnStats,body:not(.hasBook) #btnMore,body:not(.hasBook) #btnLib{display:none}
+body:not(.hasBook) #reader,body:not(.hasBook) #foot,body:not(.hasBook) #btnBackHome,body:not(.hasBook) #btnMark,body:not(.hasBook) #btnAa,body:not(.hasBook) #btnStats,body:not(.hasBook) #btnMore,body:not(.hasBook) #btnLib{display:none}
 body.hasBook #btnLib,body.hasBook #btnStats,body.hasBook #homeMeta,body.hasBook #homeBrand,body.hasBook #btnUpdBadge{display:none}
 body[data-pane]:not([data-pane="home"]) #homeMeta{display:none}
 #homeBrand{display:flex;align-items:baseline;gap:7px;background:none;border:0;padding:4px 8px 4px 10px;color:var(--fg);cursor:pointer;flex:none}
@@ -677,14 +676,6 @@ body[data-theme=dark] .rackPlank,body[data-theme=black] .rackPlank,body[data-the
 .baMetric{padding:2px 4px}
 .baMetric small{display:block;font-size:10.5px;color:var(--mute)}
 .baMetric b{display:block;font-size:13.5px;color:var(--fg);margin-top:2px;font-weight:700}
-.baLoreCard{display:flex;align-items:stretch;border-radius:14px;background:color-mix(in srgb,var(--accent) 9%,var(--soft));border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));overflow:hidden}
-.baLoreBtn{flex:1;min-width:0;display:flex;align-items:center;gap:11px;padding:11px 12px;background:transparent;border:0;color:var(--fg);text-align:left;cursor:pointer}
-.baLoreIc{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
-.baLoreIc svg.i{width:18px;height:18px}
-.baLoreTxt{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
-.baLoreTxt b{font-size:13.5px;font-weight:700;color:var(--fg)}
-.baLoreTxt small{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.baLoreExt{width:42px;flex:none;display:grid;place-items:center;border-left:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));color:var(--accent);text-decoration:none;font-size:16px;font-weight:700}
 .baDescWrap{display:flex;flex-direction:column;gap:4px}
 .baDesc{font-size:13.5px;line-height:1.52;color:var(--fg)}
 .baDesc.clamped{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -703,7 +694,7 @@ body[data-theme=dark] .rackPlank,body[data-theme=black] .rackPlank,body[data-the
 body[data-theme="eink"] .baBlur{display:none}
 body[data-theme="eink"] .baHero::after{display:none}
 body[data-theme="eink"] .baPlay,body[data-theme="eink"] .baCov{box-shadow:none}
-body[data-theme="eink"] .baPaceCard,body[data-theme="eink"] .baLoreCard,body[data-theme="eink"] .baQuickBtn,body[data-theme="eink"] .baList{background:transparent;border-color:#111}
+body[data-theme="eink"] .baPaceCard,body[data-theme="eink"] .baQuickBtn,body[data-theme="eink"] .baList{background:transparent;border-color:#111}
 .imgLight{position:fixed;inset:0;z-index:80;background:rgba(10,10,10,.92);display:grid;place-items:center;padding:20px;cursor:zoom-out;animation:fadeIn .16s ease-out}
 .imgLight img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;box-shadow:0 10px 40px #0008}
 /* Kapak rozetleri, Koleksiyon mini kapakları, Orbit durum & Isı haritası */
@@ -831,7 +822,6 @@ body[data-theme=dark] .orbHubBadge.all,body[data-theme=black] .orbHubBadge.all,b
 .orbIcSync{background:linear-gradient(145deg,#1f7a6e,#2f9e8f)}
 .orbIcPdf{background:linear-gradient(145deg,#b84a32,#d97a4a)}
 .orbIcBackup{background:linear-gradient(145deg,#5c4b3b,#8a6d52)}
-.orbIcLore{background:linear-gradient(145deg,#5b3a70,#8b5a9e)}
 .orbIcAsk{background:linear-gradient(145deg,#2b2a27,#55514a)}
 .orbHubWide{grid-column:1 / -1;min-height:auto;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding:14px 15px}
 .orbHubWideL{display:flex;align-items:center;gap:12px;min-width:0}
@@ -1017,179 +1007,8 @@ body[data-theme=eink] .contBlur{display:none !important}
 body[data-theme=eink] .cont,body[data-theme=eink] .updSheet,body[data-theme=eink] #homeMeta,body[data-theme=eink] .updOverlay{backdrop-filter:none !important;-webkit-backdrop-filter:none !important;box-shadow:none !important}
 body[data-theme=eink] .cont{background:var(--card) !important;border:1.5px solid var(--fg) !important}
 
-/* ---------- LORE Bilgi Ağı & X-Ray ---------- */
-#mLore{padding:0;align-items:stretch;background:var(--bg);backdrop-filter:none;animation:fadeIn var(--dur-2) var(--ease-out)}
-#mLore::before{content:none}
-#mLore.closing{animation:fadeOut var(--dur-2) var(--ease-out) forwards}
-#mLore .card.loreSheet{width:100%;max-width:none;height:100%;max-height:none;border-radius:0;border:0;box-shadow:none;animation:none;padding-top:var(--sat);padding-bottom:var(--sab)}
-.loreSheet{max-height:88dvh;display:flex;flex-direction:column}
-#mLore .aaGrab{display:none}
-#mLore .loreBody{padding:12px max(16px,3vw) 20px}
-@media(min-width:900px){#mLore .loreBody{max-width:1100px;width:100%;margin:0 auto}}
-#mLore .loreAskThread{flex:1 0 auto}
-#mLore .loreAskForm{bottom:0;padding-bottom:calc(var(--sab) + 8px)}
-.loreAskTop{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-.loreAskTop .loreChips{flex:1}
-.loreAskClear{flex-shrink:0}
-.loreHead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px 10px}
-.loreHeadMeta{min-width:0;flex:1}
-.loreHeadMeta h2{margin:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.loreSub{font-size:12px;color:var(--muted);margin-top:2px}
-.loreHeadActs{display:flex;align-items:center;gap:4px}
-.loreBody{flex:1;min-height:0;overflow-y:auto;padding:12px 16px 20px;display:flex;flex-direction:column;gap:12px}
-.loreBody>*{flex-shrink:0}
-.loreEmpty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:28px 12px}
-.loreEmpty h3{margin:0;font-size:16px}
-.loreEmptyActs{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.loreToolbar{display:flex;flex-direction:column;gap:8px}
-.loreSearch{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
-.loreChips{display:flex;gap:6px;flex-wrap:wrap}
-.loreChip{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:500;cursor:pointer}
-.loreChip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.loreList{display:flex;flex-direction:column;gap:6px}
-.loreRow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface,transparent);color:var(--ink);cursor:pointer}
-.loreRowMain{flex:1;min-width:0;display:flex;flex-direction:column}
-.loreRowMain b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.loreRowMain small{font-size:12px;color:var(--muted);margin-top:1px}
-.loreRowArrow{color:var(--muted);font-size:18px}
-.loreBadge{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;flex-shrink:0;background:var(--accent,#8c6d46);color:#fff}
-.loreBadge.lg{width:40px;height:40px;font-size:16px}
-.loreBadge.loreK-place{border-radius:8px;background:#4c7a6b}
-.loreBadge.loreK-group{border-radius:10px;background:#5e6496}
-.loreBadge.loreK-event{border-radius:6px;background:#9c6b49}
-.loreSpoilerBar{text-align:center;font-size:12px;color:var(--muted);padding:10px 8px 4px;border-top:1px dashed var(--line);margin-top:4px}
-.loreDetailHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.loreDetailActs{display:flex;gap:6px}
-.loreProfileCard{border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
-.loreProfileTop{display:flex;align-items:center;gap:10px}
-.loreProfileTop h3{margin:0;font-size:16px}
-.loreProfileTop small{color:var(--muted);font-size:12px}
-.loreSummary{margin:0;font-size:14px;line-height:1.55}
-.loreFallbackNote{margin:6px 0 0;font-size:12px;line-height:1.4;color:var(--muted)}
-.loreSecTitle{margin:4px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
-.loreRelList,.loreMiniTl{display:flex;flex-direction:column;gap:8px}
-.loreRelItem,.loreInspCard,.lorePassCard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
-.loreRelTop,.loreInspTop{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.loreLink{background:none;border:0;padding:0;color:var(--ink);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
-.lorePred{font-size:12px;color:var(--muted);background:var(--line);padding:2px 8px;border-radius:999px}
-.loreChPill{font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:transparent}
-.loreChPill.cite{cursor:pointer;color:var(--ink);font-weight:600}
-.loreQuote{margin:0;font-size:13px;line-height:1.45;color:var(--muted);border-left:2px solid var(--line);padding-left:8px;font-style:italic}
-.lorePassBtn{align-self:flex-start;background:none;border:0;padding:2px 0;color:var(--accent,#8c6d46);font-size:12.5px;font-weight:600;cursor:pointer}
-.lorePassCard p{margin:0;font-size:13.5px;line-height:1.55;white-space:pre-wrap}
-.loreGraphBar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.loreZoomBtns{display:flex;gap:4px}
-.lorePathBanner{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);font-size:12.5px}
-.lorePathBanner.ok{border-color:var(--accent,#8c6d46)}
-.loreGraphWrap{width:100%;height:max(320px,58dvh);border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:pan-y;background:var(--bg)}
-#loreSvg{width:100%;height:100%;display:block;user-select:none}
-.lgLine{stroke:var(--line);stroke-width:1.4}
-.lgHit{stroke:transparent;stroke-width:14;cursor:pointer}
-.lgRel-family .lgLine,.lgSw.lgRel-family{stroke:#c0763a;background:#c0763a}
-.lgRel-love .lgLine,.lgSw.lgRel-love{stroke:#c05a8a;background:#c05a8a}
-.lgRel-conflict .lgLine,.lgSw.lgRel-conflict{stroke:#c04a4a;background:#c04a4a}
-.lgRel-bond .lgLine,.lgSw.lgRel-bond{stroke:#4c7a6b;background:#4c7a6b}
-.lgRel-other .lgLine,.lgSw.lgRel-other{background:var(--line)}
-.lgEdge .lgLine{stroke-width:1.8}
-.lgSw{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
-.lgLegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--mute);margin:8px 2px 0}
-.loreGraphFind{margin:8px 0}
-.lgFindRes{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.lgEdgeLbl{paint-order:stroke;stroke:var(--bg)}
-.lgEdge.onPath .lgLine{stroke:var(--accent,#8c6d46);stroke-width:3}
-.lgEdge.dim{opacity:.18}
-.lgEdgeLbl{font-size:10px;fill:var(--ink);text-anchor:middle;font-weight:600}
-.lgNode{cursor:pointer}
-.lgNode circle,.lgNode rect,.lgNode polygon{fill:var(--accent,#8c6d46);stroke:var(--bg);stroke-width:2}
-.lgNode.loreK-place rect{fill:#4c7a6b}
-.lgNode.loreK-group polygon{fill:#5e6496}
-.lgNode.loreK-event polygon{fill:#9c6b49}
-.lgNode.focus circle,.lgNode.focus rect,.lgNode.focus polygon,.lgNode.onPath circle,.lgNode.onPath rect,.lgNode.onPath polygon{stroke:var(--ink);stroke-width:3}
-.lgNode.dim{opacity:.22}
-.lgLbl{font-size:11px;fill:var(--ink);text-anchor:middle;font-weight:600;pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-linejoin:round}
-.loreInspActs{display:flex;gap:6px}
-.loreTlControls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.loreTlControls select{padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:13px}
-.loreTimeline{display:flex;flex-direction:column;gap:10px;padding-left:10px;border-left:2px solid var(--line)}
-.loreTlCard{position:relative;padding-left:12px}
-.loreTlDot{position:absolute;left:-16px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--accent,#8c6d46);border:2px solid var(--bg)}
-.loreTlCardBody{border:1px solid var(--line);border-radius:12px;padding:9px 12px;display:flex;flex-direction:column;gap:5px}
-.loreTlCardBody p{margin:0;font-size:13.5px;line-height:1.45}
-.loreTlMeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
-.loreAskThread{display:flex;flex-direction:column;gap:10px}
-.loreMsg{display:flex;flex-direction:column;gap:6px}
-.loreMsgQ{align-self:flex-end;background:var(--ink);color:var(--bg);padding:8px 12px;border-radius:14px 14px 4px 14px;font-size:13.5px;max-width:86%;word-break:break-word}
-.loreMsgA{align-self:flex-start;border:1px solid var(--line);padding:10px 12px;border-radius:14px 14px 14px 4px;font-size:14px;line-height:1.55;white-space:pre-wrap;max-width:96%;word-break:break-word}
-.loreCiteRow{display:flex;gap:6px;flex-wrap:wrap}
-.loreAskForm{display:flex;gap:8px;position:sticky;bottom:-20px;z-index:2;background:var(--card,var(--bg));padding:8px 0 12px;border-top:1px solid var(--line)}
-.loreAskForm input{flex:1;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
-.lorePeekMeta{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.outline.sm,.primary.sm{padding:5px 10px;font-size:12.5px}
-
-/* E-Paper (eink) yüksek kontrast, animasyonsuz Lore modu */
-body[data-theme="eink"] .loreBadge,
-body[data-theme="eink"] .lgNode circle,
-body[data-theme="eink"] .lgNode rect,
-body[data-theme="eink"] .lgNode polygon,
-body[data-theme="eink"] .loreTlDot{background:#111;fill:#111;stroke:#fff;color:#fff}
-body[data-theme="eink"] .lgLine{stroke:#111;stroke-width:1.6}
-body[data-theme="eink"] .loreRow,
-body[data-theme="eink"] .loreProfileCard,
-body[data-theme="eink"] .loreRelItem,
-body[data-theme="eink"] .loreGraphWrap{border-color:#111;box-shadow:none}
-.loreWorldPill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;background:color-mix(in srgb,var(--wc,#6c4b9e) 14%,transparent);color:var(--wc,#6c4b9e);border:1px solid color-mix(in srgb,var(--wc,#6c4b9e) 35%,transparent);vertical-align:middle}
-.loreWorldPill i{width:7px;height:7px;border-radius:50%;background:var(--wc,#6c4b9e);display:inline-block}
-.loreSeriesBox{width:100%;max-width:340px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);font-size:12.5px;line-height:1.45;text-align:left}
-.loreWorldPick{width:100%;max-width:340px;display:flex;flex-direction:column;gap:5px;text-align:left}
-body[data-theme="eink"] .loreWorldPill{background:transparent;color:#111;border-color:#111}
-body[data-theme="eink"] .loreWorldPill i{background:#111}
-
-.loreMdH{font-weight:700;margin:8px 0 2px}
-.loreMdLi{padding-left:6px}
-.loreMdGap{height:6px}
-.loreMsgA{white-space:normal}
-
 /* Siyah-beyaz okuma modu */
 html.bw{filter:grayscale(1) contrast(1.1)}
-
-/* Ağ: bölüm kaydırıcısı ve altta yapışık bilgi kartı */
-.lgChapter{margin:8px 0;font-size:13px}
-.lgChapter label{display:block;margin-bottom:2px}
-.lgChapter small{color:var(--mute)}
-.lgChapter input[type=range]{width:100%}
-#loreGraphInspector:has(.loreInspCard){position:sticky;bottom:0;z-index:3;background:var(--card,var(--bg));padding:6px 0 4px;box-shadow:0 -8px 12px -8px rgba(0,0,0,.25)}
-
-.lgTwoHint{align-self:center;color:var(--mute);font-size:11px;margin-left:6px}
-
-.lgDeepHead{font-size:11px;letter-spacing:.06em;font-weight:700;color:var(--mute);margin-bottom:4px}
-.lgDeepShort{margin:4px 0 8px;font-weight:500}
-.lgDeepSec{border-left:3px solid var(--ink);padding:2px 0 2px 10px;margin:10px 0}
-.lgDeepSec h4{margin:0 0 4px;font-size:15px}
-.lgDeepWait{margin:0;color:var(--mute);font-style:italic}
-.lgStopBtn{border:1px solid #c0525d;color:#c0525d;background:transparent;border-radius:10px;padding:10px 14px;font-weight:600;font:inherit;cursor:pointer}
-.lgDepth{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 2px}
-.lgDepth b{font-size:13px;margin-right:4px}
-.lgDepthHint{font-size:12px;color:var(--mute);margin:2px 0 8px}
-
-.lgWList{display:flex;flex-direction:column;gap:8px;width:100%}
-.lgWCard{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;text-align:left;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
-.lgWCard.on{border-color:var(--wc,var(--ink));background:color-mix(in srgb,var(--wc,var(--ink)) 10%,transparent)}
-.lgWDot{width:14px;height:14px;border-radius:50%;background:var(--wc,#6c4b9e);flex:none;font-style:normal}
-.lgWDot.plus{background:transparent;color:var(--mute);font-size:18px;line-height:14px;width:auto;height:auto}
-.lgWTxt{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
-.lgWTxt b{font-size:15px;overflow-wrap:anywhere}
-.lgWTxt small{color:var(--mute);font-size:12px}
-.lgWTick{opacity:0;font-weight:800;color:var(--wc,var(--ink))}
-.lgWCard.on .lgWTick{opacity:1}
-.lgWNew{--wc:var(--ink)}
-.lgWNew input{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:14px;padding:4px 0;outline:none}
-.lgWPanel{display:flex;flex-direction:column;gap:12px;padding:4px 2px 24px}
-.lgWPanel h3{margin:0}
-.lgWBack{align-self:flex-start;background:transparent;border:0;color:var(--mute);font:inherit;padding:4px 0;cursor:pointer}
-.lgWWarn{font-size:12.5px;line-height:1.5;color:var(--mute);margin:0;padding:10px 12px;border-left:3px solid var(--ink)}
-.lgWGo{width:100%}
-.lgWPillBtn{border:0;font:inherit;cursor:pointer;font-size:11.5px;font-weight:700}
-.loreWorldPick{max-width:380px}
 
 /* ---------- Kayan sekme göstergesi (motion.js segment) ---------- */
 .hasInd{position:relative}

@@ -33,7 +33,6 @@ const ICONS = {
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   upload: '<path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
   sync: '<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>',
-  lore: '<circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="17" r="2.4"/><circle cx="12" cy="5.5" r="2.4"/><path d="M7.7 16.1 10.9 7.8M16.3 15.2 13.1 7.8M8.4 17.8l7.2-.6"/>',
 };
 const ic = n => `<svg class="i" data-n="${n}" viewBox="0 0 24 24">${ICONS[n]}</svg>`;
 const fillIcons = (root = document) => root.querySelectorAll('[data-ic]').forEach(e => { e.innerHTML = ic(e.dataset.ic); });
@@ -99,7 +98,7 @@ const conn = loadJ('varak.conn', {
   opds: '', opdsUser: '', opdsPass: '',
   sync: '', syncUser: '', syncPass: '',
   docId: 'content', device: 'Varak', pdfSvc: '', pdfUser: '', pdfPass: '',
-  lore: '', loreToken: '', geminiKey: '', askModel: '', askOff: false, askNoWarn: false, askUrl: '', askCode: '', askThink: '',
+  geminiKey: '', askModel: '', askOff: false, askNoWarn: false, askUrl: '', askCode: '', askThink: '',
 });
 const _loadConnSecrets = () => {
   try { if (window.VarakNative && window.VarakNative.getSecrets) return JSON.parse(window.VarakNative.getSecrets() || '{}') || {}; } catch {}
@@ -108,17 +107,17 @@ const _loadConnSecrets = () => {
 const _saveConnSecrets = sec => {
   try {
     if (window.VarakNative && window.VarakNative.setSecrets)
-      return window.VarakNative.setSecrets(JSON.stringify({ opdsPass: sec.opdsPass || '', syncPass: sec.syncPass || '', pdfPass: sec.pdfPass || '', loreToken: sec.loreToken || '', geminiKey: sec.geminiKey || '', askCode: sec.askCode || '' })) === true;
+      return window.VarakNative.setSecrets(JSON.stringify({ opdsPass: sec.opdsPass || '', syncPass: sec.syncPass || '', pdfPass: sec.pdfPass || '', geminiKey: sec.geminiKey || '', askCode: sec.askCode || '' })) === true;
   } catch {}
   return false;
 };
 // Android'de şifreler AndroidKeyStore ile şifrelenip yedeğe girmeyen dosyada; localStorage'a şifresiz yazılır.
 // Güvenli depoya yazılamazsa (ya da tarayıcıda) eskisi gibi localStorage'da kalır: şifre kaybolmaz.
 const saveConn = () => {
-  const { opdsPass, syncPass, pdfPass, loreToken, ...safeConn } = conn;
+  const { opdsPass, syncPass, pdfPass, ...safeConn } = conn;
   const rest = { ...conn }, ai = { geminiKey: conn.geminiKey || '', askCode: conn.askCode || '' };
   for (const k of Object.keys(ai)) { delete safeConn[k]; delete rest[k]; }
-  const stored = _saveConnSecrets({ opdsPass, syncPass, pdfPass, loreToken, ...ai });
+  const stored = _saveConnSecrets({ opdsPass, syncPass, pdfPass, ...ai });
   localStorage.setItem('varak.conn', JSON.stringify(stored ? safeConn : rest));
   // Ücretli erişim: anahtar/kod localStorage'a hiç yazılmaz; güvenli depo yoksa yalnız bu oturumda (sessionStorage) kalır.
   try { for (const [k, v] of Object.entries(ai)) { if (!stored && v) sessionStorage.setItem('varak.' + k, v); else sessionStorage.removeItem('varak.' + k); } } catch {}
@@ -126,9 +125,12 @@ const saveConn = () => {
 // Açılışta: güvenli depodaki şifreleri yükle; localStorage'da düz metin şifre kaldıysa güvenli depoya taşı.
 (() => {
   const sec = _loadConnSecrets();
-  for (const k of ['opdsPass', 'syncPass', 'pdfPass', 'loreToken', 'geminiKey', 'askCode']) if (!conn[k] && sec[k]) conn[k] = sec[k];
+  for (const k of ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'askCode']) if (!conn[k] && sec[k]) conn[k] = sec[k];
   try { for (const k of ['geminiKey', 'askCode']) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
-  if (window.VarakNative && window.VarakNative.setSecrets && (localStorage.getItem('varak.conn') || '').match(/"((opds|sync|pdf)Pass|loreToken)":"[^"]/)) saveConn();
+  if (window.VarakNative && window.VarakNative.setSecrets && (localStorage.getItem('varak.conn') || '').match(/"(opds|sync|pdf)Pass":"[^"]/)) saveConn();
+  // Kaldırılan özellikten kalan adres ve anahtar cihazdan silinir (güvenli depo yeniden yazılır).
+  if ('lore' in conn || 'loreToken' in conn || sec.loreToken) { delete conn.lore; delete conn.loreToken; saveConn(); }
+  localStorage.removeItem('varak.loreDepth');
 })();
 let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
@@ -2074,35 +2076,6 @@ function openBookAct(b) {
     <div class="baMetric"><small>Okuma süresi</small><b>${fmtDur(b.readSec || 0)}</b></div>
     <div class="baMetric"><small>Yayın yılı</small><b>${b.year || '—'}</b></div>`;
 
-  // LORE kartı & web bağlantısı
-  const loreUrl = (conn.lore || '').replace(/\/$/, '');
-  const loreSub = $('#baLoreSub'), loreWeb = $('#baLoreWeb');
-  if (loreWeb) {
-    if (loreUrl) { loreWeb.href = loreUrl; loreWeb.hidden = false; }
-    else { loreWeb.removeAttribute('href'); loreWeb.hidden = true; }
-  }
-  if (loreSub) {
-    if (!loreUrl) {
-      loreSub.textContent = 'Bağlantı ayarlanmadı · Ayarlamak için dokun';
-    } else {
-      loreSub.textContent = 'Karakterler, ilişki ağı ve kronoloji';
-      if (window.VarakLore && window.VarakLore.lookupBook) {
-        window.VarakLore.lookupBook(b).then(lb => {
-          if (bookActTarget !== b) return;
-          if (lb) {
-            const st = String(lb.status || '').toLowerCase();
-            const w = lb.world ? `${lb.world} · ` : '';
-            loreSub.textContent = (st === 'ready' || st === 'done' || st === 'graphed')
-              ? `${w}Hazır · Karakter ağı ve soru-cevap`
-              : `${w}İşleniyor (${lb.status || 'sırada'})…`;
-          } else {
-            loreSub.textContent = 'Henüz işlenmedi · Lore\'da aç veya gönder';
-          }
-        }).catch(() => {});
-      }
-    }
-  }
-
   const descWrap = $('#baDescWrap'), descEl = $('#baDesc'), descToggle = $('#baDescToggle');
   if (b.description && descWrap && descEl) {
     descEl.textContent = b.description;
@@ -2133,14 +2106,6 @@ function openBookAct(b) {
   if (baBody) baBody.scrollTop = 0;
 }
 if ($('#baOpen')) $('#baOpen').onclick = () => { const b = bookActTarget; closeModals(); if (b) openBook(b.id); };
-if ($('#baLoreOpen')) $('#baLoreOpen').onclick = () => {
-  const b = bookActTarget;
-  closeModals();
-  if (!b) return;
-  if (!(conn.lore || '').trim()) { openConnModal(); return; }
-  if (window.VarakLore && window.VarakLore.openForBook) window.VarakLore.openForBook(b);
-  else if (window.VarakLore) window.VarakLore.open();
-};
 if ($('#baEdit')) $('#baEdit').onclick = () => { const b = bookActTarget; closeModals(); if (b) openMetaModal(b); };
 if ($('#baOrbit')) $('#baOrbit').onclick = () => { const b = bookActTarget; closeModals(); if (b) sendBookToOrbit(b.id); };
 if ($('#baDone')) $('#baDone').onclick = async () => { const b = bookActTarget; if (!b) return; await setBookDone(b, !isBookDone(b)); openBookAct(b); };
@@ -2264,7 +2229,7 @@ function renderCollections() {
   }
   box.append(wrap);
 }
-for (const sel of ['#tabs', '#aaTabs', '#loreTabs', '#hTabs', '#hViewSeg', '#colTabs']) Mo.segment($(sel));
+for (const sel of ['#tabs', '#aaTabs', '#hTabs', '#hViewSeg', '#colTabs']) Mo.segment($(sel));
 $$('#hViewSeg button').forEach(btn => {
   btn.classList.toggle('on', btn.dataset.v === homeView);
   btn.onclick = () => {
@@ -2349,10 +2314,8 @@ function buildCoverCard(b) {
   del.onclick = e => { e.stopPropagation(); removeBook(b.id); };
   cv.append(orb, del);
   if (b.series || b.seriesIndex) {
-    const wb = window.VarakLoreCore && b.series ? window.VarakLoreCore.worldBadge(b.series, b.seriesIndex) : null;
     const sb = document.createElement('span'); sb.className = 'cv-ser';
     sb.textContent = b.seriesIndex ? ('#' + b.seriesIndex) : (b.series || '').slice(0, 10);
-    if (wb) { sb.title = wb.label; sb.style.background = wb.color; sb.style.color = '#fff'; }
     cv.append(sb);
   }
   if (isBookTranslated(b)) {
@@ -3079,16 +3042,6 @@ async function saveSelection(color, askNote) {
 }
 $$('#selBar .hlDot').forEach(b => (b.onclick = () => saveSelection(b.dataset.c, false)));
 $('#btnNoteSel').onclick = () => saveSelection(P().hlColor || '#e0b84a', true);
-if ($('#btnLoreSel')) $('#btnLoreSel').onclick = () => {
-  const raw = pendingSel && pendingSel.text ? pendingSel.text : '';
-  const txt = (window.VarakLoreCore && window.VarakLoreCore.stripSoftHyphens
-    ? window.VarakLoreCore.stripSoftHyphens(raw)
-    : raw.replace(/\u00ad/g, '')).replace(/\s+/g, ' ').trim();
-  if (!txt) return;
-  try { pendingSel.win && pendingSel.win.getSelection().removeAllRanges(); } catch {}
-  pendingSel = null; $('#selBar').hidden = true;
-  if (window.VarakLore) window.VarakLore.peekName(txt);
-};
 async function renderSaved() {
   const titles = Object.fromEntries((await allBooks()).map(b => [b.id, b.title]));
   const all = (await allSaved()).filter(s => !cur || s.bookId === cur.id).sort((a, b) => b.date - a.date);
@@ -3219,7 +3172,6 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'sync') syncNow();
   if (a === 'syncReset') { if (cur) resetBookSync(cur); else toast('Açık kitap yok'); }
   if (a === 'orbit') { if (cur) sendBookToOrbit(cur.id); else toast('Açık kitap yok'); }
-  if (a === 'lore') { if (cur && window.VarakLore) window.VarakLore.open(); else toast('Önce bir kitap aç'); }
   if (a === 'backup') {
     $('#storageNote').textContent = '';
     if (navigator.storage && navigator.storage.estimate) {
@@ -3234,7 +3186,7 @@ $('#mMore').addEventListener('click', e => {
 });
 $('#btnBackup').onclick = async () => {
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
-  const { opdsPass, syncPass, pdfPass, loreToken, geminiKey, askCode, askUrl, ...safeConn } = conn;
+  const { opdsPass, syncPass, pdfPass, geminiKey, askCode, askUrl, ...safeConn } = conn;
   const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats') };
   const jsonStr = JSON.stringify(data, null, 2);
   if (window.VarakNative && window.VarakNative.shareText) {
@@ -3259,9 +3211,9 @@ $('#backupFile').onchange = async e => {
       if ($('#pdfSendOrbit')) $('#pdfSendOrbit').checked = !!gp.pdfSendOrbit;
     }
     if (d.conn) {
-      const changedSrv = (d.conn.opds && d.conn.opds !== conn.opds) || (d.conn.sync && d.conn.sync !== conn.sync) || (d.conn.pdfSvc && d.conn.pdfSvc !== conn.pdfSvc) || (d.conn.lore && d.conn.lore !== conn.lore);
+      const changedSrv = (d.conn.opds && d.conn.opds !== conn.opds) || (d.conn.sync && d.conn.sync !== conn.sync) || (d.conn.pdfSvc && d.conn.pdfSvc !== conn.pdfSvc);
       if (!changedSrv || confirm(`Yedekteki sunucu adresleri uygulansın mı?\nOPDS: ${d.conn.opds || '-'}\nSync: ${d.conn.sync || '-'}`)) {
-        const { opdsPass: _op, syncPass: _sp, pdfPass: _pp, loreToken: _lt, geminiKey: _gk, askCode: _ac, askUrl: _au, ...safeIn } = d.conn;
+        const { opdsPass: _op, syncPass: _sp, pdfPass: _pp, lore: _l, loreToken: _lt, geminiKey: _gk, askCode: _ac, askUrl: _au, ...safeIn } = d.conn;
         Object.assign(conn, safeIn); saveConn();
       }
     }
@@ -3885,13 +3837,13 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => { flushMeta(); flushStats(); syncPush(true); syncSessionPush(true); });
 
 /* ---------- Bağlantı ayarları ---------- */
-const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass', sLore: 'lore', sLoreToken: 'loreToken' };
+const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass' };
 const ASK_FIELDS = { sGeminiKey: 'geminiKey', sAskModel: 'askModel', sAskThink: 'askThink' }; // kendi penceresinde
 const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim(); };
 $$('.passEye').forEach(b => (b.onclick = () => { const i = $('#' + b.dataset.for); i.type = i.type === 'password' ? 'text' : 'password'; }));
 function askProxyRow() { $('#sAskProxy').hidden = !conn.askUrl; $('#sAskDirect').hidden = !!conn.askUrl; }
 $('#sAskUnlink').onclick = () => { conn.askUrl = ''; conn.askCode = ''; saveConn(); askProxyRow(); toast('Sunucu bağlantısı kaldırıldı'); };
-function openConnModal() { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; $('#sSyncMsg').textContent = ''; if ($('#sLoreMsg')) $('#sLoreMsg').textContent = ''; openModal('#mConn'); }
+function openConnModal() { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; $('#sSyncMsg').textContent = ''; openModal('#mConn'); }
 $('#sSave').onclick = () => { readFields(); saveConn(); closeModals(); toast('Kaydedildi'); };
 function openAskSettings() {
   closeDrawer(); $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn; $('#sGeminiKey').type = 'password'; askProxyRow();
@@ -3914,22 +3866,11 @@ $('#sTestSync').onclick = async () => {
   try { const r = await ks('/users/auth'); m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Hata: ' + r.status; }
   catch { m.textContent = 'Ulaşılamadı (CORS?)'; }
 };
-if ($('#sTestLore')) $('#sTestLore').onclick = async () => {
-  readFields(); const m = $('#sLoreMsg');
-  if (!conn.lore) { m.textContent = 'LORE adresi gir'; return; }
-  m.textContent = 'Deneniyor…';
-  try {
-    const hdrs = conn.loreToken ? { Authorization: 'Bearer ' + conn.loreToken } : {};
-    const r = await fetch(conn.lore.replace(/\/$/, '') + '/api/books', { headers: hdrs });
-    m.textContent = r.ok ? 'Bağlantı tamam ✓' : (r.status === 401 ? 'Token geçersiz (401)' : 'Hata: ' + r.status);
-  } catch { m.textContent = 'Ulaşılamadı (CORS?)'; }
-};
 $('#sTest').onclick = async () => {
   readFields(); const m = $('#sMsg'); m.textContent = 'Deneniyor…'; const out = [];
   if (conn.sync) { try { const r = await ks('/users/auth'); out.push('KOSync: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('KOSync: ulaşılamadı (CORS?)'); } }
   if (conn.opds) { try { const r = await fetch(new URL(conn.opds, location.href).href, { headers: opdsAuth() }); out.push('OPDS: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('OPDS: ulaşılamadı (CORS?)'); } }
   if (conn.pdfSvc) { try { const r = await fetch(conn.pdfSvc.replace(/\/$/, '') + '/', { headers: pdfAuth() }); out.push('PDF: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('PDF: ulaşılamadı (CORS?)'); } }
-  if (conn.lore) { try { const r = await fetch(conn.lore.replace(/\/$/, '') + '/api/books', { headers: conn.loreToken ? { Authorization: 'Bearer ' + conn.loreToken } : {} }); out.push('LORE: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('LORE: ulaşılamadı (CORS?)'); } }
   m.textContent = out.join('  ·  ') || 'Adres girilmedi';
 };
 
@@ -4126,12 +4067,12 @@ const ORB_SUB_META = {
   backup: { title: 'Yedek & Ayarlar', sub: 'JSON Yedekleme · Sunucular', cls: 'orbIcBackup', act: '↻ Test', onAct: () => testOrbitServices() }
 };
 function renderOrbitStatus() {
-  const opdsOk = !!conn.opds, syncOk = syncOn(), pdfOk = !!conn.pdfSvc, loreOk = !!conn.lore;
-  const cnt = (opdsOk ? 1 : 0) + (syncOk ? 1 : 0) + (pdfOk ? 1 : 0) + (loreOk ? 1 : 0);
+  const opdsOk = !!conn.opds, syncOk = syncOn(), pdfOk = !!conn.pdfSvc;
+  const cnt = (opdsOk ? 1 : 0) + (syncOk ? 1 : 0) + (pdfOk ? 1 : 0);
   const badge = $('#orbHubBadge');
   if (badge) {
-    badge.textContent = `● ${cnt}/4 Bağlı`;
-    badge.classList.toggle('all', cnt === 4);
+    badge.textContent = `● ${cnt}/3 Bağlı`;
+    badge.classList.toggle('all', cnt === 3);
   }
   const setPill = (id, ok, onTxt, offTxt = 'Kapalı') => {
     const el = $(id); if (!el) return;
@@ -4141,7 +4082,6 @@ function renderOrbitStatus() {
   setPill('#orbStOrbit', opdsOk, 'Bağlı');
   setPill('#orbStSync', syncOk, 'Aktif');
   setPill('#orbStPdf', pdfOk, 'Hazır');
-  setPill('#orbStLore', loreOk, 'Bağlı');
   setPill('#orbStAsk', !!(conn.geminiKey || (conn.askUrl && conn.askCode)), 'Bağlı');
   if (orbitSub === 'sync') renderOrbitSubSync();
   if (orbitSub === 'pdf') renderOrbitSubPdf();
@@ -4342,13 +4282,6 @@ function orbitTabEnsure(force = false) {
   }
 }
 $$('.orbHubCard[data-osub]').forEach(btn => { btn.onclick = () => openOrbitSub(btn.dataset.osub); });
-if ($('#orbLoreCard')) $('#orbLoreCard').onclick = () => {
-  const base = (conn.lore || '').replace(/\/$/, '');
-  if (!base) { toast('Önce Bağlantı ayarlarından LORE adresini gir', 3000); openConnModal(); return; }
-  const target = conn.loreToken ? `${base}/?token=${encodeURIComponent(conn.loreToken)}` : base;
-  if (window.VarakNative && window.VarakNative.openUrl) window.VarakNative.openUrl(target);
-  else window.open(target, '_blank', 'noopener');
-};
 if ($('#orbSubBack')) $('#orbSubBack').onclick = closeOrbitSub;
 if ($('#orbBack')) $('#orbBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); } };
 if ($('#orbRefresh')) $('#orbRefresh').onclick = () => orbitTabEnsure(true);
@@ -4708,7 +4641,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '102.00';
+const APP_VERSION = '102.01';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -4870,42 +4803,6 @@ window.varakCheckIncoming = async () => {
     if (isPdf) { openModal('#mPdf'); convertPdf(file); }
     else await importFiles([file]);
   } catch (e) { console.error(e); toast('Dosya açılamadı'); }
-};
-
-/* ---------- LORE Köprüsü ---------- */
-let loreTargetBook = null;
-window.VarakLoreHost = {
-  getCur: () => loreTargetBook || cur,
-  getPct: b => (b === cur ? viewPct() : b.pct), // LORE ekranda görünen bölüme bakar
-  setTargetBook: b => { loreTargetBook = b || null; },
-  getToc: () => (loreTargetBook && (!cur || cur.id !== loreTargetBook.id) ? [] : tocFlat),
-  getHref: () => {
-    if (loreTargetBook && (!cur || cur.id !== loreTargetBook.id)) return '';
-    try { const loc = fv && fv.currentLocation(); return (loc && loc.start && loc.start.href) || ''; } catch { return ''; }
-  },
-  getTocItem: () => {
-    if (loreTargetBook && (!cur || cur.id !== loreTargetBook.id)) return null;
-    try { const loc = fv && fv.currentLocation(); return (loc && loc.tocItem) || null; } catch { return null; }
-  },
-  getConn: () => ({ url: (conn.lore || '').replace(/\/$/, ''), token: conn.loreToken || '' }),
-  getBookFile: async id => {
-    const rec = await DB.get('files', id);
-    return rec ? (rec.blob || rec.data || null) : null;
-  },
-  saveBookLoreId: async (bookId, loreBookId) => {
-    const tgt = (loreTargetBook && loreTargetBook.id === bookId) ? loreTargetBook : (cur && cur.id === bookId ? cur : null);
-    if (!tgt) return;
-    tgt.loreBookId = loreBookId;
-    await DB.put('books', tgt);
-  },
-  toast,
-  openModal,
-  closeModals,
-  openConnModal,
-};
-if ($('#btnLore')) $('#btnLore').onclick = () => {
-  if (!cur) { toast('Önce bir kitap aç'); return; }
-  if (window.VarakLore) window.VarakLore.open();
 };
 
 /* ---------- Kitaba sor köprüsü ---------- */

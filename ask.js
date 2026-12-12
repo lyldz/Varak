@@ -241,7 +241,7 @@
     const cur = host().getCur();
     try {
       const c = cur && JSON.parse(localStorage.getItem('varak.askWho.' + cur.id) || 'null');
-      return c && c.v === 2 && Array.isArray(c.list) && readLen + 40 >= c.n ? c : null; // daha geriye dönülmüşse gösterme
+      return c && c.v === 2 && Array.isArray(c.list) && readLen + 4000 >= c.n ? c : null; // daha geriye dönülmüşse gösterme
     } catch { return null; }
   };
   const person = () => { const c = who && castStore(); return (c && c.list.find(p => p.name === who)) || null; };
@@ -275,7 +275,7 @@
       if (here()) castNote = /[çğıöşü]/.test(e.message) ? e.message : 'Kişiler hazırlanamadı. Tekrar dene.';
     } finally {
       casting.delete(cur.id);
-      if (here()) renderWho();
+      if (here()) { if (who && !person()) render(); else renderWho(); }
     }
   }
 
@@ -311,6 +311,7 @@
   };
 
   function render() {
+    if (who && readLen && !person()) who = ''; // başlık, sohbet ve rol hep aynı kişi olsun
     const box = $('#askThread'), key = host().cfg().key;
     box.innerHTML = '';
     const p = person();
@@ -393,6 +394,7 @@
     const q = String(question || '').trim();
     const cfg = host().cfg(), cur = host().getCur();
     if (!q || !cur || busy || !cfg.key) return;
+    if (who && readLen && !person()) who = ''; // başlıkta yazmayan kişinin rolüyle soru gitmesin
     const list = thread(), asked = who;
     const turn = { q, wait: asked ? C.shortName(asked) + ' düşünüyor…' : nextWait() };
     for (let i = list.length - 1; i >= 0; i--) if (list[i].ask) list.splice(i, 1); // cevaplanmamış onay düşer
@@ -496,6 +498,7 @@
   }).observe($('#askThread'));
   $('#askName').onclick = () => { whoOpen = !whoOpen; renderWho(); };
   $('#askBtn').onclick = () => open();
+  $('#footAsk').onclick = () => open();
   document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg', document.hidden)); // arka planda logo atmasın
   $('#askRecap').onclick = () => open(RECAP);
   $('#askPeople').onclick = () => open(PEOPLE);

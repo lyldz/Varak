@@ -77,6 +77,11 @@ Okurken kitap hakkında yapay zekaya soru sormak (bölüm, olaylar, kişiler). �
 - İlk açılış ekranı (alt başlık, açıklama, hazır sorular, giriş kutusu) ölçülü büyütüldü ve A− / A+ ile değişir;
   sohbet yazısı aynı. Beklerken atan küçük logo + her soruda değişen cümle (30 cümle); kişide "Ad düşünüyor…".
 
+## Alt çubuk ve kişi ağzı (2026-12-13)
+- Alt çubuk açıkken logo çubuğun içinde (bölüm adı ile sayaç arasında; çubuk 44px), kapalıyken metnin altındaki boşlukta
+  ortada. Menüler açıkken bölüm sonu soru düğmeleri gizlenir (metnin üstüne çıkmasınlar).
+- Kişi rolü (sahibinin kalıcı kuralı, her kişi için): ilk sözcükten "ben"; hatırlatma sorunun yanında da gider. Başlıkta kişi yoksa rol de gönderilmez.
+
 ## Kitap kişileriyle soru-cevap (sahibi onayladı, 2026-12-12)
 - Sohbette kiminle konuşulacağı seçilir: "Varak" ya da okunan yere kadar geçen en fazla 6 kişi. Yalnız yazı.
 - Model en fazla 10 aday verir; uygulama okunan metinde sayarak süzer: en az 6 kez geçmeli, birden çok bölümde

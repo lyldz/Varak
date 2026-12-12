@@ -1221,23 +1221,28 @@ body[data-theme=eink] #undoBar,body[data-theme=eink] #toast{box-shadow:none}
 /* Kitaba sor: şerit metnin altında kendine ayrılan yerde durur, yazıyı örtmez */
 body.hasBook.askOn #reader{padding-bottom:calc(max(20px,var(--pb)) + 38px)}
 body.hasBook.askOn.fullRead #reader{padding-bottom:calc(max(6px,var(--pb)) + 38px)}
-#askBar{position:fixed;left:0;right:0;bottom:var(--sab);z-index:14;display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:0 10px;pointer-events:none}
+#askBar{position:fixed;left:0;right:0;bottom:var(--sab);z-index:14;display:flex;justify-content:center;align-items:center;gap:6px;padding:0 10px;pointer-events:none}
 body:not(.hasBook) #askBar,body:not(.askOn) #askBar{display:none}
-body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40px);z-index:21}
+/* alt çubuk açıkken logo çubuğun içinde (bölüm adı ile sayfa sayacı arasında); yüzen düğme metnin üstüne çıkmasın.
+   visibility: atış yeniden başlamaz */
+body:not(.chromeOff):not(.noBot):not(.focus) #askBar{visibility:hidden}
+/* çubuk ayrılan boşluğun (en az 44px: tam ekran okuma) içinde kalır; kaydırıcı üst kenarda önceliklidir */
+body.askOn #foot{height:calc(var(--sab) + 44px);padding-top:0;padding-bottom:var(--sab);gap:8px}
+#footAsk{flex:none;width:64px;height:44px;padding:0;border:0;background:none;color:var(--fg);display:flex;align-items:center;justify-content:center}
+body:not(.askOn) #footAsk{display:none}
 #askBar button{pointer-events:auto;height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--mute);font-size:12.5px;font-weight:600;white-space:nowrap}
 #askChips{display:flex;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;pointer-events:auto}
 #askChips[hidden]{display:none}
 #askChips button{color:var(--fg)}
 /* yalnız yaprak-V: şeritte 44px dokunma alanı, metne girmez */
 #askBar #askBtn{flex:none;width:44px;height:44px;padding:0;border:0;background:none;color:var(--fg);display:flex;align-items:center;justify-content:center}
-#askBtn svg{width:24px;height:24px;fill:currentColor;opacity:.6}
+#askBtn svg,#footAsk svg{width:24px;height:24px;fill:currentColor;opacity:.6}
 /* kitap açılınca (şerit görünür olunca) üç kez kalp atışı, sonra durur; sohbet açıkken ve arka planda bekler */
 @media (prefers-reduced-motion:no-preference){
-  body:not([data-theme=eink]) #askBtn svg{animation:askBeat 2.4s ease-in-out 3}
-  body:is(.bg,:has(#mAsk:not([hidden]))) #askBtn svg{animation-play-state:paused!important}
+  body:not([data-theme=eink]) :is(#askBtn,#footAsk) svg{animation:askBeat 2.4s ease-in-out 3}
+  body:is(.bg,:has(#mAsk:not([hidden]))) :is(#askBtn,#footAsk) svg{animation-play-state:paused!important}
 }
 @keyframes askBeat{0%,34%,100%{transform:scale(1);opacity:.6}8%{transform:scale(1.14);opacity:1}17%{transform:scale(1);opacity:.75}25%{transform:scale(1.1);opacity:.95}}
-#askBar.chips{justify-content:center}
 /* tam ekran; geniş ekranda içerik ortada. Klavye açılınca pencere küçülür, yazı kutusu altta kalır */
 .modal.sheet .card.askSheet{width:100%;height:100%;max-height:100%;border:0;border-radius:0;box-shadow:none;padding:var(--sat) max(env(safe-area-inset-right,0px),calc((100% - 720px)/2)) 0 max(env(safe-area-inset-left,0px),calc((100% - 720px)/2))}
 .askTitle{min-width:0;flex:1}
@@ -1274,7 +1279,7 @@ body:not(.chromeOff):not(.noBot):not(.focus) #askBar{bottom:calc(var(--sab) + 40
 #sAskDirect{display:flex;flex-direction:column;gap:inherit}
 /* atlama kartı şeridin üstünde durur: düğme hep ulaşılır kalsın */
 body.hasBook.askOn #jumpCard{bottom:calc(var(--sab) + 50px)}
-body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc(var(--sab) + 88px)}
+body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc(var(--sab) + 52px)}
 #askClear{color:var(--mute)}
 #askClear[hidden]{display:none}
 #askSugs button.askOffer{color:var(--accent);border-color:var(--accent);font-weight:600}

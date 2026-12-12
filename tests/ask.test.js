@@ -235,9 +235,20 @@ test('alt düğme yalnız logo: bildirim simgesiyle aynı çizim, etiketli; hare
   const icon = read('android/app/src/main/res/drawable/ic_stat_varak.xml');
   for (const [, d] of icon.matchAll(/pathData="([^"]+)"/g)) assert.ok(btn[1].includes(d));
   const css = read('style.css');
-  assert.ok(css.includes('body:not([data-theme=eink]) #askBtn svg{animation:askBeat 2.4s ease-in-out 3}')); // üç atış, sonra durur
-  assert.ok(/prefers-reduced-motion:no-preference\)\{\s*body[^\n]*#askBtn svg\{animation/.test(css));
-  assert.ok(css.includes('body:is(.bg,:has(#mAsk:not([hidden]))) #askBtn svg{animation-play-state:paused'));
+  assert.ok(css.includes('body:not([data-theme=eink]) :is(#askBtn,#footAsk) svg{animation:askBeat 2.4s ease-in-out 3}')); // üç atış, sonra durur
+  assert.ok(/prefers-reduced-motion:no-preference\)\{\s*body[^\n]*#askBtn,#footAsk\) svg\{animation/.test(css));
+  assert.ok(css.includes('body:is(.bg,:has(#mAsk:not([hidden]))) :is(#askBtn,#footAsk) svg{animation-play-state:paused'));
+});
+
+test('alt çubuk açıkken logo çubuğun içinde; yüzen düğme gizli, çubuk ayrılan boşluğa sığar', () => {
+  const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
+  const html = read('index.html'), css = read('style.css');
+  const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
+  assert.ok(foot.indexOf('footTitle') < foot.indexOf('id="footAsk"') && foot.indexOf('id="footAsk"') < foot.indexOf('footPage'));
+  assert.ok(css.includes('body:not(.chromeOff):not(.noBot):not(.focus) #askBar{visibility:hidden}'));
+  const footH = +css.match(/body\.askOn #foot\{height:calc\(var\(--sab\) \+ (\d+)px\)/)[1];
+  const room = 6 + +css.match(/body\.hasBook\.askOn\.fullRead #reader\{padding-bottom:calc\(max\(6px,var\(--pb\)\) \+ (\d+)px\)/)[1]; // en dar durum: tam ekran okuma
+  assert.ok(footH <= room, footH + ' <= ' + room);
 });
 
 test('başlık altı tek satır: sayı olan bölüm adı "35. bölüm" olur', () => {
@@ -292,6 +303,15 @@ test('bekleme cümleleri: 30 tane, hepsi bitmeden tekrar yok, art arda aynısı 
   assert.strictEqual(A.shortName('Vittoria Vetra'), 'Vittoria');
   assert.strictEqual(A.shortName('Kardinal Mortati'), 'Mortati');
   assert.strictEqual(A.shortName('Bay Kohler'), 'Kohler');
+});
+
+// KALICI KURAL (sahibi): her kitap kişisi yalnız kendi ağzından, "ben" diye konuşur. Bu testi kaldırma ya da gevşetme.
+test('kişi rolü: hep birinci ağız, anlatıcı ağzı yok; rol yokken kimsenin yerine geçilmez', () => {
+  const role = A.buildRequest({ ...base, bookText: 'metin', who: 'Vittoria Vetra', question: 'Neden gittin?' }).body;
+  const sys = role.systemInstruction.parts[0].text, q = role.contents.at(-1).parts.at(-1).text;
+  for (const part of ['ilk sözcükten son sözcüğe birinci ağızdan', 'adınla söz etme', 'anlatıcı cümlelerini kopyalama', 'satırı yoksa hiçbir kitap kişisinin yerine geçip']) assert.ok(sys.includes(part), part);
+  assert.ok(q.startsWith('ROL: Vittoria Vetra\n(Sen Vittoria Vetra kişisisin.') && q.endsWith('Neden gittin?'));
+  assert.ok(!A.buildRequest({ ...base, bookText: 'metin' }).body.contents.at(-1).parts.at(-1).text.includes('Sen '));
 });
 
 test('seçimden soru', () => {

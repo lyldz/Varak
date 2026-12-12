@@ -139,7 +139,7 @@
     const secs = bookSectionsOf(loreBook);
     const enriched = secs ? Object.assign({}, loreBook, { sections: secs }) : loreBook;
     const tocItem = h && h.getTocItem ? h.getTocItem() : null;
-    return C.chapterFromLocation(h.getToc(), h.getHref(), cur.pct, enriched, tocItem);
+    return C.chapterFromLocation(h.getToc(), h.getHref(), h.getPct ? h.getPct(cur) : cur.pct, enriched, tocItem);
   }
 
   async function syncReadingPosition() {

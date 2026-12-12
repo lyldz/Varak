@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-05 • **Aktif Sürüm:** `v101.46` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-12 • **Aktif Sürüm:** `v101.66` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -152,3 +152,8 @@
 - Kitabı LORE'a gönderirken `/api/worlds` listesinden kart seçimi (+ "Yeni dünya" alanı); `/api/series-detect` eşleşmesi otomatik seçili gelir.
 - Gönderilmiş kitap: başlıktaki dünya etiketine (✎) dokun → "Kitabın dünyası" paneli → `POST /api/books/{id}/move` `{world, create}`. Taşıma sunucuda yeniden yükleme + özet (codex) yenilemesi yapar; biraz kota harcayabilir.
 - `version.json` push'u APK yüklenmeden önce canlı olur: CI bitmeden "Güncelle" 404 verebilir; CI bitince haber ver.
+
+### v101.66 — Atlama koruması (#28)
+- `jump-core.js` (`VarakJump.step`, test: `tests/jump.test.js`): kayıtlı yerden %10+ (ve en az 5 sayfa) ileri atlama "kaldığın yer" sayılmaz; atlanan yerden 3 sayfa (her biri ≥5 sn) okunursa kaydedilir, eski yerin yakınına dönülürse unutulur. Sabitler dosyanın başında.
+- `app.js`: `cur.cfi/cur.pct` = kayıtlı yer (IndexedDB, kitaplık, KOSync); `view` = ekrandaki yer. Ekranla ilgili yeni kod `viewPct()` kullanmalı.
+- Elle eşitleme (`pushHere`) ve "Oraya git" (`trustNav`) beklemez.

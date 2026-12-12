@@ -8,6 +8,7 @@ on:
       - 'shelf-core.js'
       - 'pace-core.js'
       - 'pace.js'
+      - 'jump-core.js'
       - 'lore-core.js'
       - 'lore.js'
       - 'motion.js'

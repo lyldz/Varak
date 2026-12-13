@@ -2653,7 +2653,28 @@ function setPdfTarget(t) {
   $$('#pdfTargets button').forEach(b => b.classList.toggle('on', b.dataset.t === pdfTarget));
   if ($('#pdfXtcOpts')) $('#pdfXtcOpts').hidden = !isXtc;
   if ($('#pdfOrbitWrap')) $('#pdfOrbitWrap').hidden = isXtc;
-  if ($('#pdfSaveFile')) $('#pdfSaveFile').checked = pdfTarget !== 'generic';
+  if ($('#pdfSaveFile')) $('#pdfSaveFile').checked = pdfTarget !== 'generic' && pdfTarget !== 'translate';
+  if ($('#pdfTrOpts')) $('#pdfTrOpts').hidden = pdfTarget !== 'translate';
+  if (pdfTarget === 'translate') loadTranslateQuota();
+}
+async function loadTranslateQuota() {
+  const el = $('#pdfQuota'), base = (conn.pdfSvc || '').replace(/\/$/, '');
+  if (!el) return;
+  if (!base) { el.textContent = 'Kota: dönüştürücü adresi tanımlı değil'; return; }
+  el.textContent = 'Kota okunuyor…';
+  try {
+    const r = await fetch(base + '/api/translate-quota', { headers: pdfAuth() });
+    const q = await r.json();
+    if (!r.ok || !q.ok) throw new Error('kota');
+    const ms = Array.isArray(q.models) ? q.models : [];
+    const parts = ms.map(m => `${m.model}: ${m.remaining}/${m.limit}`);
+    el.textContent = 'Günlük kota — ' + (parts.join(' · ') || 'bilgi yok') + (q.billing_warning ? ' ⚠ ' + q.billing_warning : '');
+  } catch { el.textContent = 'Kota bilgisi alınamadı'; }
+}
+let trQuotaAt = 0;
+function loadTranslateQuotaThrottled() {
+  if (Date.now() - trQuotaAt < 60000) return;
+  trQuotaAt = Date.now(); loadTranslateQuota();
 }
 function updatePdfSourceUi() {
   const note = $('#pdfSourceNote'), runBtn = $('#pdfRunSource'), pickBtn = $('#pdfPick');
@@ -2705,6 +2726,7 @@ async function convertPdf(file, force = false) {
   if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return; }
   pdfAbort = false;
   const target = pdfTarget || 'generic';
+  const isTr = target === 'translate';
   const isXtc = target === 'xtch' || target === 'xtc';
   $('#pdfProg').hidden = false; $('#pdfPick').disabled = true; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = true;
   $('#pdfCancel').hidden = false; $('#pdfBg').hidden = isXtc;
@@ -2748,6 +2770,14 @@ async function convertPdf(file, force = false) {
     if (Array.isArray(a.active_modes)) {
       for (const m of a.active_modes) { const sp = document.createElement('span'); sp.textContent = '✓ ' + m; modes.append(sp); }
     }
+    if (isTr && a.is_foreign === false) {
+      Mo.bar(fill, 100); modes.innerHTML = '';
+      msg.textContent = `Bu kitap zaten Türkçe görünüyor (${a.source_lang_label || a.lang || 'tr'}); çeviri gerekmiyor.`;
+      $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
+      $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
+      return;
+    }
+    if (isTr && a.est_translate_minutes) modes.append(Object.assign(document.createElement('span'), { textContent: `~${a.est_translate_minutes} dk · ${a.est_translate_chunks || '?'} parça` }));
     if (a.bookorbit_exists && !force && target === 'generic') {
       Mo.bar(fill, 100);
       const matchTxt = a.bookorbit_match || [a.author, a.title].filter(Boolean).join(' — ') || fname;
@@ -2771,7 +2801,12 @@ async function convertPdf(file, force = false) {
     const fd = new FormData();
     if (a.token) fd.append('staged_token', a.token);
     else fd.append('f', blob, fname);
-    fd.append('device', target);
+    fd.append('device', isTr ? 'generic' : target);
+    if (isTr) {
+      fd.append('translate_tr', '1');
+      const tm = $('#pdfTrModel') && $('#pdfTrModel').value;
+      if (tm) fd.append('translate_model', tm);
+    }
     if (force) fd.append('force', '1');
     if (target === 'kobo') fd.append('kepub', '1');
     if (a.title) fd.append('title', a.title);
@@ -2780,15 +2815,14 @@ async function convertPdf(file, force = false) {
     if (a.ocr) fd.append('ocr', '1');
     if (a.fix_ocr) fd.append('fix_ocr', '1');
     if (a.hyphenate) fd.append('hyphenate', '1');
-    const r = await xhrPost(base + '/convert', fd, pdfAuth());
-    if (r.status === 409) {
-      let c409 = {}; try { c409 = JSON.parse(r.text); } catch {}
-      throw new Error(c409.error || `Bu kitap BookOrbit'te zaten mevcut (${c409.bookorbit_match || a.title || ''})`);
-    }
-    const m = r.url.match(/\/is\/([A-Za-z0-9]+)/);
-    if (!r.ok || !m) throw new Error('İş başlatılamadı (' + r.status + ')');
+    const r = await xhrPost(base + '/convert', fd, { ...pdfAuth(), Accept: 'application/json' });
+    let cj = {}; try { cj = JSON.parse(r.text); } catch {}
+    if (r.status === 409) throw new Error(cj.error || `Bu kitap BookOrbit'te zaten mevcut (${cj.bookorbit_match || a.title || ''})`);
+    if (r.status === 429) throw new Error('Sunucu kuyruğu dolu, biraz sonra tekrar dene');
+    const m = cj.jid ? [null, cj.jid] : r.url.match(/\/is\/([A-Za-z0-9]+)/);
+    if (!r.ok || !m) throw new Error(cj.error || 'İş başlatılamadı (' + r.status + ')');
     const job = {
-      jid: m[1], name: (a.title || fname), base, t0: Date.now(), target,
+      jid: m[1], name: (a.title || fname) + (isTr ? ' (TR)' : ''), base, t0: Date.now(), target: isTr ? 'generic' : target, translate: isTr,
       sendOrbit: !!($('#pdfSendOrbit') && $('#pdfSendOrbit').checked),
       saveFile: !!($('#pdfSaveFile') && $('#pdfSaveFile').checked),
     };
@@ -2816,15 +2850,21 @@ async function pollPdfJob(job) {
       if (pdfAbort) return;
       const d = await (await fetch(job.base + '/api/is/' + job.jid, { headers: pdfAuth() })).json();
       if (!d.ok) throw new Error('İş bulunamadı');
+      if (d.durum === 'hata' && d.can_resume && job.translate) {
+        const err = new Error((d.mesaj || 'Çeviri durdu') + ' — önbellekten devam edilebilir');
+        err.resumeJob = job; throw err;
+      }
       if (d.durum === 'hata' || d.durum === 'iptal') throw new Error(d.mesaj || 'Dönüştürme başarısız');
       if (d.durum === 'bitti') break;
       const il = d.ilerleme;
       if (d.durum === 'sirada') { msg.textContent = d.q_pos ? `Sırada (${d.q_pos}. sıra)…` : 'Sırada…'; ft.textContent = 'Sırada…'; }
       else if (il && il[1]) {
         const pct = Math.max(5, Math.round(il[0] / il[1] * 100));
+        const tr = d.asama === 'ceviri';
         Mo.bar(fill, pct);
-        msg.textContent = `Dönüştürülüyor… ${il[0]}/${il[1]}` + (d.eta_sec ? ` · ~${fmtDur(d.eta_sec)}` : '');
-        ft.textContent = `Çevriliyor… %${pct}`;
+        msg.textContent = `${tr ? '🌐 Çevriliyor' + (d.translate_model ? ' (' + d.translate_model + ')' : '') : 'Dönüştürülüyor'}… ${il[0]}/${il[1]}` + (d.eta_sec ? ` · ~${fmtDur(d.eta_sec)}` : '');
+        ft.textContent = `${tr ? 'Çeviri' : 'Çevriliyor'}… %${pct}`;
+        if (tr) loadTranslateQuotaThrottled();
       } else { msg.textContent = 'Dönüştürülüyor…'; ft.textContent = 'Çevriliyor…'; }
       if (Date.now() - job.t0 > 45 * 60000) throw new Error('Zaman aşımı');
     }
@@ -2840,6 +2880,7 @@ async function pollPdfJob(job) {
     let res = null;
     if (!job.target || job.target === 'generic') {
       res = await importBlob(epubBlob, epubName);
+      if (job.translate) homeStatus = 'translated';
       await renderBooks(); if (!cur) await renderHome();
       notifyBookAdded(job.name);
     }
@@ -2852,10 +2893,28 @@ async function pollPdfJob(job) {
     if (res && modalWasOpen && !cur) openBook(res.id);
   } catch (e) {
     if (pdfAbort) return;
-    localStorage.removeItem('varak.pdfJob');
+    if (!(e && e.resumeJob)) localStorage.removeItem('varak.pdfJob');
     console.error(e);
     msg.textContent = e instanceof TypeError ? 'Dönüştürücüye ulaşılamadı.' : 'Hata: ' + e.message;
     $('#pdfPick').disabled = false; $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
+    if (e && e.resumeJob) {
+      const rj = e.resumeJob, b = document.createElement('button');
+      b.type = 'button'; b.className = 'primary'; b.style.cssText = 'padding:8px 14px;font-size:13px;border-radius:10px';
+      b.textContent = 'Çeviriye devam et';
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const fdR = new FormData();
+          const tm = $('#pdfTrModel') && $('#pdfTrModel').value; if (tm) fdR.append('translate_model', tm);
+          const rr = await xhrPost(rj.base + '/devam/' + rj.jid, fdR, { ...pdfAuth(), Accept: 'application/json' });
+          if (!rr.ok) throw new Error('Devam ettirilemedi (' + rr.status + ')');
+          $('#pdfModes').innerHTML = '';
+          $('#pdfPick').disabled = true; $('#pdfCancel').hidden = false;
+          pollPdfJob({ ...rj, t0: Date.now() });
+        } catch (er) { msg.textContent = 'Hata: ' + er.message; b.disabled = false; }
+      };
+      $('#pdfModes').innerHTML = ''; $('#pdfModes').append(b);
+    }
   } finally {
     pdfPolling = false;
   }
@@ -4640,7 +4699,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '102.02';
+const APP_VERSION = '102.03';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

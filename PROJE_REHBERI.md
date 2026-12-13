@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-13 • **Aktif Sürüm:** `v102.02` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-13 • **Aktif Sürüm:** `v102.04` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -12,7 +12,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v102-02'`): uygulama kabuğunu (`SHELL`) ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar (ör. `fonts/catalog/*`) için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v102-04'`): uygulama kabuğunu (`SHELL`) ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar (ör. `fonts/catalog/*`) için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v2):** 5 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -119,3 +119,7 @@
 
 ### v102.02 — Dipnotta arka sayfa kayması
 - `lib/foliate/view.js` kitap içi bağlantıyı 'link' olayı iptal edilmezse kendisi açar. `foliate-bridge.js` olayı iptal eder; gezinme ve dipnot penceresi yalnız `app.js` `openLink`'tedir (test: `tests/link.test.js`). Kitap belgesine yeni bağlantı dinleyicisi ekleme.
+
+### v102.04 — PDF işleri sunucudan izlenir
+- `pdf-jobs-core.js` (`VarakPdfJobs`, test: `tests/pdf-jobs.test.js`): takip zaman aşımsızdır; ağ hatası, arka plan ya da 5xx işi unutturmaz. `varak.pdfJob` yalnız sunucu "iş yok" dediğinde, iş bitip alındığında ya da devam edilemez biçimde durduğunda silinir.
+- Orbit > PDF Çevirici "Çevirilerim" kartı listeyi sunucunun ana sayfasındaki `/is/<id>` bağlantılarından, durumu `/api/is/<id>`den okur (sunucuda ayrı liste ucu yok; ana sayfanın bağlantı biçimi değişirse kart boş kalır).

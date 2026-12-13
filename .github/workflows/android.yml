@@ -10,6 +10,7 @@ on:
       - 'pace.js'
       - 'jump-core.js'
       - 'ask-core.js'
+      - 'pdf-jobs-core.js'
       - 'ask.js'
       - 'motion.js'
       - 'foliate-bridge.js'

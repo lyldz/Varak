@@ -1,8 +1,8 @@
 {
-  "version": "102.03",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.03.apk",
+  "version": "102.04",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.04.apk",
   "notes": [
-    "Orbit > PDF Çevirici: yeni 🌐 EN→TR Kitap Çevirisi profili; iş ilerlemesi, günlük kota ve hata sonrası 'Çeviriye devam et'",
-    "Çevrilen EPUB bitince doğrudan 🌐 Çeviri kitaplığına eklenir"
+    "Orbit > PDF Çevirici: süren ve son biten çeviriler listesi; ilerleme, devam et ve kitaplığa ekle",
+    "Bağlantı kopunca ya da uygulama arka plana geçince çeviri artık unutulmuyor"
   ]
 }

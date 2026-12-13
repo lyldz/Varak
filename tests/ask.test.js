@@ -200,16 +200,98 @@ const rep = (s, n) => Array.from({ length: n }, () => s);
 const story = chapterText(1, [...rep('Kohler "Gel" dedi.', 4), ...rep('Güvenlik görevlisi Rocher "Dur" dedi.', 7), ...rep('Vittoria Vetra "Baba" dedi.', 4), ...rep('Leonardo Vetra ölmüştü.', 10), 'Pilot "İndik" dedi.'])
   + chapterText(2, [...rep('Maximilian Kohler\'in sesi geldi: "Hayır."', 3), ...rep('Bay Kohler sustu.', 3), ...rep('Vittoria "Gidelim" dedi.', 4), ...rep('Leonardo için ağladılar.', 9)]);
 
-test('kişi listesi: tek istekte; yalnız metinde öne çıkanlar, aynı kişi tek', async () => {
-  const json = JSON.stringify([person('Maximilian Kohler'), person('Kohler'), person('Bay Kohler'), person('Vittoria Vetra'), person('Leonardo Vetra'), person('Rocher'), person('Pilot'), person('Hayali Biri'), { greet: 'adsız' }]);
+test('kişi listesi: tek istekte; yalnız metinde öne çıkanlar, aynı kişi tek, ölen en sonda', async () => {
+  const json = JSON.stringify([person('Maximilian Kohler'), person('Kohler'), person('Bay Kohler'), person('Vittoria Vetra'), person('Leonardo Vetra', { dead: true }), person('Rocher'), person('Pilot'), person('Hayali Biri'), { greet: 'adsız' }]);
   const f = reply(200, okJson('```json\n' + json + '\n```'));
   const list = await A.cast({ fetch: f, key: 'sahte-anahtar', bookText: story });
-  // Rocher tek bölümde ve az, pilot bir kez, "Hayali Biri" metinde yok; ölü Leonardo konuşmasa da çok anılıyor
-  assert.deepStrictEqual(list.map(p => p.name), ['Leonardo Vetra', 'Maximilian Kohler', 'Vittoria Vetra']);
-  assert.deepStrictEqual(list[1], { name: 'Maximilian Kohler', greet: 'Merhaba.', qs: ['a?', 'b?', 'c?'] });
+  // Rocher tek bölümde ve az, pilot bir kez, "Hayali Biri" metinde yok; ölü Leonardo konuşmasa da çok anılıyor ama en sonda
+  assert.deepStrictEqual(list.map(p => p.name), ['Maximilian Kohler', 'Vittoria Vetra', 'Leonardo Vetra']);
+  assert.deepStrictEqual(list[0], { name: 'Maximilian Kohler', greet: 'Merhaba.', qs: ['a?', 'b?', 'c?'] });
   assert.strictEqual(reply.last.body.generationConfig.responseMimeType, 'application/json');
   assert.deepStrictEqual(reply.last.body.contents[0].parts[0], A.buildRequest({ ...base, bookText: story }).body.contents[0].parts[0]);
   assert.ok(reply.last.body.contents[0].parts[1].text.includes('henüz açıklanmamış'));
+});
+
+test('kişi listesi: anlatıcı/baş kişi adı az geçse de ilk sırada; değişen anlatıcılar (2. kısım) birlikte üstte', () => {
+  const text = chapterText(1, ['"Buraya gel," dedim. Nina bana baktı. Millie diye seslendi.', ...rep('Nina "Tamam" dedi.', 8), ...rep('Andrew "Olur" dedi.', 12), ...rep('Enzo "Selam" dedi.', 3)])
+    + chapterText(2, ['"Şimdi sıra bende," dedim. Andrew kapıyı açtı.', ...rep('Andrew "Bekle" dedi.', 10), ...rep('Enzo "Dikkat et" dedi.', 4)]);
+  const raw = [
+    person('Andrew'),
+    person('Millie', { lead: true }),
+    person('Nina', { lead: true }),
+    person('Enzo'),
+  ];
+  // Millie adı yalnız 1 kez geçti ve konuşma tırnağında değil; yine de lead olduğu için ilk sırada.
+  // İkinci kısımda anlatıcı değiştiği için Nina da lead; ikisi birlikte Andrew ve Enzo'nun önünde.
+  const list = A.pickCast(raw, text);
+  assert.deepStrictEqual(list.map(p => p.name), ['Millie', 'Nina', 'Andrew', 'Enzo']);
+});
+
+test('kişi listesi: model sırası korunur (geçiş sayısı yalnız alt sınır); ölenler yer kalırsa en sonda', () => {
+  const text = chapterText(1, [...rep('AzGecen "Gel" dedi.', 4), ...rep('CokGecen "Git" dedi.', 20), ...rep('OlenKisi "Veda" dedi.', 12)])
+    + chapterText(2, [...rep('AzGecen "Evet" dedi.', 4), ...rep('CokGecen "Hayır" dedi.', 20), ...rep('OlenKisi öldü.', 10)]);
+  // Model AzGecen'i CokGecen'den daha önemli buldu: geçiş sayısı az olsa da alt sınırı geçtiği için önde kalır
+  const list = A.pickCast([person('OlenKisi', { dead: true }), person('AzGecen'), person('CokGecen')], text);
+  assert.deepStrictEqual(list.map(p => p.name), ['AzGecen', 'CokGecen', 'OlenKisi']);
+
+  // 6 yaşayan kişi varken ölene yer kalmaz
+  const names = ['Ayşe', 'Banu', 'Cem', 'Derya', 'Emre', 'Figen'];
+  const fullText = names.map(n => rep(`${n} "Evet" dedi.`, 8).join('\n')).join('\n') + '\n' + rep('Ölü "Elveda" dedi.', 15).join('\n');
+  const full = A.pickCast([person('Ölü', { dead: true }), ...names.map(n => person(n))], fullText);
+  assert.strictEqual(full.length, 6);
+  assert.ok(!full.some(p => p.name === 'Ölü'));
+});
+
+test('kişi listesi: yalnız adı anılan yaşayan kişi ve metinde bulunmayan yazım atılır (temizlenmiş karşılaştırma)', () => {
+  const text = chapterText(1, [
+    ...rep('Millie "Merhaba" dedi.', 5),
+    ...rep('Dr. Raskol­nikov’un sesi: "Dur."', 5),
+    ...rep('SadeceAnilan hakkında konuştular.', 15),
+  ]) + chapterText(2, [
+    ...rep('Millie "Tamam" dedi.', 4),
+    ...rep('Dr. Raskolnikov "Gel" dedi.', 4),
+    ...rep('SadeceAnilan yine anıldı.', 15),
+  ]);
+  const list = A.pickCast([
+    person('Wilhelmina Calloway', { aliases: ['Millie'] }), // metinde bu yazım yok -> atılır
+    person('Millie'),
+    person('Dr. Raskolnikov'), // yumuşak tire + noktalama + kesme temizlenmiş karşılaştırmada eşleşir
+    person('SadeceAnilan'), // hiç konuşmuyor, yaşayan -> atılır
+    person('Katerina'), // metinde yok -> atılır
+  ], text);
+  assert.deepStrictEqual(list.map(p => p.name), ['Millie', 'Dr. Raskolnikov']);
+});
+
+test('kişi listesi: lakaplı kişi en fazla 1 ve konuşuyorsa; sohbette kimliği açılmaz', () => {
+  const text = chapterText(1, [
+    ...rep('Suikastçı "Kimse kıpırdamasın" dedi.', 5),
+    ...rep('Gölge "Bekle" dedi.', 5),
+    ...rep('SessizLakap karanlıkta duruyordu.', 15),
+  ]) + chapterText(2, [
+    ...rep('Suikastçı "Gel" dedi.', 5),
+    ...rep('Gölge "Gidiyoruz" dedi.', 5),
+    ...rep('SessizLakap yine göründü.', 15),
+  ]);
+  const list = A.pickCast([
+    person('SessizLakap', { nick: true }), // konuşmuyor -> atılır
+    person('Suikastçı', { nick: true }),
+    person('Gölge', { nick: true }), // ikinci lakaplı -> en fazla 1 kuralıyla atılır
+  ], text);
+  assert.deepStrictEqual(list.map(p => ({ name: p.name, nick: p.nick })), [{ name: 'Suikastçı', nick: true }]);
+
+  // Sohbet isteğinde lakaplı kişi için kimlik koruma hatırlatması gider
+  const req = A.buildRequest({ ...base, who: 'Suikastçı', nick: true, question: 'Gerçek adın ne?' }).body;
+  const sys = req.systemInstruction.parts[0].text;
+  const q = req.contents.at(-1).parts.at(-1).text;
+  assert.ok(sys.includes('yalnız lakabıyla') && sys.includes('gerçek kimliğini asla açma'));
+  assert.ok(q.includes('Gerçek adın ve kimliğin henüz açıklanmadı'));
+});
+
+test('kişi listesi önbelleği: v:2 yerine yeni sürüm (v:3) kullanılır', () => {
+  assert.ok(A.CAST_VERSION >= 3);
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'ask.js'), 'utf8');
+  assert.ok(src.includes('c.v === C.CAST_VERSION') && src.includes('v: C.CAST_VERSION'));
+  assert.ok(!src.includes('c.v === 2') && !src.includes('{ v: 2'));
 });
 
 test('kişi listesi: en fazla 6; boş liste hata değil; bozuk yanıt sade uyarı', () => {

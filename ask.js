@@ -264,7 +264,7 @@
     const cur = host().getCur();
     try {
       const c = cur && JSON.parse(localStorage.getItem('varak.askWho.' + cur.id) || 'null');
-      return c && c.v === 2 && Array.isArray(c.list) && readLen + 4000 >= c.n ? c : null; // daha geriye dönülmüşse gösterme
+      return c && c.v === C.CAST_VERSION && Array.isArray(c.list) && readLen + 4000 >= c.n ? c : null; // daha geriye dönülmüşse gösterme
     } catch { return null; }
   };
   const person = () => { const c = who && castStore(); return (c && c.list.find(p => p.name === who)) || null; };
@@ -292,7 +292,7 @@
         return C.cast({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text), signal: AbortSignal.timeout(90000) });
       });
       if (!list) return render(); // önce onay: uyarı üstte
-      try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: 2, n: ctx.text.length, list })); } catch {}
+      try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: C.CAST_VERSION, n: ctx.text.length, list })); } catch {}
       if (here()) readLen = ctx.text.length;
     } catch (e) {
       if (here()) castNote = /[çğıöşü]/.test(e.message) ? e.message : 'Kişiler hazırlanamadı. Tekrar dene.';
@@ -407,7 +407,7 @@
     const cfg = host().cfg(), cur = host().getCur();
     if (!q || !cur || busy || !cfg.key) return;
     if (who && readLen && !person()) who = ''; // başlıkta yazmayan kişinin rolüyle soru gitmesin
-    const list = thread(), asked = who;
+    const list = thread(), asked = who, askedNick = !!(asked && person() && person().nick);
     const turn = { q, wait: asked ? C.shortName(asked) + ' düşünüyor…' : nextWait() };
     for (let i = list.length - 1; i >= 0; i--) if (list[i].ask) list.splice(i, 1); // cevaplanmamış onay düşer
     const before = list.slice();
@@ -429,7 +429,7 @@
         return C.ask({
           fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, signal: ctl.signal,
           bookText: C.clipBook(ctx.text), chapter: ctx.chapter, question: q,
-          thinking: cfg.think, who: asked, history: C.usableHistory(before, turn.n),
+          thinking: cfg.think, who: asked, nick: askedNick, history: C.usableHistory(before, turn.n),
         });
       }, ctl.signal);
     } catch (e) {

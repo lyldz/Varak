@@ -5,12 +5,12 @@ const { createDefaults, sanitizePrefs } = require('../settings-core.js');
 const BOOL_KEYS = [
   'publisher', 'showTop', 'showBot', 'fullRead', 'edgeTap', 'swipe', 'textSel',
   'wakeLock', 'autoSync', 'footnotePopup', 'keyNav', 'showEta',
-  'showHomeStats', 'autoResume', 'autoOpenImport', 'confirmDelete', 'pdfSendOrbit',
+  'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit',
 ];
 
-test('all 58 settings are present with valid defaults', () => {
+test('all 57 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 58);
+  assert.equal(Object.keys(def).length, 57);
   assert.deepEqual(sanitizePrefs(def, false), def);
   assert.equal(createDefaults(true).volKeys, 'down');
 });
@@ -54,7 +54,7 @@ test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallba
     hyphens: 'bad', lang: 'xx', dir: 'zz', publisher: 'yes', theme: 'neon', nightImg: 'x',
     showTop: 1, showBot: null, edgeTap: '', swipe: 0, zone: 99, volKeys: 'bad', textSel: 'no',
     wakeLock: null, autoSync: 0, syncDebounceMs: 0, footnotePopup: 'x', keyNav: 1,
-    showEta: null, showHomeStats: 'y', autoResume: 1, autoOpenImport: null, confirmDelete: 0,
+    showEta: null, showHomeStats: 'y', autoResume: 1, autoOpenImport: null,
     hlColor: '#000000', curlDurationMs: 0, toastMs: -100, idleTimeoutSec: 0,
     streakMinSec: 999999, donePct: 0, homeSort: 'random', homeSortDir: 'sideways', pdfSendOrbit: 'true',
   };

@@ -428,6 +428,12 @@ public class MainActivity extends BridgeActivity {
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
         String varakAct = intent.getStringExtra(VarakNotifications.EXTRA_ACTION);
+        android.net.Uri link = intent.getData();
+        if (link != null && "varak-sor".equals(link.getHost())
+                && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) {
+            varakAct = "ask:" + link.toString();
+            intent.setData(null);
+        }
         if (varakAct != null && !varakAct.isEmpty()) {
             pendingAction = varakAct;
             intent.removeExtra(VarakNotifications.EXTRA_ACTION);

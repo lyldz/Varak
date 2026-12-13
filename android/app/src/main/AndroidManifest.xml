@@ -41,6 +41,14 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
 
+            <!-- "Varak'a sor" sunucu bağlantısı: uygulama içinde onay sorulur -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${askScheme}" android:host="varak-sor" />
+            </intent-filter>
+
         </activity>
 
         <provider

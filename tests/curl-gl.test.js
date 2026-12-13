@@ -27,3 +27,10 @@ test('Kitap 3D: cilt sınırı — sayfa sol kenardan kopmaz', () => {
   assert.ok(Math.hypot(g.p1.x, g.p1.y - 400) <= W + 1e-6);
   assert.ok(geom({ x: W, y: 400 }, { x: W, y: 400 }, W, H).flat);
 });
+
+test('Kitap 3D: fragment shader highp, karanlıkta arka yüz sızıntısı ve parlama kısılı', () => {
+  const FS = window.VarakCurlGL.shaders.FS;
+  assert.match(FS, /GL_FRAGMENT_PRECISION_HIGH[\s\S]*precision highp float/);
+  assert.match(FS, /mix\(0\.07, 0\.04, uDark\)/);
+  assert.match(FS, /\(1\.0 - uDark\) \* 0\.18/);
+});

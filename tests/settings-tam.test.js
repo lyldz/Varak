@@ -83,7 +83,7 @@ test('every setting key is editable in the settings UI (SCHEMA in app.js)', () =
 test('passwords are excluded from localStorage and android backup rules exist', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   assert.match(src, /_saveConnSecrets/);
-  assert.match(src, /const \{ opdsPass, syncPass, pdfPass, loreToken, \.\.\.safeConn \} = conn;/);
+  assert.match(src, /const \{ opdsPass, syncPass, pdfPass, \.\.\.safeConn \} = conn;/);
   const manifest = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
   assert.match(manifest, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
   assert.match(manifest, /android:fullBackupContent="@xml\/backup_rules"/);
@@ -91,4 +91,23 @@ test('passwords are excluded from localStorage and android backup rules exist', 
   const b2 = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'res', 'xml', 'data_extraction_rules.xml'), 'utf8');
   assert.match(b1, /varak_secrets\.xml/);
   assert.match(b2, /varak_secrets\.xml/);
+});
+
+test('cihazda kalan eski adres/anahtar açılışta silinir, diğer şifreler kalır', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const block = src.slice(src.indexOf("const conn = loadJ('varak.conn'"), src.indexOf('let deviceId'));
+  const mem = init => {
+    const m = new Map(Object.entries(init));
+    return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) };
+  };
+  const localStorage = mem({ 'varak.conn': JSON.stringify({ opds: 'https://o', lore: 'https://eski' }), 'varak.loreDepth': 'auto' });
+  let secrets = JSON.stringify({ opdsPass: 'p1', loreToken: 't', geminiKey: 'g' });
+  const window = { VarakNative: { getSecrets: () => secrets, setSecrets: s => { secrets = s; return true; } } };
+  const loadJ = (k, d) => ({ ...d, ...JSON.parse(localStorage.getItem(k) || '{}') });
+  new Function('loadJ', 'localStorage', 'sessionStorage', 'window', block)(loadJ, localStorage, mem({}), window);
+  const all = secrets + localStorage.getItem('varak.conn');
+  assert.doesNotMatch(all, /lore/i);
+  assert.equal(localStorage.getItem('varak.loreDepth'), null);
+  assert.deepEqual(JSON.parse(secrets), { opdsPass: 'p1', syncPass: '', pdfPass: '', geminiKey: 'g', askCode: '' });
+  assert.equal(JSON.parse(localStorage.getItem('varak.conn')).opds, 'https://o');
 });

@@ -51,7 +51,8 @@ const PACE_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,artic
 // görsel/tablo/svg içeriği ve script/style sayılmaz. entries: metin düğümü + metindeki başlangıç sırası
 // (karakter başına harita tutulmaz: tek dosyalık büyük kitaplarda bellek/süre yememesi için).
 const paceNorm = s => s.replace(/­/g, '').replace(/\s+/g, ' ');
-function buildPaceText(doc) {
+// full: "Varak'a sor" için — etiketler arası boşluk korunur, tablo içindeki yazı da alınır.
+function buildPaceText(doc, full) {
   const entries = [];
   const parts = [];
   let len = 0;
@@ -63,13 +64,16 @@ function buildPaceText(doc) {
     if (skipEl && skipEl.contains(node)) continue;
     if (node.nodeType === 1) {
       if (node.localName === 'br') sawBr = true;
-      else if (PACE_SKIP.has(node.localName)) skipEl = node;
+      else if (PACE_SKIP.has(node.localName) && !(full && node.localName === 'table')) skipEl = node;
       continue;
     }
     const par = node.parentElement;
     if (par && par.closest('script,style,noscript')) continue;
     const norm = paceNorm(node.nodeValue || '');
-    if (!/\S/.test(norm)) continue;
+    if (!/\S/.test(norm)) {
+      if (full && norm && len && !/\s$/.test(parts[parts.length - 1])) { parts.push(' '); len += 1; }
+      continue;
+    }
     const block = par && par.closest(PACE_BLOCK);
     if (len && (block !== prevBlock || sawBr)) { parts.push('\n'); len += 1; }
     sawBr = false;
@@ -120,6 +124,13 @@ async function createView(container, file, callbacks = {}) {
     };
     lastLoc = loc;
     if (callbacks.onRelocate) callbacks.onRelocate(loc);
+  });
+
+  // İptal edilmezse foliate bağlantıyı kendisi de açar (dipnot penceresinin arkasında sayfa kayar): gezinme uygulamada.
+  view.addEventListener('link', e => {
+    e.preventDefault();
+    const { a, href } = e.detail || {};
+    if (a && href && callbacks.onLink) callbacks.onLink(a, href);
   });
 
   view.addEventListener('create-overlay', () => {
@@ -267,6 +278,43 @@ async function createView(container, file, callbacks = {}) {
           return lo;
         },
       };
+    },
+    /* "Kitaba sor": bölüm düz metni + CFI/TOC konumlarının bu metindeki sırası. */
+    async askSection(index) {
+      const sec = view.book && view.book.sections && view.book.sections[index];
+      if (!sec || !sec.createDocument) return null;
+      const doc = await sec.createDocument();
+      const { text, entries } = buildPaceText(doc, true);
+      const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const offsetOfPoint = (node, off) => {
+        const child = node.nodeType === 1 ? node.childNodes[off] : null;
+        const past = node.nodeType === 1 && !child; // öğenin sonu
+        for (const e of entries) {
+          if (e.node === node) return e.textStart + paceNorm((node.nodeValue || '').slice(0, off)).length;
+          if (child && (child === e.node || child.contains(e.node) || after(child, e.node))) return e.textStart;
+          if (!child && after(node, e.node) && !(past && node.contains(e.node))) return e.textStart;
+        }
+        return text.length;
+      };
+      return {
+        text,
+        // Aralık CFI'sının başı ya da sonu; çözülemezse 0 (spoiler olmasın diye hiçbir şey gönderilmez)
+        offsetOfCfi(cfi, atEnd) {
+          try {
+            const r = view.resolveCFI(cfi).anchor(doc);
+            return atEnd ? offsetOfPoint(r.endContainer, r.endOffset) : offsetOfPoint(r.startContainer, r.startOffset);
+          } catch { return 0; }
+        },
+        offsetOfAnchor(anchor) {
+          try {
+            const el = typeof anchor === 'function' ? anchor(doc) : null;
+            return el && el.nodeType ? offsetOfPoint(el, 0) : 0;
+          } catch { return 0; }
+        },
+      };
+    },
+    resolveHref(href) {
+      try { return view.book.resolveHref(href) || null; } catch { return null; }
     },
     // Her (doğrusal) bölümün kelime sayısı; arayüzü bırakarak sayar. Okunamayan bölüm 0 sayılır ve dizide `failed` işaretlenir.
     async paceCount(onProgress, shouldStop) {

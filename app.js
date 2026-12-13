@@ -3337,21 +3337,36 @@ $('#mMore').addEventListener('click', e => {
   if (a === 'install') installApp();
   if (a === 'remove') { if (cur) removeBook(cur.id); else toast('Açık kitap yok'); }
 });
+function exportTextFile(filename, mime, text, webToast) {
+  if (window.VarakNative && window.VarakNative.saveDocument) {
+    window.varakFileSaved = (ok, status) => {
+      window.varakFileSaved = null;
+      if (ok) toast('Dosya kaydedildi: ' + filename, 3500);
+      else if (status && status !== 'cancelled') toast('Kaydedilemedi: ' + status, 4000);
+    };
+    if (window.VarakNative.saveDocument(filename, mime, text)) return;
+    window.varakFileSaved = null;
+  }
+  if (window.VarakNative && window.VarakNative.saveDownload) {
+    const b64 = btoa(unescape(encodeURIComponent(text)));
+    const st = window.VarakNative.saveDownload(b64, filename, mime);
+    if (String(st || '').startsWith('ok:')) {
+      toast('İndirilenler/Varak klasörüne kaydedildi: ' + filename, 4500);
+      return;
+    }
+  }
+  const blob = new Blob([text], { type: mime + ';charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast(webToast);
+}
 $('#btnBackup').onclick = async () => {
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, geminiKey, askCode, askUrl, ...safeConn } = conn;
   const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats') };
   const jsonStr = JSON.stringify(data, null, 2);
-  if (window.VarakNative && window.VarakNative.shareText) {
-    window.VarakNative.shareText(`varak-yedek-${dayKey(new Date())}.json`, jsonStr);
-    toast('Yedek paylaşım menüsü açıldı');
-    return;
-  }
-  const blob = new Blob([jsonStr], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `varak-yedek-${dayKey(new Date())}.json`; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast('Yedek indirildi');
+  exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi');
 };
 $('#btnRestore').onclick = () => $('#backupFile').click();
 $('#backupFile').onchange = async e => {
@@ -4580,15 +4595,7 @@ if ($('#btnExportMd')) $('#btnExportMd').onclick = async () => {
     lines.push(`- *${bName}${pct} · ${new Date(s.date).toLocaleDateString('tr-TR')}*`, '');
   }
   const md = lines.join('\n');
-  if (window.VarakNative && window.VarakNative.shareText) {
-    window.VarakNative.shareText(title + ' — Notlar', md);
-    return;
-  }
-  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `${title.replace(/[\\/:*?"<>|]/g, '_')}-notlar.md`; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast('Markdown indirildi');
+  exportTextFile(`${title.replace(/[\\/:*?"<>|]/g, '_')}-notlar.md`, 'text/markdown', md, 'Markdown indirildi');
 };
 
 let metaPendingCover = null, metaPendingSeriesBooks = null, metaPendingPages = 0, metaTarget = null;
@@ -4797,7 +4804,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '102.04';
+const APP_VERSION = '102.05';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

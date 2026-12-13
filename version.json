@@ -1,8 +1,7 @@
 {
-  "version": "102.04",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.04.apk",
+  "version": "102.05",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.05.apk",
   "notes": [
-    "Orbit > PDF Çevirici: süren ve son biten çeviriler listesi; ilerleme, devam et ve kitaplığa ekle",
-    "Bağlantı kopunca ya da uygulama arka plana geçince çeviri artık unutulmuyor"
+    "\"Yedek al\" ve not dışa aktarma artık dosyayı nereye kaydedeceğini soruyor"
   ]
 }

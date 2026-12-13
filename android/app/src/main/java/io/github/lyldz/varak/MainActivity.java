@@ -26,6 +26,8 @@ import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
@@ -68,6 +70,30 @@ public class MainActivity extends BridgeActivity {
     private volatile String pendingFileJson = null;
     private volatile String pendingAction = null;
     private static final int REQ_POST_NOTIF = 7001;
+    private volatile byte[] pendingExportBytes = null;
+    private final ActivityResultLauncher<Intent> createDocLauncher =
+        registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            byte[] bytes = pendingExportBytes;
+            pendingExportBytes = null;
+            if (result.getResultCode() != RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+                notifyFileSaved(false, "cancelled");
+                return;
+            }
+            if (bytes == null) {
+                notifyFileSaved(false, "err:empty");
+                return;
+            }
+            Uri uri = result.getData().getData();
+            new Thread(() -> {
+                try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    if (os == null) throw new Exception("stream");
+                    os.write(bytes);
+                    notifyFileSaved(true, "ok");
+                } catch (Exception e) {
+                    notifyFileSaved(false, "err:" + e.getMessage());
+                }
+            }).start();
+        });
 
     private class Native {
         @JavascriptInterface public void setVolKeys(String m) { volMode = "down".equals(m) ? 1 : ("up".equals(m) ? 2 : 0); }
@@ -306,6 +332,28 @@ public class MainActivity extends BridgeActivity {
                 return "err:" + e.getMessage();
             }
         }
+
+        @JavascriptInterface public boolean saveDocument(String filename, String mime, String text) {
+            if (text == null) return false;
+            final byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            final String safe = (filename == null || filename.trim().isEmpty()) ? "dosya.txt"
+                    : filename.replaceAll("[/\\\\\\x00]+", "_").trim();
+            final String mt = (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime;
+            runOnUiThread(() -> {
+                try {
+                    pendingExportBytes = bytes;
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType(mt);
+                    intent.putExtra(Intent.EXTRA_TITLE, safe);
+                    createDocLauncher.launch(intent);
+                } catch (Exception e) {
+                    pendingExportBytes = null;
+                    notifyFileSaved(false, "err:" + e.getMessage());
+                }
+            });
+            return true;
+        }
     }
 
     private void capture(int id, float x, float y, float w, float h) {
@@ -350,6 +398,12 @@ public class MainActivity extends BridgeActivity {
     private void notifyUpdate(int pct, String state, String msg) {
         if (getBridge() == null || getBridge().getWebView() == null) return;
         final String js = "window.varakUpdateProgress&&window.varakUpdateProgress(" + pct + "," + JSONObject.quote(state != null ? state : "") + "," + JSONObject.quote(msg != null ? msg : "") + ")";
+        getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(js, null));
+    }
+
+    private void notifyFileSaved(boolean ok, String status) {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        final String js = "window.varakFileSaved&&window.varakFileSaved(" + ok + "," + JSONObject.quote(status != null ? status : "") + ")";
         getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(js, null));
     }
 

@@ -1,8 +1,7 @@
 {
-  "version": "102.06",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.06.apk",
+  "version": "102.07",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.07.apk",
   "notes": [
-    "Varak'a sor kişi listesi yenilendi: anlatıcı/baş kişi en başta, diğerleri önem sırasıyla, ölenler yer kalırsa sonda",
-    "Metinde geçmeyen yazımlar ve görevli/tek sahnelik kişiler eleniyor; konuşan en fazla bir lakaplı kişi kimliği açılmadan listeye giriyor"
+    "İlk çevrimdışı kullanımda varsayılan Literata fontu hazır"
   ]
 }

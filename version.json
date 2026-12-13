@@ -2,6 +2,6 @@
   "version": "102.05",
   "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.05.apk",
   "notes": [
-    "Android'de JSON yedek ve Markdown not dışa aktarma artık doğrudan dosya kaydetme penceresini (ACTION_CREATE_DOCUMENT) açıyor"
+    "\"Yedek al\" ve not dışa aktarma artık dosyayı nereye kaydedeceğini soruyor"
   ]
 }

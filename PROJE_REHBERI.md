@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-13 • **Aktif Sürüm:** `v102.06` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-13 • **Aktif Sürüm:** `v102.07` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -126,3 +126,6 @@
 
 ### v102.06 — Varak'a sor kişi listesi kuralları
 - `ask-core.js`, `ask.js`: en fazla 6 kişi (sayı dolsun diye ekleme yok); `lead` (anlatıcı/baş kişi, bölümden bölüme değişen anlatıcılar dahil) adı az geçse de ilk sırada; diğer yaşayanlar modelin önem sırasıyla (geçiş sayısı yalnız alt sınır); `dead` ölenler yer kalırsa en sonda; metinde bulunmayan yazım temizlenmiş karşılaştırmayla atılır; `nick` lakaplı kişi konuşuyorsa en fazla 1 ve yalnız lakabıyla, sohbette kimliği açılmaz. Önbellek `varak.askWho` `v: 3` (`CAST_VERSION`).
+
+### v102.07 — İlk çevrimdışı okuma fontu
+- `sw.js`: varsayılan Literata'nın Latin/Latin-ext normal/italik dosyaları ilk kabuk önbelleğinde; yeni `varak-v102-07` cache.

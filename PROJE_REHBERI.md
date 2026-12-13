@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-13 • **Aktif Sürüm:** `v102.04` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-13 • **Aktif Sürüm:** `v102.06` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -124,5 +124,5 @@
 - `pdf-jobs-core.js` (`VarakPdfJobs`, test: `tests/pdf-jobs.test.js`): takip zaman aşımsızdır; ağ hatası, arka plan ya da 5xx işi unutturmaz. `varak.pdfJob` yalnız sunucu "iş yok" dediğinde, iş bitip alındığında ya da devam edilemez biçimde durduğunda silinir.
 - Orbit > PDF Çevirici "Çevirilerim" kartı listeyi sunucunun ana sayfasındaki `/is/<id>` bağlantılarından, durumu `/api/is/<id>`den okur (sunucuda ayrı liste ucu yok; ana sayfanın bağlantı biçimi değişirse kart boş kalır).
 
-### Deneme — Varak'a sor kişi listesi kuralları
+### v102.06 — Varak'a sor kişi listesi kuralları
 - `ask-core.js`, `ask.js`: en fazla 6 kişi (sayı dolsun diye ekleme yok); `lead` (anlatıcı/baş kişi, bölümden bölüme değişen anlatıcılar dahil) adı az geçse de ilk sırada; diğer yaşayanlar modelin önem sırasıyla (geçiş sayısı yalnız alt sınır); `dead` ölenler yer kalırsa en sonda; metinde bulunmayan yazım temizlenmiş karşılaştırmayla atılır; `nick` lakaplı kişi konuşuyorsa en fazla 1 ve yalnız lakabıyla, sohbette kimliği açılmaz. Önbellek `varak.askWho` `v: 3` (`CAST_VERSION`).

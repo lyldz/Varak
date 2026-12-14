@@ -47,6 +47,7 @@ Varak şunlar için uygundur:
 
 ### Kütüphane ve düzenleme
 - Raf, kapak ve koleksiyon görünümleri; son okunan, eklenme, başlık, yazar, ilerleme, seri, okuma süresi ve sayfa sayısına göre sıralama.
+- Birden çok EPUB/PDF seçimini içe aktarma; EPUB'lar eklenir, PDF'ler sırayla işlenir ve sonuçlar dosya adına göre gösterilir.
 - İçindekiler, yer işaretleri, vurgular (4 renk), notlar, kitapta arama (Türkçe harf duyarlı) ve vurgu/notları Markdown olarak paylaşma.
 - Kitap künyesi ve seri bilgisi düzenleme.
 
@@ -113,7 +114,9 @@ flowchart LR
 Varak/
 ├── index.html, style.css, app.js     # arayüz ve ana denetleyici
 ├── settings-core.js, shelf-core.js,
-│   pace-core.js                      # Node'da test edilebilen saf modüller
+│   pace-core.js, jump-core.js        # ayar, raf, okuma hızı ve konum koruma
+├── ask-core.js, pdf-jobs-core.js,
+│   file-import-core.js               # soru, PDF işleri ve dosya içe aktarma
 ├── pace.js                           # okuma hızı
 ├── foliate-bridge.js, lib/foliate/   # EPUB motoru ve köprü
 ├── curl.js, curl-gl.js               # sayfa çevirme efektleri
@@ -121,7 +124,7 @@ Varak/
 ├── fonts/                            # arayüz + 22 çevrimdışı okuma yazı tipi
 ├── android/                          # Capacitor Android projesi
 ├── scripts/build-www.js              # www/ paketleyici
-├── tests/                            # Node birim testleri
+├── tests/                            # Node birim testleri (npm test)
 └── .github/workflows/android.yml     # test + APK derleme
 ```
 
@@ -205,18 +208,14 @@ respond @options 204
 
 ## Geliştirme notları
 
-- Sürüm yükseltirken üç yer birlikte güncellenir: `android/app/build.gradle` (`versionName`), `app.js` (`APP_VERSION`) ve `version.json`.
+- Sürüm yükseltirken dört yer birlikte güncellenir: `android/app/build.gradle` (`versionName`), `app.js` (`APP_VERSION`), `version.json` (`version`/`apkUrl`/`notes`) ve `sw.js` (`CACHE`).
 - Kök dizine yeni bir JS/CSS/varlık dosyası eklenirse `scripts/build-www.js`, `sw.js` (`SHELL`) ve `.github/workflows/android.yml` (`paths`) listelerine de eklenmelidir.
 - Kod içine kişisel sunucu adresi yazılmaz; her commit öncesi `npm test` çalıştırılır.
-- `main` dalına her push'ta CI testleri çalıştırır ve imzalı APK'yı `android-latest` sürümüne yükler; `deneme/**` dalları yalnızca `.deneme` debug APK artifact'ı üretir.
+- `main` dalındaki iş akışı kapsam içindeki dosyalar değiştiğinde test/sync yapar ve imzalı APK'yı `android-latest` sürümüne yükler; `deneme/**` dalları `.deneme` debug APK artifact'ı üretir.
 
 ## Yol haritası
 
-[PROJE_REHBERI.md](PROJE_REHBERI.md) içinde belgelenen planlar:
-
-- [ ] Vurgu/not dışa aktarımı (Markdown) ve gelişmiş seri/raf filtreleme
-- [ ] Otomatik arka plan KOSync eşitleme ve tablet çift sayfa yerleşim iyileştirmeleri
-- [ ] Gerçek cihazda 3D / E-Ink ve bildirim doğrulaması
+Güncel geliştirme teklifleri ve bekleyen işler [GitHub Issues](https://github.com/lyldz/Varak/issues) üzerinden izlenir. Bu README'de tamamlanmış özellikler bekleyen iş gibi tekrarlanmaz.
 
 ## Lisans
 

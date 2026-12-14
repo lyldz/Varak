@@ -14,7 +14,6 @@
   const VIEWS = new Set(['paged', 'spread', 'scroll']);
   const FXS = new Set(['slide', 'fade', 'none', 'book', 'book2', 'book3']);
   const NIGHT_IMGS = new Set(['original', 'dim', 'invert']);
-  const PARAGRAPH_DIMS = new Set(['light', 'medium', 'strong']);
   const VOL_KEYS = new Set(['off', 'down', 'up']);
   const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);
   const HOME_SORTS = new Set(['recent', 'added', 'title', 'author', 'progress', 'series', 'readTime', 'pages']);
@@ -24,7 +23,7 @@
   function createDefaults(isNative) {
     return {
       // Yazı tipi & tipografi
-      font: 'literata', size: 20, weight: 400, legibleText: true, paragraphFocus: false, paragraphFocusDim: 'medium', kerning: 'auto', ligatures: 'standard',
+      font: 'literata', size: 20, weight: 400, legibleText: true, kerning: 'auto', ligatures: 'standard',
       letter: 0, word: 0,
       // Düzen & aralık
       view: 'paged', fx: 'slide', overlap: 48, pageDir: 'book', align: 'start',
@@ -85,8 +84,6 @@
       size: clampNum(src.size, 12, 48, def.size),
       weight: Math.round(clampNum(src.weight, 300, 800, def.weight) / 100) * 100,
       legibleText: typeof src.legibleText === 'boolean' ? src.legibleText : def.legibleText,
-      paragraphFocus: typeof src.paragraphFocus === 'boolean' ? src.paragraphFocus : def.paragraphFocus,
-      paragraphFocusDim: pickEnum(src.paragraphFocusDim, PARAGRAPH_DIMS, def.paragraphFocusDim),
       kerning: pickEnum(src.kerning, KERNS, def.kerning),
       ligatures: pickEnum(src.ligatures, LIGS, def.ligatures),
       letter: Number(clampNum(src.letter, -0.05, 0.2, def.letter).toFixed(2)),

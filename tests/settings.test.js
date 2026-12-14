@@ -8,9 +8,9 @@ const BOOL_KEYS = [
   'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn',
 ];
 
-test('all 63 settings are present with valid defaults', () => {
+test('all 61 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 63);
+  assert.equal(Object.keys(def).length, 61);
   assert.deepEqual(sanitizePrefs(def, false), def);
   assert.equal(createDefaults(true).volKeys, 'down');
 });

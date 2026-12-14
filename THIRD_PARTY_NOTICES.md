@@ -1,13 +1,10 @@
 # Third-party notices
 
-## Readability correction and paragraph focus
+## Readability correction
 
 Varak's automatic readability correction is adapted from `web/features/legible.js`
 in [Bihruze/murekkep](https://github.com/Bihruze/murekkep), version 1.0.3,
 commit `b1374e3420576964c9c0241d5a00969ba13f8d2b`.
-
-Varak's paragraph-focus interaction is adapted from `web/features/focus.js`
-and `web/features/focus.css` in the same project and version.
 
 Copyright (c) 2026 Bihruze
 

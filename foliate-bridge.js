@@ -218,9 +218,6 @@ async function createView(container, file, callbacks = {}) {
     getLoadedDocs() {
       return [...loadedDocs.values()];
     },
-    getLoadedDoc(index) {
-      return loadedDocs.get(index) || null;
-    },
     addAnnotation(cfi, color, item) {
       if (!cfi) return;
       const ann = { value: cfi, color: color || '#e0b84a', item };

@@ -15,7 +15,6 @@ on:
       - 'pdf-jobs-core.js'
       - 'file-import-core.js'
       - 'legibility.js'
-      - 'paragraph-focus.js'
       - 'ask.js'
       - 'motion.js'
       - 'foliate-bridge.js'

@@ -263,7 +263,6 @@ function restyleAll() {
     const d = item.doc || item;
     if (p.lang !== 'book') try { d.documentElement.setAttribute('lang', p.lang); } catch {}
     applyLegibility(d);
-    window.VarakParagraphFocus && window.VarakParagraphFocus.sync(d, !!p.paragraphFocus, p.paragraphFocusDim);
   }
 }
 
@@ -485,10 +484,6 @@ async function onRelocated(loc) {
   pendingSel = null; $('#selBar').hidden = true;
   const p = typeof loc.fraction === 'number' ? loc.fraction : 0;
   view = { cfi: loc.start.cfi || (view && view.cfi) || '', pct: p };
-  if (P().paragraphFocus && window.VarakParagraphFocus && fv) {
-    const focusDoc = fv.getLoadedDoc ? fv.getLoadedDoc(loc.start.index) : null;
-    if (focusDoc) requestAnimationFrame(() => window.VarakParagraphFocus.focusFirstVisible(focusDoc, P().paragraphFocusDim));
-  }
   if (noteNav) { noteNav = false; noteSec = fv ? fv.cfiSectionIndex(view.cfi) : -1; }
   cur.last = Date.now();
   const pi = pageInfo(loc);
@@ -1084,7 +1079,6 @@ function hookFoliateDoc(doc, index) {
   doc.__varakHooked = true;
   book3dHookDoc(doc);
   applyLegibility(doc);
-  window.VarakParagraphFocus && window.VarakParagraphFocus.sync(doc, !!P().paragraphFocus, P().paragraphFocusDim);
   const win = doc.defaultView;
   if (P().lang !== 'book') try { doc.documentElement.setAttribute('lang', P().lang); } catch {}
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => doc.addEventListener(ev, touch, { passive: true }));
@@ -1136,12 +1130,6 @@ function hookFoliateDoc(doc, index) {
     if (String(win && win.getSelection()).length) return;
     const r = Math.max(0, Math.min(1, (gx - vr.left) / Math.max(1, vr.width)));
     const zn = (P().zone || 28) / 100;
-    const edge = P().edgeTap && (r < zn || r > 1 - zn);
-    if (P().paragraphFocus && !edge && window.VarakParagraphFocus) {
-      const focused = window.VarakParagraphFocus.focusAt(doc, e.target, P().paragraphFocusDim);
-      if (focused === 'next') { turn('n'); return; }
-      if (focused) return;
-    }
     if (P().edgeTap && r < zn) turn('p');
     else if (P().edgeTap && r > 1 - zn) turn('n');
     else if (document.body.classList.contains('focus')) setFocus(false);
@@ -3473,8 +3461,6 @@ const SCHEMA = {
     { k: 'size', t: 'range', lab: 'Yazı boyutu', min: 12, max: 48, step: 0.5, fmt: px },
     { k: 'weight', t: 'range', lab: 'Kalınlık', min: 300, max: 800, step: 100, fmt: v => v },
     { k: 'legibleText', t: 'check', lab: 'Okunur yazıyı otomatik düzelt', desc: 'Kitaptaki çok ince veya ana metinden belirgin küçük yazıları düzeltir. Resimlere, kodlara, üst/alt simgelere ve PDF metin katmanına dokunmaz.' },
-    { k: 'paragraphFocus', t: 'check', lab: 'Paragraf odağı', desc: 'Okuduğun paragrafı belirgin tutup aynı sayfadaki diğer paragrafları soldurur. Sayfanın son paragrafına yeniden dokununca sonraki sayfaya geçer.' },
-    { k: 'paragraphFocusDim', t: 'seg', lab: 'Diğer paragrafların solukluğu', opts: [['light', 'Hafif'], ['medium', 'Orta'], ['strong', 'Güçlü']], show: p.paragraphFocus },
     { t: 'fontimport' },
     { t: 'adv', lab: 'Gelişmiş tipografi', items: [
       { k: 'kerning', t: 'seg', lab: 'Kerning', opts: [['auto', 'Otomatik'], ['normal', 'Açık'], ['none', 'Kapalı']] },
@@ -3715,8 +3701,8 @@ function paintPreview() {
 }
 const REBUILD = new Set(['view', 'pageDir']);
 const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning',
-  'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead', 'legibleText', 'paragraphFocus', 'paragraphFocusDim']);
-const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'paragraphFocus', 'paragraphFocusDim', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
+  'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead', 'legibleText']);
+const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 let rebuildT;
 function syncVol() {
   try {

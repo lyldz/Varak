@@ -1,4 +1,4 @@
-const CACHE = 'varak-v102-13';
+const CACHE = 'varak-v102-14';
 const SHELL = [
   './', 'index.html', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
   'shelf-core.js', 'pace-core.js', 'pace.js', 'jump-core.js', 'ask-core.js',

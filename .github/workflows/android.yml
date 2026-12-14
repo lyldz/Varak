@@ -14,6 +14,7 @@ on:
       - 'ask-core.js'
       - 'pdf-jobs-core.js'
       - 'file-import-core.js'
+      - 'sw-guard-core.js'
       - 'legibility.js'
       - 'ask.js'
       - 'motion.js'

@@ -8,6 +8,8 @@
   const RECAP = 'Bu bölümde ne oldu?';
   const PEOPLE = 'Bu bölümde kimler vardı?';
   const SO_FAR = 'Buraya kadar neyi unutmamalıyım?';
+  const STORY_RECAP = 'Bu öyküde ne oldu?';
+  const STORY_THEME = 'Ana tema / fikir ne?';
 
   const threads = new Map(); // kitap id → [{q, a, err, n}] (yalnız bellekte)
   let view = null;           // açık kitabın metin önbelleği: {fv, secs, marks, live}
@@ -26,6 +28,30 @@
   let readLen = 0;           // okunan metnin uzunluğu (saklanan kişiler ileriyi ele vermesin)
   let castNote = '';
   const casting = new Set();
+  let curStoryKey = '';      // öykü modunda aktif öykünün anahtarı
+
+  /* ---------- Kitap türü (Öykü / Roman) ---------- */
+  function isStory(cur) {
+    if (!cur) return false;
+    try {
+      const saved = localStorage.getItem('varak.askMode.' + cur.id);
+      if (saved === 'story') return true;
+      if (saved === 'novel') return false;
+    } catch {}
+    return C.detectStoryBook(cur).story;
+  }
+
+  function storyBounds(ctx) {
+    const from = ctx.from || { sec: ctx.idx, offset: 0, label: '' };
+    const key = ctx.from ? (ctx.from.sec + ':' + ctx.from.offset) : ('sec:' + ctx.idx);
+    return { from, key, label: from.label || ctx.chapter || '' };
+  }
+
+  function syncChips() {
+    const story = isStory(host().getCur());
+    $('#askRecap').textContent = story ? STORY_RECAP : RECAP;
+    $('#askPeople').textContent = story ? STORY_THEME : 'Kimler vardı?';
+  }
 
   /* ---------- Metin ve konum ---------- */
   function bookView(fv) {
@@ -91,19 +117,34 @@
       secs.push(await sectionData(p.v, i));
       if (i % 8 === 7) await new Promise(r => setTimeout(r, 0));
     }
-    const text = C.joinBook(secs, p.end);
     const from = C.chapterStart(secs, p.idx, p.start + 2);
-    return { ...p, secs, text, from, chapter: from ? from.label : '' };
+    const story = isStory(host().getCur());
+    if (story) {
+      const sb = storyBounds({ ...p, secs, from });
+      const text = C.chapterSlice(secs, sb.from, p.end);
+      return { ...p, secs, text, from, chapter: sb.label, story: true, storyFrom: sb.from, storyKey: sb.key };
+    }
+    const text = C.joinBook(secs, p.end);
+    return { ...p, secs, text, from, chapter: from ? from.label : '', story: false };
   }
 
   /* ---------- İleri atlama koruması: okuyarak gelinen en ileri yer ---------- */
   const NOPLACE = 'Okuduğun yeri henüz bilmiyorum. Okuduğun son sayfaya dönüp oradan sor; ilerisini anlatmam.';
+  const NO_STORY_PLACE = 'Bu öyküde henüz okuduğun bir yer yok. Öykünün başına dönüp oradan sor; sonunu anlatmam.';
   // 'askRead2': eski kayıtlar küçük atlamaları da okunmuş saymıştı; bir kez yeniden sorulur
   const readMark = id => {
     try { const m = JSON.parse(localStorage.getItem('varak.askRead2.' + id)); if (m && m.s >= 0 && m.o >= 0) return m; } catch {}
     return { s: 0, o: 0 };
   };
   const saveMark = (id, s, o) => { try { localStorage.setItem('varak.askRead2.' + id, JSON.stringify({ s, o })); } catch {} };
+  const storyReadStore = id => { try { const o = JSON.parse(localStorage.getItem('varak.askStoryRead.' + id)); return o && typeof o === 'object' ? o : {}; } catch { return {}; } };
+  const readStoryMark = (id, key) => {
+    const m = storyReadStore(id)[key];
+    return m && m.s >= 0 && m.o >= 0 ? m : null;
+  };
+  const saveStoryMark = (id, key, s, o) => {
+    try { const all = storyReadStore(id); all[key] = { s, o }; localStorage.setItem('varak.askStoryRead.' + id, JSON.stringify(all)); } catch {}
+  };
   const beyond = (p, m) => p.idx > m.s || (p.idx === m.s && p.end > m.o);
 
   async function isFar(p, m) {
@@ -114,12 +155,39 @@
     return C.gapAhead(secs, m.o, p.start) > C.SLACK_AHEAD;
   }
 
+  async function isFarStory(p, secs, baseMark) {
+    if (!beyond(p, baseMark)) return false;
+    if (p.idx - baseMark.s > 12) return true;
+    const slice = [];
+    for (let i = baseMark.s; i <= p.idx; i++) slice.push((secs && secs[i]) || await sectionData(p.v, i));
+    return C.gapAhead(slice, baseMark.o, p.start) > C.SLACK_AHEAD;
+  }
+
+  async function findStoryStart(p) {
+    for (let i = p.idx; i >= 0; i--) {
+      const d = await sectionData(p.v, i);
+      const marks = d.marks || [];
+      for (let j = marks.length - 1; j >= 0; j--) {
+        if (i < p.idx || marks[j].offset <= p.start + 2) {
+          return { from: { sec: i, offset: marks[j].offset, label: marks[j].label }, key: i + ':' + marks[j].offset };
+        }
+      }
+    }
+    return { from: { sec: p.idx, offset: 0, label: '' }, key: 'sec:' + p.idx };
+  }
+
   // her sayfada çağrılır: okunan yerin devamıysa ilerler, atlamada yerinde kalır
   async function track(cur, cfi) {
     try {
       if (host().getCur() !== cur) return;
       const p = await position(cfi);
       if (!p || p.held || host().getCur() !== cur) return;
+      if (isStory(cur)) {
+        const sb = await findStoryStart(p);
+        const m = readStoryMark(cur.id, sb.key) || { s: sb.from.sec, o: sb.from.offset };
+        if (beyond(p, m) && !(await isFarStory(p, null, m))) saveStoryMark(cur.id, sb.key, p.idx, p.end);
+        return;
+      }
       const m = readMark(cur.id);
       if (beyond(p, m) && !(await isFar(p, m))) saveMark(cur.id, p.idx, p.end);
     } catch {}
@@ -128,7 +196,18 @@
   // Ekran okunan yerden belirgin ilerideyse metin oraya kadar kısaltılır; ask: henüz onay sorulmadı
   async function guard(ctx) {
     if (!host().cfg().warn) return { ctx }; // uyarı kapalı: ekrandaki yer sessizce kullanılır (ilerisi yine gitmez)
-    const m = readMark(host().getCur().id);
+    const id = host().getCur().id;
+    if (ctx.story) {
+      const mark = readStoryMark(id, ctx.storyKey);
+      const baseMark = mark || { s: ctx.storyFrom.sec, o: ctx.storyFrom.offset };
+      if (!(await isFarStory(ctx, ctx.secs, baseMark))) return { ctx };
+      if (!mark) return { ask: !declined, ctx: { ...ctx, idx: ctx.storyFrom.sec, end: ctx.storyFrom.offset, text: '' } };
+      const secs = ctx.secs.slice(0, mark.s + 1);
+      let text = C.chapterSlice(secs, ctx.storyFrom, mark.o);
+      if (text.trim().length < 200) text = '';
+      return { ask: !declined, ctx: { ...ctx, idx: mark.s, end: mark.o, text } };
+    }
+    const m = readMark(id);
     if (!(await isFar(ctx, m))) return { ctx };
     const secs = ctx.secs.slice(0, m.s + 1), from = C.chapterStart(secs, m.s, m.o);
     let text = C.joinBook(secs, m.o);
@@ -136,16 +215,25 @@
     return { ask: !declined, ctx: { ...ctx, idx: m.s, end: m.o, text, from, chapter: from ? from.label : '' } };
   }
 
-  const pos = full => ({ chapter: full.chapter, s: full.idx, o: full.end });
+  const pos = full => ({ chapter: full.chapter, s: full.idx, o: full.end, ...(full.story ? { story: true, storyKey: full.storyKey } : {}) });
 
   function renderWarn() {
     $('#askSpoil').textContent = 'Spoiler uyarısı: ' + (host().cfg().warn ? 'açık' : 'kapalı');
+    const cur = host().getCur(), modeBtn = $('#askMode');
+    if (modeBtn) {
+      const story = isStory(cur);
+      modeBtn.textContent = story ? 'Tür: Öykü ⇄' : 'Tür: Roman ⇄';
+      modeBtn.disabled = !!busy;
+      modeBtn.hidden = !cur;
+    }
     const box = $('#askWarn'), info = warn;
     box.innerHTML = '';
     box.hidden = !info || !host().cfg().key;
     if (box.hidden) return;
     const c = String(info.chapter || '').trim();
-    const where = /^\d+\.?$/.test(c) ? `Şu an ${parseInt(c, 10)}. bölümdesin.` : c ? `Şu an şuradasın: ${c}.` : 'Şu an kitabın ilerisindesin.';
+    const where = info.story
+      ? (c ? `Şu an "${c}" öyküsünün ilerisindesin.` : 'Şu an bu öykünün ilerisindesin.')
+      : (/^\d+\.?$/.test(c) ? `Şu an ${parseInt(c, 10)}. bölümdesin.` : c ? `Şu an şuradasın: ${c}.` : 'Şu an kitabın ilerisindesin.');
     box.append(el('b', '', '⚠ Spoiler uyarısı'), el('span', '', where + ' Buraya kadarını okudun mu?'));
     for (const [text, ok] of [['Evet, buraya kadar anlat', true], ['Hayır, yalnız okuduğum yere kadar', false]]) {
       const b = el('button', ok ? 'primary' : 'askRetry', text);
@@ -164,16 +252,21 @@
     if (t) { list.splice(i, 1); send(t.q); }
     render();
     refresh();
-    if (info.cast) makeCast();
+    if (info.cast && !isStory(host().getCur())) makeCast();
   }
 
   function confirmRead(info, ok) {
     declined = !ok;
-    if (ok) saveMark(host().getCur().id, info.s, info.o);
+    if (ok) {
+      const id = host().getCur().id;
+      if (info.story) saveStoryMark(id, info.storyKey, info.s, info.o);
+      else saveMark(id, info.s, info.o);
+    }
   }
 
   /* ---------- Bölüm sonu: hazır soru düğmeleri ---------- */
   function setChips(on) {
+    if (on) syncChips();
     const box = $('#askChips');
     if (box.hidden === !on) return;
     box.hidden = !on;
@@ -215,7 +308,7 @@
     seq++; clearTimeout(endT); declined = false; warn = null;
     if (busy) busy.abort();
     view = null; sugs = []; sugNote = ''; offer = null;
-    who = ''; readLen = 0; castNote = '';
+    who = ''; readLen = 0; castNote = ''; curStoryKey = '';
     $('#askChips').hidden = true;
     $('#askBar').classList.remove('chips');
   }
@@ -226,9 +319,11 @@
   // generate yalnız düğmeye basınca true: ücretsiz sınırdan habersiz harcanmasın
   async function loadSugs(ctx, id, generate) {
     const cfg = host().cfg();
-    if (!ctx || !ctx.from || !cfg.key) return;
-    const key = ctx.from.sec + ':' + ctx.from.offset;
-    const read = C.chapterSlice(ctx.secs, ctx.from, ctx.end);
+    const from = ctx && (ctx.story ? ctx.storyFrom : ctx.from);
+    if (!ctx || !from || !cfg.key) return;
+    const rawKey = ctx.story ? ctx.storyKey : (from.sec + ':' + from.offset);
+    const key = (ctx.story ? 's:' : '') + rawKey;
+    const read = C.chapterSlice(ctx.secs, from, ctx.end);
     const show = (list, note = '') => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = note; offer = null; renderSugs(); } };
     const hit = sugStore(id)[key];
     if (hit) return show(read.length + 40 >= hit.n ? hit.q : []); // daha geride: saklanan soru ileriyi ele verebilir
@@ -237,9 +332,9 @@
     if (!generate) { sugs = []; sugNote = ''; offer = () => loadSugs(ctx, id, true); return renderSugs(); }
     offer = null;
     suggesting.add(flight);
-    sugNote = 'Bölüm soruları hazırlanıyor…'; renderSugs();
+    sugNote = ctx.story ? 'Öykü soruları hazırlanıyor…' : 'Bölüm soruları hazırlanıyor…'; renderSugs();
     try {
-      const q = await C.suggest({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, text: read, signal: AbortSignal.timeout(60000) });
+      const q = await C.suggest({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, text: read, story: !!ctx.story, signal: AbortSignal.timeout(60000) });
       const all = sugStore(id);
       all[key] = { q, n: read.length };
       try { localStorage.setItem('varak.askQs.' + id, JSON.stringify(all)); } catch {}
@@ -249,7 +344,10 @@
   }
 
   /* ---------- Sohbet ---------- */
-  const threadKey = () => host().getCur().id + '|' + who;
+  const threadKey = () => {
+    const cur = host().getCur();
+    return isStory(cur) ? cur.id + '|story|' + curStoryKey : cur.id + '|' + who;
+  };
   const thread = () => {
     if (!host().getCur()) return [];
     if (!threads.has(threadKey())) threads.set(threadKey(), []);
@@ -276,7 +374,7 @@
 
   async function makeCast() {
     const cfg = host().cfg(), cur = host().getCur();
-    if (!cur || !cfg.key || casting.has(cur.id)) return;
+    if (!cur || !cfg.key || casting.has(cur.id) || isStory(cur)) return;
     const here = () => host().getCur() && host().getCur().id === cur.id;
     casting.add(cur.id); castNote = ''; renderWho();
     try {
@@ -303,9 +401,10 @@
   }
 
   function renderWho() {
-    const box = $('#askWho'), cur = host().getCur();
+    const box = $('#askWho'), cur = host().getCur(), story = isStory(cur);
+    if (story) who = '';
     box.innerHTML = '';
-    box.hidden = !cur || !host().cfg().key;
+    box.hidden = !cur || !host().cfg().key || story;
     const note = $('#askWhoNote');
     note.textContent = '';
     note.hidden = true;
@@ -332,10 +431,11 @@
   };
 
   function render() {
-    if (who && readLen && !person()) who = ''; // başlık, sohbet ve rol hep aynı kişi olsun
+    const story = isStory(host().getCur());
+    if (story || (who && readLen && !person())) who = ''; // başlık, sohbet ve rol hep aynı kişi olsun
     const box = $('#askThread'), key = host().cfg().key;
     box.innerHTML = '';
-    const p = person();
+    const p = story ? null : person();
     $('#askName').textContent = p ? p.name : "Varak'a sor";
     if (p && p.greet) box.append(el('div', 'askA', p.greet));
     if (!key) {
@@ -345,7 +445,9 @@
       b.onclick = () => host().openSettings();
       box.append(b);
     } else if (!shown().length && !p) {
-      box.append(el('p', 'askHint', 'Bölümü, olayları ya da kişileri sor. Yalnız okuduğun yere kadarki metne bakar; ilerisini söylemez.'));
+      box.append(el('p', 'askHint', story
+        ? 'Bu öyküyü, olayları ya da temasını sor. Yalnız aktif öyküye bakar; başka öyküleri karıştırmaz.'
+        : 'Bölümü, olayları ya da kişileri sor. Yalnız okuduğun yere kadarki metne bakar; ilerisini söylemez.'));
     }
     for (const t of shown()) {
       box.append(el('div', 'askQ', t.q));
@@ -386,15 +488,16 @@
     box.innerHTML = '';
     box.hidden = !host().cfg().key || !!shown().length; // yalnız boş sohbette, en fazla 3 düğme
     if (box.hidden) return;
-    const p = person();
-    for (const q of p ? p.qs.slice(0, 3) : sugs.length ? sugs.slice(0, 3) : offer ? [RECAP, PEOPLE] : [RECAP, PEOPLE, SO_FAR]) {
+    const story = isStory(host().getCur()), p = story ? null : person();
+    const defaults = story ? [STORY_RECAP, STORY_THEME] : (offer ? [RECAP, PEOPLE] : [RECAP, PEOPLE, SO_FAR]);
+    for (const q of p ? p.qs.slice(0, 3) : sugs.length ? sugs.slice(0, 3) : defaults) {
       const b = el('button', '', q);
       b.type = 'button';
       b.onclick = () => send(q);
       box.append(b);
     }
     if (offer && !p) {
-      const b = el('button', 'askOffer', '✦ Bu bölüme özel sorular');
+      const b = el('button', 'askOffer', story ? '✦ Bu öyküye özel sorular' : '✦ Bu bölüme özel sorular');
       b.type = 'button';
       b.onclick = () => offer && offer();
       box.append(b);
@@ -406,8 +509,9 @@
     const q = String(question || '').trim();
     const cfg = host().cfg(), cur = host().getCur();
     if (!q || !cur || busy || !cfg.key) return;
-    if (who && readLen && !person()) who = ''; // başlıkta yazmayan kişinin rolüyle soru gitmesin
-    const list = thread(), asked = who, askedNick = !!(asked && person() && person().nick);
+    const storyMode = isStory(cur);
+    if (storyMode || (who && readLen && !person())) who = ''; // başlıkta yazmayan kişinin rolüyle soru gitmesin
+    const list = thread(), asked = storyMode ? '' : who, askedNick = !!(asked && person() && person().nick);
     const turn = { q, wait: asked ? C.shortName(asked) + ' düşünüyor…' : nextWait() };
     for (let i = list.length - 1; i >= 0; i--) if (list[i].ask) list.splice(i, 1); // cevaplanmamış onay düşer
     const before = list.slice();
@@ -418,18 +522,19 @@
     try {
       const full = await (ctxPromise || collect());
       if (!full || !full.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
+      if (full.story) curStoryKey = full.storyKey;
       const { ask, ctx } = await guard(full);
       if (ctl.signal.aborted) throw new DOMException('', 'AbortError');
       readLen = ctx.text.length; // bu soru hep görünür kalsın
       if (ask) { turn.ask = true; warn = pos(full); return; }
-      if (!ctx.text) throw new Error(NOPLACE);
+      if (!ctx.text) throw new Error(ctx.story ? NO_STORY_PLACE : NOPLACE);
       turn.n = ctx.text.length;
       turn.a = await oneBig(() => {
         timer = setTimeout(() => { slow = true; ctl.abort(); }, 90000); // süre sıra gelince başlar
         return C.ask({
           fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, signal: ctl.signal,
-          bookText: C.clipBook(ctx.text), chapter: ctx.chapter, question: q,
-          thinking: cfg.think, who: asked, nick: askedNick, history: C.usableHistory(before, turn.n),
+          bookText: C.clipBook(ctx.text), chapter: ctx.chapter, question: q, story: !!ctx.story,
+          thinking: cfg.think, who: ctx.story ? '' : asked, nick: ctx.story ? false : askedNick, history: C.usableHistory(before, turn.n),
         });
       }, ctl.signal);
     } catch (e) {
@@ -447,12 +552,16 @@
     const cur = host().getCur();
     if (!cur || !host().getFv()) return host().toast('Önce bir kitap aç');
     sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0; declined = false; warn = null;
-    if (question) who = ''; // hazır soru ve "kim?" hep Varak'a
+    if (question || isStory(cur)) who = ''; // hazır soru, "kim?" ve öykü modu hep Varak'a
     $('#askSub').textContent = 'Yalnız okuduğun yere kadar';
+    syncChips();
     host().openModal('#mAsk');
     render();
     if (!host().cfg().key) return;
-    const ctx = collect().catch(() => null);
+    const full = await collect().catch(() => null);
+    if (!full || !host().getCur() || host().getCur().id !== cur.id) return;
+    if (full.story) curStoryKey = full.storyKey;
+    const ctx = Promise.resolve(full);
     if (question) send(question, ctx);
     await refresh(ctx);
   }
@@ -462,10 +571,11 @@
     const cur = host().getCur();
     const full = await (pending || collect().catch(() => null));
     if (!full || !host().getCur() || host().getCur().id !== cur.id) return;
+    if (full.story) curStoryKey = full.storyKey;
     const g = await guard(full), c = g.ctx;
     readLen = c.text.length;
     warn = g.ask ? { ...pos(full), cast: warn && warn.cast } : null; // sormadan, ekran açılır açılmaz görünür
-    if (who && !person()) who = ''; // geriye dönüldü: o kişi henüz tanınmıyor olabilir
+    if (c.story || (who && !person())) who = ''; // geriye dönüldü: o kişi henüz tanınmıyor olabilir
     render();
     // gönderilen metnin büyüklüğü görünsün: eksik gidip gitmediği telefonda anlaşılır
     const words = (c.text.match(/\S+/g) || []).length;
@@ -512,8 +622,20 @@
   $('#askBtn').onclick = () => open();
   $('#footAsk').onclick = () => open();
   document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg', document.hidden)); // arka planda logo atmasın
-  $('#askRecap').onclick = () => open(RECAP);
-  $('#askPeople').onclick = () => open(PEOPLE);
+  $('#askMode').onclick = () => {
+    const cur = host().getCur();
+    if (!cur || busy) return;
+    const next = isStory(cur) ? 'novel' : 'story';
+    try { localStorage.setItem('varak.askMode.' + cur.id, next); } catch {}
+    who = ''; sugs = []; sugNote = ''; offer = null; warn = null; declined = false;
+    syncChips();
+    render();
+    refresh();
+    clearTimeout(endT);
+    checkChapterEnd(++seq);
+  };
+  $('#askRecap').onclick = () => open(isStory(host().getCur()) ? STORY_RECAP : RECAP);
+  $('#askPeople').onclick = () => open(isStory(host().getCur()) ? STORY_THEME : PEOPLE);
   $('#askForm').onsubmit = e => {
     e.preventDefault();
     if (busy) return busy.abort();
@@ -523,7 +645,7 @@
     send(q);
   };
   $('#btnAskSel').onclick = () => {
-    const q = C.selQuestion(host().takeSelection());
+    const q = C.selQuestion(host().takeSelection(), { story: isStory(host().getCur()) });
     if (q) open(q);
   };
 

@@ -434,3 +434,70 @@ test('bölümün okunan kısmı: başlıktan okunan yere kadar', () => {
   assert.strictEqual(A.chapterSlice(secs.slice(0, 1), from, 13), 'Bölüm');
   assert.strictEqual(A.chapterStart([{ marks: [] }], 0, 3), null);
 });
+
+test('öykü kitabı algılama: künye, başlık, tanıtım ve roman koruması', () => {
+  // Negatif koruma: roman türü varken öykü türü yoksa başlık/tanıtım öyküye çevirmez
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'Bütün Öyküleri', genres: ['Roman'], description: 'Birbirinden bağımsız öyküler' }), { story: false, reason: 'genre-novel' });
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'X', genres: ['Novel'] }), { story: false, reason: 'genre-novel' });
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'X', genres: ['Novella'] }), { story: false, reason: 'genre-novel' });
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'X', genres: ['Nehir Roman'] }), { story: false, reason: 'genre-novel' });
+  // Roman + Öykü birlikteyse öykü kazanır
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'X', genres: ['Roman', 'Öykü'] }), { story: true, reason: 'genre' });
+  // Künye eşleşmeleri (yumuşak tire ve Türkçe büyük/küçük harf dahil)
+  for (const g of ['Öy\u00ADkü', 'Hikâye', 'Türk Edebiyatı / Hikaye', 'Short Stories', 'Antoloji', 'Masal']) {
+    assert.deepStrictEqual(A.detectStoryBook({ genres: [g] }), { story: true, reason: 'genre' }, g);
+  }
+  // Başlık eşleşmeleri
+  for (const title of ['Bütün Öyküleri', 'Seçme Öyküler', 'Toplu Öyküler', 'İstanbul Hikâyeleri', 'Modern Antoloji', 'Anadolu Masalları', 'Short Stories']) {
+    assert.deepStrictEqual(A.detectStoryBook({ title }), { story: true, reason: 'title' }, title);
+  }
+  // Tanıtım eşleşmeleri
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'Lokanta', description: 'Yazarın bu öykü kitabında birbirinden bağımsız hayatlar yer alıyor.' }), { story: true, reason: 'description' });
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'Seçki', description: 'Unutulmaz hikâyelerden oluşan bir derleme.' }), { story: true, reason: 'description' });
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'Book', description: 'A moving story collection.' }), { story: true, reason: 'description' });
+  // Roman tanıtımlarındaki tekil "hayat hikayesi" / "öyküsü" yakalanmaz
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'Sefiller', description: 'Bu roman bir adamın zorlu hayat hikayesini anlatır.' }), { story: false, reason: 'default' });
+  assert.deepStrictEqual(A.detectStoryBook({ title: 'Yol', description: 'Bir çocuğun büyüme öyküsü.' }), { story: false, reason: 'default' });
+  assert.deepStrictEqual(A.detectStoryBook(null), { story: false, reason: 'default' });
+});
+
+test('öykü modu isteği: SYSTEM_STORY, öykü başlığı, rol yok ve önbellek ön eki sabit', () => {
+  const a = A.buildRequest({ ...base, story: true, chapter: 'Hoşça Kal Lokantası', who: 'Ali', nick: true }).body;
+  const b = A.buildRequest({ ...base, story: true, chapter: 'Hoşça Kal Lokantası', question: 'Tema ne?', history: [{ q: 'Ali kim?', a: 'Bir konuk.' }] }).body;
+  assert.deepStrictEqual(a.systemInstruction, b.systemInstruction);
+  assert.deepStrictEqual(a.contents[0].parts[0], b.contents[0].parts[0]);
+  const sys = a.systemInstruction.parts[0].text;
+  assert.ok(sys.includes('tek bir bağımsız öykü') && sys.includes('başka öykülerden') && sys.includes('Hiçbir öykü kişisinin yerine geçip'));
+  assert.ok(a.contents[0].parts[0].text.startsWith('ÖYKÜ METNİ (okurun bu öyküde okuduğu yere kadar):\n'));
+  const last = a.contents.at(-1).parts.at(-1).text;
+  assert.ok(last.includes('(Okur şu an "Hoşça Kal Lokantası" öyküsünde.)\n'));
+  assert.ok(!last.includes('ROL:'));
+});
+
+test('öykü modu önerileri: SUGGEST_STORY kullanılır, merakı açık kalan kuralı yok', async () => {
+  const req = A.buildSuggestRequest({ text: 'Öykü metni.', story: true }).body;
+  const sys = req.systemInstruction.parts[0].text;
+  assert.ok(sys.includes('dönüm noktası') && sys.includes('tema') && sys.includes('sonun bıraktığı anlam'));
+  assert.ok(!sys.includes('henüz çözülmemiş, merakı açık kalan'));
+  const f = reply(200, okJson('1. Olay nasıl kırıldı?\n2. Ana tema ne?\n3. Son ne hissettiriyor?'));
+  const qs = await A.suggest({ fetch: f, key: 'sahte-anahtar', text: 'Öykü metni.', story: true });
+  assert.deepStrictEqual(qs, ['Olay nasıl kırıldı?', 'Ana tema ne?', 'Son ne hissettiriyor?']);
+  assert.ok(reply.last.body.systemInstruction.parts[0].text.includes('tek bir bağımsız öykünün'));
+});
+
+test('seçimden soru: öykü modunda kısa seçim öyküdeki yeri sorar', () => {
+  assert.strictEqual(A.selQuestion('  Raskol­nikov, ', { story: true }), '“Raskolnikov” bu öyküdeki yeri ne?');
+  assert.strictEqual(A.selQuestion('Hoşça Kal Lokantası', { story: true }), '“Hoşça Kal Lokantası” bu öyküdeki yeri ne?');
+  assert.strictEqual(A.selQuestion('Raskolnikov', { story: false }), '“Raskolnikov” kim?');
+  assert.ok(A.selQuestion('o gün lokantanın kapısında bekleyenlerin yüzündeki ifade unutulmazdı', { story: true }).startsWith('Şu kısmı açıklar mısın:'));
+});
+
+test('öykü modu arayüz ve akış bağları: düğme sırası, stiller ve depolama anahtarları', () => {
+  const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
+  const html = read('index.html'), css = read('style.css'), ask = read('ask.js');
+  assert.ok(html.indexOf('id="askSub"') < html.indexOf('class="askMeta"') && html.indexOf('id="askMode"') < html.indexOf('id="askWarn"'));
+  assert.ok(css.includes('.askMeta{') && css.includes('.askModeBtn{'));
+  for (const s of ['varak.askMode.', 'varak.askStoryRead.', 'STORY_RECAP', 'STORY_THEME', 'isFarStory', 'storyBounds', "isStory(cur)", "'s:'"]) {
+    assert.ok(ask.includes(s), s);
+  }
+});

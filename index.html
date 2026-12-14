@@ -522,7 +522,7 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
   <div class="card askSheet">
     <div class="mHead"><div class="askTitle"><h2 id="askName">Varak'a sor</h2></div><button type="button" id="askSmall" class="askSize" aria-label="Yazıyı küçült">A−</button><button type="button" id="askBig" class="askSize" aria-label="Yazıyı büyüt">A+</button><button type="button" id="askClear" class="ib" aria-label="Sohbeti temizle" title="Temizle" data-ic="trash" hidden></button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <small id="askSub"></small>
-    <small id="askSpoil"></small>
+    <div class="askMeta"><small id="askSpoil"></small><button type="button" id="askMode" class="askModeBtn" aria-label="Kitap türünü değiştir"></button></div>
     <div id="askWarn" role="alert" hidden></div>
     <div id="askWho" role="group" aria-label="Kiminle konuşulacağı" hidden></div>
     <small id="askWhoNote" hidden></small>

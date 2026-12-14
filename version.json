@@ -1,8 +1,7 @@
 {
-  "version": "102.08",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.08.apk",
+  "version": "102.09",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.09.apk",
   "notes": [
-    "Bir seçimdeki tüm EPUB ve PDF dosyaları işlenir; birden fazla PDF sırayla dönüştürülür",
-    "Başarısız, atlanan veya bekleyen dosyalar sonuçta adlarıyla gösterilir"
+    "Katalog yazı tipleri ilk kurulumdan sonra çevrimdışı da kullanılabilir"
   ]
 }

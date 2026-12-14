@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-14 • **Aktif Sürüm:** `v102.09` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-14 • **Aktif Sürüm:** `v102.10` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -143,3 +143,7 @@
 ### Varak'a sor — Öykü Kitabı / Antoloji Modu
 - `ask-core.js`, `ask.js`: `detectStoryBook(meta)` künye/başlık/tanıtıma göre öykü kitaplarını algılar (roman negatif korumasıyla); `#askMode` (`Tür: Öykü ⇄` / `Tür: Roman ⇄`, `varak.askMode.<id>`) ile kitap başına tek dokunuşla değiştirilebilir.
 - Öykü modunda yalnız aktif öykünün okunan kısmı gönderilir (`SYSTEM_STORY`, `SUGGEST_STORY`), kişi sohbeti gizlenir, sohbet ve spoiler ilerlemesi (`varak.askStoryRead.<id>`) öykü başına izlenir.
+
+### v102.10 — Varak’a sor öykü modu
+- Varak’a sor öykü kitaplarını antoloji olarak tanıyabilir; etkin öykü başına okunan kısmı kullanır.
+- Paragraf odağı kaldırılarak odağı bozan ayrı mod kapatıldı.

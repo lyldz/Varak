@@ -1,8 +1,8 @@
-const CACHE = 'varak-v102-12';
+const CACHE = 'varak-v102-13';
 const SHELL = [
   './', 'index.html', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
   'shelf-core.js', 'pace-core.js', 'pace.js', 'jump-core.js', 'ask-core.js',
-  'pdf-jobs-core.js', 'file-import-core.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
+  'pdf-jobs-core.js', 'file-import-core.js', 'legibility.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
   'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'icon.svg',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png',
   'apple-touch-icon.png', 'lib/foliate/view.js', 'lib/foliate/epub.js',

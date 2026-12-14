@@ -9,10 +9,11 @@ const KEYS = Object.keys(DEF);
 const BOOLS = KEYS.filter(k => typeof DEF[k] === 'boolean');
 const NUMS = KEYS.filter(k => typeof DEF[k] === 'number');
 const STRS = KEYS.filter(k => typeof DEF[k] === 'string');
+const ARRAYS = KEYS.filter(k => Array.isArray(DEF[k]));
 const NASTY = [0, -1, '', null, undefined, 'abc', [], {}, 1e12, -1e12, NaN, Infinity, -Infinity, true, false, '0'];
 
 test('every key is classified and survives sanitize unchanged', () => {
-  assert.equal(BOOLS.length + NUMS.length + STRS.length, KEYS.length);
+  assert.equal(BOOLS.length + NUMS.length + STRS.length + ARRAYS.length, KEYS.length);
   assert.deepEqual(sanitizePrefs(DEF, false), DEF);
 });
 

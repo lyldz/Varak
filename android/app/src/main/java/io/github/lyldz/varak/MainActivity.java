@@ -240,6 +240,10 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
+        @JavascriptInterface public void setReadingReminder(boolean enabled, String time, String days) {
+            ReadingReminderWorker.configure(MainActivity.this, enabled, time, days);
+        }
+
         @JavascriptInterface public void notifyUpdateAvailable(String version, String notesText) {
             if (version == null || version.trim().isEmpty()) return;
             SharedPreferences sp = getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE);
@@ -449,6 +453,7 @@ public class MainActivity extends BridgeActivity {
         });
         hideSystemBars();
         VarakNotifications.ensureChannels(this);
+        ReadingReminderWorker.restoreSchedule(this);
         if (getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(UpdateCheckWorker.KEY_ENABLED, true)) {
             scheduleUpdateCheck();

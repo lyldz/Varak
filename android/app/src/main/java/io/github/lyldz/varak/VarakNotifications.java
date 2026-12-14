@@ -21,12 +21,14 @@ import androidx.core.content.ContextCompat;
 public final class VarakNotifications {
     public static final String CH_UPDATES = "varak_updates";
     public static final String CH_LIBRARY = "varak_library";
+    public static final String CH_REMINDERS = "varak_reading_reminders";
     public static final String EXTRA_ACTION = "varak_action";
     public static final String ACTION_OPEN_UPDATE = "open_update";
 
     public static final int ID_UPDATE_AVAILABLE = 4101;
     public static final int ID_UPDATE_DOWNLOAD = 4102;
     public static final int ID_LIBRARY_BASE = 4200;
+    public static final int ID_READING_REMINDER = 4301;
 
     private static final int ACCENT_COLOR = 0xFFC45B35; // Konsept C bakır-terakota
 
@@ -52,6 +54,14 @@ public final class VarakNotifications {
         );
         lib.setDescription("Kütüphaneye yeni kitap eklendiğinde bildirim gösterir.");
         nm.createNotificationChannel(lib);
+
+        NotificationChannel reminders = new NotificationChannel(
+            CH_REMINDERS,
+            "Okuma Hatırlatmaları",
+            NotificationManager.IMPORTANCE_DEFAULT
+        );
+        reminders.setDescription("Seçtiğin gün ve saatte okuma zamanı bildirimi gösterir.");
+        nm.createNotificationChannel(reminders);
     }
 
     public static boolean canPost(Context ctx) {
@@ -139,6 +149,26 @@ public final class VarakNotifications {
             .setContentIntent(pi);
         try {
             NotificationManagerCompat.from(ctx).notify(ID_LIBRARY_BASE, b.build());
+        } catch (SecurityException ignored) {}
+    }
+
+    public static void showReadingReminder(Context ctx) {
+        ensureChannels(ctx);
+        if (!canPost(ctx)) return;
+        Intent open = new Intent(ctx, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getActivity(ctx, ID_READING_REMINDER, open, piFlags);
+        NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, CH_REMINDERS)
+            .setSmallIcon(R.drawable.ic_stat_varak)
+            .setColor(ACCENT_COLOR)
+            .setContentTitle("Okuma zamanı")
+            .setContentText("Varak'ta birkaç sayfa okumaya ne dersin?")
+            .setAutoCancel(true)
+            .setContentIntent(pi);
+        try {
+            NotificationManagerCompat.from(ctx).notify(ID_READING_REMINDER, b.build());
         } catch (SecurityException ignored) {}
     }
 }

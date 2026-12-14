@@ -5,14 +5,20 @@ const { createDefaults, sanitizePrefs } = require('../settings-core.js');
 const BOOL_KEYS = [
   'publisher', 'showTop', 'showBot', 'fullRead', 'edgeTap', 'swipe', 'textSel',
   'wakeLock', 'autoSync', 'footnotePopup', 'keyNav', 'showEta',
-  'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit',
+  'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn',
 ];
 
-test('all 57 settings are present with valid defaults', () => {
+test('all 61 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 57);
+  assert.equal(Object.keys(def).length, 61);
   assert.deepEqual(sanitizePrefs(def, false), def);
   assert.equal(createDefaults(true).volKeys, 'down');
+});
+
+test('reading reminder sanitizes local time and ISO weekdays', () => {
+  const clean = sanitizePrefs({ readingReminderTime: '25:90', readingReminderDays: [7, 1, 1, 9, '3'] }, true);
+  assert.equal(clean.readingReminderTime, '20:00');
+  assert.deepEqual(clean.readingReminderDays, [1, 3, 7]);
 });
 
 test('all boolean toggles flip true <-> false and persist cleanly through JSON', () => {

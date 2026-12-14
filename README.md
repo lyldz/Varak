@@ -36,6 +36,7 @@ Varak şunlar için uygundur:
 ### Okuma deneyimi
 - Sayfalı, çift sayfa ve kaydırmalı görünüm; tam ekran okuma ve odak modu.
 - Yazı tipi, boyut, kalınlık, satır/harf/kelime aralığı, hizalama, heceleme, kerning, ligatür, dil ve yön ayarları.
+- İsteğe bağlı okunurluk düzeltmesi: çok ince veya belirgin küçük metinleri büyütüp kalınlaştırır; resimleri, kodu ve üst/alt simgeleri korur.
 - 22 gömülü çevrimdışı yazı tipi ailesi (varsayılan Literata; OpenDyslexic ve Atkinson Hyperlegible dahil) ve kendi yazı tipini içe aktarma.
 - 11 tema: `cream`, `eink` (E-Paper), `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black` ve sistemi izleyen `auto`; ayrıca siyah-beyaz mod ve karanlık temada görsel seçenekleri (orijinal / kıs / ters çevir).
 - Kitap başına ayar, dipnot açılır penceresi, ses tuşlarıyla (Android) ve kenara dokunarak sayfa çevirme.
@@ -225,3 +226,4 @@ Depoda bir `LICENSE` dosyası bulunmadığından **lisans belirtilmemiştir**.
 
 - [foliate-js](https://github.com/johnfactotum/foliate-js) — MIT
 - DM Sans ve Fraunces — OFL
+- Okunurluk düzeltmesi `legibility.js` — [Bihruze/murekkep](https://github.com/Bihruze/murekkep), MIT; ayrıntı ve lisans metni [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) içinde.

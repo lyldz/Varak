@@ -3785,16 +3785,28 @@ function ks(path, opts = {}) {
   });
 }
 function scheduleSync() { if (!syncOn() || !P().autoSync) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), P().syncDebounceMs || 4000); }
+function buildSyncProgressRequest(force = false) {
+  if (!syncOn() || !cur) return null;
+  const prog = cur.cfi || ('pct:' + (cur.pct || 0).toFixed(4));
+  const metadata = { title: cur.title || undefined, authors: cur.author || undefined, filename: cur.filename || undefined };
+  const body = JSON.stringify({ document: docHash(cur), progress: prog, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata });
+  const path = force ? '/api/v1/progress' : '/syncs/progress';
+  return {
+    url: conn.sync.replace(/\/$/, '') + path,
+    authUser: conn.syncUser,
+    authKey: md5(conn.syncPass),
+    body,
+  };
+}
 async function syncPush(keep, force = false) {
   if (!syncOn() || !cur) return false;
   if (!force && !bookDirty) return false;
-  const prog = cur.cfi || ('pct:' + (cur.pct || 0).toFixed(4));
-  const metadata = { title: cur.title || undefined, authors: cur.author || undefined, filename: cur.filename || undefined };
-  const payload = JSON.stringify({ document: docHash(cur), progress: prog, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata });
+  const req = buildSyncProgressRequest(force);
+  if (!req) return false;
   try {
-    let r = await ks(force ? '/api/v1/progress' : '/syncs/progress', { method: 'PUT', keepalive: !!keep, body: payload });
+    let r = await ks(force ? '/api/v1/progress' : '/syncs/progress', { method: 'PUT', keepalive: !!keep, body: req.body });
     if (force && r.status === 404) {
-      r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: payload });
+      r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: req.body });
     }
     $('#syncDot').className = r.ok ? 'ok' : 'err';
     return r.ok;
@@ -3962,11 +3974,26 @@ $('#syncGo').onclick = async () => {
   } finally { trustNav = false; }
 };
 $('#syncDismiss').onclick = () => { $('#syncBanner').hidden = true; };
+function persistPositionOnHide(includeSync) {
+  flushMeta();
+  flushStats();
+  let syncHandedOff = false;
+  const swCtrl = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if (cur && window.VarakSwGuard && swCtrl) {
+    const kosync = (includeSync && syncOn() && bookDirty) ? buildSyncProgressRequest(false) : null;
+    const res = window.VarakSwGuard.handoverPosition(swCtrl, cur, kosync);
+    syncHandedOff = !!res.syncHandedOff;
+  }
+  if (includeSync) {
+    if (!syncHandedOff) syncPush(true);
+    syncSessionPush(true);
+  }
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { relWakeLock(); flushMeta(); flushStats(); if (P().autoSync) { syncPush(true); syncSessionPush(true); } }
+  if (document.visibilityState === 'hidden') { relWakeLock(); persistPositionOnHide(!!P().autoSync); }
   else if (document.visibilityState === 'visible' && cur) { lastResizeAt = Date.now(); reqWakeLock(); if (locReady && P().autoSync) syncPull(false); }
 });
-window.addEventListener('pagehide', () => { flushMeta(); flushStats(); syncPush(true); syncSessionPush(true); });
+window.addEventListener('pagehide', () => { persistPositionOnHide(true); });
 
 /* ---------- Bağlantı ayarları ---------- */
 const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass' };
@@ -4961,8 +4988,20 @@ window.VarakAskHost = {
 };
 
 /* ---------- Başlangıç ---------- */
-window.addEventListener('error', e => { console.error(e.error || e.message); });
+window.addEventListener('error', e => {
+  if (window.VarakSwGuard && window.VarakSwGuard.isHarmlessFoliateRace(e)) {
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    console.debug('[Varak] Harmless foliate paginator race suppressed:', e.message || (e.error && e.error.message));
+    return;
+  }
+  console.error(e.error || e.message);
+});
 window.addEventListener('unhandledrejection', e => {
+  if (window.VarakSwGuard && window.VarakSwGuard.isHarmlessFoliateRace(e)) {
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+    console.debug('[Varak] Harmless foliate paginator rejection suppressed:', e.reason && e.reason.message);
+    return;
+  }
   console.error(e.reason);
   try { toast('Beklenmeyen bir hata oluştu'); } catch (_) {}
 });

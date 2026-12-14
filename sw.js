@@ -1,8 +1,10 @@
+importScripts('sw-guard-core.js');
+
 const CACHE = 'varak-v102-14';
 const SHELL = [
   './', 'index.html', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
   'shelf-core.js', 'pace-core.js', 'pace.js', 'jump-core.js', 'ask-core.js',
-  'pdf-jobs-core.js', 'file-import-core.js', 'legibility.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
+  'pdf-jobs-core.js', 'file-import-core.js', 'sw-guard-core.js', 'legibility.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
   'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'icon.svg',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png',
   'apple-touch-icon.png', 'lib/foliate/view.js', 'lib/foliate/epub.js',
@@ -68,4 +70,72 @@ self.addEventListener('fetch', e => {
       return hit || net;
     })
   );
+});
+
+function savePositionInIdb(position) {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(false);
+  return new Promise(resolve => {
+    let db = null;
+    const req = indexedDB.open('varak', 2);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day']])
+        if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: k });
+    };
+    req.onerror = () => resolve(false);
+    req.onsuccess = () => {
+      db = req.result;
+      try {
+        const tx = db.transaction('books', 'readwrite');
+        const store = tx.objectStore('books');
+        const getReq = store.get(position.bookId);
+        let updated = false;
+        getReq.onsuccess = () => {
+          const existing = getReq.result;
+          if (self.VarakSwGuard && self.VarakSwGuard.shouldApplyPosition(existing, position)) {
+            store.put(self.VarakSwGuard.mergePositionRecord(existing, position));
+            updated = true;
+          }
+        };
+        tx.oncomplete = () => { try { db.close(); } catch {} resolve(updated); };
+        tx.onerror = () => { try { db.close(); } catch {} resolve(false); };
+        tx.onabort = () => { try { db.close(); } catch {} resolve(false); };
+      } catch {
+        try { db.close(); } catch {}
+        resolve(false);
+      }
+    };
+  });
+}
+
+async function pushPositionToKosync(kosync) {
+  if (!kosync) return false;
+  try {
+    const res = await fetch(kosync.url, {
+      method: 'PUT',
+      headers: {
+        Accept: 'application/vnd.koreader.v1+json',
+        'Content-Type': 'application/json',
+        'x-auth-user': kosync.authUser,
+        'x-auth-key': kosync.authKey,
+      },
+      body: kosync.body,
+    });
+    return !!res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function handlePositionHandover(msg) {
+  const tasks = [savePositionInIdb(msg.position)];
+  if (msg.kosync) tasks.push(pushPositionToKosync(msg.kosync));
+  await Promise.allSettled(tasks);
+}
+
+self.addEventListener('message', e => {
+  const msg = self.VarakSwGuard && self.VarakSwGuard.validatePositionMessage(e.data);
+  if (!msg) return;
+  if (typeof e.waitUntil === 'function') e.waitUntil(handlePositionHandover(msg));
+  else handlePositionHandover(msg);
 });

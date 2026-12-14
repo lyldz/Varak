@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-13 • **Aktif Sürüm:** `v102.08` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-14 • **Aktif Sürüm:** `v102.08` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -12,7 +12,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v102-04'`): uygulama kabuğunu (`SHELL`) ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar (ör. `fonts/catalog/*`) için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v102-08'`): uygulama kabuğunu (`SHELL`) ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar (ör. `fonts/catalog/*`) için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v2):** 5 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -36,12 +36,13 @@
 |---|---|
 | `index.html`, `style.css` | Kütüphane, okuyucu arayüzü, diyaloglar ve 11 okuma teması. |
 | `app.js` | Ana kontrolcü: IndexedDB, kütüphane, okuyucu, yer imi/vurgular, istatistikler, OPDS/KOSync/BookOrbit/`pdf-epub`, JSON yedekleme, bildirim ayarları ve güncelleyici (`APP_VERSION`). |
-| `settings-core.js`, `pace-core.js`, `pace.js`, `md5.js` | Ayar şeması/migrasyonları, WPM & bitiş tarihi motoru, KOSync MD5 yardımcısı. |
+| `settings-core.js`, `shelf-core.js`, `pace-core.js`, `pace.js`, `jump-core.js`, `md5.js` | Ayar şeması/migrasyonları, raf filtre/sıralama, WPM & bitiş tarihi, atlama koruması, KOSync MD5 yardımcısı. |
+| `pdf-jobs-core.js`, `file-import-core.js` | PDF iş takibi; EPUB/PDF dosyalarını sınıflandırma ve sıralı PDF kuyruğu. |
 | `foliate-bridge.js`, `lib/foliate/*` | Gömülü `foliate-js` EPUB motoru ve Türkçe arama/hız köprüsü. |
 | `ask-core.js`, `ask.js` | "Varak'a sor": okunan yere kadarki metinle Gemini'ye soru; saf mantık `ask-core.js` (testli), arayüz `ask.js`. Tasarım: `docs/superpowers/specs/2026-12-12-kitaba-sor-design.md`. |
 | `motion.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu, "Geri al" kuyruğu). Süre/eğri tokenları `style.css` `:root` içinde; hareket azaltma ve E-Ink'te kapalı. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
-| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v101-41`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
+| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v102-08`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |
 | `fonts/` & `fonts/catalog/` | UI yazı tipleri ve 22 çevrimdışı okuma yazı tipi (`fonts/catalog.css`). |
 
@@ -49,12 +50,12 @@
 | Dosya / Klasör | Görev |
 |---|---|
 | `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `www`, `sync`) ve `www/` paketleyici. |
-| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "101.41"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
+| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "102.08"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
 | `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
 | `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity.java` (`VarakNative` köprüsü), `VarakNotifications.java` (bildirim kanalları ve canlı indirme bildirimi), `UpdateCheckWorker.java` (WorkManager arka plan sürüm kontrolü). |
 | `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan + `ic_launcher_foreground.png`), `drawable/ic_stat_varak.xml` (saf beyaz vektör bildirim & monochrome ikonu), yeni splash ekranları. |
-| `tests/*.test.js` | Node yerleşik test paketi (`settings`, `settings-tam`, `curl`, `pace`, `curl-gl` — **35/35 OK**). |
-| `.github/workflows/android.yml` | `main` ve `deneme/**` push'larında `npm test` + `npm run sync`; `main`'de imzalı release APK (`android-latest` release), `deneme/**`'de `.deneme` debug artifact üretir. |
+| `tests/*.test.js` | Node yerleşik test paketi; `npm test` ayarlar, raf, sayfa efektleri, konum koruma, kitapla soru-cevap, PDF işleri, dosya içe aktarma ve diğer saf modülleri çalıştırır. |
+| `.github/workflows/android.yml` | Kapsam içindeki `main` ve `deneme/**` push'larında `npm test` + `npm run sync`; `main`'de imzalı release APK (`android-latest` release), `deneme/**`'de `.deneme` debug artifact üretir. |
 
 ---
 
@@ -65,26 +66,27 @@
 - [x] Türkçe duyarlı arama, yer imi/vurgular, günlük okuma istatistikleri, WPM ölçümü ve tahmini bitiş tarihi (`pace-core.js`).
 - [x] 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme + Android `PixelCopy` ekran yakalama (`play3d` çakışması v101.40'ta kaldırıldı).
 - [x] OPDS, KOSync, BookOrbit, `pdf-epub` entegrasyonu ve AndroidKeyStore AES-256-GCM kimlik bilgisi şifreleme.
-- [x] `.epub`/`.pdf` sistemden açma, ses tuşuyla sayfa çevirme, JSON yedekleme, uygulama içi APK güncelleyici, `.deneme` test dalı ve 35/35 birim testi.
+- [x] `.epub`/`.pdf` sistemden açma, birden fazla EPUB/PDF içe aktarma, sıralı PDF işleme ve dosya bazlı sonuç bildirimi.
+- [x] Ses tuşuyla sayfa çevirme, JSON yedekleme, uygulama içi APK güncelleyici, `.deneme` test dalı ve `npm test` test paketi.
 - [x] **v101.41:** Konsept C logo seti (PWA + Adaptive + Maskable + Splash) + `ic_stat_varak.xml` saf beyaz vektör bildirim ikonu, `POST_NOTIFICATIONS` + WorkManager arka plan güncelleme bildirimi + canlı APK indirme ilerleme bildirimi + CI `paths:` ve dinamik sürüm senkronu + Faz 4 görsel cilaları (klasik tipografik kapaksız ciltler, Devam Et kapak derinliği, yeni boş kütüphane kartı, E-Ink otomatik animasyon/gölge kapatma).
 
-### Yarım Kalan / Yapılacak İşler
-- [ ] **Gerçek Cihaz 3D / E-Ink & Bildirim Doğrulaması:** `.deneme` APK üzerinde yeni logo, bildirim ikonu, güncelleme bildirimi ve E-Ink sadeleştirmesinin canlı cihaz kontrolü.
+### Açık İşler
+- Yeni özellik istekleri ve durumları [GitHub Issues](https://github.com/lyldz/Varak/issues) üzerinden izlenir. Markdown dışa aktarma ve raf/seri filtreleme mevcut özelliklerdir; eski planlarda tamamlanmamış gösterilmemelidir.
+- `Varak'a sor` aktarım kapsamı kullanıcı üründe okunan-kısım davranışını deneyene kadar beklemede; bu akış için kod/UI değişikliği yapılmamalıdır.
 
 ---
 
-## 4. İleride Eklenecek Özellikler (Roadmap)
-1. **v101.5x:** Vurgu/not dışa aktarımı (Markdown) ve gelişmiş seri/raf filtreleme.
-2. **v102.x:** Otomatik arka plan KOSync eşitleme ve tablet çift sayfa yerleşim iyileştirmeleri.
+## 4. Yol Haritası
+Özellik istekleri, bekleyen kararlar ve öneriler canlı durumlarıyla [GitHub Issues](https://github.com/lyldz/Varak/issues) üzerinde tutulur. Bu dosyada ikinci, elle kopyalanan bir backlog tutulmaz.
 
 ---
 
 ## 5. Dikkat Edilmesi Gereken Teknik Kısıtlar
-- **3 Noktada Sürüm Eşitleme:** `android/app/build.gradle` (`versionName`), `app.js` (`APP_VERSION`) ve `version.json` (`version`, `apkUrl`, `notes`) her sürümde birlikte güncellenmelidir.
+- **4 Noktada Sürüm Eşitleme:** `android/app/build.gradle` (`versionName`), `app.js` (`APP_VERSION`), `version.json` (`version`, `apkUrl`, `notes`) ve `sw.js` (`CACHE`) her sürümde birlikte güncellenmelidir.
 - **Yeni Dosyayı 3 Yere Kaydet:** Kök dizine eklenen her yeni JS/CSS/varlık dosyası **mutlaka** `scripts/build-www.js` (`files`), `sw.js` (`SHELL`) ve `.github/workflows/android.yml` (`paths`) listelerine eklenmelidir (`www/` gitignore'ludur).
 - **Kişisel Sunucu URL'si Yasağı:** v101.37'de temizlendi; varsayılan OPDS/KOSync/BookOrbit/`pdf-epub` adresleri boş/kullanıcı tanımlı kalmalıdır.
 - **3D/Curl Uyumluluğu:** `play3d` kaldırılmıştır; `settings-core.js` içindeki `play3d -> book2` geçişi ve kıvrım hareketi sırasındaki Foliate yatay kaydırma kilidi korunmalıdır.
-- **Test & İmza:** Commit öncesi `npm test` (35/35) çalıştırılmalı; `curl.js`, `curl-gl.js`, `settings-core.js`, `pace-core.js` Node'da saf test edilebilir kalmalıdır. `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` (veya önbellekteki `varak-keystore-v1`) sürekliliği bozulmamalıdır.
+- **Test & İmza:** Değişikliklerle ilgili `npm test` çalıştırılmalı; saf mantık modülleri Node'da test edilebilir kalmalıdır. `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` (veya önbellekteki `varak-keystore-v1`) sürekliliği bozulmamalıdır.
 
 ---
 

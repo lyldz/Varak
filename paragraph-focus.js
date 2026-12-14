@@ -22,13 +22,15 @@
   function visibleBlocks(doc) {
     const win = doc.defaultView;
     if (!win || !doc.body) return [];
-    return [...doc.body.querySelectorAll(BLOCKS)].filter(el => {
+    const candidates = [...doc.body.querySelectorAll(BLOCKS)].filter(el => {
       if (!el.textContent || !el.textContent.trim() || el.closest('svg, math, sup, sub, pre, code, kbd, samp, tt')) return false;
       const style = win.getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden') return false;
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && r.right > 0 && r.left < win.innerWidth && r.bottom > 0 && r.top < win.innerHeight;
     });
+    // A list item can wrap a paragraph; muting both would multiply opacity.
+    return candidates.filter(el => !el.querySelector(BLOCKS));
   }
 
   function paint(doc, blocks, active, dim) {

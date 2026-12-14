@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-13 • **Aktif Sürüm:** `v102.07` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-13 • **Aktif Sürüm:** `v102.08` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 
 ---
 
@@ -129,3 +129,7 @@
 
 ### v102.07 — İlk çevrimdışı okuma fontu
 - `sw.js`: varsayılan Literata'nın Latin/Latin-ext normal/italik dosyaları ilk kabuk önbelleğinde; yeni `varak-v102-07` cache.
+
+### v102.08 — Çoklu EPUB/PDF içe aktarma
+- `file-import-core.js`: seçilen dosyaları uzantı ve MIME tipine göre EPUB/PDF olarak ayırır; PDF işlerini sırayla çalıştırır.
+- Kütüphaneye ekle ve sürükle-bırak akışlarında seçilen tüm EPUB/PDF dosyaları işlenir. İptal, ek karar veya etkin başka PDF işi kalanları durdurursa bekleyen dosyalar adlarıyla bildirilir.

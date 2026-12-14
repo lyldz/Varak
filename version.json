@@ -1,7 +1,8 @@
 {
-  "version": "102.07",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.07.apk",
+  "version": "102.08",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.08.apk",
   "notes": [
-    "İlk çevrimdışı kullanımda varsayılan Literata fontu hazır"
+    "Bir seçimdeki tüm EPUB ve PDF dosyaları işlenir; birden fazla PDF sırayla dönüştürülür",
+    "Başarısız, atlanan veya bekleyen dosyalar sonuçta adlarıyla gösterilir"
   ]
 }

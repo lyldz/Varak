@@ -14,6 +14,7 @@
   const VIEWS = new Set(['paged', 'spread', 'scroll']);
   const FXS = new Set(['slide', 'fade', 'none', 'book', 'book2', 'book3']);
   const NIGHT_IMGS = new Set(['original', 'dim', 'invert']);
+  const PARAGRAPH_DIMS = new Set(['light', 'medium', 'strong']);
   const VOL_KEYS = new Set(['off', 'down', 'up']);
   const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);
   const HOME_SORTS = new Set(['recent', 'added', 'title', 'author', 'progress', 'series', 'readTime', 'pages']);
@@ -23,7 +24,7 @@
   function createDefaults(isNative) {
     return {
       // Yazı tipi & tipografi
-      font: 'literata', size: 20, weight: 400, kerning: 'auto', ligatures: 'standard',
+      font: 'literata', size: 20, weight: 400, legibleText: true, paragraphFocus: false, paragraphFocusDim: 'medium', kerning: 'auto', ligatures: 'standard',
       letter: 0, word: 0,
       // Düzen & aralık
       view: 'paged', fx: 'slide', overlap: 48, pageDir: 'book', align: 'start',
@@ -33,6 +34,9 @@
       theme: 'auto', bw: false, nightImg: 'original', showTop: true, showBot: true, fullRead: true,
       edgeTap: true, swipe: true, zone: 28, volKeys: isNative ? 'down' : 'off', textSel: true,
       // Sistem & davranış (yeni dinamik ayarlar)
+      readingReminderOn: false,
+      readingReminderTime: '20:00',
+      readingReminderDays: [1, 2, 3, 4, 5, 6, 7],
       wakeLock: true,
       autoSync: true,
       syncDebounceMs: 4000,
@@ -80,6 +84,9 @@
       font: fontRaw,
       size: clampNum(src.size, 12, 48, def.size),
       weight: Math.round(clampNum(src.weight, 300, 800, def.weight) / 100) * 100,
+      legibleText: typeof src.legibleText === 'boolean' ? src.legibleText : def.legibleText,
+      paragraphFocus: typeof src.paragraphFocus === 'boolean' ? src.paragraphFocus : def.paragraphFocus,
+      paragraphFocusDim: pickEnum(src.paragraphFocusDim, PARAGRAPH_DIMS, def.paragraphFocusDim),
       kerning: pickEnum(src.kerning, KERNS, def.kerning),
       ligatures: pickEnum(src.ligatures, LIGS, def.ligatures),
       letter: Number(clampNum(src.letter, -0.05, 0.2, def.letter).toFixed(2)),
@@ -119,6 +126,11 @@
       showHomeStats: typeof src.showHomeStats === 'boolean' ? src.showHomeStats : def.showHomeStats,
       autoResume: typeof src.autoResume === 'boolean' ? src.autoResume : def.autoResume,
       autoOpenImport: typeof src.autoOpenImport === 'boolean' ? src.autoOpenImport : def.autoOpenImport,
+      readingReminderOn: typeof src.readingReminderOn === 'boolean' ? src.readingReminderOn : def.readingReminderOn,
+      readingReminderTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(src.readingReminderTime) ? src.readingReminderTime : def.readingReminderTime,
+      readingReminderDays: Array.isArray(src.readingReminderDays)
+        ? [...new Set(src.readingReminderDays.map(Number).filter(day => Number.isInteger(day) && day >= 1 && day <= 7))].sort((a, b) => a - b)
+        : def.readingReminderDays,
       hlColor: pickEnum(src.hlColor, HL_COLORS, def.hlColor),
       curlDurationMs: Math.round(clampNum(src.curlDurationMs, 150, 1200, def.curlDurationMs)),
       toastMs: Math.round(clampNum(src.toastMs, 1000, 8000, def.toastMs)),

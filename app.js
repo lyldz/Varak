@@ -249,15 +249,21 @@ h1,h2,h3,h4,h5,h6{font-size:1.3em!important;font-weight:700!important;text-align
   if (dark && p.nightImg === 'invert') css += `\nimg{filter:invert(1) hue-rotate(180deg);mix-blend-mode:screen}`;
   return css;
 }
+function applyLegibility(doc) {
+  if (!window.VarakLegibility || !doc) return;
+  const p = P();
+  window.VarakLegibility.apply(doc, { enabled: p.legibleText !== false, baseSize: p.size, baseWeight: p.weight });
+}
 function restyleAll() {
   if (!fv) return;
   const p = P();
   fv.applyPrefs(p, fontFaceCSS() + contentCSS(p));
   b3.dirty++; b3.img = null; book3dIdleCapture();
-  if (p.lang !== 'book') {
-    for (const d of fv.getLoadedDocs()) {
-      try { d.documentElement.setAttribute('lang', p.lang); } catch {}
-    }
+  for (const item of fv.getLoadedDocs()) {
+    const d = item.doc || item;
+    if (p.lang !== 'book') try { d.documentElement.setAttribute('lang', p.lang); } catch {}
+    applyLegibility(d);
+    window.VarakParagraphFocus && window.VarakParagraphFocus.sync(d, !!p.paragraphFocus, p.paragraphFocusDim);
   }
 }
 
@@ -326,6 +332,7 @@ function resetHeader() {
   $('#syncDot').hidden = true; $('#syncDot').className = '';
   for (const id of ['#footTitle', '#footAuthor', '#footPage', '#footPct']) $(id).textContent = '';
   Mo.bar($('#progLine i'), 0); $('#scrubber').value = 0;
+  $('#scrubMarks')?.replaceChildren();
   $('#btnMark').classList.remove('on');
 }
 function closeBook(keepHome) {
@@ -455,6 +462,7 @@ async function openBook(id) {
     if (restored) adoptView();
     locReady = true;
     await restoreHighlights();
+    renderScrubMarks();
     $('#readerLoad').hidden = true;
     meta.last = Date.now(); queueMeta();
     syncPull();
@@ -477,6 +485,10 @@ async function onRelocated(loc) {
   pendingSel = null; $('#selBar').hidden = true;
   const p = typeof loc.fraction === 'number' ? loc.fraction : 0;
   view = { cfi: loc.start.cfi || (view && view.cfi) || '', pct: p };
+  if (P().paragraphFocus && window.VarakParagraphFocus && fv) {
+    const focusDoc = fv.getLoadedDoc ? fv.getLoadedDoc(loc.start.index) : null;
+    if (focusDoc) requestAnimationFrame(() => window.VarakParagraphFocus.focusFirstVisible(focusDoc, P().paragraphFocusDim));
+  }
   if (noteNav) { noteNav = false; noteSec = fv ? fv.cfiSectionIndex(view.cfi) : -1; }
   cur.last = Date.now();
   const pi = pageInfo(loc);
@@ -540,6 +552,31 @@ function chapterAtPct(pct) {
   const href = item && item.id ? String(item.id).split('#')[0] : '';
   const hit = href && tocFlat.find(t => t.href.split('#')[0].endsWith(href) || href.endsWith(t.href.split('#')[0]));
   return hit ? hit.label : `Bölüm ${idx + 1} / ${secs.length}`;
+}
+let scrubMarksSeq = 0;
+async function renderScrubMarks() {
+  const box = $('#scrubMarks');
+  if (!box) return;
+  const seq = ++scrubMarksSeq;
+  box.replaceChildren();
+  if (!cur || !fv) return;
+  const marks = (await allSaved()).filter(s => s.bookId === cur.id && s.type === 'mark' && Number.isFinite(s.pct));
+  if (seq !== scrubMarksSeq || !cur || !fv) return;
+  const sections = fv.sections || [];
+  for (let i = 1; i < sections.length; i++) {
+    const pct = i / sections.length;
+    const tick = document.createElement('i');
+    tick.style.setProperty('--at', (pct * 100) + '%');
+    tick.title = chapterAtPct(pct);
+    box.append(tick);
+  }
+  for (const mark of marks) {
+    const tick = document.createElement('i');
+    tick.className = 'bookmark';
+    tick.style.setProperty('--at', (Math.max(0, Math.min(1, mark.pct)) * 100) + '%');
+    tick.title = 'Yer işareti · ' + (mark.text || ('%' + Math.round(mark.pct * 100)));
+    box.append(tick);
+  }
 }
 $('#scrubber').oninput = e => {
   if (!cur) return;
@@ -1046,6 +1083,8 @@ function hookFoliateDoc(doc, index) {
   if (!doc || doc.__varakHooked) return;
   doc.__varakHooked = true;
   book3dHookDoc(doc);
+  applyLegibility(doc);
+  window.VarakParagraphFocus && window.VarakParagraphFocus.sync(doc, !!P().paragraphFocus, P().paragraphFocusDim);
   const win = doc.defaultView;
   if (P().lang !== 'book') try { doc.documentElement.setAttribute('lang', P().lang); } catch {}
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => doc.addEventListener(ev, touch, { passive: true }));
@@ -1097,6 +1136,12 @@ function hookFoliateDoc(doc, index) {
     if (String(win && win.getSelection()).length) return;
     const r = Math.max(0, Math.min(1, (gx - vr.left) / Math.max(1, vr.width)));
     const zn = (P().zone || 28) / 100;
+    const edge = P().edgeTap && (r < zn || r > 1 - zn);
+    if (P().paragraphFocus && !edge && window.VarakParagraphFocus) {
+      const focused = window.VarakParagraphFocus.focusAt(doc, e.target, P().paragraphFocusDim);
+      if (focused === 'next') { turn('n'); return; }
+      if (focused) return;
+    }
     if (P().edgeTap && r < zn) turn('p');
     else if (P().edgeTap && r > 1 - zn) turn('n');
     else if (document.body.classList.contains('focus')) setFocus(false);
@@ -3003,11 +3048,11 @@ $('#btnMark').onclick = async () => {
   if (!cur || !fv) return;
   const loc = fv.currentLocation(); if (!loc || !loc.start) return;
   const ex = await marksOnPage(loc);
-  if (ex.length) { for (const m of ex) { await DB.del('saved', m.id); syncBookmarkPush(m, true); } $('#btnMark').classList.remove('on'); toast('Yer işareti kaldırıldı'); return; }
+  if (ex.length) { for (const m of ex) { await DB.del('saved', m.id); syncBookmarkPush(m, true); } $('#btnMark').classList.remove('on'); renderScrubMarks(); toast('Yer işareti kaldırıldı'); return; }
   const item = { id: uid(), type: 'mark', bookId: cur.id, cfi: loc.start.cfi, text: await excerptAt(loc.start.cfi), pct: viewPct(), spine: loc.start.index, date: Date.now() };
   await DB.put('saved', item);
   syncBookmarkPush(item, false);
-  $('#btnMark').classList.add('on'); toast('Yer işareti eklendi');
+  $('#btnMark').classList.add('on'); renderScrubMarks(); toast('Yer işareti eklendi');
 };
 let noteCtx = null;
 function openNoteModal(item, onNewSave) {
@@ -3062,13 +3107,15 @@ async function removeSaved(s) {
       await DB.del('saved', s.id);
       if (isMark) syncBookmarkPush(s, true, book); else syncClippingPush(s, true, book);
     },
-    undo: () => {
+    undo: async () => {
       if (!isMark && fv && s.cfi && cur && cur.id === s.bookId) paint(s.cfi, s.color, s);
-      return refreshSaved();
+      await refreshSaved();
+      if (isMark) await renderScrubMarks();
     },
   });
   if (!isMark && fv && s.cfi && cur && cur.id === s.bookId) fv.removeAnnotation(s.cfi);
   await refreshSaved();
+  if (isMark) renderScrubMarks();
 }
 $('#noteDel').onclick = async () => {
   if (!noteCtx || noteCtx.onNewSave) return;
@@ -3425,6 +3472,9 @@ const SCHEMA = {
     { k: 'font', t: 'select', lab: 'Yazı tipi', opts: FONT_OPTS() },
     { k: 'size', t: 'range', lab: 'Yazı boyutu', min: 12, max: 48, step: 0.5, fmt: px },
     { k: 'weight', t: 'range', lab: 'Kalınlık', min: 300, max: 800, step: 100, fmt: v => v },
+    { k: 'legibleText', t: 'check', lab: 'Okunur yazıyı otomatik düzelt', desc: 'Kitaptaki çok ince veya ana metinden belirgin küçük yazıları düzeltir. Resimlere, kodlara, üst/alt simgelere ve PDF metin katmanına dokunmaz.' },
+    { k: 'paragraphFocus', t: 'check', lab: 'Paragraf odağı', desc: 'Okuduğun paragrafı belirgin tutup aynı sayfadaki diğer paragrafları soldurur. Sayfanın son paragrafına yeniden dokununca sonraki sayfaya geçer.' },
+    { k: 'paragraphFocusDim', t: 'seg', lab: 'Diğer paragrafların solukluğu', opts: [['light', 'Hafif'], ['medium', 'Orta'], ['strong', 'Güçlü']], show: p.paragraphFocus },
     { t: 'fontimport' },
     { t: 'adv', lab: 'Gelişmiş tipografi', items: [
       { k: 'kerning', t: 'seg', lab: 'Kerning', opts: [['auto', 'Otomatik'], ['normal', 'Açık'], ['none', 'Kapalı']] },
@@ -3469,6 +3519,9 @@ const SCHEMA = {
   ],
   sys: p => [
     { k: 'wakeLock', t: 'check', lab: 'Okurken ekranı açık tut', desc: 'Kitap açıkken ekranın kendiliğinden kapanmasını engeller (Wake Lock).' },
+    { k: 'readingReminderOn', t: 'check', lab: 'Okuma hatırlatıcısı', desc: 'Android bildirimi seçtiğin gün ve saatte gösterir. Pil ve Android zamanlaması nedeniyle birkaç dakika gecikebilir.', show: !!window.VarakNative },
+    { k: 'readingReminderTime', t: 'time', lab: 'Hatırlatma saati', show: !!window.VarakNative && p.readingReminderOn },
+    { k: 'readingReminderDays', t: 'days', lab: 'Hatırlatma günleri', show: !!window.VarakNative && p.readingReminderOn },
     { k: 'footnotePopup', t: 'check', lab: 'Dipnotları açılır pencerede göster', desc: 'Kapalıysa dipnot bağlantısına dokununca doğrudan o sayfaya atlar.' },
     { k: 'keyNav', t: 'check', lab: 'Klavye kısayolları', desc: 'Ok tuşları, Boşluk ve PageUp/PageDown ile sayfa çevirmeyi açar.' },
     { k: 'autoSync', t: 'check', lab: 'Otomatik senkronizasyon', desc: 'Sayfa çevirdikçe ve uygulamaya dönünce KOSync ile otomatik eşler.' },
@@ -3546,6 +3599,22 @@ function renderAaItems(items, container, p) {
       i.onchange = () => setPref(it.k, i.checked); container.append(l);
       if (it.desc) { const dd = document.createElement('div'); dd.className = 'opt-desc'; dd.textContent = it.desc; container.append(dd); }
       continue;
+    }
+    if (it.t === 'time') {
+      const lab = document.createElement('div'); lab.className = 'fl-lab'; lab.textContent = it.lab; container.append(lab);
+      const input = document.createElement('input'); input.type = 'time'; input.value = p[it.k];
+      input.onchange = () => setPref(it.k, input.value); container.append(input); continue;
+    }
+    if (it.t === 'days') {
+      const lab = document.createElement('div'); lab.className = 'fl-lab'; lab.textContent = it.lab; container.append(lab);
+      const row = document.createElement('div'); row.className = 'optsSeg';
+      for (const [day, name] of [[1,'Pzt'],[2,'Sal'],[3,'Çar'],[4,'Per'],[5,'Cum'],[6,'Cmt'],[7,'Paz']]) {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = name;
+        b.classList.toggle('on', p[it.k].includes(day));
+        b.onclick = () => { const days = p[it.k].includes(day) ? p[it.k].filter(x => x !== day) : [...p[it.k], day].sort((a,b) => a-b); setPref(it.k, days); };
+        row.append(b);
+      }
+      container.append(row); continue;
     }
     const lab = document.createElement('div'); lab.className = 'fl-lab'; lab.textContent = it.lab;
     { const dt = defTag(it, p); if (dt) lab.append(dt); }
@@ -3646,8 +3715,8 @@ function paintPreview() {
 }
 const REBUILD = new Set(['view', 'pageDir']);
 const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning',
-  'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead']);
-const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir']);
+  'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead', 'legibleText', 'paragraphFocus', 'paragraphFocusDim']);
+const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'paragraphFocus', 'paragraphFocusDim', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 let rebuildT;
 function syncVol() {
   try {
@@ -3657,7 +3726,13 @@ function syncVol() {
 }
 window.varakVol = d => { if (cur && !anyModalOpen() && !$('#drawer').classList.contains('on')) turn(d); };
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
-const GLOBAL_KEYS = new Set(['bw', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs']);
+const GLOBAL_KEYS = new Set(['bw', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
+function syncReadingReminderPrefs() {
+  const native = window.VarakNative;
+  if (!native || typeof native.setReadingReminder !== 'function') return;
+  if (gp.readingReminderOn && !native.hasNotificationPermission()) native.requestNotificationPermission();
+  native.setReadingReminder(!!gp.readingReminderOn, gp.readingReminderTime, gp.readingReminderDays.join(','));
+}
 function setPref(k, v, live) {
   const p = P(); p[k] = v;
   const clean = window.VarakSettings.sanitizePrefs(p, !!window.VarakNative);
@@ -3673,6 +3748,7 @@ function setPref(k, v, live) {
     if (!cur) renderHome();
   }
   if (k === 'wakeLock') { if (p.wakeLock) reqWakeLock(); else relWakeLock(); }
+  if (['readingReminderOn', 'readingReminderTime', 'readingReminderDays'].includes(k)) syncReadingReminderPrefs();
   savePrefs(); syncVol();
   applyLayout(); restyleAll(); paintPreview();
   if (k === 'theme') repaintHighlights();
@@ -3699,6 +3775,7 @@ $('#perBook').onchange = e => {
 $('#aaReset').onclick = () => {
   if (!confirm('Tüm okuma ve sistem ayarları varsayılanlara sıfırlansın mı?')) return;
   const p = P(); const wasView = p.view, wasDir = p.pageDir; Object.assign(p, DEF); savePrefs(); applyLayout(); restyleAll();
+  syncReadingReminderPrefs();
   if (p.wakeLock) reqWakeLock(); else relWakeLock();
   if (!cur) renderHome();
   if (wasView !== p.view || wasDir !== p.pageDir) rebuild(); else reflow(60);

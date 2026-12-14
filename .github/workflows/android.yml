@@ -6,6 +6,7 @@ on:
     paths:
       - 'settings-core.js'
       - 'icons.js'
+      - 'cover-palette.js'
       - 'shelf-core.js'
       - 'pace-core.js'
       - 'pace.js'

@@ -139,3 +139,7 @@
 ### v102.08 — Çoklu EPUB/PDF içe aktarma
 - `file-import-core.js`: seçilen dosyaları uzantı ve MIME tipine göre EPUB/PDF olarak ayırır; PDF işlerini sırayla çalıştırır.
 - Kütüphaneye ekle ve sürükle-bırak akışlarında seçilen tüm EPUB/PDF dosyaları işlenir. İptal, ek karar veya etkin başka PDF işi kalanları durdurursa bekleyen dosyalar adlarıyla bildirilir.
+
+### Varak'a sor — Öykü Kitabı / Antoloji Modu
+- `ask-core.js`, `ask.js`: `detectStoryBook(meta)` künye/başlık/tanıtıma göre öykü kitaplarını algılar (roman negatif korumasıyla); `#askMode` (`Tür: Öykü ⇄` / `Tür: Roman ⇄`, `varak.askMode.<id>`) ile kitap başına tek dokunuşla değiştirilebilir.
+- Öykü modunda yalnız aktif öykünün okunan kısmı gönderilir (`SYSTEM_STORY`, `SUGGEST_STORY`), kişi sohbeti gizlenir, sohbet ve spoiler ilerlemesi (`varak.askStoryRead.<id>`) öykü başına izlenir.

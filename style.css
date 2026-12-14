@@ -1121,4 +1121,8 @@ body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc
 #askWho button.askMore{color:var(--accent);border-color:var(--accent)}
 #askWho small,#askWhoNote{color:var(--mute);font-size:12.5px}
 #askWhoNote{flex:none;padding:6px 16px 0;line-height:1.35}
-#askSpoil{flex:none;display:block;padding:0 16px 8px 20px;margin-top:-4px;color:var(--mute);font-size:calc(var(--askfs,17px)*.76)}
+.askMeta{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 16px 8px 20px;margin-top:-4px}
+#askSpoil{color:var(--mute);font-size:calc(var(--askfs,17px)*.76);min-width:0}
+.askModeBtn{flex:none;border-radius:999px;border:1px solid var(--line);background:none;color:var(--fg);font-size:12.5px;font-weight:600;padding:5px 11px;min-height:30px;white-space:nowrap}
+.askModeBtn[hidden]{display:none}
+.askModeBtn:disabled{opacity:.45}

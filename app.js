@@ -5,6 +5,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 const nf = (v, d = 0) => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mo = window.VarakMotion;
+const FileImport = window.VarakFileImport;
 let toastT;
 function toast(msg, ms) {
   const dur = ms || (typeof P === 'function' ? P().toastMs : 2400) || 2400;
@@ -1353,26 +1354,40 @@ async function importBlob(blob, filename) {
 async function importFiles(files) {
   await pendingDel.flush(); // aynı kitap yeniden eklenirse bekleyen silme yenisini götürmesin
   if (!files || !files.length) return;
-  const pdfs = files.filter(f => /\.pdf$/i.test(f.name || ''));
-  const epubs = files.filter(f => !/\.pdf$/i.test(f.name || ''));
-  if (!epubs.length && pdfs.length) {
-    openModal('#mPdf');
-    convertPdf(pdfs[0]);
-    return;
-  }
+  const { pdfs, epubs, unsupported } = FileImport.classify(files);
   toast('Kitap yükleniyor…', 15000);
   let n = 0, last = null;
+  const epubResults = [];
   for (const f of epubs) {
-    if (!/\.epub$/i.test(f.name || '') && !/epub/i.test(f.type || '')) {
-      toast('Desteklenmeyen dosya: ' + f.name);
-      continue;
-    }
-    try { const r = await importBlob(f, f.name); if (r.dup) toast('Zaten kitaplıkta: ' + f.name); else n++; last = r.id; }
-    catch (e) { console.error(e); toast('Okunamadı: ' + f.name); }
+    try {
+      const r = await importBlob(f, f.name);
+      if (r.dup) epubResults.push(`${f.name}: zaten kitaplıkta`);
+      else { n++; last = r.id; epubResults.push(`${f.name}: eklendi`); }
+    } catch (e) { console.error(e); epubResults.push(`${f.name}: okunamadı`); }
   }
-  await renderBooks(); if (!cur) await renderHome();
-  if (n) toast(n + ' kitap eklendi');
+  if (epubs.length) { await renderBooks(); if (!cur) await renderHome(); }
   if (n === 1 && !cur && last && gp.autoOpenImport) openBook(last);
+  let pdfResults = { results: [], remaining: [], stopped: '' };
+  if (pdfs.length) {
+    pdfResults = await FileImport.runSequential(pdfs, async file => {
+      if (pdfPolling) return { status: 'busy', reason: 'başka PDF işi sürüyor' };
+      openModal('#mPdf');
+      return convertPdf(file);
+    });
+  }
+  const messages = [];
+  messages.push(...epubResults);
+  if (pdfs.length) {
+    const statusOf = result => typeof result === 'string' ? result : result && result.status;
+    const labels = { done: 'dönüştürüldü', skipped: 'zaten Türkçe, atlandı', failed: 'başarısız', cancelled: 'iptal edildi', 'needs-action': 'karar gerekiyor', busy: 'PDF işi sürüyor' };
+    pdfResults.results.forEach((result, i) => {
+      const status = statusOf(result), reason = result && typeof result === 'object' && result.reason;
+      messages.push(`${pdfs[i].name}: ${labels[status] || 'işlenemedi'}${reason ? ` (${reason})` : ''}`);
+    });
+    if (pdfResults.remaining.length) messages.push(`sırada bekleyen: ${pdfResults.remaining.map(f => f.name).join(', ')}`);
+  }
+  if (unsupported.length) messages.push(`desteklenmeyen: ${unsupported.map(f => f.name || 'adsız dosya').join(', ')}`);
+  if (messages.length) toast(messages.join(' · '), 6500);
 }
 let dragC = 0;
 window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragC++; $('#dropZone').hidden = false; } });
@@ -1382,11 +1397,7 @@ window.addEventListener('drop', e => {
   e.preventDefault(); dragC = 0; $('#dropZone').hidden = true;
   const fs = [...(e.dataTransfer && e.dataTransfer.files || [])];
   if (!fs.length) return;
-  const epubs = fs.filter(f => /\.epub$/i.test(f.name));
-  const pdf = fs.find(f => /\.pdf$/i.test(f.name));
-  if (epubs.length) importFiles(epubs);
-  else if (pdf) { openModal('#mPdf'); convertPdf(pdf); }
-  else toast('Yalnızca EPUB ve PDF desteklenir');
+  importFiles(fs);
 });
 
 /* ---------- Çekmece ---------- */
@@ -2723,7 +2734,7 @@ function xhrPost(url, fd, headers, onProg) {
 }
 async function convertPdf(file, force = false) {
   const base = (conn.pdfSvc || '').replace(/\/$/, ''), msg = $('#pdfMsg'), fill = $('#pdfFill'), modes = $('#pdfModes');
-  if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return; }
+  if (!base) { toast('Bağlantı bölümüne dönüştürücü adresini gir', 3200); return { status: 'failed', reason: 'dönüştürücü adresi tanımlı değil' }; }
   pdfAbort = false;
   const target = pdfTarget || 'generic';
   const isTr = target === 'translate';
@@ -2758,7 +2769,7 @@ async function convertPdf(file, force = false) {
       $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
       $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
       pdfSourceFile = null; updatePdfSourceUi();
-      return;
+      return { status: 'done' };
     }
     msg.textContent = 'Otomatik analiz için yükleniyor…';
     const fdA = new FormData();
@@ -2775,7 +2786,7 @@ async function convertPdf(file, force = false) {
       msg.textContent = `Bu kitap zaten Türkçe görünüyor (${a.source_lang_label || a.lang || 'tr'}); çeviri gerekmiyor.`;
       $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
       $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
-      return;
+      return { status: 'skipped', reason: 'kitap zaten Türkçe' };
     }
     if (isTr && a.est_translate_minutes) modes.append(Object.assign(document.createElement('span'), { textContent: `~${a.est_translate_minutes} dk · ${a.est_translate_chunks || '?'} parça` }));
     if (a.bookorbit_exists && !force && target === 'generic') {
@@ -2795,7 +2806,7 @@ async function convertPdf(file, force = false) {
       $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
       $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
       toast("Bu kitap Orbit'te zaten mevcut", 3500);
-      return;
+      return { status: 'needs-action', reason: 'kitap BookOrbit’te zaten var' };
     }
     Mo.bar(fill, 12); msg.textContent = 'Otomatik modlar seçildi, dönüştürme başlatılıyor…';
     const fd = new FormData();
@@ -2829,13 +2840,14 @@ async function convertPdf(file, force = false) {
     localStorage.setItem('varak.pdfJob', JSON.stringify(job));
     pdfSourceFile = null; updatePdfSourceUi();
     if (pdfJobsVisible()) refreshPdfJobs();
-    await pollPdfJob(job);
+    return await pollPdfJob(job);
   } catch (e) {
-    if (pdfAbort) return;
+    if (pdfAbort) return { status: 'cancelled' };
     console.error(e);
     msg.textContent = e instanceof TypeError ? 'Dönüştürücüye ulaşılamadı. Sunucuda CORS izni gerekli.' : 'Hata: ' + e.message;
     $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
     $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
+    return { status: 'failed', reason: e.message || 'dönüştürme hatası' };
   }
 }
 const forgetPdfJob = jid => { if (loadJ('varak.pdfJob', {}).jid === jid) localStorage.removeItem('varak.pdfJob'); };
@@ -2844,7 +2856,7 @@ const pdfGet = async (base, jid) => {
   return { status: r.status, body: await r.json().catch(() => null) };
 };
 async function pollPdfJob(job) {
-  if (pdfPolling === job.jid) return;
+  if (pdfPolling === job.jid) return { status: 'busy', reason: 'bu PDF işi zaten sürüyor' };
   pdfPolling = job.jid;
   const msg = $('#pdfMsg'), fill = $('#pdfFill'), ft = $('#pdfFloatTxt');
   pdfAbort = false;
@@ -2870,14 +2882,17 @@ async function pollPdfJob(job) {
         if (d.asama === 'ceviri') loadTranslateQuotaThrottled();
       },
     });
-    if (end.kind === 'stopped') return;
-    if (end.kind === 'auth') return idle('Giriş gerekli. Bağlantı ayarlarından PDF kullanıcı adı ve parolasını gir.');
-    if (end.kind === 'gone') { forgetPdfJob(job.jid); return idle('Bu iş artık sunucuda yok.'); }
+    if (end.kind === 'stopped') return { status: 'cancelled' };
+    if (end.kind === 'auth') { idle('Giriş gerekli. Bağlantı ayarlarından PDF kullanıcı adı ve parolasını gir.'); return { status: 'needs-action', reason: 'PDF sunucusu giriş istiyor' }; }
+    if (end.kind === 'gone') { forgetPdfJob(job.jid); idle('Bu iş artık sunucuda yok.'); return { status: 'failed', reason: 'sunucu işi bulamadı' }; }
     const d = end.d;
     if (d.durum !== 'bitti') {
       const v = VarakPdfJobs.view(d);
       idle(d.durum === 'iptal' ? 'İş iptal edildi.' : v.reason);
-      if (!v.canResume || !job.translate) return forgetPdfJob(job.jid);
+      if (!v.canResume || !job.translate) {
+        forgetPdfJob(job.jid);
+        return { status: d.durum === 'iptal' ? 'cancelled' : 'failed', reason: v.reason || 'PDF işi tamamlanamadı' };
+      }
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'primary'; b.style.cssText = 'padding:8px 14px;font-size:13px;border-radius:10px';
       b.textContent = 'Çeviriye devam et';
@@ -2891,7 +2906,7 @@ async function pollPdfJob(job) {
         } catch (er) { msg.textContent = 'Hata: ' + er.message; b.disabled = false; }
       };
       $('#pdfModes').innerHTML = ''; $('#pdfModes').append(b);
-      return;
+      return { status: 'needs-action', reason: v.reason || 'çeviriye devam etme kararı gerekiyor' };
     }
     Mo.bar(fill, 100); msg.textContent = 'İndiriliyor…'; ft.textContent = 'İndiriliyor…';
     const epubBlob = await downloadPdfResult(job.base, job.jid);
@@ -2909,11 +2924,13 @@ async function pollPdfJob(job) {
       sendBlobToOrbit(epubBlob, epubName, job.name).catch(() => {});
     }
     if (res && modalWasOpen && !cur) openBook(res.id);
+    return { status: 'done' };
   } catch (e) {
-    if (stopped()) return;
+    if (stopped()) return { status: 'cancelled' };
     console.error(e);
     // İş kaydı kalır: uygulama yeniden açılınca ya da karttan tekrar denenir.
     idle('Çeviri hazır ama telefona alınamadı. Orbit > PDF Çevirici kartından "Kitaplığa ekle" de.');
+    return { status: 'needs-action', reason: e.message || 'çıktı indirilemedi; iş kaydı korundu' };
   } finally {
     if (pdfPolling === job.jid) pdfPolling = false;
   }
@@ -4804,7 +4821,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '102.07';
+const APP_VERSION = '102.08';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

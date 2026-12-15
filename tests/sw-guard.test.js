@@ -295,5 +295,5 @@ test('sw-guard-core.js is registered in all build, SW, HTML, CI, and app wiring 
   assert.match(app, /VarakSwGuard\.isHarmlessFoliateRace\(e\)/);
   assert.match(app, /VarakSwGuard\.handoverPosition\(swCtrl, cur, kosync\)/);
   assert.match(app, /persistPositionOnHide\(!!P\(\)\.autoSync\)/);
-  assert.match(app, /window\.addEventListener\('pagehide', \(\) => \{ persistPositionOnHide\(true\); \}\)/);
+  assert.match(app, /window\.addEventListener\('pagehide', \(\) => \{ autoPage\.stop\(\); persistPositionOnHide\(true\); \}\)/);
 });

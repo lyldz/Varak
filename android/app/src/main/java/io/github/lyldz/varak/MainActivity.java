@@ -107,9 +107,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         // Kitap kıvrımı: WebView'in verilen bölgesini (fiziksel piksel) PixelCopy ile pencereden kopyalar,
-        // JPEG/base64 olarak window.varakCaptured(id, dataUrl, ms) ile geri verir. API 26 altı: boş döner.
-        @JavascriptInterface public boolean isDeneme() { return getPackageName().endsWith(".deneme"); }
-
+        // JPEG/base64 olarak window.varakCaptured(id, dataUrl) ile geri verir. API 26 altı: boş döner.
         @JavascriptInterface public boolean canCapture() { return Build.VERSION.SDK_INT >= 26; }
 
         @JavascriptInterface public void capturePage(int id, float x, float y, float w, float h) {
@@ -361,21 +359,20 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void capture(int id, float x, float y, float w, float h) {
-        final long t0 = System.currentTimeMillis();
-        if (Build.VERSION.SDK_INT < 26 || getBridge() == null || getBridge().getWebView() == null) { sendCapture(id, null, 0); return; }
+        if (Build.VERSION.SDK_INT < 26 || getBridge() == null || getBridge().getWebView() == null) { sendCapture(id, null); return; }
         View wv = getBridge().getWebView();
         int[] loc = new int[2];
         wv.getLocationInWindow(loc);
         int l = loc[0] + Math.round(x), t = loc[1] + Math.round(y);
         int bw = Math.round(w), bh = Math.round(h);
-        if (bw <= 0 || bh <= 0) { sendCapture(id, null, 0); return; }
+        if (bw <= 0 || bh <= 0) { sendCapture(id, null); return; }
         Rect src = new Rect(l, t, l + bw, t + bh);
         Bitmap bmp;
         try { bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888); }
-        catch (Throwable e) { sendCapture(id, null, 0); return; }
+        catch (Throwable e) { sendCapture(id, null); return; }
         try {
             PixelCopy.request(getWindow(), src, bmp, result -> {
-                if (result != PixelCopy.SUCCESS) { bmp.recycle(); sendCapture(id, null, System.currentTimeMillis() - t0); return; }
+                if (result != PixelCopy.SUCCESS) { bmp.recycle(); sendCapture(id, null); return; }
                 new Thread(() -> {
                     String url = null;
                     try {
@@ -384,18 +381,18 @@ public class MainActivity extends BridgeActivity {
                         url = "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
                     } catch (Throwable ignored) {
                     } finally { bmp.recycle(); }
-                    sendCapture(id, url, System.currentTimeMillis() - t0);
+                    sendCapture(id, url);
                 }).start();
             }, new Handler(Looper.getMainLooper()));
         } catch (Throwable e) {
             bmp.recycle();
-            sendCapture(id, null, 0);
+            sendCapture(id, null);
         }
     }
 
-    private void sendCapture(int id, String url, long ms) {
+    private void sendCapture(int id, String url) {
         if (getBridge() == null || getBridge().getWebView() == null) return;
-        final String js = "window.varakCaptured&&window.varakCaptured(" + id + "," + (url == null ? "null" : "'" + url + "'") + "," + ms + ")";
+        final String js = "window.varakCaptured&&window.varakCaptured(" + id + "," + (url == null ? "null" : "'" + url + "'") + ")";
         getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(js, null));
     }
 

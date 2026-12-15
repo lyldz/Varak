@@ -599,7 +599,7 @@ const pageInfo = loc => {
 
 async function onRelocated(loc) {
   if (!cur || !loc || !loc.start) return;
-  b3L('relocate'); b3RelocN++;
+  b3RelocN++;
   if (!b3.active) book3dIdleCapture();
   pendingSel = null; $('#selBar').hidden = true;
   const p = typeof loc.fraction === 'number' ? loc.fraction : 0;
@@ -812,58 +812,13 @@ function openFinishModal(b) {
 // ---- Kitap kıvrımı (deneysel, yalnız Android) ----
 // Sayfanın görüntüsü native PixelCopy ile alınır, curl.js canvas'ta büker. Foliate'e dokunulmaz:
 // sayfa değişimi her zamanki next/prev/goTo ile canvas'ın altında olur.
-const b3 = { img: null, key: '', seq: 0, pend: {}, active: false, cv: null, drag: null, dirty: 0, stats: '' };
-// Tanılama (yalnız "Varak Deneme" paketinde): her sürüklemenin zaman çizelgesi ekranda gösterilir.
-const b3dbg = { on: false, t0: 0, log: [], mon: 0, box: null, lastLeft: null, lastVis: null };
-try { b3dbg.on = !!(window.VarakNative && window.VarakNative.isDeneme && window.VarakNative.isDeneme()); } catch {}
-function b3L(msg) {
-  if (!b3dbg.on) return;
-  b3dbg.log.push(String(Math.round(performance.now() - b3dbg.t0)).padStart(4) + ' ' + msg);
-  if (b3dbg.log.length > 40) b3dbg.log.shift();
-}
+const b3 = { img: null, key: '', seq: 0, pend: {}, active: false, cv: null, drag: null, dirty: 0 };
 function b3FrameLeft() {
   try {
     const d = fv.getLoadedDocs().map(x => x.doc || x).find(x => x.defaultView && x.defaultView.frameElement);
     return d ? Math.round(d.defaultView.frameElement.getBoundingClientRect().left) : null;
   } catch { return null; }
 }
-// Her karede sayfanın (iframe) yatay konumunu ve canvas görünürlüğünü izler; değişince yazar.
-function b3Monitor(ms) {
-  if (!b3dbg.on) return;
-  const until = performance.now() + ms;
-  if (b3dbg.mon) { b3dbg.monUntil = Math.max(b3dbg.monUntil, until); return; }
-  b3dbg.monUntil = until;
-  const tick = () => {
-    const left = b3FrameLeft(), vis = !!(b3.cv && !b3.cv.hidden);
-    if (left !== b3dbg.lastLeft) { b3L('kare: sayfa x=' + left); b3dbg.lastLeft = left; }
-    if (vis !== b3dbg.lastVis) { b3L('kare: canvas ' + (vis ? 'görünür' : 'gizli')); b3dbg.lastVis = vis; }
-    if (performance.now() < b3dbg.monUntil) b3dbg.mon = requestAnimationFrame(tick); else b3dbg.mon = 0;
-  };
-  b3dbg.mon = requestAnimationFrame(tick);
-}
-function b3Show() {
-  if (!b3dbg.on) return;
-  if (!b3dbg.box) {
-    b3dbg.box = document.createElement('pre');
-    b3dbg.box.style.cssText = 'position:fixed;left:6px;right:6px;bottom:calc(var(--sab) + 40px);z-index:40;margin:0;padding:6px 8px;max-height:46vh;overflow:hidden;background:#000c;color:#9f9;font:11px/1.35 monospace;white-space:pre-wrap;pointer-events:none;border-radius:8px';
-    document.body.append(b3dbg.box);
-  }
-  b3dbg.box.style.display = 'block';
-  b3dbg.box.textContent = 'KIVRIM GÜNLÜĞÜ (ms)\n' + b3dbg.log.join('\n');
-}
-function b3Begin(what) {
-  if (!b3dbg.on) return;
-  clearTimeout(b3dbg.showT); if (b3dbg.box) b3dbg.box.style.display = 'none';
-  b3dbg.t0 = performance.now(); b3dbg.log = []; b3dbg.lastLeft = null; b3dbg.lastVis = null;
-  b3L(what); b3Monitor(4000);
-}
-// Dış belgeye düşen dokunuşlar kıvrıma hiç ulaşmaz; kenardan tutunca bu olabilir.
-document.addEventListener('touchstart', e => {
-  if (!b3dbg.on || !cur || !isBookFx(P().fx)) return;
-  const t = e.target;
-  b3Begin('DIŞ dokunuş: ' + (t.id ? '#' + t.id : t.tagName) + ' x=' + Math.round(e.touches[0].clientX));
-  setTimeout(b3Show, 1500);
-}, { capture: true, passive: true });
 // 'book' = silindir kıvrımı, 'book2' = Play Kitaplar gibi kayan sayfa (2D canvas), 'book3' = WebGL 3B kıvrım (curl-gl.js)
 const isBookFx = fx => fx === 'book' || fx === 'book2' || fx === 'book3';
 function book3dSupported() { try { return !!(window.VarakNative && window.VarakNative.canCapture && window.VarakNative.canCapture()); } catch { return false; } }
@@ -882,18 +837,18 @@ function book3dCanCapture() {
   return !b3.active && document.body.classList.contains('chromeOff')
     && !$$('.modal').some(m => !m.hidden) && !$('#drawer').classList.contains('on') && $('#selBar').hidden;
 }
-window.varakCaptured = (id, url, ms) => { const f = b3.pend[id]; delete b3.pend[id]; if (f) f(url, ms); };
+window.varakCaptured = (id, url) => { const f = b3.pend[id]; delete b3.pend[id]; if (f) f(url); };
 function book3dCapture() {
   if (!book3dOn() || !book3dCanCapture()) return Promise.resolve(null);
   const key = book3dKey();
   return new Promise(res => {
-    const id = ++b3.seq, t0 = performance.now();
+    const id = ++b3.seq;
     const r = book3dRect(), d = window.devicePixelRatio || 1;
     const jc = $('#jumpCard'), mask = jc.hidden ? null : [jc.offsetLeft, jc.offsetTop, jc.offsetWidth, jc.offsetHeight].map(v => v * d);
     const to = setTimeout(() => { delete b3.pend[id]; res(null); }, 900);
-    b3.pend[id] = (url, ms) => {
+    b3.pend[id] = url => {
       clearTimeout(to);
-      if (!url) { b3.stats = 'yakalama başarısız'; return res(null); }
+      if (!url) return res(null);
       const i = new Image();
       i.onload = async () => {
         try { await i.decode(); } catch {} // ilk çizimde çözme beklemesi olmasın
@@ -908,7 +863,6 @@ function book3dCapture() {
         }
         // yakalama sürerken sayfa değiştiyse görüntü eskidir
         if (book3dKey() === key) { b3.img = shot; b3.key = key; }
-        b3.stats = `yakalama ${ms} ms, toplam ${Math.round(performance.now() - t0)} ms, ${i.width}×${i.height}`;
         res(book3dKey() === key ? shot : null);
       };
       i.onerror = () => res(null);
@@ -998,7 +952,6 @@ function book3dWarpLive(s) {
   v.style.transform = 'matrix3d(' + m.join(',') + ')';
 }
 function book3dEnd() {
-  b3L('bitti, canvas gizlendi'); clearTimeout(b3dbg.showT); b3dbg.showT = setTimeout(b3Show, 1000); // önce bir sonraki sayfa görüntüsü günlüksüz alınsın
   if (b3.cv) b3.cv.hidden = true;
   if (b3.gcv) { b3.gcv.hidden = true; window.VarakCurlGL.release(); }
   const lv = $('#viewer'); if (lv) { lv.style.transform = ''; lv.style.transformOrigin = ''; }
@@ -1044,16 +997,14 @@ async function book3dSettle(quietMs = 160, maxMs = 1200) {
     await new Promise(r => requestAnimationFrame(r));
     const now = performance.now(), sig = b3RelocN + '|' + b3FrameLeft() + '|' + book3dKey();
     if (sig !== last) { last = sig; since = now; }
-    else if (now - since >= quietMs) { b3L('sayfa durdu (' + Math.round(now - t0) + ' ms)'); return; }
+    else if (now - since >= quietMs) return;
   }
-  b3L('sayfa durmadı, süre doldu');
 }
 async function book3dNavigate(s, step) {
   // Canvas ekrana gerçekten çıkmadan sayfa değişirse yeni sayfa bir kare görünür (göz kırpma)
   await raf2();
   const spine = k => k.slice(0, k.indexOf('!'));
   const sp0 = spine(book3dKey());
-  b3L('sayfa değişimi başlıyor');
   // Bölüm içinde sonraki sayfa zaten dizilmiş durur, Foliate yalnızca kaydırır. Kaydırma bir karede
   // olur ama next() ardından 100 ms daha bekler; o beklemeyi değil, sayfanın kaydığı ilk kareyi esas al.
   const left0 = b3FrameLeft();
@@ -1065,17 +1016,14 @@ async function book3dNavigate(s, step) {
     if (b3FrameLeft() !== left0) {
       await new Promise(r => requestAnimationFrame(r)); // kaydırılmış sayfa ekrana çizilsin
       s.ready = true; book3dDraw(s);
-      b3L('hazır (kaydı)');
       break;
     }
   }
   await pr;
-  b3L('sayfa değişimi bitti');
   if (spine(book3dKey()) !== sp0) await book3dSettle(); else if (!s.ready) await raf2();
   const moved = book3dKey() !== s.startKey;
   s.ready = moved;
   if (s.ready) book3dDraw(s);
-  b3L('hazır=' + moved);
   return moved;
 }
 async function book3dRevert(s) {
@@ -1134,7 +1082,6 @@ function book3dHookDoc(doc, isOuter = false) {
     if (!book3dOn() || b3.active || e.touches.length > 1) { b3.drag = null; return; }
     if (isOuter && e.target && e.target.closest && e.target.closest('#bar,#foot,.modal,#drawer,#selBar,button,input,a')) return;
     const t = e.changedTouches[0];
-    b3Begin((isOuter ? 'dış ' : '') + 'dokunuş x=' + Math.round(t.clientX + ox()) + ' görüntü ' + (b3.img && b3.key === book3dKey() ? 'hazır' : 'yok→yakala'));
     b3.drag = { sx: (t.clientX + ox()), sx0: t.screenX, sy: (t.clientY + oy()), dir: null, s: null, hist: [[(t.clientX + ox()), e.timeStamp]], nav: null };
     if (!(b3.img && b3.key === book3dKey())) book3dCapture();
   }, { capture: true, passive: true });
@@ -1146,11 +1093,10 @@ function book3dHookDoc(doc, isOuter = false) {
       if (g.vLock) return; // kesin dikey hareket (parlaklık vb.)
       if (g.fallback) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       const dist = Math.hypot(dx, dy);
-      if (dist >= 12 && Math.abs(dy) > Math.abs(dx) * 1.35) { g.vLock = true; b3L(`hareket dx=${Math.round(dx)} dy=${Math.round(dy)} dikey→Foliate'e`); return; }
+      if (dist >= 12 && Math.abs(dy) > Math.abs(dx) * 1.35) { g.vLock = true; return; }
       e.preventDefault(); e.stopImmediatePropagation();
-      if (Math.abs(dx) < 12) { b3L(`hareket dx=${Math.round(dx)} küçük, tutuldu`); return; }
+      if (Math.abs(dx) < 12) return;
       const img = b3.img && b3.key === book3dKey() ? b3.img : null;
-      if (!img) b3L('görüntü yok → eski efekt');
       if (!img) { g.fallback = dx < 0 ? 'n' : 'p'; return; } // görüntü yok: bırakınca çevir, Foliate kaydırmasını tut
       g.dir = dx < 0 ? 'n' : 'p';
       g.s = book3dStart(g.dir, img, g.sy);
@@ -1160,7 +1106,6 @@ function book3dHookDoc(doc, isOuter = false) {
       g.nav = book3dNavigate(g.s, g.step);
       if (!same) {
         // Bölüm sonu: yeni bölüm iframe'i parmağın kalan olaylarını kaybettirir; sayfa hazır olunca kendiliğinden çevrilir.
-        b3L('kıvrım başladı ' + g.dir + ' (bölüm sonu, otomatik)');
         b3.drag = null; e.preventDefault(); e.stopImmediatePropagation();
         (async () => {
           const moved = await g.nav;
@@ -1170,7 +1115,6 @@ function book3dHookDoc(doc, isOuter = false) {
         })();
         return;
       }
-      b3L('kıvrım başladı ' + g.dir + ' (bölüm içi)');
       book3dFollow(g);
     }
     e.preventDefault(); e.stopImmediatePropagation();
@@ -1191,7 +1135,6 @@ function book3dHookDoc(doc, isOuter = false) {
     clearTimeout(g.wd);
     b3.drag = null; g.done = true; b3.lastDragEnd = Date.now();
     if (e.type !== 'touchend') g.cancel = true;
-    b3L('bırakıldı (' + e.type + ')');
     const s = g.s, last = g.hist[g.hist.length - 1], first = g.hist[0];
     const vx = (last[0] - first[0]) / Math.max(1, last[1] - first[1]); // px/ms
     const dx = last[0] - g.sx;
@@ -3725,7 +3668,7 @@ const SCHEMA = {
   ],
   layout: p => [
     { k: 'view', t: 'seg', lab: 'Okuma görünümü', opts: [['paged', 'Sayfalı'], ['spread', 'Çift sayfa'], ['scroll', 'Kaydırmalı']] },
-    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap'], ['book2', 'Kitap 2'], ['book3', 'Kitap 3D']] : [])], desc: isBookFx(p.fx) && b3dbg.on && b3.stats ? 'Kitap efekti — son ' + b3.stats : '', show: p.view !== 'scroll' },
+    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap'], ['book2', 'Kitap 2'], ['book3', 'Kitap 3D']] : [])], show: p.view !== 'scroll' },
     { k: 'align', t: 'seg', lab: 'Hizalama', opts: [['start', 'Sola'], ['justify', 'Yasla'], ['center', 'Ortala']] },
     { k: 'line', t: 'range', lab: 'Satır aralığı', min: 1, max: 2.2, step: 0.05, fmt: v => nf(v, 2) },
     { k: 'para', t: 'range', lab: 'Paragraf aralığı', min: 0, max: 150, step: 5, fmt: v => '%' + v },

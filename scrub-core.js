@@ -68,19 +68,37 @@
     return hit && hit.label ? String(hit.label).trim() : `Bölüm ${index + 1} / ${sections.length}`;
   }
 
-  function chapterTicks(sectionFractions, sectionCount) {
+  function chapterTicks(sectionFractions, sectionCount, opts = {}) {
     const count = Math.max(0, Math.floor(Number(sectionCount) || 0));
     if (count <= 1) return [];
     const useFracs = Array.isArray(sectionFractions) && sectionFractions.length >= count + 1;
+    const widthPx = Number(opts && opts.widthPx) > 0 ? Number(opts.widthPx) : 360;
+    const minPx = opts && typeof opts.minPx === 'number' ? Math.max(0, opts.minPx) : 16;
+    const minGap = minPx > 0 ? Math.max(0.005, minPx / widthPx) : 0.0005;
     const out = [];
-    let prev = 0;
+    let prev = -1;
     for (let i = 1; i < count; i++) {
       const pct = useFracs ? clamp01(sectionFractions[i]) : (i / count);
-      if (pct <= 0.0005 || pct >= 0.9995 || Math.abs(pct - prev) < 0.0005) continue;
+      if (pct <= 0.005 || pct >= 0.995) continue;
+      if (prev >= 0 && pct - prev < minGap) continue;
       out.push({ index: i, pct });
       prev = pct;
     }
     return out;
+  }
+
+  function snapToBookmark(pct, bookmarks, threshold = 0.018) {
+    const p = clamp01(pct);
+    if (!Array.isArray(bookmarks) || !bookmarks.length) return { pct: p, bookmark: null };
+    const thr = Math.max(0, Number(threshold) || 0);
+    let best = null, bestDist = Infinity;
+    for (const b of bookmarks) {
+      if (!b || !Number.isFinite(b.pct)) continue;
+      const bp = clamp01(b.pct);
+      const d = Math.abs(bp - p);
+      if (d <= thr && d < bestDist) { bestDist = d; best = { ...b, pct: bp }; }
+    }
+    return best ? { pct: best.pct, bookmark: best } : { pct: p, bookmark: null };
   }
 
   function estimatePage(pct, totalPages) {
@@ -147,6 +165,7 @@
     locateAtFraction,
     chapterLabelAtIndex,
     chapterTicks,
+    snapToBookmark,
     estimatePage,
     extractSnippet,
     createLRU,

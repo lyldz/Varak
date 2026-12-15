@@ -128,6 +128,64 @@ let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
 
 let fv = null, cur = null, locReady = false, bookDirty = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
+const autoPagePrefs = window.VarakAutoPage;
+const savedAutoPageInterval = localStorage.getItem('varak.autoPageInterval');
+let autoPageInterval = autoPagePrefs.normalizeInterval(savedAutoPageInterval === null ? autoPagePrefs.DEFAULT_INTERVAL : Number(savedAutoPageInterval));
+let autoPageTimer = null, autoPageRunning = false;
+function renderAutoPageControls() {
+  $('#autoPageInterval').textContent = `Her ${autoPageInterval} sn`;
+  $('#autoPagePlay').classList.toggle('on', autoPageRunning);
+  $('#autoPagePlay').innerHTML = `<span aria-hidden="true">${autoPageRunning ? 'Ⅱ' : '▶'}</span>`;
+  $('#autoPagePlay').setAttribute('aria-label', autoPageRunning ? 'Otomatik çevirmeyi duraklat' : 'Otomatik çevirmeyi başlat');
+}
+function stopAutoPage() {
+  autoPageRunning = false;
+  clearTimeout(autoPageTimer);
+  autoPageTimer = null;
+  renderAutoPageControls();
+}
+function scheduleAutoPage() {
+  clearTimeout(autoPageTimer);
+  if (!autoPageRunning || !cur || !fv || document.visibilityState !== 'visible') return;
+  autoPageTimer = setTimeout(async () => {
+    autoPageTimer = null;
+    const book = cur;
+    const before = fv && fv.currentLocation();
+    const beforeCfi = before && before.start ? before.start.cfi || '' : '';
+    await turn('n', true);
+    if (!autoPageRunning || cur !== book || !fv) return;
+    const after = fv.currentLocation();
+    const afterCfi = after && after.start ? after.start.cfi || '' : '';
+    if (afterCfi === beforeCfi && viewPct() >= 0.9) { stopAutoPage(); return; }
+    scheduleAutoPage();
+  }, autoPageInterval * 1000);
+}
+function startAutoPage() {
+  if (!cur || !fv || autoPageRunning) return;
+  autoPageRunning = true;
+  renderAutoPageControls();
+  scheduleAutoPage();
+}
+function adjustAutoPageInterval(direction) {
+  autoPageInterval = autoPagePrefs.adjustInterval(autoPageInterval, direction);
+  localStorage.setItem('varak.autoPageInterval', String(autoPageInterval));
+  renderAutoPageControls();
+  if (autoPageRunning) scheduleAutoPage();
+}
+$('#autoPagePlay').onclick = () => autoPageRunning ? stopAutoPage() : startAutoPage();
+$('#autoPageSlower').onclick = () => adjustAutoPageInterval('slower');
+$('#autoPageFaster').onclick = () => adjustAutoPageInterval('faster');
+$('#autoPageStop').onclick = () => {
+  stopAutoPage();
+  $('#autoPageBar').hidden = true;
+  $('#autoPageOpen').hidden = false;
+};
+$('#autoPageOpen').onclick = () => {
+  $('#autoPageBar').hidden = false;
+  $('#autoPageOpen').hidden = true;
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') stopAutoPage(); });
+renderAutoPageControls();
 async function waitForFoliate() {
   if (window.VarakFoliate) return window.VarakFoliate;
   await new Promise(res => window.addEventListener('varak-foliate-ready', res, { once: true }));
@@ -375,6 +433,9 @@ function resetHeader() {
   setPageMarked(false);
 }
 function closeBook(keepHome) {
+  stopAutoPage();
+  $('#autoPageBar').hidden = false;
+  $('#autoPageOpen').hidden = true;
   window.Pace && Pace.onBookClose();
   window.VarakAsk && VarakAsk.onBookClose();
   setTimeout(() => syncVol(), 0);
@@ -1134,9 +1195,9 @@ function book3dHookDoc(doc, isOuter = false) {
   doc.addEventListener('touchcancel', finish, { capture: true });
 }
 if ($('#reader')) book3dHookDoc($('#reader'), true);
-async function turn(dir) {
+async function turn(dir, keepChrome = false) {
   if (!fv || turning) return;
-  document.body.classList.add('chromeOff');
+  if (!keepChrome) document.body.classList.add('chromeOff');
   const p = P(), v = $('#viewer');
   const beforeLoc = dir === 'n' ? fv.currentLocation() : null;
   const beforeCfi = beforeLoc && beforeLoc.start ? (beforeLoc.start.cfi || '') : '';

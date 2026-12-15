@@ -1,7 +1,7 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-15 • **Aktif Sürüm:** `v102.10` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
-> **Doğrulanan Ana Dal:** `f69f271b71d3e7e96a5388278748d3e764c9b482` • **Android APK CI:** [#49382376501](https://github.com/lyldz/Varak/actions/runs/49382376501) başarılı • **PR #52:** birleştirildi
+> **Son Güncelleme:** 2026-12-15 • **Aktif Sürüm:** `v102.11` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
 
@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v102-14'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v102-15'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v2):** 5 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -37,7 +37,7 @@
 |---|---|
 | `index.html`, `style.css` | Kütüphane, okuyucu arayüzü, diyaloglar ve 11 okuma teması. |
 | `app.js` | Ana kontrolcü: IndexedDB, kütüphane, okuyucu, yer imi/vurgular, istatistikler, OPDS/KOSync/BookOrbit/`pdf-epub`, JSON yedekleme, bildirim ayarları ve güncelleyici (`APP_VERSION`). |
-| `settings-core.js`, `shelf-core.js`, `pace-core.js`, `pace.js`, `jump-core.js`, `md5.js` | Ayar şeması/migrasyonları, raf filtre/sıralama, WPM & bitiş tarihi, atlama koruması, KOSync MD5 yardımcısı. |
+| `settings-core.js`, `shelf-core.js`, `pace-core.js`, `pace.js`, `jump-core.js`, `scrub-core.js`, `md5.js` | Ayar şeması/migrasyonları, raf filtre/sıralama, WPM & bitiş tarihi, atlama koruması, alt çubuk önizleme/yapışma, KOSync MD5 yardımcısı. |
 | `pdf-jobs-core.js`, `file-import-core.js`, `sw-guard-core.js` | PDF iş takibi; EPUB/PDF dosyalarını sınıflandırma ve sıralı PDF kuyruğu; `foliate-js/paginator.js` yükleme yarışı filtresi ve PWA kapanış konum devri doğrulaması. |
 | `foliate-bridge.js`, `lib/foliate/*` | Gömülü `foliate-js` EPUB motoru ve Türkçe arama/hız köprüsü. |
 | `ask-core.js`, `ask.js` | "Varak'a sor": okunan yere kadarki metinle Gemini'ye soru; saf mantık `ask-core.js` (testli), arayüz `ask.js`. Tasarım: `docs/superpowers/specs/2026-12-12-kitaba-sor-design.md`. |

@@ -8,9 +8,22 @@ const Mo = window.VarakMotion;
 const FileImport = window.VarakFileImport;
 const { hue, contrastColor, hslToHex, paletteFromBase, contrastAccent, extractCoverPalette, extractCoverColor } = window.VarakCoverPalette;
 let toastT;
-function toast(msg, ms) {
+function toast(msg, ms, opts) {
   const dur = ms || (typeof P === 'function' ? P().toastMs : 2400) || 2400;
-  const t = $('#toast'); t.textContent = msg; Mo.show(t);
+  const t = $('#toast');
+  const drop = !!(opts && opts.drop);
+  t.classList.remove('drop');
+  if (drop) {
+    const sp = document.createElement('span');
+    sp.className = 'toastTxt';
+    sp.textContent = msg;
+    t.replaceChildren(sp);
+    if (!t.hidden) void t.offsetWidth;
+    t.classList.add('drop');
+  } else {
+    t.textContent = msg;
+  }
+  Mo.show(t);
   clearTimeout(toastT); toastT = setTimeout(() => Mo.hide(t), dur);
 }
 
@@ -345,7 +358,7 @@ function closeBook(keepHome) {
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
   if ($('#jumpBack')) $('#jumpBack').hidden = true;
   jcHide();
-  if ($('#scrubTip')) $('#scrubTip').hidden = true;
+  hideScrubTip();
   if ($('#mImg')) $('#mImg').hidden = true;
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
   document.body.classList.remove('hasBook', 'focus', 'chromeOff');
@@ -542,11 +555,9 @@ if ($('#jumpBack')) $('#jumpBack').onclick = () => {
 function chapterAtPct(pct) {
   const secs = fv ? fv.sections : [];
   if (!secs.length) return '';
-  const idx = Math.min(secs.length - 1, Math.max(0, Math.floor(pct * secs.length)));
-  const item = secs[idx];
-  const href = item && item.id ? String(item.id).split('#')[0] : '';
-  const hit = href && tocFlat.find(t => t.href.split('#')[0].endsWith(href) || href.endsWith(t.href.split('#')[0]));
-  return hit ? hit.label : `Bölüm ${idx + 1} / ${secs.length}`;
+  const fracs = fv && fv.sectionFractions ? fv.sectionFractions() : [];
+  const { index } = VarakScrub.locateAtFraction(pct, fracs, secs.length);
+  return VarakScrub.chapterLabelAtIndex(index, secs, tocFlat);
 }
 let scrubMarksSeq = 0;
 async function renderScrubMarks() {
@@ -558,11 +569,11 @@ async function renderScrubMarks() {
   const marks = (await allSaved()).filter(s => s.bookId === cur.id && s.type === 'mark' && Number.isFinite(s.pct));
   if (seq !== scrubMarksSeq || !cur || !fv) return;
   const sections = fv.sections || [];
-  for (let i = 1; i < sections.length; i++) {
-    const pct = i / sections.length;
+  const fracs = fv.sectionFractions ? fv.sectionFractions() : [];
+  for (const t of VarakScrub.chapterTicks(fracs, sections.length)) {
     const tick = document.createElement('i');
-    tick.style.setProperty('--at', (pct * 100) + '%');
-    tick.title = chapterAtPct(pct);
+    tick.style.setProperty('--at', (t.pct * 100) + '%');
+    tick.title = VarakScrub.chapterLabelAtIndex(t.index, sections, tocFlat);
     box.append(tick);
   }
   for (const mark of marks) {
@@ -573,24 +584,82 @@ async function renderScrubMarks() {
     box.append(tick);
   }
 }
+const SCRUB_PREVIEW_MS = 500;
+let scrubbing = false, scrubSeq = 0, scrubPreviewT = 0, scrubOrig = null;
+function hideScrubTip(restore) {
+  clearTimeout(scrubPreviewT);
+  scrubPreviewT = 0;
+  scrubSeq++;
+  const orig = scrubOrig;
+  scrubbing = false;
+  scrubOrig = null;
+  if ($('#scrubTip')) $('#scrubTip').hidden = true;
+  if ($('#scrubTipSkel')) $('#scrubTipSkel').hidden = false;
+  if ($('#scrubTipText')) { $('#scrubTipText').hidden = true; $('#scrubTipText').textContent = ''; }
+  if (restore && orig) {
+    $('#footTitle').textContent = orig.title;
+    $('#footPage').textContent = orig.page;
+    $('#footPct').textContent = orig.pct;
+    Mo.bar($('#progLine i'), orig.val / 10);
+    $('#scrubber').value = orig.val;
+  }
+}
 $('#scrubber').oninput = e => {
   if (!cur) return;
-  const pct = (+e.target.value / 1000);
-  Mo.bar($('#progLine i'), pct * 100);
-  $('#footPct').textContent = '%' + Math.round(pct * 100);
   const tip = $('#scrubTip');
+  if (!scrubbing) {
+    scrubbing = true;
+    scrubOrig = {
+      title: $('#footTitle').textContent,
+      page: $('#footPage').textContent,
+      pct: $('#footPct').textContent,
+      val: Math.round(viewPct() * 1000),
+    };
+    if (tip) tip.style.setProperty('--scrub-font', fontStack(P()));
+  }
+  const pct = (+e.target.value / 1000);
+  const pctStr = '%' + Math.round(pct * 100);
+  const secs = fv ? fv.sections : [];
+  const fracs = fv && fv.sectionFractions ? fv.sectionFractions() : [];
+  const loc = VarakScrub.locateAtFraction(pct, fracs, secs.length);
+  const ch = loc.index >= 0 ? VarakScrub.chapterLabelAtIndex(loc.index, secs, tocFlat) : (cur.title || '');
+  const est = VarakScrub.estimatePage(pct, cur.pages || 0);
+  Mo.bar($('#progLine i'), pct * 100);
+  $('#footTitle').textContent = ch || cur.title || '';
+  if (est) $('#footPage').textContent = `${est.page} / ${est.total}`;
+  $('#footPct').textContent = pctStr;
   if (tip) {
-    const ch = chapterAtPct(pct);
-    tip.textContent = (ch ? ch + ' · ' : '') + '%' + Math.round(pct * 100);
+    if ($('#scrubTipTitle')) $('#scrubTipTitle').textContent = ch || cur.title || '';
+    if ($('#scrubTipMeta')) $('#scrubTipMeta').textContent = (est ? `Sayfa ${est.page} / ${est.total} · ` : '') + pctStr;
+    if ($('#scrubTipSkel')) $('#scrubTipSkel').hidden = false;
+    if ($('#scrubTipText')) { $('#scrubTipText').hidden = true; $('#scrubTipText').textContent = ''; }
     tip.hidden = false;
+  }
+  const seq = ++scrubSeq;
+  clearTimeout(scrubPreviewT);
+  if (fv && fv.sectionPreview && loc.index >= 0) {
+    scrubPreviewT = setTimeout(async () => {
+      const snippet = await fv.sectionPreview(loc.index, loc.fracInSec, 340);
+      if (seq !== scrubSeq || !scrubbing || !cur || !fv) return;
+      const txtEl = $('#scrubTipText');
+      const skelEl = $('#scrubTipSkel');
+      if (txtEl && snippet) {
+        txtEl.textContent = snippet;
+        txtEl.hidden = false;
+        if (skelEl) skelEl.hidden = true;
+      }
+    }, SCRUB_PREVIEW_MS);
   }
 };
 $('#scrubber').onchange = e => {
-  if ($('#scrubTip')) $('#scrubTip').hidden = true;
+  hideScrubTip(false);
   if (!fv) return;
   pushJumpBack();
   fv.goToFraction(+e.target.value / 1000);
 };
+$('#scrubber').addEventListener('pointercancel', () => { if (scrubbing) hideScrubTip(true); });
+$('#scrubber').addEventListener('touchcancel', () => { if (scrubbing) hideScrubTip(true); });
+$('#scrubber').addEventListener('blur', () => { if (scrubbing) hideScrubTip(true); });
 
 /* Sayfa çevirme + dokunma (foliate-js) */
 let lastTapFrac = 0.8;
@@ -4920,7 +4989,7 @@ async function checkAppUpdate(manual = false) {
       latestUpdate = null;
       setUpdateIndicators(false);
       Mo.hide($('#updBanner'));
-      if (manual) toast(`Varak güncel (v${APP_VERSION}) ✓`);
+      if (manual) toast(`Varak güncel (v${APP_VERSION}) ✓`, 2800, { drop: true });
     }
   } catch { if (manual) toast('Güncelleme sunucusuna ulaşılamadı'); }
 }

@@ -244,7 +244,14 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 
 <footer id="foot">
   <div id="scrubWrap">
-    <div id="scrubTip" hidden></div>
+    <div id="scrubTip" class="scrubPage" hidden>
+      <div id="scrubTipTitle" class="spHead"></div>
+      <div class="spBody">
+        <div id="scrubTipSkel" class="spSkel" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i class="short"></i></div>
+        <div id="scrubTipText" class="spText" hidden></div>
+      </div>
+      <div id="scrubTipMeta" class="spFoot"></div>
+    </div>
     <div id="scrubMarks" aria-hidden="true"></div>
     <input id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Sayfa konumu">
     <div id="progLine"><i></i></div>
@@ -728,6 +735,7 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 <script src="shelf-core.js?v=1"></script>
 <script src="pace-core.js?v=1"></script>
 <script src="jump-core.js?v=2"></script>
+<script src="scrub-core.js?v=1"></script>
 <script src="ask-core.js?v=1"></script>
 <script src="pdf-jobs-core.js?v=1"></script>
 <script src="file-import-core.js?v=1"></script>

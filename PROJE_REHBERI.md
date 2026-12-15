@@ -51,7 +51,7 @@
 | Dosya / Klasör | Görev |
 |---|---|
 | `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `www`, `sync`) ve `www/` paketleyici. |
-| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "102.10"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
+| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 27 + Gradle 9.8.2 + Android Gradle Plugin 9.4.1, `versionName "102.11"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
 | `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
 | `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity.java` (`VarakNative` köprüsü), `VarakNotifications.java` (bildirim kanalları ve canlı indirme bildirimi), `UpdateCheckWorker.java` (WorkManager arka plan sürüm kontrolü). |
 | `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan + `ic_launcher_foreground.png`), `drawable/ic_stat_varak.xml` (saf beyaz vektör bildirim & monochrome ikonu), yeni splash ekranları. |
@@ -149,3 +149,7 @@
 ### v102.10 — Varak’a sor öykü modu
 - Varak’a sor öykü kitaplarını antoloji olarak tanıyabilir; etkin öykü başına okunan kısmı kullanır.
 - Paragraf odağı kaldırılarak odağı bozan ayrı mod kapatıldı.
+
+### v102.11 — JDK 27 Android derleme araç zinciri
+- JDK 27'nin class-file biçimi (major version 71) için Gradle 9.8.2 ve Android Gradle Plugin 9.4.1 kullanılır.
+- GitHub Actions Android derlemesi de Temurin 27 ile çalışır; Capacitor 7 ve Android API 23 minimumu korunur.

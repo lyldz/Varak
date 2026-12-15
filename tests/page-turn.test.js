@@ -12,10 +12,11 @@ test('manual, volume-key and automatic turns share the slow transition settings'
   const paginator = read('lib/foliate/paginator.js');
 
   assert.match(app, /await turn\('n', true\)/);
-  assert.match(app, /window\.varakVol = d => .*turn\(d\)/);
-  assert.match(app, /pageTurnDurationMs = \(\) => Math\.max\(600, Math\.min\(1800, P\(\)\.curlDurationMs \|\| 1000\)\)/);
+  assert.match(app, /window\.varakVol = d => .*turn\(d, false, true\)/);
+  assert.match(app, /pageTurnDurationMs = \(\) => Math\.max\(700, Math\.min\(1800, P\(\)\.curlDurationMs \|\| 1100\)\)/);
   assert.match(app, /book3dRun\(s, .*'go', pageTurnDurationMs\(\), vx\)/);
-  assert.match(bridge, /setAttribute\('animation-duration', String\(p\.curlDurationMs \|\| 1000\)\)/);
+  assert.match(app, /renderer\.removeAttribute\('animated'\)[\s\S]*'run cover-' \+ dir/);
+  assert.match(bridge, /setAttribute\('animation-duration', String\(p\.curlDurationMs \|\| 1100\)\)/);
   assert.match(paginator, /Number\(this\.getAttribute\('animation-duration'\)\) \|\| 300/);
 });
 

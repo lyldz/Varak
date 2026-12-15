@@ -183,7 +183,7 @@ async function createView(container, file, callbacks = {}) {
       r.setAttribute('margin', Math.max(0, p.marginV || 0) + 'px');
       if (scroll || p.fx === 'slide') {
         r.setAttribute('animated', '');
-        r.setAttribute('animation-duration', String(p.curlDurationMs || 1000));
+        r.setAttribute('animation-duration', String(p.curlDurationMs || 1100));
       } else {
         r.removeAttribute('animated');
         r.removeAttribute('animation-duration');

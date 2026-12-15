@@ -1032,7 +1032,7 @@ async function book3dRevert(s) {
   try { await (s.dir === 'n' ? fv.prev() : fv.next()); } catch {}
   await raf2();
 }
-const pageTurnDurationMs = () => Math.max(600, Math.min(1800, P().curlDurationMs || 1000));
+const pageTurnDurationMs = () => Math.max(700, Math.min(1800, P().curlDurationMs || 1100));
 async function book3dTurn(dir, step, checkEnd) {
   if (!book3dOn() || b3.active) return false;
   const img = await book3dImage();
@@ -1157,7 +1157,7 @@ function book3dHookDoc(doc, isOuter = false) {
   doc.addEventListener('touchcancel', finish, { capture: true });
 }
 if ($('#reader')) book3dHookDoc($('#reader'), true);
-async function turn(dir, keepChrome = false) {
+async function turn(dir, keepChrome = false, coverSlide = false) {
   if (!fv || turning) return;
   if (autoPageRunning && !keepChrome) resetAutoPageTimer();
   if (!keepChrome) document.body.classList.add('chromeOff');
@@ -1173,8 +1173,27 @@ async function turn(dir, keepChrome = false) {
   };
   if (p.view === 'scroll' || p.fx === 'none' || p.fx === 'slide') {
     turning = true;
-    try { await step(); } catch {}
-    turning = false;
+    const renderer = fv.view && fv.view.renderer;
+    const overlay = p.view !== 'scroll' && p.fx === 'slide' && coverSlide ? $('#pageTurnFx') : null;
+    const duration = pageTurnDurationMs(), stepAt = Math.round(duration * 0.48);
+    const wasAnimated = !!(overlay && renderer && renderer.hasAttribute('animated'));
+    try {
+      if (overlay && renderer) {
+        if (wasAnimated) renderer.removeAttribute('animated');
+        overlay.style.setProperty('--pt-dur', duration + 'ms');
+        overlay.className = ''; void overlay.offsetWidth;
+        overlay.className = 'run cover-' + dir;
+        await sleep(stepAt);
+        await step();
+        await sleep(duration - stepAt);
+      } else {
+        await step();
+      }
+    } catch {} finally {
+      if (wasAnimated && renderer) renderer.setAttribute('animated', '');
+      if (overlay) overlay.className = '';
+      turning = false;
+    }
     checkEnd();
     return;
   }
@@ -3722,7 +3741,7 @@ const SCHEMA = {
     { k: 'keyNav', t: 'check', lab: 'Klavye kısayolları', desc: 'Ok tuşları, Boşluk ve PageUp/PageDown ile sayfa çevirmeyi açar.' },
     { k: 'autoSync', t: 'check', lab: 'Otomatik senkronizasyon', desc: 'Sayfa çevirdikçe ve uygulamaya dönünce KOSync ile otomatik eşler.' },
     { k: 'syncDebounceMs', t: 'range', lab: 'Senkron gecikmesi', desc: 'Sayfa değiştikten kaç saniye sonra sunucuya gönderileceği.', show: p.autoSync, min: 1000, max: 30000, step: 1000, fmt: v => (v / 1000) + ' sn' },
-    { k: 'curlDurationMs', t: 'range', lab: 'Sayfa çevirme animasyon süresi', desc: 'Dokunma, ses tuşu ve otomatik çevirme dahil animasyon süresi.', min: 600, max: 1800, step: 50, fmt: v => v + ' ms' },
+    { k: 'curlDurationMs', t: 'range', lab: 'Sayfa çevirme animasyon süresi', desc: 'Dokunma, ses tuşu ve otomatik çevirme dahil animasyon süresi.', min: 700, max: 1800, step: 50, fmt: v => v + ' ms' },
     { k: 'toastMs', t: 'range', lab: 'Bilgi bildirimi süresi', desc: 'Üstte çıkan kısa mesajların ekranda kalma süresi.', min: 1000, max: 8000, step: 200, fmt: v => nf(v / 1000, 1) + ' sn' },
     { k: 'showHomeStats', t: 'check', lab: 'Ana ekranda istatistik kartlarını göster', desc: 'Bugün, seri ve 7 günlük özet kutularını ana ekranda görüntüler.' },
     { k: 'autoResume', t: 'check', lab: 'Açılışta son kitabı otomatik aç', desc: 'Uygulama açıldığında en son okunan kitaba doğrudan devam eder.' },
@@ -3931,7 +3950,7 @@ function syncVol() {
     window.VarakNative && window.VarakNative.setVolKeys(cur && !openOverlay ? (P().volKeys || 'down') : 'off');
   } catch {}
 }
-window.varakVol = d => { if (cur && !anyModalOpen() && !$('#drawer').classList.contains('on')) turn(d); };
+window.varakVol = d => { if (cur && !anyModalOpen() && !$('#drawer').classList.contains('on')) turn(d, false, true); };
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
 const GLOBAL_KEYS = new Set(['bw', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 function syncReadingReminderPrefs() {

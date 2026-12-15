@@ -17,7 +17,11 @@
     return normalizeInterval(normalizeInterval(seconds) + delta);
   }
 
-  const api = Object.freeze({ DEFAULT_INTERVAL, MIN_INTERVAL, MAX_INTERVAL, STEP, normalizeInterval, adjustInterval });
+  function secondsRemaining(deadline, now = Date.now()) {
+    return Math.max(0, Math.ceil((deadline - now) / 1000));
+  }
+
+  const api = Object.freeze({ DEFAULT_INTERVAL, MIN_INTERVAL, MAX_INTERVAL, STEP, normalizeInterval, adjustInterval, secondsRemaining });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.VarakAutoPage = api;
 })();

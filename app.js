@@ -131,59 +131,80 @@ let fv = null, cur = null, locReady = false, bookDirty = false, tocFlat = [], pe
 const autoPagePrefs = window.VarakAutoPage;
 const savedAutoPageInterval = localStorage.getItem('varak.autoPageInterval');
 let autoPageInterval = autoPagePrefs.normalizeInterval(savedAutoPageInterval === null ? autoPagePrefs.DEFAULT_INTERVAL : Number(savedAutoPageInterval));
-let autoPageTimer = null, autoPageRunning = false;
+let autoPageTimer = null, autoPageRunning = false, autoPageDeadline = 0;
+const autoPageCountdown = $('#autoPageCountdown');
 function renderAutoPageControls() {
   $('#autoPageInterval').textContent = `Her ${autoPageInterval} sn`;
   $('#autoPagePlay').classList.toggle('on', autoPageRunning);
-  $('#autoPagePlay').innerHTML = `<span aria-hidden="true">${autoPageRunning ? 'Ⅱ' : '▶'}</span>`;
+  $('#autoPagePlay').textContent = autoPageRunning ? 'Ⅱ Duraklat' : '▶ Başlat';
   $('#autoPagePlay').setAttribute('aria-label', autoPageRunning ? 'Otomatik çevirmeyi duraklat' : 'Otomatik çevirmeyi başlat');
+  $('#autoPageHint').textContent = autoPageRunning
+    ? 'Otomatik çevirme açık. Kalan süre yalnızca son 10 saniyede görünür.'
+    : 'Tavşan süreyi kısaltır, kaplumbağa uzatır. Geri sayım yalnız son 10 saniyede görünür.';
 }
 function stopAutoPage() {
   autoPageRunning = false;
+  autoPageDeadline = 0;
   clearTimeout(autoPageTimer);
   autoPageTimer = null;
+  autoPageCountdown.hidden = true;
   renderAutoPageControls();
 }
 function scheduleAutoPage() {
   clearTimeout(autoPageTimer);
-  if (!autoPageRunning || !cur || !fv || document.visibilityState !== 'visible') return;
-  autoPageTimer = setTimeout(async () => {
-    autoPageTimer = null;
-    const book = cur;
-    const before = fv && fv.currentLocation();
-    const beforeCfi = before && before.start ? before.start.cfi || '' : '';
-    await turn('n', true);
-    if (!autoPageRunning || cur !== book || !fv) return;
-    const after = fv.currentLocation();
-    const afterCfi = after && after.start ? after.start.cfi || '' : '';
-    if (afterCfi === beforeCfi && viewPct() >= 0.9) { stopAutoPage(); return; }
-    scheduleAutoPage();
-  }, autoPageInterval * 1000);
+  if (!autoPageRunning || !cur || !fv || document.visibilityState !== 'visible') {
+    autoPageCountdown.hidden = true;
+    return;
+  }
+  const remaining = autoPageDeadline - Date.now();
+  if (remaining <= 0) {
+    autoPageCountdown.hidden = true;
+    autoPageTimer = setTimeout(async () => {
+      autoPageTimer = null;
+      if (anyModalOpen()) { scheduleAutoPage(); return; }
+      const book = cur, before = fv && fv.currentLocation();
+      const beforeCfi = before && before.start ? before.start.cfi || '' : '';
+      await turn('n', true);
+      if (!autoPageRunning || cur !== book || !fv) return;
+      const after = fv.currentLocation();
+      const afterCfi = after && after.start ? after.start.cfi || '' : '';
+      if (afterCfi === beforeCfi && viewPct() >= 0.9) { stopAutoPage(); return; }
+      autoPageDeadline = Date.now() + autoPageInterval * 1000;
+      scheduleAutoPage();
+    }, anyModalOpen() ? 1000 : 0);
+    return;
+  }
+  const seconds = autoPagePrefs.secondsRemaining(autoPageDeadline);
+  autoPageCountdown.hidden = seconds > 10;
+  if (seconds <= 10) autoPageCountdown.textContent = `⏱ ${seconds}`;
+  autoPageTimer = setTimeout(scheduleAutoPage, remaining > 10000 ? remaining - 10000 : Math.min(1000, remaining));
 }
 function startAutoPage() {
   if (!cur || !fv || autoPageRunning) return;
   autoPageRunning = true;
+  autoPageDeadline = Date.now() + autoPageInterval * 1000;
   renderAutoPageControls();
+  scheduleAutoPage();
+}
+function resetAutoPageTimer() {
+  autoPageDeadline = Date.now() + autoPageInterval * 1000;
   scheduleAutoPage();
 }
 function adjustAutoPageInterval(direction) {
   autoPageInterval = autoPagePrefs.adjustInterval(autoPageInterval, direction);
   localStorage.setItem('varak.autoPageInterval', String(autoPageInterval));
   renderAutoPageControls();
-  if (autoPageRunning) scheduleAutoPage();
+  if (autoPageRunning) resetAutoPageTimer();
 }
-$('#autoPagePlay').onclick = () => autoPageRunning ? stopAutoPage() : startAutoPage();
+$('#autoPagePlay').onclick = () => {
+  if (autoPageRunning) stopAutoPage();
+  else {
+    startAutoPage();
+    closeModals();
+  }
+};
 $('#autoPageSlower').onclick = () => adjustAutoPageInterval('slower');
 $('#autoPageFaster').onclick = () => adjustAutoPageInterval('faster');
-$('#autoPageStop').onclick = () => {
-  stopAutoPage();
-  $('#autoPageBar').hidden = true;
-  $('#autoPageOpen').hidden = false;
-};
-$('#autoPageOpen').onclick = () => {
-  $('#autoPageBar').hidden = false;
-  $('#autoPageOpen').hidden = true;
-};
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') stopAutoPage(); });
 renderAutoPageControls();
 async function waitForFoliate() {
@@ -434,8 +455,6 @@ function resetHeader() {
 }
 function closeBook(keepHome) {
   stopAutoPage();
-  $('#autoPageBar').hidden = false;
-  $('#autoPageOpen').hidden = true;
   window.Pace && Pace.onBookClose();
   window.VarakAsk && VarakAsk.onBookClose();
   setTimeout(() => syncVol(), 0);
@@ -1197,6 +1216,7 @@ function book3dHookDoc(doc, isOuter = false) {
 if ($('#reader')) book3dHookDoc($('#reader'), true);
 async function turn(dir, keepChrome = false) {
   if (!fv || turning) return;
+  if (autoPageRunning && !keepChrome) resetAutoPageTimer();
   if (!keepChrome) document.body.classList.add('chromeOff');
   const p = P(), v = $('#viewer');
   const beforeLoc = dir === 'n' ? fv.currentLocation() : null;

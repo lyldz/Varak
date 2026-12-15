@@ -345,7 +345,7 @@ function resetHeader() {
   for (const id of ['#footTitle', '#footAuthor', '#footPage', '#footPct']) $(id).textContent = '';
   Mo.bar($('#progLine i'), 0); $('#scrubber').value = 0;
   $('#scrubMarks')?.replaceChildren();
-  $('#btnMark').classList.remove('on');
+  setPageMarked(false);
 }
 function closeBook(keepHome) {
   window.Pace && Pace.onBookClose();
@@ -527,7 +527,7 @@ async function onRelocated(loc) {
   $('#scrubber').value = Math.round(p * 1000);
   $('#barProgTxt').textContent = [(pi ? `Sayfa ${pi.x} / ${pi.total}` : ''), pc, spentStr].filter(Boolean).join(' · ');
   $('#syncDot').hidden = !syncOn();
-  try { $('#btnMark').classList.toggle('on', (await marksOnPage(loc)).length > 0); } catch {}
+  try { setPageMarked((await marksOnPage(loc)).length > 0); } catch {}
   queueMeta();
   window.Pace && Pace.onRelocate(loc);
   window.VarakAsk && VarakAsk.onRelocate();
@@ -559,18 +559,21 @@ function chapterAtPct(pct) {
   const { index } = VarakScrub.locateAtFraction(pct, fracs, secs.length);
   return VarakScrub.chapterLabelAtIndex(index, secs, tocFlat);
 }
-let scrubMarksSeq = 0;
+let scrubMarksSeq = 0, scrubBookmarks = [];
 async function renderScrubMarks() {
   const box = $('#scrubMarks');
   if (!box) return;
   const seq = ++scrubMarksSeq;
   box.replaceChildren();
+  scrubBookmarks = [];
   if (!cur || !fv) return;
   const marks = (await allSaved()).filter(s => s.bookId === cur.id && s.type === 'mark' && Number.isFinite(s.pct));
   if (seq !== scrubMarksSeq || !cur || !fv) return;
+  scrubBookmarks = marks;
   const sections = fv.sections || [];
   const fracs = fv.sectionFractions ? fv.sectionFractions() : [];
-  for (const t of VarakScrub.chapterTicks(fracs, sections.length)) {
+  const widthPx = box.clientWidth || window.innerWidth || 360;
+  for (const t of VarakScrub.chapterTicks(fracs, sections.length, { widthPx, minPx: 16 })) {
     const tick = document.createElement('i');
     tick.style.setProperty('--at', (t.pct * 100) + '%');
     tick.title = VarakScrub.chapterLabelAtIndex(t.index, sections, tocFlat);
@@ -585,7 +588,7 @@ async function renderScrubMarks() {
   }
 }
 const SCRUB_PREVIEW_MS = 500;
-let scrubbing = false, scrubSeq = 0, scrubPreviewT = 0, scrubOrig = null;
+let scrubbing = false, scrubSeq = 0, scrubPreviewT = 0, scrubOrig = null, scrubTarget = null;
 function hideScrubTip(restore) {
   clearTimeout(scrubPreviewT);
   scrubPreviewT = 0;
@@ -593,7 +596,9 @@ function hideScrubTip(restore) {
   const orig = scrubOrig;
   scrubbing = false;
   scrubOrig = null;
+  scrubTarget = null;
   if ($('#scrubTip')) $('#scrubTip').hidden = true;
+  if ($('#scrubTipMark')) $('#scrubTipMark').hidden = true;
   if ($('#scrubTipSkel')) $('#scrubTipSkel').hidden = false;
   if ($('#scrubTipText')) { $('#scrubTipText').hidden = true; $('#scrubTipText').textContent = ''; }
   if (restore && orig) {
@@ -617,7 +622,10 @@ $('#scrubber').oninput = e => {
     };
     if (tip) tip.style.setProperty('--scrub-font', fontStack(P()));
   }
-  const pct = (+e.target.value / 1000);
+  const rawPct = (+e.target.value / 1000);
+  const snap = VarakScrub.snapToBookmark(rawPct, scrubBookmarks);
+  const pct = snap.pct;
+  scrubTarget = snap.bookmark ? { pct, cfi: snap.bookmark.cfi || '' } : { pct, cfi: '' };
   const pctStr = '%' + Math.round(pct * 100);
   const secs = fv ? fv.sections : [];
   const fracs = fv && fv.sectionFractions ? fv.sectionFractions() : [];
@@ -630,6 +638,7 @@ $('#scrubber').oninput = e => {
   $('#footPct').textContent = pctStr;
   if (tip) {
     if ($('#scrubTipTitle')) $('#scrubTipTitle').textContent = ch || cur.title || '';
+    if ($('#scrubTipMark')) $('#scrubTipMark').hidden = !snap.bookmark;
     if ($('#scrubTipMeta')) $('#scrubTipMeta').textContent = (est ? `Sayfa ${est.page} / ${est.total} · ` : '') + pctStr;
     if ($('#scrubTipSkel')) $('#scrubTipSkel').hidden = false;
     if ($('#scrubTipText')) { $('#scrubTipText').hidden = true; $('#scrubTipText').textContent = ''; }
@@ -652,10 +661,12 @@ $('#scrubber').oninput = e => {
   }
 };
 $('#scrubber').onchange = e => {
+  const target = scrubTarget;
   hideScrubTip(false);
   if (!fv) return;
   pushJumpBack();
-  fv.goToFraction(+e.target.value / 1000);
+  if (target && target.cfi && target.cfi.startsWith('epubcfi(')) fv.goTo(target.cfi);
+  else fv.goToFraction(target ? target.pct : (+e.target.value / 1000));
 };
 $('#scrubber').addEventListener('pointercancel', () => { if (scrubbing) hideScrubTip(true); });
 $('#scrubber').addEventListener('touchcancel', () => { if (scrubbing) hideScrubTip(true); });
@@ -3100,16 +3111,81 @@ async function marksOnPage(loc) {
     return typeof s.pct === 'number' && Math.abs(s.pct - viewPct()) < 0.004;
   });
 }
+function setPageMarked(on) {
+  const b = $('#btnMark');
+  if (b) { b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  const ear = $('#pageDogEar');
+  if (ear) ear.hidden = !on;
+}
+async function openQuickNav(tab = 'toc') {
+  if (!cur) return;
+  const isMarks = tab === 'marks';
+  $$('#qnTabs button').forEach(b => b.classList.toggle('on', b.dataset.qn === tab));
+  if ($('#qnToc')) $('#qnToc').hidden = isMarks;
+  if ($('#qnMarks')) $('#qnMarks').hidden = !isMarks;
+  const marks = (await allSaved()).filter(s => s.bookId === cur.id && s.type === 'mark').sort((a, b) => (a.pct || 0) - (b.pct || 0));
+  const mBtn = $('#qnTabs button[data-qn="marks"]');
+  if (mBtn) mBtn.textContent = marks.length ? `Yer imleri (${marks.length})` : 'Yer imleri';
+  const tocBox = $('#qnToc');
+  if (tocBox) {
+    tocBox.innerHTML = '';
+    if (!tocFlat.length) {
+      tocBox.innerHTML = '<p class="note">İçindekiler yok.</p>';
+    } else {
+      const loc = fv && fv.currentLocation();
+      const curHref = loc && loc.start && loc.start.href ? loc.start.href.split('#')[0] : '';
+      for (const t of tocFlat) {
+        const el = document.createElement('div');
+        const isAct = curHref && t.href.split('#')[0] === curHref;
+        el.className = 'item' + (isAct ? ' act' : '');
+        el.textContent = t.label;
+        el.style.paddingLeft = 8 + t.d * 18 + 'px';
+        el.onclick = () => { closeModals(); pushJumpBack(); if (fv) fv.goTo(t.href); };
+        tocBox.append(el);
+      }
+    }
+  }
+  const mBox = $('#qnMarks');
+  if (mBox) {
+    mBox.innerHTML = '';
+    if (!marks.length) {
+      mBox.innerHTML = '<p class="note" style="justify-content:flex-start">Henüz yer imi yok. Sağ üstteki yer imi simgesiyle ekleyebilirsin.</p>';
+    } else {
+      for (const s of marks) {
+        const el = document.createElement('div');
+        el.className = 'item mark';
+        const q = document.createElement('q');
+        q.textContent = '🔖 ' + (s.text || 'Yer işareti');
+        const sm = document.createElement('small');
+        sm.textContent = '%' + Math.round((s.pct || 0) * 100) + (s.date ? ' · ' + new Date(s.date).toLocaleDateString('tr-TR') : '');
+        el.append(q, sm);
+        el.onclick = () => {
+          closeModals();
+          pushJumpBack();
+          if (!fv) return;
+          if (s.cfi && s.cfi.startsWith('epubcfi(')) fv.goTo(s.cfi);
+          else if (typeof s.pct === 'number') fv.goToFraction(s.pct);
+          else if (typeof s.spine === 'number') fv.goTo(s.spine);
+        };
+        mBox.append(el);
+      }
+    }
+  }
+  if (!Mo.isOpen($('#mQuickNav'))) openModal('#mQuickNav');
+}
+if ($('#footTitle')) $('#footTitle').onclick = () => { if (cur && !scrubbing) openQuickNav('toc'); };
+$$('#qnTabs button').forEach(b => (b.onclick = () => openQuickNav(b.dataset.qn)));
+
 async function excerptAt() { return fv ? fv.getExcerpt() : ''; }
 $('#btnMark').onclick = async () => {
   if (!cur || !fv) return;
   const loc = fv.currentLocation(); if (!loc || !loc.start) return;
   const ex = await marksOnPage(loc);
-  if (ex.length) { for (const m of ex) { await DB.del('saved', m.id); syncBookmarkPush(m, true); } $('#btnMark').classList.remove('on'); renderScrubMarks(); toast('Yer işareti kaldırıldı'); return; }
+  if (ex.length) { for (const m of ex) { await DB.del('saved', m.id); syncBookmarkPush(m, true); } setPageMarked(false); renderScrubMarks(); toast('Yer işareti kaldırıldı'); return; }
   const item = { id: uid(), type: 'mark', bookId: cur.id, cfi: loc.start.cfi, text: await excerptAt(loc.start.cfi), pct: viewPct(), spine: loc.start.index, date: Date.now() };
   await DB.put('saved', item);
   syncBookmarkPush(item, false);
-  $('#btnMark').classList.add('on'); renderScrubMarks(); toast('Yer işareti eklendi');
+  setPageMarked(true); renderScrubMarks(); toast('Yer işareti eklendi');
 };
 let noteCtx = null;
 function openNoteModal(item, onNewSave) {
@@ -3151,7 +3227,7 @@ $('#noteSave').onclick = async () => {
 async function refreshSaved() {
   if (!$('#tabSaved').hidden) await renderSaved();
   const l = fv && cur && fv.currentLocation();
-  if (l && l.start) $('#btnMark').classList.toggle('on', (await marksOnPage(l)).length > 0);
+  if (l && l.start) setPageMarked((await marksOnPage(l)).length > 0);
 }
 // Hemen gizlenir, 5 sn "Geri al" süresi dolunca kalıcı silinir
 async function removeSaved(s) {

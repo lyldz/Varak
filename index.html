@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=74">
+<link rel="stylesheet" href="style.css?v=75">
 </head>
 <body data-theme="cream" data-pane="home">
 <script>/* İlk boyama: kayıtlı/otomatik temayı JS yüklenmeden uygula (geceleri beyaz parlamayı önler) */
@@ -41,12 +41,12 @@ document.body.dataset.theme=t;if((JSON.parse(localStorage.getItem('varak.prefs')
 <main id="reader">
   <button id="navPrev" class="navEdge prev" aria-label="Önceki sayfa" data-ic="back"></button>
   <div id="viewer"></div>
-  <div id="paperTexLayer" aria-hidden="true" hidden></div>
   <div id="pageTurnFx" aria-hidden="true"></div>
   <div id="pageDogEar" aria-hidden="true" hidden></div>
   <div id="readerLoad" hidden><div class="spin"></div><span>Kitap açılıyor…</span></div>
   <button id="navNext" class="navEdge next" aria-label="Sonraki sayfa" data-ic="chev"></button>
 </main>
+<div id="paperTexLayer" aria-hidden="true" hidden></div>
 
 <section id="home">
   <div class="homeInner">

@@ -95,6 +95,17 @@ async function createView(container, file, callbacks = {}) {
   let lastDetail = null;
   let lastLoc = null;
   const loadedDocs = new Map();
+  const previewCache = (window.VarakScrub && window.VarakScrub.createLRU)
+    ? window.VarakScrub.createLRU(6)
+    : (() => {
+        const m = new Map();
+        return {
+          get(k) { if (!m.has(k)) return undefined; const v = m.get(k); m.delete(k); m.set(k, v); return v; },
+          has(k) { return m.has(k); },
+          set(k, v) { if (m.has(k)) m.delete(k); else if (m.size >= 6) m.delete(m.keys().next().value); m.set(k, v); },
+          clear() { m.clear(); },
+        };
+      })();
 
   view.addEventListener('load', e => {
     const { doc, index } = e.detail || {};
@@ -243,6 +254,36 @@ async function createView(container, file, callbacks = {}) {
       const sec = view.book && view.book.sections && view.book.sections[index];
       return !!sec && sec.linear !== 'no';
     },
+    sectionFractions() {
+      try {
+        const arr = view.getSectionFractions ? view.getSectionFractions() : [];
+        return Array.isArray(arr) ? arr.slice() : [];
+      } catch { return []; }
+    },
+    async sectionPreview(index, fracInSec, maxLen = 150) {
+      try {
+        const idx = Math.floor(Number(index));
+        const secs = (view.book && view.book.sections) || [];
+        if (!Number.isFinite(idx) || idx < 0 || idx >= secs.length) return '';
+        let text = previewCache.get(idx);
+        if (text === undefined) {
+          const liveDoc = loadedDocs.get(idx);
+          let doc = liveDoc && liveDoc.body ? liveDoc : null;
+          if (!doc) {
+            const sec = secs[idx];
+            if (!sec || !sec.createDocument) return '';
+            doc = await sec.createDocument();
+          }
+          text = doc && doc.body ? buildPaceText(doc).text : '';
+          previewCache.set(idx, text);
+        }
+        if (!text) return '';
+        if (window.VarakScrub && window.VarakScrub.extractSnippet) {
+          return window.VarakScrub.extractSnippet(text, fracInSec, maxLen);
+        }
+        return text.replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+      } catch { return ''; }
+    },
     // CFI'nın ait olduğu bölüm sırası. (relocate ayrıntısındaki start.index güvenilmez: hep 0 gelir.)
     cfiSectionIndex(cfi) {
       try {
@@ -361,6 +402,7 @@ async function createView(container, file, callbacks = {}) {
       try { view.remove(); } catch {}
       annotations.clear();
       loadedDocs.clear();
+      previewCache.clear();
       lastDetail = null;
       lastLoc = null;
     },

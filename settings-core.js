@@ -48,7 +48,7 @@
       autoResume: false,
       autoOpenImport: true,
       hlColor: '#e0b84a',
-      curlDurationMs: 480,
+      curlDurationMs: 1000,
       toastMs: 2400,
       idleTimeoutSec: 90,
       streakMinSec: 60,
@@ -134,7 +134,7 @@
         ? [...new Set(src.readingReminderDays.map(Number).filter(day => Number.isInteger(day) && day >= 1 && day <= 7))].sort((a, b) => a - b)
         : def.readingReminderDays,
       hlColor: pickEnum(src.hlColor, HL_COLORS, def.hlColor),
-      curlDurationMs: Math.round(clampNum(src.curlDurationMs, 150, 1200, def.curlDurationMs)),
+      curlDurationMs: Math.round(clampNum(src.curlDurationMs, 600, 1800, def.curlDurationMs)),
       toastMs: Math.round(clampNum(src.toastMs, 1000, 8000, def.toastMs)),
       idleTimeoutSec: Math.round(clampNum(src.idleTimeoutSec, 30, 600, def.idleTimeoutSec)),
       streakMinSec: Math.round(clampNum(src.streakMinSec, 30, 3600, def.streakMinSec)),

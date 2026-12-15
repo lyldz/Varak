@@ -977,12 +977,12 @@ function book3dAnim(s, to, ms, ease) {
 function book3dRun(s, to, kind, ms, vx) {
   if (s.style === 'cylinder') return book3dAnim(s, to, ms); // Kitap 2 ve Kitap 3D Play'den ölçülen süreleri kullanır
   const d = Math.abs(to - s.f) / 2 / s.W; // kenarın gideceği mesafe (ekran genişliği)
-  if (kind === 'tap') return book3dAnim(s, to, 400, k => Math.pow(k, 1.8));
-  if (kind === 'cancel') return book3dAnim(s, to, Math.max(250, Math.min(700, d / 0.58 * 1000)), k => k); // iki kayıtta ≈0,55-0,63 sayfa/sn, doğrusal
+  if (kind === 'tap') return book3dAnim(s, to, ms, k => Math.pow(k, 1.8));
+  if (kind === 'cancel') return book3dAnim(s, to, Math.max(500, Math.min(ms * 1.4, d * ms)), k => k);
   const v0 = Math.abs(vx || 0) * 1000 / s.W; // parmağın hızı (ekran/sn)
   const vAvg = Math.max(v0 * 1.1, 1.5);
   const a = Math.max(0.2, Math.min(1, v0 / vAvg));
-  return book3dAnim(s, to, Math.max(130, Math.min(450, d / vAvg * 1000)), k => a * k + (1 - a) * k * k);
+  return book3dAnim(s, to, Math.max(ms * 0.75, Math.min(ms * 1.4, d / vAvg * 1000)), k => a * k + (1 - a) * k * k);
 }
 const raf2 = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 // Canvas sayfayı örterken asıl sayfa değişimi; yeni sayfa çizilince "ready" olur ve boşluktan görünür.
@@ -1032,7 +1032,7 @@ async function book3dRevert(s) {
   try { await (s.dir === 'n' ? fv.prev() : fv.next()); } catch {}
   await raf2();
 }
-const B3_DUR = 420;
+const pageTurnDurationMs = () => Math.max(600, Math.min(1800, P().curlDurationMs || 1000));
 async function book3dTurn(dir, step, checkEnd) {
   if (!book3dOn() || b3.active) return false;
   const img = await book3dImage();
@@ -1040,7 +1040,7 @@ async function book3dTurn(dir, step, checkEnd) {
   const s = book3dStart(dir, img);
   const moved = await book3dNavigate(s, step);
   if (!moved) { book3dEnd(); checkEnd(); return true; }
-  await book3dRun(s, dir === 'n' ? -s.W * 1.05 : s.W, 'tap', B3_DUR);
+  await book3dRun(s, dir === 'n' ? -s.W * 1.05 : s.W, 'tap', pageTurnDurationMs());
   book3dEnd();
   checkEnd();
   return true;
@@ -1109,7 +1109,7 @@ function book3dHookDoc(doc, isOuter = false) {
         b3.drag = null; e.preventDefault(); e.stopImmediatePropagation();
         (async () => {
           const moved = await g.nav;
-          if (moved) await book3dRun(g.s, g.dir === 'n' ? -g.s.W * 1.05 : g.s.W, 'tap', 380);
+          if (moved) await book3dRun(g.s, g.dir === 'n' ? -g.s.W * 1.05 : g.s.W, 'tap', pageTurnDurationMs());
           book3dEnd();
           if (!moved && g.dir === 'n' && viewPct() >= 0.9) openFinishModal(cur);
         })();
@@ -1142,12 +1142,12 @@ function book3dHookDoc(doc, isOuter = false) {
     const go = !g.cancel && (g.dir === 'n' ? (vx < -0.25 || (dx < -s.W * th && vx <= 0.1)) : (vx > 0.25 || (dx > s.W * th && vx >= -0.1)));
     const moved = await g.nav;
     const cancelTo = g.dir === 'n' ? s.W : (s.style === 'play3d' ? -s.W * 0.95 : -s.W);
-    if (!moved) { await book3dAnim(s, cancelTo, 160); book3dEnd(); if (g.dir === 'n' && viewPct() >= 0.9) openFinishModal(cur); return; }
+    if (!moved) { await book3dAnim(s, cancelTo, pageTurnDurationMs() * 0.65); book3dEnd(); if (g.dir === 'n' && viewPct() >= 0.9) openFinishModal(cur); return; }
     if (go) {
-      await book3dRun(s, g.dir === 'n' ? -s.W * 1.05 : s.W, 'go', 300, vx);
+      await book3dRun(s, g.dir === 'n' ? -s.W * 1.05 : s.W, 'go', pageTurnDurationMs(), vx);
       book3dEnd();
     } else {
-      await book3dRun(s, cancelTo, 'cancel', 240);
+      await book3dRun(s, cancelTo, 'cancel', pageTurnDurationMs());
       s.ready = false; book3dDraw(s); // eski sayfa tam kaplasın
       await book3dRevert(s);
       book3dEnd();
@@ -1182,28 +1182,38 @@ async function turn(dir, keepChrome = false) {
   const fx = isBookFx(p.fx) ? 'curl' : (p.fx || 'fade');
   turning = true;
   if (fx === 'fade') {
+    const duration = pageTurnDurationMs(), outDuration = Math.round(duration * 0.4), inDuration = duration - outDuration;
+    v.style.setProperty('--page-fade-out', outDuration + 'ms');
+    v.style.setProperty('--page-fade-in', inDuration + 'ms');
     v.className = 'fx-fade-out';
-    await sleep(110);
+    await sleep(outDuration);
     try { await step(); } catch {}
     v.className = ''; void v.offsetWidth;
     v.className = 'fx-fade-in';
-    setTimeout(() => { v.className = ''; turning = false; checkEnd(); }, 200);
+    setTimeout(() => {
+      v.className = '';
+      v.style.removeProperty('--page-fade-out');
+      v.style.removeProperty('--page-fade-in');
+      turning = false;
+      checkEnd();
+    }, inDuration);
     return;
   }
   const ov = $('#pageTurnFx');
-  const dur = fx === 'curl' ? Math.max(180, Math.min(800, p.curlDurationMs || 360)) : fx === 'flip' ? 320 : 280;
+  const dur = pageTurnDurationMs();
   if (ov) {
     ov.style.setProperty('--pt-dur', dur + 'ms');
     ov.className = ''; void ov.offsetWidth;
     ov.className = `run ${fx}-${dir}`;
   }
-  await sleep(Math.round(dur * 0.44));
+  const stepAt = Math.round(dur * 0.48);
+  await sleep(stepAt);
   try { await step(); } catch {}
   setTimeout(() => {
     if (ov) ov.className = '';
     turning = false;
     checkEnd();
-  }, Math.round(dur * 0.58));
+  }, dur - stepAt);
 }
 function hookFoliateDoc(doc, index) {
   if (!doc || doc.__varakHooked) return;
@@ -3712,7 +3722,7 @@ const SCHEMA = {
     { k: 'keyNav', t: 'check', lab: 'Klavye kısayolları', desc: 'Ok tuşları, Boşluk ve PageUp/PageDown ile sayfa çevirmeyi açar.' },
     { k: 'autoSync', t: 'check', lab: 'Otomatik senkronizasyon', desc: 'Sayfa çevirdikçe ve uygulamaya dönünce KOSync ile otomatik eşler.' },
     { k: 'syncDebounceMs', t: 'range', lab: 'Senkron gecikmesi', desc: 'Sayfa değiştikten kaç saniye sonra sunucuya gönderileceği.', show: p.autoSync, min: 1000, max: 30000, step: 1000, fmt: v => (v / 1000) + ' sn' },
-    { k: 'curlDurationMs', t: 'range', lab: 'Sayfa kıvrım animasyon süresi', desc: 'Kıvrım efektinin hızı (ms).', min: 150, max: 1200, step: 30, fmt: v => v + ' ms' },
+    { k: 'curlDurationMs', t: 'range', lab: 'Sayfa çevirme animasyon süresi', desc: 'Dokunma, ses tuşu ve otomatik çevirme dahil animasyon süresi.', min: 600, max: 1800, step: 50, fmt: v => v + ' ms' },
     { k: 'toastMs', t: 'range', lab: 'Bilgi bildirimi süresi', desc: 'Üstte çıkan kısa mesajların ekranda kalma süresi.', min: 1000, max: 8000, step: 200, fmt: v => nf(v / 1000, 1) + ' sn' },
     { k: 'showHomeStats', t: 'check', lab: 'Ana ekranda istatistik kartlarını göster', desc: 'Bugün, seri ve 7 günlük özet kutularını ana ekranda görüntüler.' },
     { k: 'autoResume', t: 'check', lab: 'Açılışta son kitabı otomatik aç', desc: 'Uygulama açıldığında en son okunan kitaba doğrudan devam eder.' },

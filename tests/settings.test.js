@@ -37,6 +37,7 @@ test('all boolean toggles flip true <-> false and persist cleanly through JSON',
 });
 
 test('all custom numeric and enum settings round-trip through JSON backup', () => {
+  assert.equal(createDefaults(true).curlDurationMs, 1000);
   const custom = {
     ...createDefaults(true),
     font: 'literata', size: 28, weight: 600, kerning: 'none', ligatures: 'all',
@@ -83,7 +84,8 @@ test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallba
   assert.equal(safe.marginV, 0);
   assert.equal(safe.zone, def.zone);
   assert.equal(safe.syncDebounceMs, 1000);
-  assert.equal(safe.curlDurationMs, 150);
+  assert.equal(safe.curlDurationMs, 600);
+  assert.equal(sanitizePrefs({ curlDurationMs: 480 }, false).curlDurationMs, 600);
   assert.equal(safe.toastMs, 1000);
   assert.equal(safe.idleTimeoutSec, 30);
   assert.equal(safe.streakMinSec, 3600);

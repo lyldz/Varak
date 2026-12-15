@@ -95,8 +95,8 @@ body.fullRead #reader{padding-top:max(6px,var(--pt));padding-bottom:max(6px,var(
 body.focus .navEdge{display:none!important}
 
 /* Sayfa çevirme efektleri (Foliate düzenini bozmayan katman animasyonları) */
-#viewer.fx-fade-out{opacity:0;transition:opacity 110ms ease-out}
-#viewer.fx-fade-in{animation:fadeIn 190ms ease-out}
+#viewer.fx-fade-out{opacity:0;transition:opacity var(--page-fade-out,110ms) ease-out}
+#viewer.fx-fade-in{animation:fadeIn var(--page-fade-in,190ms) ease-out}
 #book3d,#book3dgl{position:fixed;z-index:15;pointer-events:none}
 #pageTurnFx{position:fixed;inset:0;z-index:15;pointer-events:none;opacity:0;perspective:1200px;overflow:hidden}
 #pageTurnFx.run{opacity:1}
@@ -140,6 +140,7 @@ body.focus .navEdge{display:none!important}
 .autoPageActions{justify-content:flex-start;margin-top:8px}
 #autoPageBar .autoPageBtn{min-height:40px;padding:7px 12px;border-radius:12px;font-size:13.5px;font-weight:700;white-space:nowrap}
 #autoPageBar .autoPageAnimal{min-width:42px;padding:4px;font-size:23px;background:var(--card);border:1px solid var(--line)}
+.autoPageAnimalIcon{display:inline-block;filter:grayscale(1)}
 #autoPageBar #autoPagePlay{flex:1}
 #autoPageHint{display:block;margin-top:5px;color:var(--mute);font-size:11.5px;line-height:1.35}
 #autoPageCountdown{position:fixed;z-index:24;left:50%;bottom:calc(var(--sab) + 10px);transform:translateX(-50%);padding:4px 11px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--chrome) 88%,transparent);box-shadow:0 2px 10px #0002;color:var(--fg);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}

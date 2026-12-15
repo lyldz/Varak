@@ -181,8 +181,13 @@ async function createView(container, file, callbacks = {}) {
       r.setAttribute('max-inline-size', (p.view === 'spread' ? Math.max(p.maxw || 690, 1080) : (p.maxw || 690)) + 'px');
       r.setAttribute('gap', p.view === 'spread' ? '6%' : '0%');
       r.setAttribute('margin', Math.max(0, p.marginV || 0) + 'px');
-      if (p.fx === 'slide' && !scroll) r.setAttribute('animated', '');
-      else r.removeAttribute('animated');
+      if (scroll || p.fx === 'slide') {
+        r.setAttribute('animated', '');
+        r.setAttribute('animation-duration', String(p.curlDurationMs || 1000));
+      } else {
+        r.removeAttribute('animated');
+        r.removeAttribute('animation-duration');
+      }
       if (cssText && r.setStyles) r.setStyles(cssText);
     },
     setStyles(cssText) {

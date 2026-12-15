@@ -17,6 +17,7 @@ on:
       - 'file-import-core.js'
       - 'sw-guard-core.js'
       - 'legibility.js'
+      - 'paper-ink-core.js'
       - 'ask.js'
       - 'motion.js'
       - 'foliate-bridge.js'

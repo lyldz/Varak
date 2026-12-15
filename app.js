@@ -3664,7 +3664,7 @@ const SCHEMA = {
   view: p => [
     { k: 'theme', t: 'swatches', lab: 'Sayfa teması', desc: 'Okuma yüzeyi ve arayüz renk paletini belirler.' },
     { k: 'bw', t: 'check', lab: 'Siyah-beyaz mod', desc: 'Tüm ekranı gri tonlara çevirir (telefonların "okuma modu" gibi). Her temayla çalışır; istediğin zaman kapatabilirsin.' },
-    { k: 'paperTex', t: 'seg', lab: 'Kâğıt dokusu', desc: 'Sayfa zeminine hafif baskı/kâğıt dokusu ekler. Varsayılan kapalıdır; mevcut temalarla uyumludur.', opts: [['none', 'Yok'], ['felt', 'Keçe'], ['laid', 'Çizgili'], ['fiber', 'Elyaf'], ['grain', 'Tane'], ['dusk', 'Akşam']] },
+    { k: 'paperTex', t: 'seg', cols: 3, lab: 'Kâğıt dokusu', desc: 'Sayfa zeminine hafif baskı/kâğıt dokusu ekler. Varsayılan kapalıdır; mevcut temalarla uyumludur.', opts: [['none', 'Yok'], ['felt', 'Keçe'], ['laid', 'Çizgili'], ['fiber', 'Elyaf'], ['grain', 'Tane'], ['dusk', 'Akşam']] },
     { k: 'inkTex', t: 'seg', lab: 'Mürekkep dokusu', desc: 'Metin rengini koruyarak harf kenarlarına hafif matbaa/mürekkep dokusu uygular. Varsayılan kapalıdır.', opts: [['none', 'Yok'], ['press', 'Matbaa'], ['carbon', 'Karbon'], ['aged', 'Eskimiş']] },
     { k: 'inkStrength', t: 'range', lab: 'Mürekkep yoğunluğu', desc: 'Mürekkep dokusunun belirginlik düzeyi.', show: p.inkTex !== 'none', min: 20, max: 100, step: 10, fmt: v => '%' + v },
     { k: 'nightImg', t: 'seg', lab: 'Gece modundaki görseller', desc: 'Koyu temada kitap içi görsellerin parlaklık davranışını seçer.', opts: [['original', 'Orijinal'], ['dim', 'Karart'], ['invert', 'Ters çevir']] },
@@ -3798,7 +3798,7 @@ function renderAaItems(items, container, p) {
       container.append(sw);
     } else if (it.t === 'seg') {
       container.append(lab); addDesc();
-      const sg = document.createElement('div'); sg.className = 'optsSeg';
+      const sg = document.createElement('div'); sg.className = 'optsSeg' + (it.cols === 3 ? ' optsSegGrid3' : '');
       for (const [val, name] of it.opts) {
         const b = document.createElement('button'); b.textContent = name;
         b.className = (String(p[it.k]) === String(val) ? 'on' : '') + (String(DEF[it.k]) === String(val) ? ' isdef' : '');

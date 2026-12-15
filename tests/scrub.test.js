@@ -123,8 +123,10 @@ test('yazı boyutları, kart boyutu, mini sayfa önizlemesi ve su damlası toast
   assert.match(css, /\.spBody\{height:104px/);
   assert.match(css, /#scrubTipText\{[^}]*font-family:var\(--scrub-font,var\(--disp\)\)/);
   assert.match(css, /body\[data-theme=eink\] #scrubTip\{box-shadow:none;border:2px solid var\(--fg\)\}/);
-  // Su damlası güncelleme toast animasyonu + E-Ink devre dışı
-  assert.match(css, /@keyframes toastDrop\{/);
+  // Su damlası güncelleme toast animasyonu: yatay kayma olmadan dikey merkezli + E-Ink devre dışı
+  assert.match(css, /#toast\{[^}]*left:0;right:0;margin-inline:auto;width:fit-content;[^}]*transform-origin:center center/);
+  assert.doesNotMatch(css.match(/#toast\{[^}]*\}/)[0], /translateX\(-50%\)/);
+  assert.match(css, /@keyframes toastDrop\{[\s\S]*?transform:translateY\(-52px\) scale\(/);
   assert.match(css, /#toast\.drop\{animation:toastDrop 680ms/);
   assert.match(css, /body\[data-theme=eink\] #toast\.drop/);
   // app.js 500ms duraksama + drop: true

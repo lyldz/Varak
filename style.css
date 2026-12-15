@@ -236,17 +236,17 @@ button.dash:hover{background:var(--accentSoft);border-color:var(--accent)}
 @keyframes toastIn{from{opacity:0;translate:0 24px}}
 @keyframes toastOut{to{opacity:0;translate:0 24px}}
 @keyframes toastDrop{
-  0%{opacity:0;translate:0 -46px;scale:.22 .34;border-radius:50% 50% 50% 50% / 62% 62% 38% 38%}
-  32%{opacity:1;translate:0 7px;scale:.30 .44;border-radius:46% 46% 54% 54% / 58% 58% 42% 42%}
-  52%{opacity:1;translate:0 -4px;scale:1.06 .92;border-radius:28px}
-  74%{opacity:1;translate:0 1px;scale:.98 1.02;border-radius:24px}
-  100%{opacity:1;translate:0 0;scale:1 1;border-radius:24px}
+  0%{opacity:0;transform:translateY(-52px) scale(.20,.38);border-radius:50% 50% 50% 50% / 64% 64% 36% 36%}
+  34%{opacity:1;transform:translateY(8px) scale(.26,.46);border-radius:48% 48% 52% 52% / 58% 58% 42% 42%}
+  56%{opacity:1;transform:translateY(-4px) scale(1.05,.92);border-radius:28px}
+  78%{opacity:1;transform:translateY(1px) scale(.98,1.02);border-radius:24px}
+  100%{opacity:1;transform:translateY(0) scale(1,1);border-radius:24px}
 }
 @keyframes toastDropTxt{
-  0%,42%{opacity:0;transform:translateY(3px)}
+  0%,44%{opacity:0;transform:translateY(3px)}
   100%{opacity:1;transform:none}
 }
-@keyframes toastDropOut{to{opacity:0;translate:0 -10px;scale:.94}}
+@keyframes toastDropOut{to{opacity:0;transform:translateY(-10px) scale(.94)}}
 .card.tall{height:min(100%,860px)}
 .mHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:18px 20px 14px 24px;border-bottom:1px solid var(--line)}
 .mHead h2{font-size:28px;margin:0;flex:1}
@@ -329,7 +329,7 @@ details.adv.show .advBody{grid-template-rows:1fr;opacity:1}
 #dropZone div{background:var(--card);border:2px dashed var(--accent);border-radius:26px;padding:40px 32px;text-align:center;max-width:380px}
 #dropZone b{display:block;font-family:var(--disp);font-size:26px;margin-bottom:8px}
 #dropZone span{color:var(--mute);font-size:15px}
-#toast{position:fixed;z-index:90;left:50%;top:calc(var(--sat) + 76px);transform:translateX(-50%);background:var(--fg);color:var(--bg);
+#toast{position:fixed;z-index:90;left:0;right:0;margin-inline:auto;width:fit-content;top:calc(var(--sat) + 76px);transform-origin:center center;background:var(--fg);color:var(--bg);
   padding:12px 20px;border-radius:24px;border:1px solid color-mix(in srgb,var(--bg) 18%,transparent);font-size:16px;font-weight:600;line-height:1.3;max-width:90vw;text-align:center;box-shadow:0 6px 20px #0003;animation:toastIn var(--dur-3) var(--ease-spring)}
 #toast.closing,#undoBar.closing{pointer-events:none;animation:toastOut var(--dur-2) var(--ease-out) forwards}
 #toast.drop{animation:toastDrop 680ms cubic-bezier(.22,1,.36,1) both}

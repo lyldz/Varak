@@ -8,9 +8,12 @@ const BOOL_KEYS = [
   'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn',
 ];
 
-test('all 61 settings are present with valid defaults', () => {
+test('all 64 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 61);
+  assert.equal(Object.keys(def).length, 64);
+  assert.equal(def.paperTex, 'none');
+  assert.equal(def.inkTex, 'none');
+  assert.equal(def.inkStrength, 60);
   assert.deepEqual(sanitizePrefs(def, false), def);
   assert.equal(createDefaults(true).volKeys, 'down');
 });
@@ -39,7 +42,7 @@ test('all custom numeric and enum settings round-trip through JSON backup', () =
     font: 'literata', size: 28, weight: 600, kerning: 'none', ligatures: 'all',
     letter: 0.08, word: 0.24, view: 'spread', fx: 'fade', overlap: 96, pageDir: 'rtl',
     align: 'justify', line: 1.85, para: 60, indent: 1.5, maxw: 920, marginL: 40, marginV: 24,
-    hyphens: 'none', lang: 'tr', dir: 'ltr', theme: 'navy', nightImg: 'dim', zone: 38,
+    hyphens: 'none', lang: 'tr', dir: 'ltr', theme: 'navy', paperTex: 'laid', inkTex: 'press', inkStrength: 80, nightImg: 'dim', zone: 38,
     volKeys: 'up', syncDebounceMs: 12000, hlColor: '#6bb577', curlDurationMs: 750,
     toastMs: 4500, idleTimeoutSec: 300, streakMinSec: 600, donePct: 90, homeSort: 'title', homeSortDir: 'asc',
   };
@@ -57,7 +60,7 @@ test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallba
     font: '   ', size: 0, weight: -999, kerning: 'invalid', ligatures: '',
     letter: NaN, word: Infinity, view: '3d', fx: 'flip', overlap: -50, pageDir: 'up',
     align: 'weird', line: 0, para: 99999, indent: -5, maxw: 10, marginL: 999, marginV: -1,
-    hyphens: 'bad', lang: 'xx', dir: 'zz', publisher: 'yes', theme: 'neon', nightImg: 'x',
+    hyphens: 'bad', lang: 'xx', dir: 'zz', publisher: 'yes', theme: 'neon', paperTex: 'plaster', inkTex: 'wet', inkStrength: 999, nightImg: 'x',
     showTop: 1, showBot: null, edgeTap: '', swipe: 0, zone: 99, volKeys: 'bad', textSel: 'no',
     wakeLock: null, autoSync: 0, syncDebounceMs: 0, footnotePopup: 'x', keyNav: 1,
     showEta: null, showHomeStats: 'y', autoResume: 1, autoOpenImport: null,

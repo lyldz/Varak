@@ -14,6 +14,8 @@
   const VIEWS = new Set(['paged', 'spread', 'scroll']);
   const FXS = new Set(['slide', 'fade', 'none', 'book', 'book2', 'book3']);
   const NIGHT_IMGS = new Set(['original', 'dim', 'invert']);
+  const PAPER_TEXS = new Set(['none', 'felt', 'laid', 'fiber', 'grain', 'dusk']);
+  const INK_TEXS = new Set(['none', 'press', 'carbon', 'aged']);
   const VOL_KEYS = new Set(['off', 'down', 'up']);
   const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);
   const HOME_SORTS = new Set(['recent', 'added', 'title', 'author', 'progress', 'series', 'readTime', 'pages']);
@@ -30,7 +32,7 @@
       line: 1.5, para: 0, indent: 0, maxw: 690, marginL: 12, marginV: 0,
       hyphens: 'auto', lang: 'book', dir: 'book', publisher: true,
       // Görünüm & etkileşim
-      theme: 'auto', bw: false, nightImg: 'original', showTop: true, showBot: true, fullRead: true,
+      theme: 'auto', bw: false, paperTex: 'none', inkTex: 'none', inkStrength: 60, nightImg: 'original', showTop: true, showBot: true, fullRead: true,
       edgeTap: true, swipe: true, zone: 28, volKeys: isNative ? 'down' : 'off', textSel: true,
       // Sistem & davranış (yeni dinamik ayarlar)
       readingReminderOn: false,
@@ -105,6 +107,9 @@
       publisher: typeof src.publisher === 'boolean' ? src.publisher : def.publisher,
       theme: pickEnum(src.theme, THEMES, def.theme),
       bw: typeof src.bw === 'boolean' ? src.bw : def.bw,
+      paperTex: pickEnum(src.paperTex, PAPER_TEXS, def.paperTex),
+      inkTex: pickEnum(src.inkTex, INK_TEXS, def.inkTex),
+      inkStrength: Math.round(clampNum(src.inkStrength, 20, 100, def.inkStrength) / 10) * 10,
       nightImg: pickEnum(src.nightImg, NIGHT_IMGS, def.nightImg),
       showTop: typeof src.showTop === 'boolean' ? src.showTop : def.showTop,
       showBot: typeof src.showBot === 'boolean' ? src.showBot : def.showBot,

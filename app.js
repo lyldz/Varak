@@ -225,6 +225,7 @@ let activeHomePalette = null;
 function applyLayout() {
   const p = P(), b = document.body, root = document.documentElement.style;
   b.dataset.theme = resolvedTheme(p.theme);
+  b.dataset.paperTex = p.paperTex || 'none';
   b.classList.toggle('noTop', !p.showTop); b.classList.toggle('noBot', !p.showBot);
   b.classList.toggle('fullRead', !!p.fullRead);
   b.classList.toggle('askOn', !conn.askOff); // "Kitaba sor" şeridine yer ayır
@@ -233,6 +234,14 @@ function applyLayout() {
   root.setProperty('--pt', (p.marginV || 0) + 'px'); root.setProperty('--pb', (p.marginV || 0) + 'px');
   root.setProperty('--mw', (p.view === 'spread' ? Math.max(p.maxw, 1080) : p.maxw) + 'px');
   const bg = themeColors().bg;
+  if (window.VarakPaperInk) {
+    window.VarakPaperInk.applyPaperLayer($('#paperTexLayer'), {
+      kind: p.paperTex || 'none',
+      dark: isDarkTheme(b.dataset.theme),
+      bg,
+      bw: !!gp.bw,
+    });
+  }
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(b).getPropertyValue('--chrome').trim() || bg;
   if (activeHomePalette && activeHomePalette.length && typeof contrastAccent === 'function') {
     root.setProperty('--home-accent', contrastAccent(activeHomePalette[0], isDarkTheme(b.dataset.theme)));
@@ -260,12 +269,29 @@ h1,h2,h3,h4,h5,h6{font-size:1.3em!important;font-weight:700!important;text-align
   if (dark && p.publisher) css += `\nbody *:not(img):not(svg):not(video){color:inherit!important;background-color:transparent!important}`;
   if (dark && p.nightImg === 'dim') css += `\nimg{filter:brightness(.75)}`;
   if (dark && p.nightImg === 'invert') css += `\nimg{filter:invert(1) hue-rotate(180deg);mix-blend-mode:screen}`;
+  if (window.VarakPaperInk && p.inkTex && p.inkTex !== 'none') {
+    css += window.VarakPaperInk.buildInkContentCSS({
+      kind: p.inkTex, fg, bg, dark, strength: p.inkStrength,
+    });
+  }
   return css;
 }
 function applyLegibility(doc) {
   if (!window.VarakLegibility || !doc) return;
   const p = P();
   window.VarakLegibility.apply(doc, { enabled: p.legibleText !== false, baseSize: p.size, baseWeight: p.weight });
+}
+function applyPaperInkDoc(doc) {
+  if (!window.VarakPaperInk || !doc) return;
+  const p = P(), th = resolvedTheme(p.theme), dark = isDarkTheme(th);
+  window.VarakPaperInk.applyInkToDoc(doc, {
+    kind: p.inkTex || 'none',
+    fontSize: p.size,
+    dark,
+    bw: !!gp.bw,
+    strength: p.inkStrength,
+    lean: !!window.VarakNative || th === 'eink' || !!gp.bw,
+  });
 }
 function restyleAll() {
   if (!fv) return;
@@ -276,6 +302,7 @@ function restyleAll() {
     const d = item.doc || item;
     if (p.lang !== 'book') try { d.documentElement.setAttribute('lang', p.lang); } catch {}
     applyLegibility(d);
+    applyPaperInkDoc(d);
   }
 }
 
@@ -1159,6 +1186,7 @@ function hookFoliateDoc(doc, index) {
   doc.__varakHooked = true;
   book3dHookDoc(doc);
   applyLegibility(doc);
+  applyPaperInkDoc(doc);
   const win = doc.defaultView;
   if (P().lang !== 'book') try { doc.documentElement.setAttribute('lang', P().lang); } catch {}
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => doc.addEventListener(ev, touch, { passive: true }));
@@ -3636,6 +3664,9 @@ const SCHEMA = {
   view: p => [
     { k: 'theme', t: 'swatches', lab: 'Sayfa teması', desc: 'Okuma yüzeyi ve arayüz renk paletini belirler.' },
     { k: 'bw', t: 'check', lab: 'Siyah-beyaz mod', desc: 'Tüm ekranı gri tonlara çevirir (telefonların "okuma modu" gibi). Her temayla çalışır; istediğin zaman kapatabilirsin.' },
+    { k: 'paperTex', t: 'seg', lab: 'Kâğıt dokusu', desc: 'Sayfa zeminine hafif baskı/kâğıt dokusu ekler. Varsayılan kapalıdır; mevcut temalarla uyumludur.', opts: [['none', 'Yok'], ['felt', 'Keçe'], ['laid', 'Çizgili'], ['fiber', 'Elyaf'], ['grain', 'Tane'], ['dusk', 'Akşam']] },
+    { k: 'inkTex', t: 'seg', lab: 'Mürekkep dokusu', desc: 'Metin rengini koruyarak harf kenarlarına hafif matbaa/mürekkep dokusu uygular. Varsayılan kapalıdır.', opts: [['none', 'Yok'], ['press', 'Matbaa'], ['carbon', 'Karbon'], ['aged', 'Eskimiş']] },
+    { k: 'inkStrength', t: 'range', lab: 'Mürekkep yoğunluğu', desc: 'Mürekkep dokusunun belirginlik düzeyi.', show: p.inkTex !== 'none', min: 20, max: 100, step: 10, fmt: v => '%' + v },
     { k: 'nightImg', t: 'seg', lab: 'Gece modundaki görseller', desc: 'Koyu temada kitap içi görsellerin parlaklık davranışını seçer.', opts: [['original', 'Orijinal'], ['dim', 'Karart'], ['invert', 'Ters çevir']] },
     { k: 'fullRead', t: 'check', lab: 'Tam ekran okuma', desc: 'Sayfa ekranın tamamını kaplar; üst ve alt çubuklar kitap açılınca gizli gelir, ortaya dokununca görünür.' },
     { k: 'showTop', t: 'check', lab: 'Üst çubukta ilerleme durumunu göster', desc: 'Üst çubukta sayfa ve yüzde bilgisini görüntüler.' },
@@ -3841,13 +3872,24 @@ function paintPreview() {
   const d = $('#aaPrev'); if (!d) return; const p = P(), st = fontStack(p);
   const { bg, fg } = themeColors();
   d.style.background = bg; d.style.color = fg;
+  if (window.VarakPaperInk) {
+    const ps = window.VarakPaperInk.buildPaperStyle({
+      kind: p.paperTex || 'none',
+      dark: isDarkTheme(resolvedTheme(p.theme)),
+      bg,
+      bw: !!gp.bw,
+    });
+    d.style.backgroundImage = ps.active ? ps.backgroundImage : '';
+    d.style.backgroundSize = ps.active ? ps.backgroundSize : '';
+    d.style.backgroundRepeat = ps.active ? ps.backgroundRepeat : '';
+  }
   d.style.fontFamily = st || FONT_BASE['system-serif']; d.style.fontWeight = p.weight;
   d.style.lineHeight = p.line; d.style.fontSize = Math.min(28, p.size * 1.1) + 'px';
 }
 const REBUILD = new Set(['view', 'pageDir']);
 const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning',
   'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead', 'legibleText']);
-const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
+const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'paperTex', 'inkTex', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 let rebuildT;
 function syncVol() {
   try {

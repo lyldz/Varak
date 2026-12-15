@@ -27,3 +27,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Paper and ink textures
+
+Varak's optional paper and ink texture system (`paper-ink-core.js`) is inspired
+by `core/src/main/kotlin/libri/core/reader/Inks.kt` and `PaperInk.kt` from
+[Sadsnake1/libri](https://github.com/Sadsnake1/libri) (MIT License).

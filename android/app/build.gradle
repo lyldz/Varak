@@ -2,6 +2,9 @@ apply plugin: 'com.android.application'
 
 android {
     namespace "io.github.lyldz.varak"
+    buildFeatures {
+        resValues = true
+    }
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "io.github.lyldz.varak"

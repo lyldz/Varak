@@ -3,7 +3,7 @@ importScripts('sw-guard-core.js');
 const CACHE = 'varak-v103-00';
 const SHELL = [
   './', 'index.html', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
-  'shelf-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'ask-core.js', 'auto-page-core.js',
+  'shelf-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'ask-core.js',
   'pdf-jobs-core.js', 'file-import-core.js', 'sw-guard-core.js', 'legibility.js', 'paper-ink-core.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
   'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'icon.svg',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png',

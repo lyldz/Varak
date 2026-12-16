@@ -14,7 +14,6 @@ on:
       - 'jump-core.js'
       - 'scrub-core.js'
       - 'ask-core.js'
-      - 'auto-page-core.js'
       - 'pdf-jobs-core.js'
       - 'file-import-core.js'
       - 'sw-guard-core.js'

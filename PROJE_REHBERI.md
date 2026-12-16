@@ -65,7 +65,6 @@
 ### Tamamlananlar
 - [x] Çevrimdışı `foliate-js` EPUB okuyucu, 22 gömülü okuma yazı tipi + özel font içe aktarma, 11 tema ve kitap bazlı ayarlar.
 - [x] Türkçe duyarlı arama, yer imi/vurgular, günlük okuma istatistikleri, WPM ölçümü ve tahmini bitiş tarihi (`pace-core.js`).
-- [x] Okuma ayarları → Sistem içinden elle başlatılan otomatik sayfa çevirme; 5–120 saniye aralığı, 5 saniyelik tavşan/kaplumbağa adımları, son 10 saniyede sayaç ve arka plan/kitap kapanışında durdurma (`auto-page-core.js`).
 - [x] 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme + Android `PixelCopy` ekran yakalama (`play3d` çakışması v101.40'ta kaldırıldı).
 - [x] OPDS, KOSync, BookOrbit, `pdf-epub` entegrasyonu ve AndroidKeyStore AES-256-GCM kimlik bilgisi şifreleme.
 - [x] `.epub`/`.pdf` sistemden açma, birden fazla EPUB/PDF içe aktarma, sıralı PDF işleme ve dosya bazlı sonuç bildirimi.

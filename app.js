@@ -128,25 +128,6 @@ let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
 
 let fv = null, cur = null, locReady = false, bookDirty = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
-const autoPage = window.VarakAutoPage.create({
-  onChange: updateAutoPageUI,
-  onExpire: () => { if (cur && fv && document.visibilityState === 'visible') turn('n'); else autoPage.stop(); },
-});
-function updateAutoPageUI(state = autoPage.getState()) {
-  const play = $('#autoPagePlay'), stop = $('#autoPageStop'), interval = $('#autoPageInterval');
-  if (play) {
-    play.textContent = state.status === 'running' ? 'Ⅱ Duraklat' : state.status === 'paused' ? '▶ Sürdür' : '▶ Başlat';
-    play.setAttribute('aria-label', state.status === 'running' ? 'Otomatik çevirmeyi duraklat' : state.status === 'paused' ? 'Otomatik çevirmeyi sürdür' : 'Otomatik çevirmeyi başlat');
-    play.disabled = !cur || !fv;
-  }
-  if (stop) stop.disabled = state.status === 'stopped';
-  if (interval) interval.textContent = state.intervalSec + ' sn';
-  const countdown = $('#autoPageCountdown');
-  if (countdown) {
-    countdown.hidden = !window.VarakAutoPage.shouldShowCountdown(state);
-    countdown.textContent = state.remainingSec + ' sn';
-  }
-}
 async function waitForFoliate() {
   if (window.VarakFoliate) return window.VarakFoliate;
   await new Promise(res => window.addEventListener('varak-foliate-ready', res, { once: true }));
@@ -394,7 +375,6 @@ function resetHeader() {
   setPageMarked(false);
 }
 function closeBook(keepHome) {
-  autoPage.stop();
   window.Pace && Pace.onBookClose();
   window.VarakAsk && VarakAsk.onBookClose();
   setTimeout(() => syncVol(), 0);
@@ -532,7 +512,6 @@ async function openBook(id) {
     }
     if (restored) adoptView();
     locReady = true;
-    updateAutoPageUI();
     await restoreHighlights();
     renderScrubMarks();
     $('#readerLoad').hidden = true;
@@ -552,7 +531,6 @@ const pageInfo = loc => {
 
 async function onRelocated(loc) {
   if (!cur || !loc || !loc.start) return;
-  autoPage.reset();
   b3L('relocate'); b3RelocN++;
   if (!b3.active) book3dIdleCapture();
   pendingSel = null; $('#selBar').hidden = true;
@@ -1179,10 +1157,7 @@ async function turn(dir) {
     if (dir !== 'n' || !cur || !fv || !beforeCfi) return;
     const afterLoc = fv.currentLocation();
     const afterCfi = afterLoc && afterLoc.start ? (afterLoc.start.cfi || '') : '';
-    if (afterCfi === beforeCfi && viewPct() >= 0.9) {
-      autoPage.stop();
-      openFinishModal(cur);
-    }
+    if (afterCfi === beforeCfi && viewPct() >= 0.9) openFinishModal(cur);
   };
   if (p.view === 'scroll' || p.fx === 'none' || p.fx === 'slide') {
     turning = true;
@@ -3996,7 +3971,6 @@ const SCHEMA = {
     { k: 'hlColor', t: 'seg', lab: 'Varsayılan vurgu rengi', desc: 'Yeni vurgu ve notlarda seçili gelen varsayılan renk.', opts: [['#e0b84a', 'Sarı'], ['#6bb577', 'Yeşil'], ['#639cd9', 'Mavi'], ['#d9789b', 'Pembe']] },
   ],
   sys: p => [
-    { t: 'autoPage' },
     { k: 'wakeLock', t: 'check', lab: 'Okurken ekranı açık tut', desc: 'Kitap açıkken ekranın kendiliğinden kapanmasını engeller (Wake Lock).' },
     { k: 'readingReminderOn', t: 'check', lab: 'Okuma hatırlatıcısı', desc: 'Android bildirimi seçtiğin gün ve saatte gösterir. Pil ve Android zamanlaması nedeniyle birkaç dakika gecikebilir.', show: !!window.VarakNative },
     { k: 'readingReminderTime', t: 'time', lab: 'Hatırlatma saati', show: !!window.VarakNative && p.readingReminderOn },
@@ -4052,27 +4026,6 @@ function defTag(it, p) {
 function renderAaItems(items, container, p) {
   for (const it of items) {
     if (it.show === false) continue;
-    if (it.t === 'autoPage') {
-      const label = document.createElement('div'); label.className = 'fl-lab'; label.textContent = 'Otomatik sayfa çevirme'; container.append(label);
-      const row = document.createElement('div'); row.className = 'autoPageControls';
-      const speed = document.createElement('div'); speed.className = 'autoPageSpeed';
-      const faster = document.createElement('button'); faster.type = 'button'; faster.className = 'outline'; faster.textContent = '🐇 −5 sn'; faster.title = '5 saniye hızlandır'; faster.setAttribute('aria-label', 'Aralığı 5 saniye azalt');
-      const interval = document.createElement('span'); interval.id = 'autoPageInterval'; interval.className = 'autoPageInterval';
-      const slower = document.createElement('button'); slower.type = 'button'; slower.className = 'outline'; slower.textContent = '🐢 +5 sn'; slower.title = '5 saniye yavaşlat'; slower.setAttribute('aria-label', 'Aralığı 5 saniye artır');
-      speed.append(faster, interval, slower);
-      const actions = document.createElement('div'); actions.className = 'autoPageActions';
-      const play = document.createElement('button'); play.type = 'button'; play.id = 'autoPagePlay'; play.className = 'outline';
-      const stop = document.createElement('button'); stop.type = 'button'; stop.id = 'autoPageStop'; stop.className = 'outline'; stop.textContent = '■ Durdur';
-      faster.onclick = () => autoPage.adjust(-window.VarakAutoPage.STEP);
-      slower.onclick = () => autoPage.adjust(window.VarakAutoPage.STEP);
-      play.onclick = () => { if (cur && fv) autoPage.toggle(); };
-      stop.onclick = () => autoPage.stop();
-      actions.append(play, stop);
-      row.append(speed, actions); container.append(row);
-      const desc = document.createElement('div'); desc.className = 'opt-desc'; desc.textContent = 'Her dokunuşta aralık 5 saniye değişir (5–120 sn). Otomatik çevirme kitap açılınca başlamaz; arka plana geçince veya kitap kapanınca durur.'; container.append(desc);
-      updateAutoPageUI();
-      continue;
-    }
     if (it.t === 'preview') {
       if (cur) continue;
       const d = document.createElement('div'); d.className = 'preview'; d.id = 'aaPrev'; d.textContent = 'Hızlı kahverengi tilki tembel köpeğin üzerinden atlar.'; container.append(d); paintPreview(); continue;
@@ -4552,11 +4505,10 @@ function persistPositionOnHide(includeSync) {
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') autoPage.stop();
   if (document.visibilityState === 'hidden') { relWakeLock(); persistPositionOnHide(!!P().autoSync); }
   else if (document.visibilityState === 'visible' && cur) { lastResizeAt = Date.now(); reqWakeLock(); if (locReady && P().autoSync) syncPull(false); }
 });
-window.addEventListener('pagehide', () => { autoPage.stop(); persistPositionOnHide(true); });
+window.addEventListener('pagehide', () => { persistPositionOnHide(true); });
 
 /* ---------- Bağlantı ayarları ---------- */
 const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass' };

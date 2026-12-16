@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createDefaults, sanitizePrefs } = require('../settings-core.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const { EINK_THEME_ENABLED, createDefaults, sanitizePrefs } = require('../settings-core.js');
 
 const BOOL_KEYS = [
   'publisher', 'showTop', 'showBot', 'fullRead', 'edgeTap', 'swipe', 'textSel',
@@ -73,7 +75,7 @@ test('extreme, zero, empty, NaN, and invalid values never crash and clamp/fallba
   assert.equal(safe.size, 12);
   assert.equal(safe.weight, 300);
   assert.equal(safe.fx, 'slide'); // removed legacy effects fall back safely to slide
-  assert.equal(sanitizePrefs({ theme: 'eink', fx: 'cover' }, false).theme, 'eink');
+  assert.equal(sanitizePrefs({ theme: 'eink', fx: 'cover' }, false).theme, EINK_THEME_ENABLED ? 'eink' : 'cream');
   assert.equal(sanitizePrefs({ theme: 'eink', fx: 'cover' }, false).fx, 'slide');
   assert.equal(sanitizePrefs({ fx: 'curl' }, false).fx, 'slide');
   assert.equal(safe.line, 1);
@@ -106,4 +108,20 @@ test('fx "book3" (Kitap 3D) is a valid page-turn effect and survives sanitizing'
 
 test('fx "play3d" migrates cleanly to "book2"', () => {
   assert.equal(sanitizePrefs({ fx: 'play3d' }, false).fx, 'book2');
+});
+
+test('E-Ink teması pasifken gizlenir, kayıtlı eink ayarı cream temasına geçer ve kurallar korunur', () => {
+  assert.equal(EINK_THEME_ENABLED, false);
+  assert.equal(sanitizePrefs({ theme: 'eink' }, false).theme, 'cream');
+  assert.equal(sanitizePrefs({ theme: 'neon' }, false).theme, 'auto');
+
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  assert.match(appSrc, /\['eink',\s*'E-Kâğıt'/);
+  assert.match(appSrc, /\.filter\(\(\[val\]\) => EINK_THEME_ENABLED \|\| val !== 'eink'\)/);
+  assert.match(appSrc, /if \(!EINK_THEME_ENABLED && t === 'eink'\) return 'cream'/);
+
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  assert.match(cssSrc, /body\[data-theme=eink\]/);
+  const motionSrc = fs.readFileSync(path.join(__dirname, '..', 'motion.js'), 'utf8');
+  assert.match(motionSrc, /dataset\.theme === 'eink'/);
 });

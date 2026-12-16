@@ -76,6 +76,7 @@ window.addEventListener('pagehide', () => pendingDel.flush());
 
 /* ---------- Tercihler ---------- */
 const DEF = window.VarakSettings.createDefaults(!!window.VarakNative);
+const EINK_THEME_ENABLED = !!(window.VarakSettings && window.VarakSettings.EINK_THEME_ENABLED);
 const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const gp = window.VarakSettings.sanitizePrefs(loadJ('varak.prefs', DEF), !!window.VarakNative);
 if (localStorage.getItem('varak.pdfSendOrbit') === '1' && !gp.pdfSendOrbit) gp.pdfSendOrbit = true;
@@ -83,6 +84,7 @@ if (localStorage.getItem('varak.pdfSendOrbit') === '1' && !gp.pdfSendOrbit) gp.p
 (() => {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('varak.prefs') || '{}') || {}; } catch {}
   Object.assign(gp, window.VarakSettings.applyLegacy(gp, saved, localStorage.getItem('varak.dailyGoalMin'), localStorage.getItem('varak.homeView')));
+  if (!EINK_THEME_ENABLED && saved.theme === 'eink') { try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} }
 })();
 if (!localStorage.getItem('varak.mig101')) { gp.textSel = true; if (window.VarakNative && !gp.volKeys) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig101', '1'); } catch {} }
 if (!localStorage.getItem('varak.mig102')) { if (window.VarakNative && (!gp.volKeys || gp.volKeys === 'off')) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig102', '1'); } catch {} }
@@ -217,7 +219,10 @@ async function loadCustomFonts() {
 /* ---------- Tema + yerleşim ---------- */
 const sysDarkMQ = matchMedia('(prefers-color-scheme: dark)');
 const isDarkTheme = th => th === 'dark' || th === 'black' || th === 'navy' || th === 'forest';
-const resolvedTheme = t => (t === 'auto' ? (sysDarkMQ.matches ? 'dark' : 'cream') : t);
+const resolvedTheme = t => {
+  if (!EINK_THEME_ENABLED && t === 'eink') return 'cream';
+  return t === 'auto' ? (sysDarkMQ.matches ? 'dark' : 'cream') : t;
+};
 sysDarkMQ.addEventListener('change', () => { if (P().theme === 'auto') { applyLayout(); restyleAll(); repaintHighlights(); paintPreview(); } });
 
 const themeColors = () => { const cs = getComputedStyle(document.body); return { bg: cs.getPropertyValue('--bg').trim(), fg: cs.getPropertyValue('--fg').trim() }; };
@@ -468,6 +473,7 @@ async function openBook(id) {
   if (!meta || !file) { toast('Kitap bulunamadı'); renderHome(); return; }
   cur = meta; const my = meta;
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; if (!meta.prefs.volKeys) meta.prefs.volKeys = gp.volKeys; }
+  if (meta.prefs && !EINK_THEME_ENABLED && meta.prefs.theme === 'eink') meta.prefs.theme = 'cream';
   syncVol();
   reqWakeLock();
   readSess = {
@@ -3917,7 +3923,7 @@ const THEME_SWATCHES = [
   ['forest', 'Orman', '#16221c', '#d7e3d8'],
   ['black', 'Siyah', '#000000', '#cbc7bc'],
   ['auto', 'Otomatik', 'linear-gradient(135deg,#f7f4ed 50%,#1c1b19 50%)', '#2b2a27'],
-];
+].filter(([val]) => EINK_THEME_ENABLED || val !== 'eink');
 const SCHEMA = {
   font: p => [
     { t: 'preview' },
@@ -5310,7 +5316,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '103.00';
+const APP_VERSION = '103.01';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

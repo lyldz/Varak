@@ -1,10 +1,8 @@
 {
-  "version": "103.00",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.00.apk",
+  "version": "103.01",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.01.apk",
   "notes": [
-    "İstatistiklere 4. sekme olarak Zaman çizelgesi eklendi",
-    "Kitap detayında özet kartlı ve küçük grafikli tek kitap zaman çizelgesi eklendi",
-    "Yerel okuma oturumları kaydedilir, sunucu export'u ile tekilleştirilerek birleştirilir ve JSON yedeğe dahil edilir",
-    "1 dakika altı göz atmalar gruplanır, %25/%50/%75/Bitti kilometre taşları ve oturumlar arası boşluklar gösterilir"
+    "E-Kâğıt (E-Ink) teması deneme amaçlı tema seçim listesinden gizlendi",
+    "Önceden E-Kâğıt teması seçili kayıtlı ayarlar otomatik olarak Krem temasına geçer"
   ]
 }

@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-16 • **Aktif Sürüm:** `v103.00` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-16 • **Aktif Sürüm:** `v103.01` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -152,3 +152,7 @@
 ### v103.00 — Zaman Çizelgesi (Timeline)
 - `timeline-core.js` (`VarakTimeline`, test: `tests/timeline.test.js`): yerel oturumlar (IndexedDB `varak` v3 `sessions` deposu) + sunucu `GET /api/v1/stats/sessions/export` NDJSON çıktısını birleştirip tekilleştirir; `<1 dk` göz atmaları gruplar, `%25/%50/%75/Bitti` kilometre taşlarını ve oturumlar arası boşlukları hesaplar, öğlene yazılmış saati bilinmeyen günleri saat yazmadan tek satır (`15 Ara · 23 dk`) gösterir.
 - İstatistikler ekranına 4. sekme (`Zaman`) + kitap seçici + kitap detayındaki okuma süresi kartına `Zaman çizelgesi` düğmesi ve tek kitap özet kartı (toplam süre, kalan süre, bitiş tarihi, 14 günlük mini grafik) eklendi. Oturumlar JSON yedek/geri yüklemeye dahil.
+
+### v103.01 — E-Ink teması deneme amaçlı pasife alındı
+- `settings-core.js` içindeki tek bayrak `EINK_THEME_ENABLED = false` ile `eink` teması `THEMES` ve `app.js` `THEME_SWATCHES` listesinden gizlendi; `style.css` ve `motion.js` içindeki E-Ink stilleri ve animasyon kapatma kuralları korundu.
+- Önceden `eink` seçili kayıtlı genel/kitap ayarları otomatik olarak `cream` (Krem) temasına geçer; tek satırla (`EINK_THEME_ENABLED = true`) geri açılabilir.

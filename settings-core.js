@@ -4,7 +4,8 @@
 })(typeof self !== 'undefined' ? self : globalThis, function () {
   'use strict';
 
-  const THEMES = new Set(['cream', 'eink', 'white', 'sepia', 'sage', 'sky', 'dark', 'navy', 'forest', 'black', 'auto']);
+  const EINK_THEME_ENABLED = false; // E-Ink temasını tek satırla geri açmak için true yap
+  const THEMES = new Set(['cream', ...(EINK_THEME_ENABLED ? ['eink'] : []), 'white', 'sepia', 'sage', 'sky', 'dark', 'navy', 'forest', 'black', 'auto']);
   const ALIGNS = new Set(['start', 'justify', 'center']);
   const HYPHS = new Set(['auto', 'manual', 'none']);
   const KERNS = new Set(['auto', 'normal', 'none']);
@@ -80,6 +81,7 @@
     const def = createDefaults(!!isNative);
     const src = (raw && typeof raw === 'object') ? raw : {};
     const fxRaw = src.fx === 'play3d' ? 'book2' : src.fx;
+    const themeRaw = (!EINK_THEME_ENABLED && src.theme === 'eink') ? 'cream' : src.theme;
     const fontRaw = typeof src.font === 'string' && src.font.trim() ? src.font.trim() : def.font;
     return {
       font: fontRaw,
@@ -105,7 +107,7 @@
       lang: pickEnum(src.lang, LANGS, def.lang),
       dir: pickEnum(src.dir, DIRS, def.dir),
       publisher: typeof src.publisher === 'boolean' ? src.publisher : def.publisher,
-      theme: pickEnum(src.theme, THEMES, def.theme),
+      theme: pickEnum(themeRaw, THEMES, def.theme),
       bw: typeof src.bw === 'boolean' ? src.bw : def.bw,
       paperTex: pickEnum(src.paperTex, PAPER_TEXS, def.paperTex),
       inkTex: pickEnum(src.inkTex, INK_TEXS, def.inkTex),
@@ -161,5 +163,5 @@
     return out;
   }
 
-  return { createDefaults, sanitizePrefs, applyLegacy };
+  return { EINK_THEME_ENABLED, createDefaults, sanitizePrefs, applyLegacy };
 });

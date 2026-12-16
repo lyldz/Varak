@@ -34,10 +34,10 @@ fillIcons();
 const DB = (() => {
   let db;
   const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
-    const r = indexedDB.open('varak', 2);
+    const r = indexedDB.open('varak', 3);
     r.onupgradeneeded = () => {
       const d = r.result;
-      for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day']])
+      for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day'], ['sessions', 'id']])
         if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: k });
     };
     r.onsuccess = () => { db = r.result; res(db); };
@@ -398,6 +398,8 @@ function closeBook(keepHome) {
   window.Pace && Pace.onBookClose();
   window.VarakAsk && VarakAsk.onBookClose();
   setTimeout(() => syncVol(), 0);
+  if (readSess && cur && readSess.bookId === cur.id) readSess.toPct = viewPct();
+  saveLocalSession(readSess);
   syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
   if (fv) try { fv.destroy(); } catch {}
@@ -488,7 +490,17 @@ async function openBook(id) {
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; if (!meta.prefs.volKeys) meta.prefs.volKeys = gp.volKeys; }
   syncVol();
   reqWakeLock();
-  readSess = { id: uid().replace(/-/g, ''), bookId: meta.id, doc: docHash(meta), startedAt: Math.floor(Date.now() / 1000), sec: 0 };
+  readSess = {
+    id: uid().replace(/-/g, ''),
+    bookId: meta.id,
+    doc: docHash(meta),
+    title: meta.title || '',
+    startedAt: Math.floor(Date.now() / 1000),
+    sec: 0,
+    fromPct: Number.isFinite(meta.pct) ? meta.pct : 0,
+    toPct: Number.isFinite(meta.pct) ? meta.pct : 0,
+    tz: -new Date().getTimezoneOffset(),
+  };
   localStorage.setItem('varak.last', id);
   document.body.classList.add('hasBook', 'chromeOff'); // tam ekran başla: üst/alt menüler yalnızca ortaya dokununca gelsin
   $('#readerLoad').hidden = false;
@@ -1563,7 +1575,11 @@ setInterval(async () => {
   statDirty = true;
   if (readSess && readSess.bookId === cur.id) {
     readSess.sec += 5;
-    if (readSess.sec % 60 === 0) syncSessionPush(false);
+    readSess.toPct = viewPct();
+    if (readSess.sec % 60 === 0) {
+      saveLocalSession(readSess);
+      syncSessionPush(false);
+    }
   }
 }, 5000);
 (function statsFlushLoop() { setTimeout(() => { flushStats(); statsFlushLoop(); }, gp.statsFlushSec * 1000); })();
@@ -1730,6 +1746,270 @@ function buildStatsCalendar(S, books, goalMin) {
   return wrap;
 }
 let statsTab = 'sum';
+let tlBookFilter = '';
+function buildStatsTimeline(S, books) {
+  const TL = window.VarakTimeline;
+  const wrap = document.createElement('div');
+  wrap.className = 'tlWrap';
+  wrap.id = 'statsTl';
+  if (!TL) {
+    wrap.innerHTML = '<div class="calDetEmpty">Zaman çizelgesi yüklenemedi.</div>';
+    return wrap;
+  }
+
+  const bookById = new Map(books.map(b => [String(b.id), b]));
+  let localSess = [];
+  let remoteSess = tlRemoteCache ? tlRemoteCache.items : [];
+  let statusTxt = syncOn() && !tlRemoteCache ? 'Sunucu oturumları alınıyor…' : '';
+  let alive = true;
+
+  const currentLocalWithActive = () => {
+    const arr = [...localSess];
+    if (readSess && readSess.sec >= 5) {
+      const idx = arr.findIndex(x => x.id === readSess.id);
+      const live = {
+        id: readSess.id,
+        bookId: readSess.bookId,
+        doc: readSess.doc || '',
+        title: readSess.title || '',
+        start: readSess.startedAt,
+        secs: readSess.sec,
+        tz: readSess.tz,
+        from: readSess.fromPct || 0,
+        to: cur && readSess.bookId === cur.id ? viewPct() : (readSess.toPct || 0),
+      };
+      if (idx >= 0) arr[idx] = live; else arr.push(live);
+    }
+    return arr;
+  };
+
+  const render = () => {
+    if (!alive) return;
+    wrap.innerHTML = '';
+    const merged = TL.mergeSessions(currentLocalWithActive(), remoteSess, books);
+    const tlBooks = TL.listBooks(merged);
+
+    // Seçili kitap listede yoksa (henüz oturumu olmayan yerel kitap) ekle
+    const selBookObj = tlBookFilter.startsWith('id:') ? bookById.get(tlBookFilter.slice(3)) : null;
+    if (selBookObj && !tlBooks.some(x => x.bookKey === tlBookFilter)) {
+      tlBooks.unshift({ bookKey: tlBookFilter, bookId: selBookObj.id, title: selBookObj.title, secs: selBookObj.readSec || 0, last: selBookObj.last || 0 });
+    }
+    // Filtre geçersizleştiyse tüm kitaplara dön
+    if (tlBookFilter && !tlBooks.some(x => x.bookKey === tlBookFilter)) tlBookFilter = '';
+
+    // Kitap seçici
+    const topBar = document.createElement('div');
+    topBar.className = 'tlTopBar';
+    const sel = document.createElement('select');
+    sel.className = 'tlBookSel';
+    sel.setAttribute('aria-label', 'Kitap seç');
+    const optAll = document.createElement('option');
+    optAll.value = '';
+    optAll.textContent = 'Tüm kitaplar';
+    sel.append(optAll);
+    for (const tb of tlBooks) {
+      const o = document.createElement('option');
+      o.value = tb.bookKey;
+      o.textContent = tb.title;
+      if (tb.bookKey === tlBookFilter) o.selected = true;
+      sel.append(o);
+    }
+    sel.onchange = () => { tlBookFilter = sel.value; render(); };
+    topBar.append(sel);
+    wrap.append(topBar);
+
+    if (statusTxt) {
+      const st = document.createElement('div');
+      st.className = 'tlStatus';
+      st.textContent = statusTxt;
+      wrap.append(st);
+    }
+
+    const now = new Date();
+    const tl = TL.buildTimeline(merged, { bookKey: tlBookFilter || null, now });
+
+    // Tek kitap özet kartı: toplam süre, kalan süre, bitiş tarihi, küçük grafik
+    if (tlBookFilter) {
+      const bk = selBookObj || (tlBooks.find(x => x.bookKey === tlBookFilter)?.bookId ? bookById.get(String(tlBooks.find(x => x.bookKey === tlBookFilter).bookId)) : null);
+      const bookSessions = merged.filter(s => s.bookKey === tlBookFilter);
+      const totalSec = Math.max((bk && bk.readSec) || 0, tl.totalSecs);
+      let remTxt = '—', endTxt = '—', badgeTxt = '';
+      if (bk) {
+        const done = isBookDone(bk);
+        badgeTxt = done ? 'Bitti ✓' : `%${Math.round((bk.pct || 0) * 100)}`;
+        if (done) {
+          remTxt = 'Tamamlandı';
+          endTxt = bk.finishedAt ? new Date(bk.finishedAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }) : 'Bitti ✓';
+        } else if (window.Pace && window.VarakPace) {
+          const e = Pace.bookEta(bk, S.map, now);
+          if (e) {
+            remTxt = VarakPace.fmtMinutes(e.minutes);
+            endTxt = e.date ? VarakPace.fmtDate(e.date, now) : '—';
+          } else {
+            const remPages = bk.pages ? Math.max(0, Math.round(bk.pages * (1 - (bk.pct || 0)))) : 0;
+            if (remPages > 0) {
+              const estMin = Math.max(1, Math.round(remPages * 0.7));
+              remTxt = VarakPace.fmtMinutes(estMin);
+              const daily = VarakPace.avgDailyMin(S.map, now) || (gp.dailyGoalMin || 0);
+              if (daily >= 5) {
+                const days = Math.max(1, Math.ceil(estMin / daily));
+                endTxt = VarakPace.fmtDate(new Date(now.getTime() + days * 86400000), now);
+              }
+            }
+          }
+        }
+      }
+      const sumCard = document.createElement('div');
+      sumCard.className = 'tlSumCard';
+      const titleTxt = (bk && bk.title) || (tlBooks.find(x => x.bookKey === tlBookFilter)?.title) || 'Kitap';
+      sumCard.innerHTML = `
+        <div class="tlSumHead"><b></b><span></span></div>
+        <div class="tlSumGrid">
+          <div><small>Toplam süre</small><b></b></div>
+          <div><small>Kalan süre</small><b></b></div>
+          <div><small>Bitiş tarihi</small><b></b></div>
+        </div>
+        <div class="tlMiniChart" aria-hidden="true"></div>`;
+      sumCard.querySelector('.tlSumHead b').textContent = titleTxt;
+      sumCard.querySelector('.tlSumHead span').textContent = badgeTxt;
+      const gbs = sumCard.querySelectorAll('.tlSumGrid b');
+      gbs[0].textContent = fmtDur(totalSec);
+      gbs[1].textContent = remTxt;
+      gbs[2].textContent = endTxt;
+
+      const bars = TL.bookDailyChart(bookSessions, now, 14);
+      const maxBar = Math.max(60, ...bars.map(x => x.sec));
+      const chEl = sumCard.querySelector('.tlMiniChart');
+      for (const bar of bars) {
+        const col = document.createElement('div');
+        col.className = 'tlMiniCol' + (bar.sec > 0 ? ' has' : '') + (bar.today ? ' today' : '');
+        const i = document.createElement('i');
+        i.style.height = bar.sec > 0 ? Math.max(10, Math.round((bar.sec / maxBar) * 100)) + '%' : '3px';
+        col.append(i);
+        chEl.append(col);
+      }
+      wrap.append(sumCard);
+    }
+
+    if (!tl.days.length) {
+      const emp = document.createElement('div');
+      emp.className = 'calDetEmpty';
+      emp.textContent = tlBookFilter
+        ? 'Bu kitap için henüz oturum kaydı yok.'
+        : 'Henüz oturum kaydı yok. Okumaya başladıkça zaman çizelgen burada oluşur.';
+      wrap.append(emp);
+      return;
+    }
+
+    const showBookName = !tlBookFilter;
+    for (const day of tl.days) {
+      if (day.estimatedOnly) {
+        const est = document.createElement('div');
+        est.className = 'tlEstRow';
+        est.innerHTML = '<b></b>' + (showBookName && day.bookTitles.length ? '<small></small>' : '');
+        est.querySelector('b').textContent = day.estimatedLine;
+        if (showBookName && day.bookTitles.length) {
+          est.querySelector('small').textContent = day.bookTitles.join(', ');
+        }
+        wrap.append(est);
+      } else {
+        const dayEl = document.createElement('div');
+        dayEl.className = 'tlDay';
+        const dh = document.createElement('div');
+        dh.className = 'tlDayHead';
+        dh.innerHTML = '<b></b><span></span>';
+        dh.children[0].textContent = day.label;
+        dh.children[1].textContent = day.totalLabel;
+        dayEl.append(dh);
+
+        const listEl = document.createElement('div');
+        listEl.className = 'tlDayList';
+        for (const it of day.items) {
+          if (it.type === 'gap') {
+            const g = document.createElement('div');
+            g.className = 'tlGap';
+            g.textContent = it.label;
+            listEl.append(g);
+          } else if (it.type === 'peeks') {
+            const pk = document.createElement('div');
+            pk.className = 'tlPeek';
+            pk.innerHTML = '<span></span><span></span>';
+            pk.children[0].textContent = `${it.count} göz atma` + (showBookName && it.bookTitles.length === 1 ? ` · ${it.bookTitles[0]}` : '');
+            pk.children[1].textContent = TL.fmtDur(it.secs);
+            listEl.append(pk);
+          } else {
+            const bk = it.bookId ? bookById.get(String(it.bookId)) : null;
+            const card = document.createElement('div');
+            card.className = 'tlItem' + (showBookName && bk ? ' click' : '');
+            if (it.color) card.style.setProperty('--tl-dot', it.color);
+            const top = document.createElement('div');
+            top.className = 'tlItemTop';
+            const tm = document.createElement('span');
+            tm.className = 'tlTime';
+            tm.textContent = it.timeText ? (it.endTimeText && it.endTimeText !== it.timeText ? `${it.timeText} – ${it.endTimeText}` : it.timeText) : '';
+            const du = document.createElement('span');
+            du.className = 'tlDur';
+            du.textContent = TL.fmtDur(it.secs);
+            top.append(tm, du);
+            card.append(top);
+
+            if (showBookName) {
+              const bt = document.createElement('div');
+              bt.className = 'tlBook';
+              bt.textContent = it.title;
+              card.append(bt);
+            }
+
+            if (it.pctText || (it.milestones && it.milestones.length)) {
+              const mr = document.createElement('div');
+              mr.className = 'tlMetaRow';
+              if (it.pctText) {
+                const pe = document.createElement('span');
+                pe.className = 'tlPct';
+                pe.textContent = it.pctText;
+                mr.append(pe);
+              }
+              for (const ms of (it.milestones || [])) {
+                const chip = document.createElement('span');
+                chip.className = 'tlMs' + (ms.code === 100 ? ' done' : '');
+                chip.textContent = ms.label;
+                mr.append(chip);
+              }
+              card.append(mr);
+            }
+
+            if (showBookName && bk) card.onclick = () => openBookAct(bk);
+            listEl.append(card);
+          }
+        }
+        dayEl.append(listEl);
+        wrap.append(dayEl);
+      }
+
+      if (day.gapAfter) {
+        const dg = document.createElement('div');
+        dg.className = 'tlDayGap';
+        dg.textContent = day.gapAfter.label;
+        wrap.append(dg);
+      }
+    }
+  };
+
+  DB.all('sessions').then(rows => {
+    localSess = Array.isArray(rows) ? rows : [];
+    render();
+    if (syncOn()) {
+      fetchRemoteSessions().then(res => {
+        if (!wrap.isConnected) { alive = false; return; }
+        remoteSess = res.items || [];
+        statusTxt = res.offline ? 'Çevrimdışı · yalnız yerel oturumlar' : '';
+        render();
+      });
+    }
+  }).catch(() => render());
+
+  return wrap;
+}
 async function showStats(targetBox) {
   const isEl = targetBox instanceof Element;
   const S = await statSummary(), books = (await allBooks()).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
@@ -1737,10 +2017,10 @@ async function showStats(targetBox) {
   const goalMin = getDailyGoalMin();
   const row = (a, b) => { const r = document.createElement('div'); r.className = 'srow'; r.innerHTML = '<span></span><span></span>'; r.children[0].textContent = a; r.children[1].textContent = b; return r; };
 
-  // 3'lü segment sekme çubuğu
+  // 4'lü segment sekme çubuğu
   const seg = document.createElement('div');
   seg.className = 'statsSeg';
-  for (const [id, lab] of [['sum', 'Özet'], ['cal', 'Takvim'], ['books', 'Kitaplar']]) {
+  for (const [id, lab] of [['sum', 'Özet'], ['cal', 'Takvim'], ['books', 'Kitaplar'], ['time', 'Zaman']]) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = statsTab === id ? 'on' : '';
@@ -1753,6 +2033,8 @@ async function showStats(targetBox) {
 
   if (statsTab === 'cal') {
     box.append(buildStatsCalendar(S, books, goalMin));
+  } else if (statsTab === 'time') {
+    box.append(buildStatsTimeline(S, books));
   } else if (statsTab === 'books') {
     const readBooks = books.filter(b => b.readSec || b.readPages);
     const bCard = document.createElement('div'); bCard.className = 'statCard';
@@ -2166,6 +2448,14 @@ function openBookAct(b) {
   if (baBody) baBody.scrollTop = 0;
 }
 if ($('#baOpen')) $('#baOpen').onclick = () => { const b = bookActTarget; closeModals(); if (b) openBook(b.id); };
+if ($('#baTimeline')) $('#baTimeline').onclick = () => {
+  const b = bookActTarget;
+  if (!b) return;
+  closeModals();
+  statsTab = 'time';
+  tlBookFilter = 'id:' + b.id;
+  showStats();
+};
 if ($('#baEdit')) $('#baEdit').onclick = () => { const b = bookActTarget; closeModals(); if (b) openMetaModal(b); };
 if ($('#baOrbit')) $('#baOrbit').onclick = () => { const b = bookActTarget; closeModals(); if (b) sendBookToOrbit(b.id); };
 if ($('#baDone')) $('#baDone').onclick = async () => { const b = bookActTarget; if (!b) return; await setBookDone(b, !isBookDone(b)); openBookAct(b); };
@@ -3498,7 +3788,7 @@ function exportTextFile(filename, mime, text, webToast) {
 $('#btnBackup').onclick = async () => {
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, geminiKey, askCode, askUrl, ...safeConn } = conn;
-  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats') };
+  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions') };
   const jsonStr = JSON.stringify(data, null, 2);
   exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi');
 };
@@ -3521,6 +3811,7 @@ $('#backupFile').onchange = async e => {
     }
     if (Array.isArray(d.saved)) for (const s of d.saved) await DB.put('saved', s);
     if (Array.isArray(d.stats)) { for (const st of d.stats) await DB.put('stats', st); statsRows = null; }
+    if (Array.isArray(d.sessions)) { for (const ss of d.sessions) if (ss && ss.id) await DB.put('sessions', ss); }
     if (Array.isArray(d.books)) {
       for (const b of d.books) {
         const ex = await DB.get('books', b.id);
@@ -4046,6 +4337,41 @@ async function syncPush(keep, force = false) {
     return r.ok;
   } catch { $('#syncDot').className = 'err'; return false; }
 }
+function saveLocalSession(sess = readSess) {
+  if (!sess || sess.sec < 5) return;
+  const rec = {
+    id: sess.id,
+    bookId: sess.bookId,
+    doc: sess.doc || '',
+    title: sess.title || '',
+    start: sess.startedAt,
+    secs: sess.sec,
+    tz: Number.isFinite(sess.tz) ? sess.tz : -new Date().getTimezoneOffset(),
+    from: Math.round((sess.fromPct || 0) * 10000) / 10000,
+    to: Math.round((sess.toPct != null ? sess.toPct : (sess.fromPct || 0)) * 10000) / 10000,
+  };
+  DB.put('sessions', rec).catch(() => {});
+}
+let tlRemoteCache = null;
+async function fetchRemoteSessions(force = false) {
+  if (!syncOn() || !window.VarakTimeline) return { items: [], offline: false, synced: false };
+  if (!force && tlRemoteCache && Date.now() - tlRemoteCache.at < 60000) {
+    return { items: tlRemoteCache.items, offline: false, synced: true };
+  }
+  try {
+    const tz = -new Date().getTimezoneOffset();
+    const r = await ks('/api/v1/stats/sessions/export?tz=' + encodeURIComponent(String(tz)), {
+      headers: { Accept: 'application/x-ndjson, application/json, text/plain, */*' },
+    });
+    if (!r.ok) return { items: tlRemoteCache ? tlRemoteCache.items : [], offline: true, synced: false };
+    const text = await r.text();
+    const items = VarakTimeline.parseExport(text);
+    tlRemoteCache = { at: Date.now(), items };
+    return { items, offline: false, synced: true };
+  } catch {
+    return { items: tlRemoteCache ? tlRemoteCache.items : [], offline: true, synced: false };
+  }
+}
 async function syncSessionPush(keep) {
   if (!syncOn() || !readSess || readSess.sec < 10) return;
   const now = Math.floor(Date.now() / 1000);
@@ -4211,6 +4537,8 @@ $('#syncDismiss').onclick = () => { $('#syncBanner').hidden = true; };
 function persistPositionOnHide(includeSync) {
   flushMeta();
   flushStats();
+  if (readSess && cur && readSess.bookId === cur.id) readSess.toPct = viewPct();
+  saveLocalSession(readSess);
   let syncHandedOff = false;
   const swCtrl = navigator.serviceWorker && navigator.serviceWorker.controller;
   if (cur && window.VarakSwGuard && swCtrl) {
@@ -5030,7 +5358,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '102.11';
+const APP_VERSION = '103.00';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

@@ -1,10 +1,10 @@
 {
-  "version": "102.11",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v102.11.apk",
+  "version": "103.00",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.00.apk",
   "notes": [
-    "Geri dön düğmeleri, güncelleme uyarısı ve rozet yazıları büyütüldü",
-    "Ana sayfadaki güncelleme kontrolüne dikey su damlası animasyonu eklendi",
-    "Alt çubukta sürüklerken kitabın kendi yazı tipiyle minik sayfa önizlemesi eklendi",
-    "Yer imi dolu ikonu, sağ üst köşe şeridi, sade alt çubuk ve hızlı bölüm/yer imi paneli eklendi"
+    "İstatistiklere 4. sekme olarak Zaman çizelgesi eklendi",
+    "Kitap detayında özet kartlı ve küçük grafikli tek kitap zaman çizelgesi eklendi",
+    "Yerel okuma oturumları kaydedilir, sunucu export'u ile tekilleştirilerek birleştirilir ve JSON yedeğe dahil edilir",
+    "1 dakika altı göz atmalar gruplanır, %25/%50/%75/Bitti kilometre taşları ve oturumlar arası boşluklar gösterilir"
   ]
 }

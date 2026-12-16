@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-15 • **Aktif Sürüm:** `v102.11` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-16 • **Aktif Sürüm:** `v103.00` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -15,7 +15,7 @@
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
    - Service Worker (`sw.js`, `CACHE = 'varak-v102-15'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
-   - **IndexedDB (`varak`, v2):** 5 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri).
+   - **IndexedDB (`varak`, v3):** 6 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
    - **AndroidKeyStore (`MainActivity.java`):** OPDS, KOSync ve BookOrbit kimlik bilgileri `AndroidKeyStore` içindeki `varak_conn_key` ile AES-256-GCM şifrelenerek `SharedPreferences("varak_secrets")` altında saklanır (`VarakNative.getSecrets()` / `setSecrets()`).
 3. **Okuma, Türkçe Arama, Okuma Hızı & Sayfa Çevirme Motorları:**
@@ -37,7 +37,7 @@
 |---|---|
 | `index.html`, `style.css` | Kütüphane, okuyucu arayüzü, diyaloglar ve 11 okuma teması. |
 | `app.js` | Ana kontrolcü: IndexedDB, kütüphane, okuyucu, yer imi/vurgular, istatistikler, OPDS/KOSync/BookOrbit/`pdf-epub`, JSON yedekleme, bildirim ayarları ve güncelleyici (`APP_VERSION`). |
-| `settings-core.js`, `shelf-core.js`, `pace-core.js`, `pace.js`, `jump-core.js`, `scrub-core.js`, `md5.js` | Ayar şeması/migrasyonları, raf filtre/sıralama, WPM & bitiş tarihi, atlama koruması, alt çubuk önizleme/yapışma, KOSync MD5 yardımcısı. |
+| `settings-core.js`, `shelf-core.js`, `pace-core.js`, `pace.js`, `timeline-core.js`, `jump-core.js`, `scrub-core.js`, `md5.js` | Ayar şeması/migrasyonları, raf filtre/sıralama, WPM & bitiş tarihi, zaman çizelgesi (birleştirme/tekilleştirme/kilometre taşı/boşluk), atlama koruması, alt çubuk önizleme/yapışma, KOSync MD5 yardımcısı. |
 | `pdf-jobs-core.js`, `file-import-core.js`, `sw-guard-core.js`, `paper-ink-core.js` | PDF iş takibi; EPUB/PDF dosyalarını sınıflandırma ve sıralı PDF kuyruğu; `foliate-js/paginator.js` yükleme yarışı filtresi ve PWA kapanış konum devri doğrulaması; opsiyonel kâğıt/mürekkep dokuları (`Inks.kt`/`PaperInk.kt` esinli). |
 | `foliate-bridge.js`, `lib/foliate/*` | Gömülü `foliate-js` EPUB motoru ve Türkçe arama/hız köprüsü. |
 | `ask-core.js`, `ask.js` | "Varak'a sor": okunan yere kadarki metinle Gemini'ye soru; saf mantık `ask-core.js` (testli), arayüz `ask.js`. Tasarım: `docs/superpowers/specs/2026-12-12-kitaba-sor-design.md`. |
@@ -149,3 +149,7 @@
 ### v102.10 — Varak’a sor öykü modu
 - Varak’a sor öykü kitaplarını antoloji olarak tanıyabilir; etkin öykü başına okunan kısmı kullanır.
 - Paragraf odağı kaldırılarak odağı bozan ayrı mod kapatıldı.
+
+### v103.00 — Zaman Çizelgesi (Timeline)
+- `timeline-core.js` (`VarakTimeline`, test: `tests/timeline.test.js`): yerel oturumlar (IndexedDB `varak` v3 `sessions` deposu) + sunucu `GET /api/v1/stats/sessions/export` NDJSON çıktısını birleştirip tekilleştirir; `<1 dk` göz atmaları gruplar, `%25/%50/%75/Bitti` kilometre taşlarını ve oturumlar arası boşlukları hesaplar, öğlene yazılmış saati bilinmeyen günleri saat yazmadan tek satır (`15 Ara · 23 dk`) gösterir.
+- İstatistikler ekranına 4. sekme (`Zaman`) + kitap seçici + kitap detayındaki okuma süresi kartına `Zaman çizelgesi` düğmesi ve tek kitap özet kartı (toplam süre, kalan süre, bitiş tarihi, 14 günlük mini grafik) eklendi. Oturumlar JSON yedek/geri yüklemeye dahil.

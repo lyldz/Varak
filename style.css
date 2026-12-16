@@ -721,6 +721,10 @@ body[data-theme=dark] .rackPlank,body[data-theme=black] .rackPlank,body[data-the
 .baMetric{padding:2px 4px}
 .baMetric small{display:block;font-size:10.5px;color:var(--mute)}
 .baMetric b{display:block;font-size:13.5px;color:var(--fg);margin-top:2px;font-weight:700}
+.baTimelineBtn{width:100%;display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:11px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:12.5px;font-weight:600;cursor:pointer}
+.baTimelineBtn svg.i{width:15px;height:15px;color:var(--accent);flex:none}
+.baTimelineBtn .baTlChev{margin-left:auto;display:grid;place-items:center}
+.baTimelineBtn .baTlChev svg.i{color:var(--mute)}
 .baDescWrap{display:flex;flex-direction:column;gap:4px}
 .baDesc{font-size:13.5px;line-height:1.52;color:var(--fg)}
 .baDesc.clamped{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -939,7 +943,7 @@ body[data-theme=dark] #bnav button[data-p="stats"].on,body[data-theme=black] #bn
 body[data-theme=dark] #paneStats,body[data-theme=black] #paneStats,body[data-theme=navy] #paneStats,body[data-theme=forest] #paneStats{--stats-accent:#b998eb}
 #paneStats .hHead{padding:4px 2px 12px}
 #paneStats .hHead h1{font-size:32px}
-.statsSeg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:15px;background:var(--soft);border:1px solid var(--line);margin-bottom:12px}
+.statsSeg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;border-radius:15px;background:var(--soft);border:1px solid var(--line);margin-bottom:12px}
 .statsSeg button{border:0;background:transparent;border-radius:11px;padding:8px 6px;font-size:13px;font-weight:600;color:var(--mute);cursor:pointer;transition:background .16s,color .16s,box-shadow .16s}
 .statsSeg button.on{background:var(--card);color:var(--stats-accent,var(--accent));box-shadow:0 2px 8px rgba(0,0,0,.07)}
 #paneStats .goalCard .pbar i,#paneStats .chart .col.today .bar,#paneStats .calDay.sel{background:var(--stats-accent,var(--accent));border-color:var(--stats-accent,var(--accent))}
@@ -961,6 +965,50 @@ body[data-theme=dark] #paneStats,body[data-theme=black] #paneStats,body[data-the
 .statBookTop span{font-size:11.5px;color:var(--mute);white-space:nowrap;flex:none;font-variant-numeric:tabular-nums}
 .statBookTrack{height:6px;border-radius:999px;background:var(--soft);overflow:hidden}
 .statBookTrack i{display:block;height:100%;transform-origin:left}
+/* Zaman Çizelgesi */
+.tlWrap{display:flex;flex-direction:column;gap:10px}
+.tlTopBar{display:flex;align-items:center;gap:8px}
+.tlBookSel{flex:1;min-width:0;margin:0;padding:9px 30px 9px 12px;font-size:13px;font-weight:600;border-radius:12px;background-color:var(--card);border:1px solid var(--line);color:var(--fg)}
+.tlStatus{font-size:11.5px;color:var(--mute);margin:-4px 2px 0}
+.tlSumCard{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:13px 14px;display:flex;flex-direction:column;gap:10px}
+.tlSumHead{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.tlSumHead b{font-size:14.5px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tlSumHead span{font-size:11.5px;font-weight:700;color:var(--stats-accent,var(--accent));flex:none}
+.tlSumGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.tlSumGrid>div{background:var(--soft);border-radius:12px;padding:8px 6px}
+.tlSumGrid small{display:block;font-size:10.5px;color:var(--mute)}
+.tlSumGrid b{display:block;font-size:13px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.tlMiniChart{display:flex;align-items:flex-end;gap:4px;height:46px;padding-top:4px}
+.tlMiniCol{flex:1;height:100%;display:flex;align-items:flex-end}
+.tlMiniCol i{display:block;width:100%;border-radius:4px 4px 2px 2px;background:color-mix(in srgb,var(--stats-accent,var(--accent)) 28%,var(--soft));min-height:3px}
+.tlMiniCol.has i{background:var(--stats-accent,var(--accent))}
+.tlMiniCol.today i{background:var(--accent)}
+.tlDay{display:flex;flex-direction:column;gap:6px}
+.tlDayHead{display:flex;align-items:baseline;justify-content:space-between;padding:4px 2px 2px}
+.tlDayHead b{font-size:13px;font-weight:700;color:var(--fg)}
+.tlDayHead span{font-size:12px;font-weight:600;color:var(--stats-accent,var(--accent));font-variant-numeric:tabular-nums}
+.tlDayList{position:relative;display:flex;flex-direction:column;gap:6px;padding-left:16px}
+.tlDayList::before{content:'';position:absolute;left:5px;top:10px;bottom:10px;width:2px;background:var(--line);border-radius:2px}
+.tlItem{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.tlItem.click{cursor:pointer}
+.tlItem::before{content:'';position:absolute;left:-15px;top:14px;width:10px;height:10px;border-radius:50%;background:var(--tl-dot,var(--stats-accent,var(--accent)));border:2px solid var(--bg)}
+.tlItemTop{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.tlTime{font-size:12px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.tlDur{font-size:13px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
+.tlBook{font-size:13.5px;font-weight:600;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tlMetaRow{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:1px}
+.tlPct{font-size:12px;font-weight:600;color:var(--stats-accent,var(--accent));font-variant-numeric:tabular-nums}
+.tlMs{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--stats-accent,var(--accent)) 14%,var(--card));color:var(--stats-accent,var(--accent))}
+.tlMs.done{background:rgba(47,158,82,.16);color:#2f9e52}
+.tlPeek{position:relative;padding:6px 10px;border-radius:11px;background:var(--soft);color:var(--mute);font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tlPeek::before{content:'';position:absolute;left:-14px;top:50%;transform:translateY(-50%);width:8px;height:8px;border-radius:50%;background:var(--line);border:2px solid var(--bg)}
+.tlGap{display:flex;align-items:center;gap:8px;padding:1px 4px;color:var(--mute);font-size:11px}
+.tlGap::before,.tlGap::after{content:'';flex:1;height:1px;border-top:1px dashed var(--line)}
+.tlDayGap{display:flex;align-items:center;gap:8px;padding:2px 6px;color:var(--mute);font-size:11.5px;font-weight:600}
+.tlDayGap::before,.tlDayGap::after{content:'';flex:1;height:1px;border-top:1px dashed var(--line)}
+.tlEstRow{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:12.5px}
+.tlEstRow b{font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tlEstRow small{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;text-align:right}
 /* Kitaplık Kompakt 2 Satır + Orman Yeşili Kimlik */
 #paneLib{--lib-accent:#277052}
 body[data-theme=dark] #paneLib,body[data-theme=black] #paneLib,body[data-theme=navy] #paneLib,body[data-theme=forest] #paneLib{--lib-accent:#6cc99c}

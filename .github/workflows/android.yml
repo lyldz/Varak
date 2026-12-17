@@ -8,6 +8,7 @@ on:
       - 'icons.js'
       - 'cover-palette.js'
       - 'shelf-core.js'
+      - 'toc-core.js'
       - 'pace-core.js'
       - 'pace.js'
       - 'timeline-core.js'

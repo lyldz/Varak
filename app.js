@@ -508,7 +508,7 @@ async function openBook(id) {
     const p = P();
     fv.applyPrefs(p, fontFaceCSS() + contentCSS(p));
   b3.dirty++; b3.img = null; book3dIdleCapture();
-    tocFlat = flattenToc(fv.toc || []);
+    tocFlat = window.VarakTocCore.flattenToc(fv.toc || []);
     bookDirty = false;
     await fv.init(meta.cfi || undefined);
     if (cur !== my) return;
@@ -527,7 +527,6 @@ async function openBook(id) {
   } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
 }
 
-const flattenToc = (items, d = 0) => (items || []).flatMap(i => [{ label: (i.label || '').trim(), href: i.href || '', d }, ...flattenToc(i.subitems || [], d + 1)]);
 const pageInfo = loc => {
   if (loc && loc.location && loc.location.total > 0) {
     return { x: Math.min(loc.location.total, (loc.location.current || 0) + 1), total: loc.location.total };
@@ -612,8 +611,9 @@ async function renderScrubMarks() {
   box.replaceChildren();
   scrubBookmarks = [];
   if (!cur || !fv) return;
-  const marks = (await allSaved()).filter(s => s.bookId === cur.id && s.type === 'mark' && Number.isFinite(s.pct));
-  if (seq !== scrubMarksSeq || !cur || !fv) return;
+  const book = cur, reader = fv;
+  const marks = (await allSaved()).filter(s => s.bookId === book.id && s.type === 'mark' && Number.isFinite(s.pct));
+  if (seq !== scrubMarksSeq || cur !== book || fv !== reader) return;
   scrubBookmarks = marks;
   const sections = fv.sections || [];
   const fracs = fv.sectionFractions ? fv.sectionFractions() : [];
@@ -4369,7 +4369,7 @@ async function syncAnnotationsPull() {
     const localAll = (await DB.all('saved')).filter(s => s.bookId === bookId);
     const byId = new Map(localAll.map(s => [s.id, s]));
     const byText = new Map(localAll.filter(s => s.text).map(s => [s.text, s]));
-    let changed = false;
+    let changed = false, bookmarksChanged = false;
     if (rc && Array.isArray(rc.items)) {
       for (const it of rc.items) {
         if (it.deleted) {
@@ -4388,16 +4388,17 @@ async function syncAnnotationsPull() {
     if (rb && Array.isArray(rb.items)) {
       for (const it of rb.items) {
         if (it.deleted) {
-          if (byId.has(it.id)) { await DB.del('saved', it.id); changed = true; }
+          if (byId.has(it.id)) { await DB.del('saved', it.id); changed = true; bookmarksChanged = true; }
           continue;
         }
         if (!byId.has(it.id)) {
           await DB.put('saved', { id: it.id, type: 'mark', bookId, cfi: it.xpath || '', text: it.summary || it.name || 'Yer işareti', pct: it.percentage || 0, spine: it.si || 0, date: (it.updated_at || Math.floor(Date.now() / 1000)) * 1000 });
-          changed = true;
+          changed = true; bookmarksChanged = true;
         }
       }
     }
     if (changed && !$('#tabSaved').hidden) renderSaved();
+    if (bookmarksChanged && cur && cur.id === bookId && fv) await renderScrubMarks();
   } catch {}
 }
 let pendingSyncTarget = null;

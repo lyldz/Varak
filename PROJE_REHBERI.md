@@ -38,6 +38,7 @@
 | `index.html`, `style.css` | Kütüphane, okuyucu arayüzü, diyaloglar ve 11 okuma teması. |
 | `app.js` | Ana kontrolcü: IndexedDB, kütüphane, okuyucu, yer imi/vurgular, istatistikler, OPDS/KOSync/BookOrbit/`pdf-epub`, JSON yedekleme, bildirim ayarları ve güncelleyici (`APP_VERSION`). |
 | `settings-core.js`, `shelf-core.js`, `pace-core.js`, `pace.js`, `timeline-core.js`, `jump-core.js`, `scrub-core.js`, `md5.js` | Ayar şeması/migrasyonları, raf filtre/sıralama, WPM & bitiş tarihi, zaman çizelgesi (birleştirme/tekilleştirme/kilometre taşı/boşluk), atlama koruması, alt çubuk önizleme/yapışma, KOSync MD5 yardımcısı. |
+| `toc-core.js` | Kitabın içindekiler ağacını gösterim sırası ve derinliği korunarak düzleştirir. |
 | `pdf-jobs-core.js`, `file-import-core.js`, `sw-guard-core.js`, `paper-ink-core.js` | PDF iş takibi; EPUB/PDF dosyalarını sınıflandırma ve sıralı PDF kuyruğu; `foliate-js/paginator.js` yükleme yarışı filtresi ve PWA kapanış konum devri doğrulaması; opsiyonel kâğıt/mürekkep dokuları (`Inks.kt`/`PaperInk.kt` esinli). |
 | `legibility.js` | Kitap bölümlerinde çok ince veya ana metnin %80'inden küçük yazıları düzeltir; dipnot işaretlerini, üst/alt simgeleri ve görselleri korur. Okuyucu ayarları değişince düzeltmeler yeniden hesaplanabilir veya kapatılabilir. |
 | `foliate-bridge.js`, `lib/foliate/*` | Gömülü `foliate-js` EPUB motoru ve Türkçe arama/hız köprüsü. |
@@ -66,6 +67,7 @@
 ### Tamamlananlar
 - [x] Çevrimdışı `foliate-js` EPUB okuyucu, 22 gömülü okuma yazı tipi + özel font içe aktarma, 11 tema ve kitap bazlı ayarlar.
 - [x] Türkçe duyarlı arama, yer imi/vurgular, günlük okuma istatistikleri, WPM ölçümü ve tahmini bitiş tarihi (`pace-core.js`).
+- [x] Alt çubukta bölüm sınırları ve yer imi işaretleri; sürükleyerek sayfa önizleme ve konuma gitme. Eşitlenen yer imleri açık kitapta güncellenir.
 - [x] 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme + Android `PixelCopy` ekran yakalama (`play3d` çakışması v101.40'ta kaldırıldı).
 - [x] OPDS, KOSync, BookOrbit, `pdf-epub` entegrasyonu ve AndroidKeyStore AES-256-GCM kimlik bilgisi şifreleme.
 - [x] `.epub`/`.pdf` sistemden açma, birden fazla EPUB/PDF içe aktarma, sıralı PDF işleme ve dosya bazlı sonuç bildirimi.
@@ -89,6 +91,11 @@
 - **Kişisel Sunucu URL'si Yasağı:** v101.37'de temizlendi; varsayılan OPDS/KOSync/BookOrbit/`pdf-epub` adresleri boş/kullanıcı tanımlı kalmalıdır.
 - **3D/Curl Uyumluluğu:** `play3d` kaldırılmıştır; `settings-core.js` içindeki `play3d -> book2` geçişi ve kıvrım hareketi sırasındaki Foliate yatay kaydırma kilidi korunmalıdır.
 - **Test & İmza:** Değişikliklerle ilgili `npm test` çalıştırılmalı; saf mantık modülleri Node'da test edilebilir kalmalıdır. `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` (veya önbellekteki `varak-keystore-v1`) sürekliliği bozulmamalıdır.
+
+### KOSync arka plan kapsamı
+- Otomatik eşitleme açıkken konum değişiklikleri gecikmeli gönderilir; uygulama gizlenirken konum kaydı ve gönderim denenir, geri görünürken sunucu konumu sorgulanır. `pagehide` sırasında ayardan bağımsız gönderim de denenir. Service Worker varsa konum ve uygun KOSync isteği ona devredilir; yoksa `keepalive` isteği denenir.
+- Bunlar en iyi çaba denemeleridir: yaşam döngüsü olayı, Service Worker veya ağ isteğinin süreç kapatıldıktan sonra tamamlanması garanti değildir. Başarısız gönderimler için kalıcı kuyruk ve yeniden deneme yoktur. Mevcut Android WorkManager işi yalnızca sürüm kontrolü içindir; KOSync için OS arka plan işi değildir.
+- Gerçek arka plan eşitlemesi ayrı bir iş olarak tanımlanmadan önce hedef platformlar, teslim/yeniden deneme beklentisi ve zorla durdurma sınırları; kalıcı kuyruk ve güvenli kimlik bilgisi erişimi; bağlantı, pil/veri koşulları ve cihazlar arası konum çakışmaları kararlaştırılmalıdır. Android WorkManager seçilse bile çalıştırma zamanı OS koşullarına bağlıdır ve anlık teslim garantisi vermez. Çevrimdışı, süreç sonlanması, kimlik bilgisi değişimi ve çakışan cihazlar cihaz üzerinde ayrıca doğrulanmalıdır.
 
 ---
 

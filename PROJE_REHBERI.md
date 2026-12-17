@@ -107,6 +107,7 @@
 
 ### v101.51 (Varak)
 - **Siyah-beyaz mod:** Aa → Tema sekmesinde "Siyah-beyaz mod" kutusu (`bw` ayarı, genel/kitaptan bağımsız). `html.bw{filter:grayscale(1) contrast(1.1)}`; `applyLayout` sınıfı yönetir, `index.html` ilk boyama betiği `varak.prefs.bw` okur. Kapatmak için aynı kutu.
+- Aynı sekmedeki "Açılışta siyah-beyaz modu aç" (`bwAutoOnOpen`) genel tercihi açıksa mod her uygulama açılışında etkinleşir; oturum içinde elle kapatılabilir.
 
 **Güncelleme notları kuralı:** `version.json` içindeki `notes` her sürümde SADECE son kullanıcının henüz görmediği yenilikleri içerir (eski maddeleri taşıma, en fazla 4-5 madde). Sürümü artırırken `notes` baştan yazılır.
 

@@ -41,7 +41,7 @@ test('all boolean toggles flip true <-> false and persist cleanly through JSON',
 
 test('black-and-white auto-start agrees with first paint and preserves existing preferences', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const startup = html.match(/<script>\/\* İlk boyama[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g, '');
+  const startup = html.match(/<script>(\/\* İlk boyama[\s\S]*?)<\/script>/)[1];
   const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const initialization = app.match(/const gp = window\.VarakSettings\.sanitizePrefs[^\n]*\nif \(gp\.bwAutoOnOpen\) gp\.bw = true;/)[0];
   for (const [prefs, expected] of [
@@ -80,7 +80,9 @@ test('black-and-white settings persist globally while editing book-specific pref
   vm.runInNewContext(`${globalKeys}\n${setPref}\nsetPref('bwAutoOnOpen', true); setPref('bw', false);`, context);
   assert.equal(saved.bwAutoOnOpen, true);
   assert.equal(saved.bw, false);
-  assert.match(app, /i\.checked = !!\(\['bw', 'bwAutoOnOpen'\]\.includes\(it\.k\) \? gp : p\)\[it\.k\]/);
+  assert.match(app, /const checkPrefs = \['bw', 'bwAutoOnOpen'\]\.includes\(it\.k\) \? gp : p;/);
+  assert.match(app, /i\.checked = !!checkPrefs\[it\.k\]/);
+  assert.match(app, /defTag\(it, checkPrefs\)/);
 });
 
 test('all custom numeric and enum settings round-trip through JSON backup', () => {

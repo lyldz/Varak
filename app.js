@@ -4054,9 +4054,10 @@ function renderAaItems(items, container, p) {
       renderAaItems(it.items, inner, p); container.append(det); continue;
     }
     if (it.t === 'check') {
-      const l = document.createElement('label'); l.className = 'chk'; const i = document.createElement('input'); i.type = 'checkbox'; i.checked = !!(['bw', 'bwAutoOnOpen'].includes(it.k) ? gp : p)[it.k];
+      const checkPrefs = ['bw', 'bwAutoOnOpen'].includes(it.k) ? gp : p;
+      const l = document.createElement('label'); l.className = 'chk'; const i = document.createElement('input'); i.type = 'checkbox'; i.checked = !!checkPrefs[it.k];
       const s = document.createElement('span'); s.textContent = it.lab; l.append(i, s);
-      const dt = defTag(it, p); if (dt) l.append(dt);
+      const dt = defTag(it, checkPrefs); if (dt) l.append(dt);
       i.onchange = () => setPref(it.k, i.checked); container.append(l);
       if (it.desc) { const dd = document.createElement('div'); dd.className = 'opt-desc'; dd.textContent = it.desc; container.append(dd); }
       continue;

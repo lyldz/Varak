@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const S = require('../scrub-core.js');
 
 const read = rel => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
@@ -83,6 +84,78 @@ test('snapToBookmark: yakın yer imine yapışır, uzaktakini yok sayar', () => 
 
   const empty = S.snapToBookmark(0.5, []);
   assert.deepStrictEqual(empty, { pct: 0.5, bookmark: null });
+});
+
+test('işaretler: bekleyen eski kitap sorgusu yeni kitabın işaretlerini değiştirmez', async () => {
+  const app = read('app.js');
+  const block = app.slice(app.indexOf('let scrubMarksSeq'), app.indexOf('const SCRUB_PREVIEW_MS'));
+  const children = [];
+  const box = {
+    clientWidth: 360,
+    replaceChildren() { children.length = 0; },
+    append(el) { children.push(el); },
+  };
+  const requests = [];
+  const ctx = vm.createContext({
+    $: () => box, window: { innerWidth: 360 }, VarakScrub: S, tocFlat: [],
+    document: { createElement: () => ({ style: { setProperty(name, value) { this[name] = value; } } }) },
+    allSaved: () => new Promise(resolve => requests.push(resolve)),
+    cur: { id: 'a' }, fv: { sections: [{ id: '1' }, { id: '2' }], sectionFractions: () => [0, 0.5, 1] },
+  });
+  vm.runInContext(block, ctx);
+  const old = ctx.renderScrubMarks();
+  ctx.cur = { id: 'b' };
+  ctx.fv = { sections: [{ id: '1' }, { id: '2' }], sectionFractions: () => [0, 0.3, 1] };
+  const current = ctx.renderScrubMarks();
+  requests[1]([{ bookId: 'b', type: 'mark', pct: 0.7, text: 'Yeni' }]);
+  await current;
+  requests[0]([{ bookId: 'a', type: 'mark', pct: 0.2, text: 'Eski' }]);
+  await old;
+  assert.deepStrictEqual(children.map(el => el.style['--at']), ['30%', '70%']);
+  assert.strictEqual(children[1].title, 'Yer işareti · Yeni');
+
+  const closing = ctx.renderScrubMarks();
+  ctx.cur = ctx.fv = null;
+  requests[2]([{ bookId: 'b', type: 'mark', pct: 0.7 }]);
+  await closing;
+  assert.strictEqual(children.length, 0);
+});
+
+test('eşitlenen yer imleri yalnız açık kitapta alt çubuğu yeniler', async () => {
+  const app = read('app.js');
+  const block = app.slice(app.indexOf('async function syncAnnotationsPull()'), app.indexOf('let pendingSyncTarget'));
+  const saved = new Map();
+  let items = [], renders = 0;
+  const ctx = vm.createContext({
+    cur: { id: 'a' }, fv: {}, syncOn: () => true, docHash: () => 'doc',
+    ks: async url => ({ ok: true, json: async () => ({ items: url.includes('/bookmarks/') ? items : [] }) }),
+    DB: {
+      all: async () => [...saved.values()],
+      put: async (_, item) => saved.set(item.id, item),
+      del: async (_, id) => saved.delete(id),
+    },
+    $: () => ({ hidden: true }), renderSaved() {},
+    renderScrubMarks: async () => { renders++; },
+  });
+  vm.runInContext(block, ctx);
+  items = [{ id: 'm', percentage: 0.4 }];
+  await ctx.syncAnnotationsPull();
+  assert.strictEqual(saved.get('m').pct, 0.4);
+  assert.strictEqual(renders, 1);
+  await ctx.syncAnnotationsPull();
+  assert.strictEqual(renders, 1);
+  items = [{ id: 'm', deleted: 1 }];
+  await ctx.syncAnnotationsPull();
+  assert.strictEqual(saved.has('m'), false);
+  assert.strictEqual(renders, 2);
+
+  ctx.ks = async url => {
+    ctx.cur = { id: 'b' };
+    return { ok: true, json: async () => ({ items: url.includes('/bookmarks/') ? [{ id: 'n', percentage: 0.8 }] : [] }) };
+  };
+  await ctx.syncAnnotationsPull();
+  assert.strictEqual(saved.get('n').bookId, 'a');
+  assert.strictEqual(renders, 2);
 });
 
 test('yer imi iyileştirmeleri: dolu ikon, sağ üst şerit, 8px bayrak ve hızlı panel sözleşmesi', () => {

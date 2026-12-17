@@ -79,6 +79,7 @@ const DEF = window.VarakSettings.createDefaults(!!window.VarakNative);
 const EINK_THEME_ENABLED = !!(window.VarakSettings && window.VarakSettings.EINK_THEME_ENABLED);
 const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
 const gp = window.VarakSettings.sanitizePrefs(loadJ('varak.prefs', DEF), !!window.VarakNative);
+if (gp.bwAutoOnOpen) gp.bw = true;
 if (localStorage.getItem('varak.pdfSendOrbit') === '1' && !gp.pdfSendOrbit) gp.pdfSendOrbit = true;
 // Eski ayrı localStorage anahtarlarından tek seferlik taşıma (kayıtlı tercihte yoksa)
 (() => {
@@ -3961,6 +3962,7 @@ const SCHEMA = {
   view: p => [
     { k: 'theme', t: 'swatches', lab: 'Sayfa teması', desc: 'Okuma yüzeyi ve arayüz renk paletini belirler.' },
     { k: 'bw', t: 'check', lab: 'Siyah-beyaz mod', desc: 'Tüm ekranı gri tonlara çevirir (telefonların "okuma modu" gibi). Her temayla çalışır; istediğin zaman kapatabilirsin.' },
+    { k: 'bwAutoOnOpen', t: 'check', lab: 'Açılışta siyah-beyaz modu aç', desc: 'Uygulama her açıldığında siyah-beyaz modu etkinleştirir; oturum sırasında kapatabilirsin.' },
     { k: 'paperTex', t: 'seg', cols: 3, lab: 'Kâğıt dokusu', desc: 'Sayfa zeminine hafif baskı/kâğıt dokusu ekler. Varsayılan kapalıdır; mevcut temalarla uyumludur.', opts: [['none', 'Yok'], ['felt', 'Keçe'], ['laid', 'Çizgili'], ['fiber', 'Elyaf'], ['grain', 'Tane'], ['dusk', 'Akşam']] },
     { k: 'inkTex', t: 'seg', lab: 'Mürekkep dokusu', desc: 'Metin rengini koruyarak harf kenarlarına hafif matbaa/mürekkep dokusu uygular. Varsayılan kapalıdır.', opts: [['none', 'Yok'], ['press', 'Matbaa'], ['carbon', 'Karbon'], ['aged', 'Eskimiş']] },
     { k: 'inkStrength', t: 'range', lab: 'Mürekkep yoğunluğu', desc: 'Mürekkep dokusunun belirginlik düzeyi.', show: p.inkTex !== 'none', min: 20, max: 100, step: 10, fmt: v => '%' + v },
@@ -4052,7 +4054,7 @@ function renderAaItems(items, container, p) {
       renderAaItems(it.items, inner, p); container.append(det); continue;
     }
     if (it.t === 'check') {
-      const l = document.createElement('label'); l.className = 'chk'; const i = document.createElement('input'); i.type = 'checkbox'; i.checked = !!p[it.k];
+      const l = document.createElement('label'); l.className = 'chk'; const i = document.createElement('input'); i.type = 'checkbox'; i.checked = !!(['bw', 'bwAutoOnOpen'].includes(it.k) ? gp : p)[it.k];
       const s = document.createElement('span'); s.textContent = it.lab; l.append(i, s);
       const dt = defTag(it, p); if (dt) l.append(dt);
       i.onchange = () => setPref(it.k, i.checked); container.append(l);
@@ -4196,7 +4198,7 @@ function syncVol() {
 }
 window.varakVol = d => { if (cur && !anyModalOpen() && !$('#drawer').classList.contains('on')) turn(d); };
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
-const GLOBAL_KEYS = new Set(['bw', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
+const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 function syncReadingReminderPrefs() {
   const native = window.VarakNative;
   if (!native || typeof native.setReadingReminder !== 'function') return;
@@ -4220,6 +4222,7 @@ function setPref(k, v, live) {
   if (k === 'wakeLock') { if (p.wakeLock) reqWakeLock(); else relWakeLock(); }
   if (['readingReminderOn', 'readingReminderTime', 'readingReminderDays'].includes(k)) syncReadingReminderPrefs();
   savePrefs(); syncVol();
+  if (cur && cur.prefs && (k === 'bw' || k === 'bwAutoOnOpen')) localStorage.setItem('varak.prefs', JSON.stringify(gp));
   applyLayout(); restyleAll(); paintPreview();
   if (k === 'theme') repaintHighlights();
   if (k === 'showEta' && fv && cur) { const l = fv.currentLocation(); if (l && l.start) onRelocated(l); }

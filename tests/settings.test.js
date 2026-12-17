@@ -2,17 +2,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { EINK_THEME_ENABLED, createDefaults, sanitizePrefs } = require('../settings-core.js');
 
 const BOOL_KEYS = [
-  'publisher', 'showTop', 'showBot', 'fullRead', 'edgeTap', 'swipe', 'textSel',
+  'publisher', 'bw', 'bwAutoOnOpen', 'showTop', 'showBot', 'fullRead', 'edgeTap', 'swipe', 'textSel',
   'wakeLock', 'autoSync', 'footnotePopup', 'keyNav', 'showEta',
   'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn',
 ];
 
-test('all 64 settings are present with valid defaults', () => {
+test('all 65 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 64);
+  assert.equal(Object.keys(def).length, 65);
   assert.equal(def.paperTex, 'none');
   assert.equal(def.inkTex, 'none');
   assert.equal(def.inkStrength, 60);
@@ -36,6 +37,50 @@ test('all boolean toggles flip true <-> false and persist cleanly through JSON',
   for (const k of BOOL_KEYS) on[k] = true;
   const loadedOn = sanitizePrefs(JSON.parse(JSON.stringify(on)), false);
   for (const k of BOOL_KEYS) assert.equal(loadedOn[k], true, `expected ${k}=true`);
+});
+
+test('black-and-white auto-start agrees with first paint and preserves existing preferences', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const startup = html.match(/<script>\/\* İlk boyama[\s\S]*?<\/script>/)[0].replace(/^<script>|<\/script>$/g, '');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const initialization = app.match(/const gp = window\.VarakSettings\.sanitizePrefs[^\n]*\nif \(gp\.bwAutoOnOpen\) gp\.bw = true;/)[0];
+  for (const [prefs, expected] of [
+    [{}, false], [{ bw: true }, true], [{ bw: false, bwAutoOnOpen: true }, true],
+    [{ bw: true, bwAutoOnOpen: false }, true], [{ bw: false, bwAutoOnOpen: false }, false],
+    [{ bw: false, bwAutoOnOpen: 'true' }, false],
+  ]) {
+    let firstPaint = false;
+    vm.runInNewContext(startup, {
+      localStorage: { getItem: () => JSON.stringify(prefs) },
+      document: { body: { dataset: {} }, documentElement: { classList: { add: () => { firstPaint = true; } } } },
+      matchMedia: () => ({ matches: false }),
+    });
+    const active = vm.runInNewContext(`${initialization}\ngp.bw`, {
+      window: { VarakSettings: { sanitizePrefs } }, loadJ: () => prefs, DEF: createDefaults(false),
+    });
+    assert.equal(firstPaint, expected);
+    assert.equal(active, expected);
+  }
+});
+
+test('black-and-white settings persist globally while editing book-specific preferences', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const setPref = app.match(/function setPref\(k, v, live\) \{[\s\S]*?\n\}/)[0];
+  const globalKeys = app.match(/const GLOBAL_KEYS = new Set\([^\n]+/)[0];
+  const gp = createDefaults(false);
+  const bookPrefs = { ...gp, bw: true, bwAutoOnOpen: true };
+  let saved;
+  const context = {
+    gp, cur: { prefs: bookPrefs }, P: () => bookPrefs,
+    window: { VarakSettings: { sanitizePrefs } },
+    localStorage: { setItem: (key, value) => { if (key === 'varak.prefs') saved = JSON.parse(value); } },
+    savePrefs() {}, syncVol() {}, applyLayout() {}, restyleAll() {}, paintPreview() {},
+    REBUILD: new Set(), RELAYOUT: new Set(), RERENDER_AA: new Set(),
+  };
+  vm.runInNewContext(`${globalKeys}\n${setPref}\nsetPref('bwAutoOnOpen', true); setPref('bw', false);`, context);
+  assert.equal(saved.bwAutoOnOpen, true);
+  assert.equal(saved.bw, false);
+  assert.match(app, /i\.checked = !!\(\['bw', 'bwAutoOnOpen'\]\.includes\(it\.k\) \? gp : p\)\[it\.k\]/);
 });
 
 test('all custom numeric and enum settings round-trip through JSON backup', () => {

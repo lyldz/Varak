@@ -33,7 +33,7 @@
       line: 1.5, para: 0, indent: 0, maxw: 690, marginL: 12, marginV: 0,
       hyphens: 'auto', lang: 'book', dir: 'book', publisher: true,
       // Görünüm & etkileşim
-      theme: 'auto', bw: false, paperTex: 'none', inkTex: 'none', inkStrength: 60, nightImg: 'original', showTop: true, showBot: true, fullRead: true,
+      theme: 'auto', bw: false, bwAutoOnOpen: false, paperTex: 'none', inkTex: 'none', inkStrength: 60, nightImg: 'original', showTop: true, showBot: true, fullRead: true,
       edgeTap: true, swipe: true, zone: 28, volKeys: isNative ? 'down' : 'off', textSel: true,
       // Sistem & davranış (yeni dinamik ayarlar)
       readingReminderOn: false,
@@ -109,6 +109,7 @@
       publisher: typeof src.publisher === 'boolean' ? src.publisher : def.publisher,
       theme: pickEnum(themeRaw, THEMES, def.theme),
       bw: typeof src.bw === 'boolean' ? src.bw : def.bw,
+      bwAutoOnOpen: typeof src.bwAutoOnOpen === 'boolean' ? src.bwAutoOnOpen : def.bwAutoOnOpen,
       paperTex: pickEnum(src.paperTex, PAPER_TEXS, def.paperTex),
       inkTex: pickEnum(src.inkTex, INK_TEXS, def.inkTex),
       inkStrength: Math.round(clampNum(src.inkStrength, 20, 100, def.inkStrength) / 10) * 10,

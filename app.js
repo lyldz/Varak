@@ -508,7 +508,7 @@ async function openBook(id) {
     const p = P();
     fv.applyPrefs(p, fontFaceCSS() + contentCSS(p));
   b3.dirty++; b3.img = null; book3dIdleCapture();
-    tocFlat = flattenToc(fv.toc || []);
+    tocFlat = window.VarakTocCore.flattenToc(fv.toc || []);
     bookDirty = false;
     await fv.init(meta.cfi || undefined);
     if (cur !== my) return;
@@ -527,7 +527,6 @@ async function openBook(id) {
   } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
 }
 
-const flattenToc = (items, d = 0) => (items || []).flatMap(i => [{ label: (i.label || '').trim(), href: i.href || '', d }, ...flattenToc(i.subitems || [], d + 1)]);
 const pageInfo = loc => {
   if (loc && loc.location && loc.location.total > 0) {
     return { x: Math.min(loc.location.total, (loc.location.current || 0) + 1), total: loc.location.total };

@@ -285,7 +285,7 @@ h1,h2,h3,h4,h5,h6{font-size:1.3em!important;font-weight:700!important;text-align
 function applyLegibility(doc) {
   if (!window.VarakLegibility || !doc) return;
   const p = P();
-  window.VarakLegibility.apply(doc, { enabled: p.legibleText !== false, baseSize: p.size, baseWeight: p.weight });
+  window.VarakLegibility.apply(doc, { enabled: p.legibleText !== false, baseSize: p.size });
 }
 function applyPaperInkDoc(doc) {
   if (!window.VarakPaperInk || !doc) return;

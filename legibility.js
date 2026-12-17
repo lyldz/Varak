@@ -7,7 +7,7 @@
   'use strict';
 
   const SELECTOR = '[data-varak-r-weight], [data-varak-r-size]';
-  const SKIP_TAGS = new Set(['img', 'svg', 'video', 'audio', 'canvas', 'math', 'sup', 'sub']);
+  const SKIP_SELECTOR = 'img, svg, video, audio, canvas, math, sup, sub, pre, code, kbd, samp, tt, [role~="doc-noteref"]';
   const SIZE_TAGS = new Set(['p', 'div', 'li', 'span', 'blockquote', 'td', 'dd']);
 
   function restore(doc) {
@@ -46,16 +46,23 @@
     if (!win || !win.getComputedStyle) return { fixed: 0 };
 
     const baseSize = Number(options.baseSize) || parseFloat(win.getComputedStyle(doc.body).fontSize) || 16;
-    const targetWeight = Math.max(400, Number(options.baseWeight) || 400);
     let fixed = 0;
     for (const el of [doc.body, ...doc.body.querySelectorAll('*')]) {
       const name = el.localName;
-      if (SKIP_TAGS.has(name) || el.closest('svg, math, sup, sub, pre, code, kbd, samp, tt')) continue;
+      if (el.closest(SKIP_SELECTOR)) continue;
       if (!el.textContent || !el.textContent.trim()) continue;
       const style = win.getComputedStyle(el);
+      let raised = false;
+      for (let parent = el; parent && parent !== doc.body; parent = parent.parentElement) {
+        const type = parent.getAttributeNS('http://www.idpf.org/2007/ops', 'type') || parent.getAttribute('epub:type') || '';
+        if (type.split(/\s+/).includes('noteref')) { raised = true; break; }
+        const align = parent === el ? style.verticalAlign : win.getComputedStyle(parent).verticalAlign;
+        if (align === 'super' || align === 'sub') { raised = true; break; }
+      }
+      if (raised) continue;
       const weight = parseInt(style.fontWeight, 10);
-      if (Number.isFinite(weight) && weight < targetWeight) {
-        override(el, 'font-weight', 'weight', String(targetWeight));
+      if (Number.isFinite(weight) && weight < 400) {
+        override(el, 'font-weight', 'weight', '400');
         fixed++;
       }
       if (!SIZE_TAGS.has(name) || style.verticalAlign !== 'baseline') continue;

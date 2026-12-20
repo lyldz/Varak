@@ -12,8 +12,10 @@
   const GOOGLE = 'https://generativelanguage.googleapis.com';
   const DEEPSEEK = 'https://api.deepseek.com';
   const MAX_CHARS = 2500000; // model sınırının (1M token) altında kalmak için
+  const DEEPSEEK_MAX_CHARS = 200000; // 128K bağlam penceresinde Türkçe (~2-2.5 harf/token) + geçmiş + yanıt payı için güvenli sınır
   const MAX_TURNS = 6;
   const normalizeProvider = p => (String(p || '').trim().toLowerCase() === 'deepseek' ? 'deepseek' : DEFAULT_PROVIDER);
+  const maxCharsFor = provider => (normalizeProvider(provider) === 'deepseek' ? DEEPSEEK_MAX_CHARS : MAX_CHARS);
 
   // Sabit kalmalı: Gemini önbelleği isteğin başı değişmediğinde işler.
   const SYSTEM = `Bir okurla, okumakta olduğu kitap hakkında sohbet eden yardımcısın.
@@ -162,7 +164,7 @@
     const prov = normalizeProvider(provider);
     const turns = (history || []).slice(-MAX_TURNS);
     const sys = story ? SYSTEM_STORY : SYSTEM;
-    const prefix = (story ? storyHeadText : headText) + bookText;
+    const prefix = (story ? storyHeadText : headText) + clipBook(bookText, prov);
     const q = story
       ? (chapter ? `(Okur şu an "${chapter}" öyküsünde.)\n` : '') + question
       : (who ? `ROL: ${cleanName(who)}\n${asSelf(cleanName(who), !!nick)}\n` : '') + (chapter ? `(Okur şu an "${chapter}" bölümünde.)\n` : '') + question;
@@ -228,7 +230,10 @@
   const DEEPSEEK_EMPTY = {
     content_filter: 'DeepSeek bu soruyu güvenlik süzgecine takıldığı için cevaplamadı. Soruyu başka türlü sormayı dene.',
     length: 'Cevap yarım kaldı. Tekrar dene.',
+    length_reasoning: 'DeepSeek düşünme bütçesini doldurduğu için cevap üretemedi. Düşünme düzeyini azaltıp tekrar dene.',
   };
+
+  const nonNegInt = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
 
   function parseAnswer(json, provider) {
     if (normalizeProvider(provider) === 'deepseek') {
@@ -236,7 +241,12 @@
       const msg = c && c.message;
       const text = typeof (msg && msg.content) === 'string' ? msg.content.trim() : '';
       const why = (c && c.finish_reason) || '';
-      if (!text) throw new Error(DEEPSEEK_EMPTY[why] || DEEPSEEK_NO_ANSWER);
+      if (!text) {
+        const hasReasoning = (typeof (msg && msg.reasoning_content) === 'string' && msg.reasoning_content.trim().length > 0)
+          || (nonNegInt(json && json.usage && json.usage.completion_tokens_details && json.usage.completion_tokens_details.reasoning_tokens) || 0) > 0;
+        if (why === 'length' && hasReasoning) throw new Error(DEEPSEEK_EMPTY.length_reasoning);
+        throw new Error(DEEPSEEK_EMPTY[why] || DEEPSEEK_NO_ANSWER);
+      }
       return why && why !== 'stop' ? text + '…' : text;
     }
     const c = json && json.candidates && json.candidates[0];
@@ -245,8 +255,6 @@
     if (!text) throw new Error(EMPTY[why] || NO_ANSWER);
     return why && why !== 'STOP' ? text + '…' : text; // yarıda kesildiyse belli olsun
   }
-
-  const nonNegInt = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
 
   function parseUsage(json, provider) {
     if (!json || typeof json !== 'object') return null;
@@ -258,16 +266,18 @@
       let cacheMiss = nonNegInt(u.prompt_cache_miss_tokens);
       let promptTokens = nonNegInt(u.prompt_tokens);
       const completionTokens = nonNegInt(u.completion_tokens);
+      const reasoningTokens = nonNegInt(u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens);
       let totalTokens = nonNegInt(u.total_tokens);
       if (cacheMiss === null && promptTokens !== null && cacheHit !== null) cacheMiss = Math.max(0, promptTokens - cacheHit);
       if (promptTokens === null && (cacheHit !== null || cacheMiss !== null)) promptTokens = (cacheHit || 0) + (cacheMiss || 0);
       if (totalTokens === null && promptTokens !== null && completionTokens !== null) totalTokens = promptTokens + completionTokens;
-      if (promptTokens === null && cacheHit === null && cacheMiss === null && completionTokens === null && totalTokens === null) return null;
+      if (promptTokens === null && cacheHit === null && cacheMiss === null && completionTokens === null && reasoningTokens === null && totalTokens === null) return null;
       return {
         promptTokens: promptTokens ?? 0,
         cacheHit: cacheHit ?? 0,
         cacheMiss: cacheMiss ?? 0,
         completionTokens: completionTokens ?? 0,
+        reasoningTokens: reasoningTokens ?? 0,
         totalTokens: totalTokens ?? 0,
       };
     }
@@ -294,9 +304,16 @@
     const miss = nonNegInt(usage.cacheMiss) || 0;
     const prompt = nonNegInt(usage.promptTokens) || 0;
     const out = nonNegInt(usage.completionTokens) || 0;
-    if (hit > 0) return `Önbellek: ${fmt(hit)} isabet · ${fmt(miss)} yeni · Yanıt: ${fmt(out)} token`;
-    if (prompt > 0 || miss > 0 || out > 0) return `Girdi: ${fmt(prompt || miss)} · Yanıt: ${fmt(out)} token`;
+    const reason = nonNegInt(usage.reasoningTokens) || 0;
+    const reasonTxt = reason > 0 ? ` · Düşünme: ${fmt(reason)} token` : '';
+    if (hit > 0) return `Önbellek: ${fmt(hit)} isabet · ${fmt(miss)} yeni · Yanıt: ${fmt(out)} token${reasonTxt}`;
+    if (prompt > 0 || miss > 0 || out > 0 || reason > 0) return `Girdi: ${fmt(prompt || miss)} · Yanıt: ${fmt(out)} token${reasonTxt}`;
     return '';
+  }
+
+  function formatTurnUsage(turn) {
+    if (!turn || !turn.usage || normalizeProvider(turn.provider) !== 'deepseek') return '';
+    return formatUsage(turn.usage);
   }
 
   // Ekranda hata kodu ya da İngilizce sunucu metni gösterilmez.
@@ -307,6 +324,7 @@
     key: 'API anahtarı geçersiz görünüyor. Bağlantı ayarlarından kontrol et.',
     code: 'Sunucu bağlantısı tanınmadı. Sana verilen bağlantıya yeniden dokun.',
     offline: 'İnternet bağlantısı yok. Bağlanınca tekrar dene.',
+    timeout: 'Cevap zaman aşımına uğradı. Tekrar dene.',
     busy: 'Google şu an çok yoğun. Biraz sonra tekrar dene.',
     model: 'Seçili yapay zeka modeli bulunamadı. Bağlantı ayarlarındaki model adını kontrol et.',
     other: 'Cevap alınamadı. Biraz sonra tekrar dene.',
@@ -316,25 +334,33 @@
     ...MSG,
     billing: 'DeepSeek bakiyesi yetersiz görünüyor. Hesabındaki krediyi kontrol et.',
     key: 'DeepSeek API anahtarı geçersiz görünüyor. Bağlantı ayarlarından kontrol et.',
+    code: 'Sunucu bağlantısı tanınmadı; bağlantı kodu geçersiz ya da sunucudaki DeepSeek anahtarı hatalı olabilir.',
     busy: 'DeepSeek şu an çok yoğun. Biraz sonra tekrar dene.',
+    context: 'Gönderilen metin DeepSeek’in uzunluk sınırını aştı. Daha kısa bir bölümde tekrar dene.',
+    param: 'DeepSeek isteği desteklenmeyen bir ayar nedeniyle reddetti. Model veya düşünme düzeyini kontrol et.',
   };
 
   // Hata gövdesinden yalnız tür çıkarılır (quotaId, durum, ileti); gövde ekrana/loga yazılmaz.
   function errorKind(status, json, proxy, provider) {
-    const raw = JSON.stringify((json && json.error) || '');
+    const raw = JSON.stringify((json && (json.error !== undefined ? json.error : json)) || '');
     if (normalizeProvider(provider) === 'deepseek') {
-      if (status === 402 || /insufficient[_ ]?balance|balance|spend(ing)? cap|monthly spend|prepay|payment_required|credits? (balance )?(is |are )?(depleted|exhausted)|billing/i.test(raw)) return 'billing';
+      if (status >= 500) return 'busy';
+      if (status === 402 || /insufficient[_ ]?balance|(?<![a-z])(?:account|credit) balance|balance (?:is )?(?:insufficient|depleted|exhausted|zero|low)|spend(?:ing)? cap|monthly spend|prepay|payment_required|credits? (?:balance )?(?:is |are )?(?:depleted|exhausted)|billing (?:is )?disabled|disabled billing/i.test(raw)) return 'billing';
       if (status === 429) return /per ?day|daily|quota_exceeded/i.test(raw) ? 'day' : 'minute';
       if (proxy && status === 401) return 'code';
       if (status === 401 || status === 403 || /authentication_error|invalid_api_key|API key/i.test(raw)) return 'key';
-      if (status === 404 || /model_not_found|model .*not (exist|found)/i.test(raw)) return 'model';
-      if (status >= 500) return 'busy';
+      if (status === 404 || /model_not_found|model .*not (?:exist|found)|invalid model|model_not_available/i.test(raw)) return 'model';
+      if (status === 400 || status === 413) {
+        if (/context_length_exceeded|maximum context length|context length|too many tokens|token limit|(?:input|prompt) .*too long/i.test(raw)) return 'context';
+        if (/invalid_request_error|invalid.*param|unsupported.*param|unknown.*param|unrecognized.*param|reasoning_effort|response_format|max_tokens|bad_request/i.test(raw)) return 'param';
+      }
       return 'other';
     }
-    if (status === 402 || /spend(ing)? cap|monthly spend|prepay|payment_required|credits? (balance )?(is |are )?(depleted|exhausted)|billing (is )?disabled|disabled billing/i.test(raw)) return 'billing';
-    if (status === 429) return /per ?day|daily|quota_exceeded/i.test(raw) ? 'day' : 'minute';
+    const gemRaw = JSON.stringify((json && json.error) || '');
+    if (status === 402 || /spend(ing)? cap|monthly spend|prepay|payment_required|credits? (balance )?(is |are )?(depleted|exhausted)|billing (is )?disabled|disabled billing/i.test(gemRaw)) return 'billing';
+    if (status === 429) return /per ?day|daily|quota_exceeded/i.test(gemRaw) ? 'day' : 'minute';
     if (proxy && status === 401) return 'code';
-    if (status === 401 || status === 403 || /API_KEY_INVALID|API key/i.test(raw)) return 'key';
+    if (status === 401 || status === 403 || /API_KEY_INVALID|API key/i.test(gemRaw)) return 'key';
     if (status === 404) return 'model';
     if (status >= 500) return 'busy';
     return 'other';
@@ -352,6 +378,7 @@
 
   // Geçmişe yalnız işe yarar cevaplar girer: hata ve "bulamadım" sonraki cevabı etkilemesin; ileridekiler de gitmez.
   const usableHistory = (turns, n) => (turns || []).filter(t => t.a && t.n <= n && !(t.a.length < 80 && /bulamadım/i.test(t.a)));
+  const isTimeoutErr = (e, signal) => !!((e && e.name === 'TimeoutError') || (signal && signal.aborted && signal.reason && signal.reason.name === 'TimeoutError'));
 
   async function send(f, key, proxy, { url, body }, signal, provider, onUsage) {
     const prov = normalizeProvider(provider);
@@ -361,11 +388,15 @@
     try {
       res = await f(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body), signal });
     } catch (e) {
+      if (isTimeoutErr(e, signal)) throw new Error(MSG.timeout);
       if (e && e.name === 'AbortError') throw e;
       throw new Error(MSG.offline);
     }
     let json = null;
-    try { json = await res.json(); } catch (e) { if (e && e.name === 'AbortError') throw e; }
+    try { json = await res.json(); } catch (e) {
+      if (isTimeoutErr(e, signal)) throw new Error(MSG.timeout);
+      if (e && e.name === 'AbortError') throw e;
+    }
     if (!res.ok) throw new Error(errorMessage(res.status, json, proxy, prov));
     if (typeof onUsage === 'function') {
       const usage = parseUsage(json, prov);
@@ -404,9 +435,9 @@ Okurun bu öyküyü daha derin kavramasına yardım eden 3 kısa soru yaz, şu s
           model: mdl,
           messages: [
             { role: 'system', content: story ? SUGGEST_STORY : SUGGEST },
-            { role: 'user', content: clipBook(text, 60000) },
+            { role: 'user', content: clipBook(text, 60000, 'deepseek') },
           ],
-          max_tokens: 800,
+          max_tokens: 2048,
           temperature: 0.4,
           ...(effort ? { reasoning_effort: effort } : {}),
         },
@@ -447,12 +478,14 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
       const req = buildRequest({
         ...opts,
         provider: 'deepseek',
+        thinking: 'MINIMAL',
         history: [],
         question: CAST_ASK + '\nYanıtı {"list": [...]} biçiminde geçerli bir JSON nesnesi olarak döndür.',
         chapter: '',
         who: '',
       });
       req.body.response_format = { type: 'json_object' };
+      req.body.max_tokens = 8192;
       return req;
     }
     const req = buildRequest({ ...opts, history: [], question: CAST_ASK, chapter: '', who: '' });
@@ -611,7 +644,13 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     }).filter(Boolean).join('\n');
   }
 
-  const clipBook = (text, max = MAX_CHARS) => (text.length > max ? text.slice(-max) : text);
+  function clipBook(text, maxOrProvider, provider) {
+    const str = String(text || '');
+    const limit = typeof maxOrProvider === 'number'
+      ? Math.min(maxOrProvider, provider ? maxCharsFor(provider) : maxOrProvider)
+      : maxCharsFor(typeof maxOrProvider === 'string' ? maxOrProvider : provider);
+    return str.length > limit ? str.slice(-limit) : str;
+  }
 
   // sections[idx] içindeki `offset` konumunda geçerli olan bölüm başlığı
   const chapterAt = (sections, idx, offset) => (chapterStart(sections, idx, offset) || {}).label || '';
@@ -669,5 +708,5 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return html + (list ? '</ul>' : '');
   }
 
-  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, CAST_VERSION, normalizeProvider, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
+  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, normalizeProvider, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
 });

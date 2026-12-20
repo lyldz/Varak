@@ -542,7 +542,7 @@ test('DeepSeek doğrudan istek: adres, model, Bearer başlığı, anahtar gövde
   assert.ok(!reply.last.opts.body.includes('sahte-ds-anahtar'));
   assert.strictEqual(reply.last.body.model, 'deepseek-flash');
   assert.strictEqual(reply.last.body.max_tokens, 8192);
-  assert.deepStrictEqual(seenUsage, { promptTokens: 1200, cacheHit: 1024, cacheMiss: 176, completionTokens: 45, totalTokens: 1245 });
+  assert.deepStrictEqual(seenUsage, { promptTokens: 1200, cacheHit: 1024, cacheMiss: 176, completionTokens: 45, reasoningTokens: 0, totalTokens: 1245 });
 
   // Doğrudan modda özel model adı geçerli
   const custom = A.buildRequest({ ...base, provider: 'deepseek', model: 'deepseek-v4-pro' });
@@ -562,7 +562,11 @@ test('DeepSeek proxy modu: aynı sunucu adresinde /v1/chat/completions, Bearer b
   assert.strictEqual(reply.last.opts.headers.Authorization, 'Bearer sahte-kod');
   assert.strictEqual(reply.last.opts.headers['x-goog-api-key'], undefined);
   assert.strictEqual(reply.last.body.model, 'deepseek-flash');
-  await assert.rejects(A.ask({ ...base, provider: 'deepseek', base: 'https://ornek.invalid', key: 'sahte-kod', fetch: reply(401, {}) }), /Sunucu bağlantısı tanınmadı/);
+  await assert.rejects(A.ask({ ...base, provider: 'deepseek', base: 'https://ornek.invalid', key: 'sahte-kod', fetch: reply(401, {}) }), e => {
+    assert.match(e.message, /bağlantı kodu/);
+    assert.match(e.message, /sunucudaki DeepSeek anahtarı/);
+    return true;
+  });
 });
 
 test('DeepSeek önbellek sırası: sabit talimat -> kitap metni -> geçmiş -> soru korunur', () => {
@@ -636,14 +640,15 @@ test('DeepSeek usage ve önbellek token ayrıştırma güvenli çalışır', () 
   const u1 = A.parseUsage({
     usage: { prompt_tokens: 61234, prompt_cache_hit_tokens: 58880, prompt_cache_miss_tokens: 2354, completion_tokens: 412, total_tokens: 61646 },
   }, 'deepseek');
-  assert.deepStrictEqual(u1, { promptTokens: 61234, cacheHit: 58880, cacheMiss: 2354, completionTokens: 412, totalTokens: 61646 });
+  assert.deepStrictEqual(u1, { promptTokens: 61234, cacheHit: 58880, cacheMiss: 2354, completionTokens: 412, reasoningTokens: 0, totalTokens: 61646 });
   assert.ok(A.formatUsage(u1).includes('isabet') && A.formatUsage(u1).includes('412'));
+  assert.ok(!A.formatUsage(u1).includes('Düşünme'));
 
   // prompt_tokens_details.cached_tokens yedeği
   const u2 = A.parseUsage({
     usage: { prompt_tokens: 500, completion_tokens: 60, prompt_tokens_details: { cached_tokens: 320 } },
   }, 'deepseek');
-  assert.deepStrictEqual(u2, { promptTokens: 500, cacheHit: 320, cacheMiss: 180, completionTokens: 60, totalTokens: 560 });
+  assert.deepStrictEqual(u2, { promptTokens: 500, cacheHit: 320, cacheMiss: 180, completionTokens: 60, reasoningTokens: 0, totalTokens: 560 });
 
   // Cache hit 0 iken temiz özet
   const u3 = A.parseUsage({ usage: { prompt_tokens: 200, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 200, completion_tokens: 30 } }, 'deepseek');
@@ -691,4 +696,180 @@ test('DeepSeek ayar arayüzü ve gizli anahtar koruması: Gemini varsayılan, an
   assert.ok(app.includes('deepseekKey: conn.deepseekKey') && app.includes('geminiKey, deepseekKey, askCode, askUrl'));
   assert.ok(ask.includes('provider: cfg.provider') && ask.includes('onUsage:') && ask.includes('askUsage'));
   assert.ok(css.includes('.askUsage{') && css.includes('.askProxyBox{'));
+});
+
+test('DeepSeek düşünme bütçesi: boş içerik + reasoning_content + length ayrı hata verir; cast/suggest minimal effort ve geniş max_tokens kullanır', () => {
+  // reasoning_content doluyken content boş ve finish_reason length -> düşünme bütçesi uyarısı
+  assert.throws(
+    () => A.parseAnswer(dsJson('', { reasoning: 'Çok uzun düşündüm...', finish: 'length' }), 'deepseek'),
+    e => /düşünme bütçesini doldurdu/.test(e.message) && !/Cevap yarım kaldı/.test(e.message)
+  );
+  // reasoning_content gizli olsa bile reasoning_tokens > 0 + length -> düşünme bütçesi uyarısı
+  assert.throws(
+    () => A.parseAnswer(dsJson('  ', { finish: 'length', usage: { completion_tokens: 8192, completion_tokens_details: { reasoning_tokens: 8192 } } }), 'deepseek'),
+    /düşünme bütçesini doldurdu/
+  );
+  // İçerik varsa length hâlâ kesilmiş yanıt olarak döner
+  assert.strictEqual(A.parseAnswer(dsJson('Kısa yanıt', { reasoning: 'düşünce', finish: 'length' }), 'deepseek'), 'Kısa yanıt…');
+
+  // buildSuggestRequest & buildCastRequest: DeepSeek için reasoning_effort: none ve yeterli max_tokens
+  const dsSug = A.buildSuggestRequest({ provider: 'deepseek', text: 'Bölüm metni.' }).body;
+  assert.strictEqual(dsSug.reasoning_effort, 'none');
+  assert.ok(dsSug.max_tokens >= 1500 && dsSug.max_tokens <= 8192);
+
+  const dsCast = A.buildCastRequest({ provider: 'deepseek', thinking: 'HIGH', bookText: 'Metin.' }).body;
+  assert.strictEqual(dsCast.reasoning_effort, 'none');
+  assert.strictEqual(dsCast.max_tokens, 8192);
+  assert.deepStrictEqual(dsCast.response_format, { type: 'json_object' });
+
+  // Gemini varsayılanları bozulmaz
+  const gemSug = A.buildSuggestRequest({ text: 'Bölüm metni.' }).body;
+  assert.strictEqual(gemSug.generationConfig.maxOutputTokens, 800);
+  assert.strictEqual(A.buildCastRequest(base).body.generationConfig.thinkingConfig.thinkingLevel, 'MEDIUM');
+});
+
+test('DeepSeek usage: completion_tokens_details.reasoning_tokens ayrıştırılır ve >0 iken ayrı gösterilir', () => {
+  const uHit = A.parseUsage({
+    usage: {
+      prompt_tokens: 10000,
+      prompt_cache_hit_tokens: 8000,
+      prompt_cache_miss_tokens: 2000,
+      completion_tokens: 650,
+      completion_tokens_details: { reasoning_tokens: 420 },
+      total_tokens: 10650,
+    },
+  }, 'deepseek');
+  assert.strictEqual(uHit.reasoningTokens, 420);
+  const fHit = A.formatUsage(uHit);
+  assert.ok(fHit.includes('isabet') && fHit.includes('Yanıt: 650 token') && fHit.includes('Düşünme: 420 token'), fHit);
+
+  const uNoHit = A.parseUsage({
+    usage: {
+      prompt_tokens: 400,
+      completion_tokens: 150,
+      completion_tokens_details: { reasoning_tokens: 95 },
+    },
+  }, 'deepseek');
+  assert.strictEqual(uNoHit.reasoningTokens, 95);
+  const fNoHit = A.formatUsage(uNoHit);
+  assert.ok(fNoHit.startsWith('Girdi: 400') && fNoHit.includes('Düşünme: 95 token'), fNoHit);
+
+  // reasoning_tokens: 0 iken Düşünme bölümü görünmez
+  const uZero = A.parseUsage({
+    usage: { prompt_tokens: 400, completion_tokens: 50, completion_tokens_details: { reasoning_tokens: 0 } },
+  }, 'deepseek');
+  assert.strictEqual(uZero.reasoningTokens, 0);
+  assert.ok(!A.formatUsage(uZero).includes('Düşünme'));
+});
+
+test('DeepSeek bağlam sınırı: DEEPSEEK_MAX_CHARS uygulanır, Gemini MAX_CHARS korunur ve 400 context/model/param hataları ayrışır', async () => {
+  assert.strictEqual(A.MAX_CHARS, 2500000);
+  assert.ok(A.DEEPSEEK_MAX_CHARS > 50000 && A.DEEPSEEK_MAX_CHARS < A.MAX_CHARS);
+
+  const longText = 'A'.repeat(A.DEEPSEEK_MAX_CHARS + 5000) + 'SON_KISIM';
+  const dsClipped = A.clipBook(longText, 'deepseek');
+  assert.strictEqual(dsClipped.length, A.DEEPSEEK_MAX_CHARS);
+  assert.ok(dsClipped.endsWith('SON_KISIM'));
+  // Gemini sınırı bozulmaz
+  assert.strictEqual(A.clipBook(longText, 'gemini').length, longText.length);
+  assert.strictEqual(A.clipBook(longText).length, longText.length);
+  // buildRequest DeepSeek için otomatik kırpar
+  const dsReq = A.buildRequest({ ...base, provider: 'deepseek', bookText: longText }).body;
+  assert.ok(dsReq.messages[1].content.length < longText.length);
+  assert.ok(dsReq.messages[1].content.includes('SON_KISIM'));
+
+  // 400 context_length_exceeded / maximum context length
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(400, { error: { code: 'context_length_exceeded', message: 'This model maximum context length is 131072 tokens.' } }) }),
+    /uzunluk sınırını aştı/
+  );
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(400, { error: { type: 'invalid_request_error', message: 'maximum context length exceeded' } }) }),
+    /uzunluk sınırını aştı/
+  );
+  // 400 model hatası
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(400, { error: { type: 'invalid_request_error', message: 'Invalid model name' } }) }),
+    /modeli bulunamadı/
+  );
+  // 400 parametre hatası (generic other yerine açık mesaj)
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(400, { error: { type: 'invalid_request_error', message: "Unknown parameter: 'reasoning_effort'" } }) }),
+    /desteklenmeyen bir ayar/
+  );
+});
+
+test('zaman aşımı (TimeoutError) ve 503 load balancer sınıflandırması doğru çalışır', async () => {
+  // fetch TimeoutError -> çevrimdışı değil zaman aşımı
+  const timeoutErr = Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' });
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: async () => { throw timeoutErr; } }),
+    e => /zaman aşımına uğradı/.test(e.message) && !/İnternet bağlantısı yok/.test(e.message)
+  );
+  await assert.rejects(
+    A.ask({ ...base, fetch: async () => { throw timeoutErr; } }),
+    /zaman aşımına uğradı/
+  );
+  // res.json() sırasında TimeoutError -> yine zaman aşımı
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: async () => ({ ok: true, status: 200, json: async () => { throw timeoutErr; } }) }),
+    /zaman aşımına uğradı/
+  );
+
+  // 503 "load balancer" yanıtı asla bakiye (billing) hatası sayılmaz -> yoğun (busy)
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(503, { error: { message: 'Upstream load balancer unavailable' } }) }),
+    e => /DeepSeek şu an çok yoğun/.test(e.message) && !/bakiye/i.test(e.message)
+  );
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(502, { error: { message: 'Bad gateway: load balancer timeout' } }) }),
+    /DeepSeek şu an çok yoğun/
+  );
+  // 400 içinde çıplak "load balancer" da bakiye sayılmaz
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(400, { error: { message: 'load balancer rejected request' } }) }),
+    e => !/bakiye/i.test(e.message)
+  );
+  // Gerçek bakiye hatası hâlâ yakalanır
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(400, { error: { message: 'Insufficient balance in account' } }) }),
+    /bakiyesi yetersiz/
+  );
+});
+
+test('tur bazlı sağlayıcı takibi: Gemini/DeepSeek geçişi eski turların kullanım satırını gizlemez veya bozmaz', () => {
+  const dsTurn = {
+    q: 'Soru 1',
+    a: 'Cevap 1',
+    provider: 'deepseek',
+    usage: { promptTokens: 5000, cacheHit: 4000, cacheMiss: 1000, completionTokens: 200, reasoningTokens: 50, totalTokens: 5200 },
+  };
+  const gemTurn = {
+    q: 'Soru 2',
+    a: 'Cevap 2',
+    provider: 'gemini',
+    usage: { promptTokens: 5000, cacheHit: 0, cacheMiss: 5000, completionTokens: 200, totalTokens: 5200 },
+  };
+  const legacyTurn = {
+    q: 'Soru 3',
+    a: 'Cevap 3',
+    usage: { promptTokens: 5000, cacheHit: 4000, cacheMiss: 1000, completionTokens: 200, totalTokens: 5200 },
+  };
+  const dsRow = A.formatTurnUsage(dsTurn);
+  assert.ok(dsRow.includes('isabet') && dsRow.includes('Düşünme: 50 token'), dsRow);
+  assert.strictEqual(A.formatTurnUsage(gemTurn), '');
+  assert.strictEqual(A.formatTurnUsage(legacyTurn), '');
+  assert.strictEqual(A.formatTurnUsage(null), '');
+
+  // ask.js bağlantıları: turn.provider kaydedilir, C.formatTurnUsage(t) ile gösterilir, C.clipBook sağlayıcı alır ve TimeoutError işlenir
+  const askSrc = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'ask.js'), 'utf8');
+  assert.ok(askSrc.includes('provider: C.normalizeProvider(cfg.provider)'));
+  assert.ok(askSrc.includes('C.formatTurnUsage(t)'));
+  assert.ok(!askSrc.includes("cfg.provider === 'deepseek' && C.formatUsage"));
+  assert.ok(askSrc.includes('C.clipBook(ctx.text, cfg.provider)'));
+  assert.ok(askSrc.includes("e.name === 'TimeoutError'"));
+  // Anahtar veya sunucu bağlantısı yokken her iki seçeneği de gösteren metin ve düğme
+  assert.ok(askSrc.includes('sunucu bağlantısını kurman veya ayarlardan kendi DeepSeek API anahtarını girmen gerekiyor.'));
+  assert.ok(askSrc.includes('sunucu bağlantısını kurman veya ayarlardan kendi Gemini API anahtarını girmen gerekiyor.'));
+  assert.ok(askSrc.includes("'Bağlan / Ayarlar'"));
 });

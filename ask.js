@@ -11,7 +11,7 @@
   const STORY_RECAP = 'Bu öyküde ne oldu?';
   const STORY_THEME = 'Ana tema / fikir ne?';
 
-  const threads = new Map(); // kitap id → [{q, a, err, n}] (yalnız bellekte)
+  const threads = new Map(); // kitap id → [{q, a, err, n, provider, usage}] (yalnız bellekte)
   let view = null;           // açık kitabın metin önbelleği: {fv, secs, marks, live}
   let busy = null;           // süren soru: AbortController
   let sugs = [];             // bu bölüme özel sorular
@@ -340,7 +340,7 @@
       all[key] = { q, n: read.length };
       try { localStorage.setItem('varak.askQs.' + id, JSON.stringify(all)); } catch {}
       show(q);
-    } catch (e) { show([], /[çğıöşü]/.test(e.message) ? e.message : ''); }
+    } catch (e) { show([], e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : ''); }
     finally { suggesting.delete(flight); }
   }
 
@@ -388,13 +388,13 @@
         if (g.ask) { warn = { ...pos(full), cast: true }; return null; }
         ctx = g.ctx;
         if (!ctx.text) throw new Error(NOPLACE);
-        return C.cast({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text), signal: AbortSignal.timeout(90000) });
+        return C.cast({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text, cfg.provider), signal: AbortSignal.timeout(90000) });
       });
       if (!list) return render(); // önce onay: uyarı üstte
       try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: C.CAST_VERSION, n: ctx.text.length, list })); } catch {}
       if (here()) readLen = ctx.text.length;
     } catch (e) {
-      if (here()) castNote = /[çğıöşü]/.test(e.message) ? e.message : 'Kişiler hazırlanamadı. Tekrar dene.';
+      if (here()) castNote = e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Kişiler hazırlanamadı. Tekrar dene.';
     } finally {
       casting.delete(cur.id);
       if (here()) { if (who && !person()) render(); else renderWho(); }
@@ -441,9 +441,9 @@
     if (p && p.greet) box.append(el('div', 'askA', p.greet));
     if (!key) {
       box.append(el('p', 'askHint', cfg.provider === 'deepseek'
-        ? 'Sorabilmek için kendi DeepSeek API anahtarını bir kez girmen gerekiyor.'
-        : 'Sorabilmek için kendi Gemini API anahtarını bir kez girmen gerekiyor.'));
-      const b = el('button', 'primary', 'Anahtarı gir');
+        ? 'Sorabilmek için sunucu bağlantısını kurman veya ayarlardan kendi DeepSeek API anahtarını girmen gerekiyor.'
+        : 'Sorabilmek için sunucu bağlantısını kurman veya ayarlardan kendi Gemini API anahtarını girmen gerekiyor.'));
+      const b = el('button', 'primary', 'Bağlan / Ayarlar');
       b.type = 'button';
       b.onclick = () => host().openSettings();
       box.append(b);
@@ -458,7 +458,7 @@
       else if (t.a) {
         const a = el('div', 'askA');
         a.innerHTML = C.mdLite(t.a);
-        const uTxt = t.usage && cfg.provider === 'deepseek' && C.formatUsage ? C.formatUsage(t.usage) : '';
+        const uTxt = C.formatTurnUsage ? C.formatTurnUsage(t) : '';
         if (uTxt) a.append(el('small', 'askUsage', uTxt));
         box.append(a);
       }
@@ -521,7 +521,7 @@
     const storyMode = isStory(cur);
     if (storyMode || (who && readLen && !person())) who = ''; // başlıkta yazmayan kişinin rolüyle soru gitmesin
     const list = thread(), asked = storyMode ? '' : who, askedNick = !!(asked && person() && person().nick);
-    const turn = { q, wait: asked ? C.shortName(asked) + ' düşünüyor…' : nextWait() };
+    const turn = { q, provider: C.normalizeProvider(cfg.provider), wait: asked ? C.shortName(asked) + ' düşünüyor…' : nextWait() };
     for (let i = list.length - 1; i >= 0; i--) if (list[i].ask) list.splice(i, 1); // cevaplanmamış onay düşer
     const before = list.slice();
     list.push(turn);
@@ -542,14 +542,15 @@
         timer = setTimeout(() => { slow = true; ctl.abort(); }, 90000); // süre sıra gelince başlar
         return C.ask({
           fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, signal: ctl.signal,
-          bookText: C.clipBook(ctx.text), chapter: ctx.chapter, question: q, story: !!ctx.story,
+          bookText: C.clipBook(ctx.text, cfg.provider), chapter: ctx.chapter, question: q, story: !!ctx.story,
           thinking: cfg.think, who: ctx.story ? '' : asked, nick: ctx.story ? false : askedNick, history: C.usableHistory(before, turn.n),
           onUsage: u => { turn.usage = u; },
         });
       }, ctl.signal);
     } catch (e) {
-      turn.err = e.name === 'AbortError' ? (slow ? 'Cevap çok uzun sürdü.' : 'Durduruldu.')
-        : (/[çğıöşüÇĞİÖŞÜ]/.test(e.message) ? e.message : 'Kitabın metni okunamadı.'); // tarayıcının İngilizce iletisi görünmesin
+      turn.err = e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.'
+        : e && e.name === 'AbortError' ? (slow ? 'Cevap çok uzun sürdü.' : 'Durduruldu.')
+        : (/[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Kitabın metni okunamadı.'); // tarayıcının İngilizce iletisi görünmesin
     } finally {
       clearTimeout(timer);
       if (busy === ctl) busy = null;

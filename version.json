@@ -1,10 +1,10 @@
 {
-  "version": "103.03",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.03.apk",
+  "version": "103.04",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.04.apk",
   "notes": [
-    "Varak'a sor ayarlarına opsiyonel DeepSeek sağlayıcı seçeneği eklendi (Gemini varsayılan olarak korunur)",
-    "DeepSeek hem sunucu bağlantısıyla (anahtar telefona girmeden) hem doğrudan anahtarla çalışır; önbellek ve token tüketimi yanıt altında görünür",
-    "Varak'a sor ayarlarında sunucu bağlantılı ve doğrudan anahtar modları için açıklayıcı notlar eklendi",
-    "Deneme derlemelerinde alt gezinme çubuğunu örten 'KIVRIM GÜNLÜĞÜ' hata ayıklama kutusu kaldırıldı"
+    "DeepSeek düşünme bütçesi, uzun kitap bağlam sınırı ve kullanım/düşünme token gösterimi iyileştirildi",
+    "DeepSeek zaman aşımı, 5xx yoğunluk, 400 bağlam/ayar ve sunucu 401 hata mesajları netleştirildi",
+    "Sohbet sırasında Gemini ve DeepSeek arasında geçiş yapılsa da eski yanıtların token satırı korunur",
+    "Bağlantı veya API anahtarı yokken hem sunucu eşleştirmeyi hem ayarlardan anahtar girişini gösteren yönlendirme eklendi"
   ]
 }

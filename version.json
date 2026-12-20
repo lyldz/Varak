@@ -1,10 +1,10 @@
 {
-  "version": "103.02",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.02.apk",
+  "version": "103.03",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.03.apk",
   "notes": [
-    "Ayarlar ve Orbit ekranları yenilendi: gruplu kartlar, SVG ikonlar ve koyu temada uyumlu renkler",
-    "Bağlantı Ayarları OPDS / KOSync / PDF sekmelerine ayrıldı; her servis ayrı test edilebilir",
-    "Okuma Ayarları: yazı boyutu önizlemeden A−/A+ ile ayarlanır, tema ve sistem ayarları gruplandı",
-    "Varak'a sor ve Yedekleme ekranları sadeleşti; Yedekleme modalındaki metin taşması giderildi"
+    "Varak'a sor ayarlarına opsiyonel DeepSeek sağlayıcı seçeneği eklendi (Gemini varsayılan olarak korunur)",
+    "DeepSeek hem sunucu bağlantısıyla (anahtar telefona girmeden) hem doğrudan anahtarla çalışır; önbellek ve token tüketimi yanıt altında görünür",
+    "Varak'a sor ayarlarında sunucu bağlantılı ve doğrudan anahtar modları için açıklayıcı notlar eklendi",
+    "Deneme derlemelerinde alt gezinme çubuğunu örten 'KIVRIM GÜNLÜĞÜ' hata ayıklama kutusu kaldırıldı"
   ]
 }

@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.02` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.03` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -170,3 +170,8 @@
 - Orbit Merkezi 4 eklenti (BookOrbit, CrossPoint Sync, PDF Çevirici, Varak'a sor) + “Araçlar” bölümüne ayrıldı; sayaç 4 servisi sayar (`0/4 Bağlı`). Sync/PDF/Yedek alt ekranları token tabanlı ikonlar, gruplu listeler ve switch'lerle yenilendi; `saveP` tanımsız hatası düzeltildi.
 - Bağlantı Ayarları OPDS / KOSync / PDF sekmelerine ayrıldı; görünür etiketler, servis başına test ve KOSync için “Gelişmiş” bölümü eklendi. Okuma Ayarları'nda önizleme içi A−/A+ stepper, yatay font şeridi, mini “Aa” temalı swatch'lar ve gruplu switch kartları var.
 - Varak'a sor sheet'e taşındı; Yedekleme modalı özet kartları ve dikey butonlarla yenilendi (`.note` flex taşma hatası giderildi). `:focus-visible` odak stilleri eklendi. Plan/rapor: `docs/superpowers/plans/2026-12-20-gorsel-iyilestirme-plani.md`.
+
+### v103.03 — Varak'a sor için opsiyonel DeepSeek sağlayıcısı ve kıvrım günlüğü temizliği
+- `ask-core.js`, `ask.js`, `app.js`, `index.html`, `style.css`: Gemini varsayılan sağlayıcı olarak korunurken Varak'a sor ayarlarına opsiyonel **DeepSeek** (`deepseek-flash`, OpenAI uyumlu `/v1/chat/completions`) desteği eklendi. Hem sunucu proxy modu (`Authorization: Bearer <kod>`) hem doğrudan anahtar girişi (`AndroidKeyStore` şifreli, yedeğe/localStorage'a girmez), prefix önbellek sırası, spoiler koruması, öykü modu, kişi sohbeti ("hep ben") ve `parseUsage`/`formatUsage` token önbellek özeti desteklenir.
+- Ayar penceresinde sunucu bağlantısı varken "API anahtarı sunucu üzerinden yönetilir" notu, yokken doğrudan anahtar açıklama notu gösterilir.
+- `app.js`: Deneme paketlerinde alt gezinme çubuğunu örten `b3dbg` / `KIVRIM GÜNLÜĞÜ (ms)` hata ayıklama kutusu kaldırıldı (PR #74 + PR #73).

@@ -1347,12 +1347,15 @@ body:not(.askOn) #footAsk{display:none}
 @keyframes askBeat{0%,34%,100%{transform:scale(1);opacity:.6}8%{transform:scale(1.14);opacity:1}17%{transform:scale(1);opacity:.75}25%{transform:scale(1.1);opacity:.95}}
 /* tam ekran; geniş ekranda içerik ortada. Klavye açılınca pencere küçülür, yazı kutusu altta kalır */
 .modal.sheet .card.askSheet{width:100%;height:100%;max-height:100%;border:0;border-radius:0;box-shadow:none;padding:var(--sat) max(env(safe-area-inset-right,0px),calc((100% - 720px)/2)) 0 max(env(safe-area-inset-left,0px),calc((100% - 720px)/2))}
+.askSheet>.mHead{flex:none}
 .askTitle{min-width:0;flex:1}
 .askTitle h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #askSub{flex:none;display:block;padding:0 16px 6px 20px;color:var(--mute);font-size:calc(var(--askfs,17px)*.86);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .askSize{flex:none;background:none;border:0;color:var(--mute);font-size:14px;font-weight:700;min-width:40px;height:40px;padding:0 4px}
 .askSize:disabled{opacity:.35}
-.modal.sheet #askThread{flex:1 1 auto;min-height:min(30dvh,180px);display:flex;flex-direction:column;gap:10px;overflow-y:auto}
+.askScroll{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;-webkit-overflow-scrolling:touch}
+.askScroll[hidden]{display:none}
+.modal.sheet #askThread{flex:1 0 auto;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-x:visible;overflow-y:visible}
 #askThread>*{flex:none}
 .askPad{margin-top:-10px}
 .askHint{color:var(--mute);font-size:var(--askfs,17px);line-height:1.55;margin:0}
@@ -1367,11 +1370,11 @@ body:not(.askOn) #footAsk{display:none}
 /* beklerken küçük logo kalp gibi atar (E-Ink ve azaltılmış harekette durur) */
 .askA.wait svg{flex:none;width:22px;height:22px;fill:var(--accent)}
 @media (prefers-reduced-motion:no-preference){body:not([data-theme=eink]) .askA.wait svg{animation:askBeat 1.6s ease-in-out infinite}}
-#askSugs{flex:0 1 auto;min-height:0;display:flex;flex-wrap:wrap;gap:7px;padding:9px 16px;max-height:min(42%,260px);overflow-y:auto;border-top:1px solid var(--line)}
+#askSugs{flex:none;display:flex;flex-wrap:wrap;gap:7px;padding:9px 16px;max-height:none;overflow-y:visible;border-top:1px solid var(--line)}
 #askSugs[hidden],#askForm[hidden]{display:none}
 #askSugs button{flex:0 0 auto;max-width:100%;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);min-height:42px;padding:9px 14px;font-size:calc(var(--askfs,17px)*.94);line-height:1.3;text-align:left}
 #askSugs small{align-self:center;color:var(--mute);font-size:12px}
-#askForm{display:flex;gap:8px;padding:8px 16px calc(var(--sab) + 12px)}
+#askForm{flex:none;display:flex;gap:8px;padding:8px 16px calc(var(--sab) + 12px)}
 #askForm input{flex:1;min-width:0;margin:0;font-size:var(--askfs,17px)}
 #askGo{font-size:calc(var(--askfs,17px)*.94)}
 /* spoiler uyarısı: başlığın hemen altında, gözden kaçmayacak biçimde */
@@ -1414,7 +1417,7 @@ body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc
 .askMetaActs{flex:none;display:flex;align-items:center;gap:6px}
 #askSpoil{flex:1 1 190px;min-width:0;max-width:100%;display:block;border:0;background:none;min-height:40px;line-height:40px;padding:0;margin:0;text-align:left;color:var(--mute);font:inherit;font-size:calc(var(--askfs,17px)*.76);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 #askSpoil:active{opacity:.7}
-#askClipNote{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin:0 12px 8px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--mute);font-size:12.5px;line-height:1.4}
+#askClipNote{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin:6px 12px 4px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--mute);font-size:12.5px;line-height:1.4}
 #askClipNote[hidden]{display:none}
 #askClipNote button{flex:none;border:0;background:none;color:var(--mute);font-size:18px;line-height:1;min-width:40px;min-height:40px;margin:-8px -8px -8px 0;padding:0;cursor:pointer}
 .askModeBtn{flex:none;border-radius:999px;border:1px solid var(--line);background:none;color:var(--fg);font-size:12.5px;font-weight:600;padding:0 13px;min-height:40px;white-space:nowrap}
@@ -1438,7 +1441,7 @@ body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc
 .askHistDel{flex:none;border:0;border-left:1px solid var(--line);background:none;color:var(--mute);font-size:12px;font-weight:600;min-width:44px;padding:0 10px;cursor:pointer}
 .askReadOnly{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--mute);font-size:12.5px;line-height:1.35}
 /* "Nerede kalmıştım?" özet kartı (E-Ink uyumlu, gölgesiz ve net) */
-.askRecapCard{flex:0 2 auto;min-height:0;overflow-y:auto;margin:6px 12px 4px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;gap:8px}
+.askRecapCard{flex:none;margin:6px 12px 4px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;gap:8px}
 .askRecapCard[hidden]{display:none}
 .askRecapCard.compact{padding:7px 12px;gap:6px}
 .askRecapHead{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0}
@@ -1446,7 +1449,7 @@ body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc
 .askRecapTitle{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:100%}
 .askRecapTitle b{font-size:13.5px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
 .askRecapTitle small{font-size:12px;color:var(--mute);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.askRecapBody{font-size:calc(var(--askfs,17px)*.88);line-height:1.5;max-height:170px;overflow-y:auto;padding-top:4px;border-top:1px solid var(--line)}
+.askRecapBody{font-size:calc(var(--askfs,17px)*.88);line-height:1.5;padding-top:4px;border-top:1px solid var(--line)}
 .askRecapBody p{margin:0 0 6px}
 .askRecapBody p:last-child{margin:0}
 .askRecapBody ul{margin:4px 0 0;padding-left:18px}

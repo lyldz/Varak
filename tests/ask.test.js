@@ -2759,3 +2759,246 @@ test('kişi sohbetinde #askRecapCard gizlenir, Varak sohbetine dönünce tekrar 
   assert.strictEqual(els.get('askRecapCard').hidden, false, "Varak sohbetine dönünce #askRecapCard tekrar görünmeli");
   assert.ok(els.get('askRecapCard').textContent.includes('Nerede kalmıştım?'));
 });
+
+test('tek dikey kaydırma kabı (#askMain.askScroll) HTML/CSS sözleşmesi: iç kartlar ezilmez ve kesilmez', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+
+  const sheetStart = htmlSrc.indexOf('<div class="card askSheet">');
+  const sheetEnd = htmlSrc.indexOf('</section>', sheetStart);
+  assert.ok(sheetStart > 0 && sheetEnd > sheetStart, '.askSheet HTML bloğu bulunmalı');
+  const sheet = htmlSrc.slice(sheetStart, sheetEnd);
+
+  // Üst sabit öğeler #askMain öncesinde, yan paneller ve alt sabit öğeler sonrasında olmalı
+  const mainOpen = sheet.indexOf('<div id="askMain" class="askScroll">');
+  const histIdx = sheet.indexOf('id="askHist"');
+  const castIdx = sheet.indexOf('id="askCast"');
+  const usageIdx = sheet.indexOf('id="askUsageBar"');
+  const offlineIdx = sheet.indexOf('id="askOffline"');
+  const formIdx = sheet.indexOf('id="askForm"');
+  assert.ok(mainOpen > 0, '#askMain.askScroll bulunmalı');
+  for (const fixedTop of ['class="mHead"', 'id="askSub"', 'class="askMeta"', 'id="askWarn"', 'id="askWho"', 'id="askWhoNote"']) {
+    const idx = sheet.indexOf(fixedTop);
+    assert.ok(idx > 0 && idx < mainOpen, `${fixedTop} sabit üstte (#askMain öncesinde) olmalı`);
+  }
+  assert.ok(mainOpen < histIdx && histIdx < castIdx, '#askHist ve #askCast #askMain sonrası kardeş paneller olmalı');
+  assert.ok(castIdx < usageIdx && usageIdx < offlineIdx && offlineIdx < formIdx, 'sabit alt çubuk #askHist/#askCast sonrasında olmalı');
+
+  // #askMain yalnızca #askClipNote, #askRecapCard, #askThread, #askSugs öğelerini bu sırada sarar
+  const mainBlock = sheet.slice(mainOpen, histIdx);
+  const clipIdx = mainBlock.indexOf('id="askClipNote"');
+  const recapIdx = mainBlock.indexOf('id="askRecapCard"');
+  const threadIdx = mainBlock.indexOf('id="askThread"');
+  const sugsIdx = mainBlock.indexOf('id="askSugs"');
+  assert.ok(clipIdx > 0 && recapIdx > clipIdx && threadIdx > recapIdx && sugsIdx > threadIdx,
+    '#askMain içinde #askClipNote -> #askRecapCard -> #askThread -> #askSugs sırası korunmalı');
+  assert.ok(!mainBlock.includes('id="askWho"') && !mainBlock.includes('id="askForm"'),
+    '#askWho ve #askForm #askMain içine girmemeli');
+
+  const rule = sel => {
+    const i = cssSrc.indexOf(sel + '{');
+    assert.ok(i >= 0, `${sel} kuralı style.css içinde bulunmalı`);
+    return cssSrc.slice(i + sel.length + 1, cssSrc.indexOf('}', i));
+  };
+
+  const scrollRule = rule('.askScroll');
+  assert.match(scrollRule, /flex:1 1 auto/);
+  assert.match(scrollRule, /min-height:0/);
+  assert.match(scrollRule, /overflow-y:auto/);
+  assert.match(scrollRule, /display:flex/);
+  assert.match(scrollRule, /flex-direction:column/);
+  assert.match(scrollRule, /-webkit-overflow-scrolling:touch/);
+  assert.match(rule('.askScroll[hidden]'), /display:none/);
+
+  const clipRule = rule('#askClipNote');
+  assert.match(clipRule, /flex:none/);
+
+  const recapRule = rule('.askRecapCard');
+  assert.match(recapRule, /flex:none/);
+  assert.doesNotMatch(recapRule, /flex:0 2/);
+  assert.doesNotMatch(recapRule, /min-height:0/);
+  assert.doesNotMatch(recapRule, /overflow-y:auto/);
+
+  const recapBodyRule = rule('.askRecapBody');
+  assert.doesNotMatch(recapBodyRule, /max-height:170px/);
+  assert.doesNotMatch(recapBodyRule, /overflow-y:auto/);
+
+  const threadRule = rule('.modal.sheet #askThread');
+  assert.match(threadRule, /flex:1 0 auto/);
+  assert.match(threadRule, /min-height:0/);
+  assert.match(threadRule, /overflow-y:visible/);
+  assert.doesNotMatch(threadRule, /30dvh/);
+  assert.doesNotMatch(threadRule, /overflow-y:auto/);
+
+  const sugsRule = rule('#askSugs');
+  assert.match(sugsRule, /flex:none/);
+  assert.match(sugsRule, /max-height:none/);
+  assert.match(sugsRule, /overflow-y:visible/);
+  assert.doesNotMatch(sugsRule, /42%/);
+  assert.doesNotMatch(sugsRule, /overflow-y:auto/);
+
+  const sugsBtnRule = rule('#askSugs button');
+  assert.match(sugsBtnRule, /flex:0 0 auto/);
+  assert.match(sugsBtnRule, /max-width:100%/);
+  assert.match(sugsBtnRule, /min-height:42px/);
+
+  assert.match(rule('#askForm'), /flex:none/);
+});
+
+test('davranışsal akış: #askMain histOpen/castOpen ile gizlenir, kaydırma ve ResizeObserver #askMain üzerinde çalışır', async () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const makeEl = (tag, id = '') => ({
+    tagName: String(tag || 'div').toUpperCase(),
+    id, className: '', hidden: false, disabled: false, title: '', value: '', _text: '', children: [],
+    style: { setProperty() {} },
+    classList: {
+      _s: new Set(),
+      add(c) { this._s.add(c); },
+      toggle(c, on) { if (on === undefined) { if (this._s.has(c)) this._s.delete(c); else this._s.add(c); } else if (on) this._s.add(c); else this._s.delete(c); },
+      remove(c) { this._s.delete(c); },
+    },
+    attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    scrollIntoView(opts) { this.scrolledIntoView = opts; },
+    get textContent() { return this.children.length ? this.children.map(c => c.textContent).join(' ') : this._text; },
+    set textContent(v) { this._text = String(v ?? ''); this.children = []; },
+    get innerHTML() { return this._html || ''; },
+    set innerHTML(v) { this._html = String(v ?? ''); this.children = []; this._text = ''; },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
+    append(...nodes) { this.children.push(...nodes); },
+    cloneNode() { return makeEl(this.tagName); },
+    querySelectorAll(sel) { return sel === '.askQ' ? this.children.filter(c => c.className === 'askQ') : []; },
+    querySelector(sel) { return sel === '.askPad' ? (this.children.find(c => c.className === 'askPad') || null) : null; },
+    remove() {},
+    getBoundingClientRect() { return this._rect || { top: 0, bottom: 20 }; },
+    clientHeight: 400, scrollTop: 0, blur() {}, focus() {},
+  });
+
+  const lsStore = new Map([
+    ['varak.askWho.book-scroll', JSON.stringify({
+      v: A.CAST_VERSION,
+      n: 1000,
+      list: [{ name: 'Robert Langdon', greet: 'Merhaba.', qs: ['Neredesin?'] }],
+    })],
+  ]);
+  const ids = [
+    'mAsk', 'askName', 'askSub', 'askSpoil', 'askMode', 'askWarn', 'askMain', 'askClipNote', 'askOffline',
+    'askWho', 'askWhoNote', 'askRecapCard', 'askThread',
+    'askHist', 'askHistBtn', 'askHistBack', 'askSearch', 'askHistList',
+    'askCast', 'askCastBtn', 'askCastBack', 'askCastSearch', 'askCastList',
+    'askSugs', 'askUsageBar', 'askForm', 'askIn', 'askGo',
+    'askClear', 'askSmall', 'askBig', 'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll',
+    'askBtn', 'footAsk', 'askRecap', 'askPeople', 'askSoFar', 'askChips', 'askBar', 'btnAskSel',
+  ];
+  const els = new Map(ids.map(id => [id, makeEl('div', id)]));
+  els.get('askMain')._rect = { top: 100, bottom: 500 };
+  els.get('askMain').clientHeight = 400;
+  const svg = makeEl('svg');
+  const observed = [];
+  class FakeResizeObserver {
+    constructor(cb) { this.cb = cb; }
+    observe(target) { observed.push(target); }
+  }
+  const curBook = { id: 'book-scroll', title: 'Deneme Kitabı', cfi: 'epubcfi(/6/6!/4/2)', pct: 0.35 };
+  const fv = {
+    resolveHref: () => ({ index: 0, anchor: () => null }),
+    sectionLinear: () => true,
+    sectionCount: () => 1,
+    currentLocation: () => ({ start: { cfi: 'epubcfi(/6/6!/4/2)', index: 1 } }),
+    cfiSectionIndex: () => 0,
+    askSection: async () => ({
+      text: 'M'.repeat(12000),
+      offsetOfAnchor: () => 0,
+      offsetOfCfi: (_cfi, isEnd) => (isEnd ? 12000 : 0),
+    }),
+  };
+  const ls = {
+    get length() { return lsStore.size; },
+    key: i => [...lsStore.keys()][i] ?? null,
+    getItem: k => (lsStore.has(k) ? lsStore.get(k) : null),
+    setItem: (k, v) => lsStore.set(k, String(v)),
+    removeItem: k => lsStore.delete(k),
+  };
+  const sandbox = {
+    window: null,
+    navigator: { onLine: true },
+    ResizeObserver: FakeResizeObserver,
+    document: {
+      hidden: false, activeElement: { blur() {} }, body: makeEl('body'),
+      querySelector: sel => (sel === '#askBtn svg' ? svg : sel.startsWith('#') ? els.get(sel.slice(1)) || null : null),
+      createElement: tag => {
+        const node = makeEl(tag);
+        node._rect = { top: 260, bottom: 300 };
+        return node;
+      },
+      addEventListener() {},
+    },
+    localStorage: ls,
+    AbortController, AbortSignal, DOMException, setTimeout, clearTimeout, Promise,
+    confirm: () => true,
+    addEventListener() {},
+  };
+  sandbox.window = sandbox;
+  sandbox.VarakAskCore = A;
+  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => okJson('Kısa bir cevap.') });
+  sandbox.VarakAskHost = {
+    getCur: () => curBook,
+    getFv: () => fv,
+    getView: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.35 }),
+    getLocation: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.35, spine: 1 }),
+    getToc: () => [{ href: 'ch1.xhtml', label: '3' }],
+    noteSection: () => -1,
+    cfg: () => ({ provider: 'gemini', key: 'sahte-key', base: '', model: '', think: '', show: true, warn: false, showUsage: false }),
+    loadAskThreads: async () => [],
+    saveAskThread: async () => true,
+    deleteAskThread: async () => true,
+    clearAskThreads: async () => true,
+    saveAskNote: async item => item,
+    openModal() {},
+    openSettings() {},
+    reshot() {},
+    toast() {},
+    takeSelection: () => '',
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ask.js'), 'utf8'), sandbox);
+
+  assert.strictEqual(observed[0], els.get('askMain'), 'ResizeObserver #askMain kabını izlemeli');
+
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(els.get('askMain').hidden, false, 'Sohbet açıkken #askMain görünür olmalı');
+
+  // Sohbetler paneli açılınca #askMain gizlenir, kapanınca geri gelir
+  els.get('askHistBtn').onclick();
+  assert.strictEqual(els.get('askMain').hidden, true, 'histOpen iken #askMain gizlenmeli');
+  assert.strictEqual(els.get('askHist').hidden, false);
+  els.get('askHistBack').onclick();
+  assert.strictEqual(els.get('askMain').hidden, false, 'histOpen kapanınca #askMain görünür olmalı');
+
+  // Kişiler paneli açılınca #askMain gizlenir, kapanınca geri gelir
+  els.get('askCastBtn').onclick();
+  assert.strictEqual(els.get('askMain').hidden, true, 'castOpen iken #askMain gizlenmeli');
+  assert.strictEqual(els.get('askCast').hidden, false);
+  els.get('askCastBack').onclick();
+  assert.strictEqual(els.get('askMain').hidden, false, 'castOpen kapanınca #askMain görünür olmalı');
+
+  // Soru gönderilince #askMain kaydırılır (#askThread değil)
+  els.get('askIn').value = 'Bölümde ne oldu?';
+  els.get('askForm').onsubmit({ preventDefault() {} });
+  const hasAnswer = () => els.get('askThread').children.some(c => c.className === 'askA' && c.innerHTML.includes('Kısa bir cevap.'));
+  for (let i = 0; i < 15 && !hasAnswer(); i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  assert.ok(hasAnswer(), 'Cevap #askThread içinde görünmeli');
+  assert.ok(els.get('askMain').scrollTop > 0, 'Son soruya kaydırma #askMain üzerinde yapılmalı');
+  assert.strictEqual(els.get('askThread').scrollTop, 0, '#askThread kendi içinde kaydırılmamalı');
+
+  // Kişi sohbetine geçince (boş sohbet) #askMain en üste kaydırılır ve #askRecapCard gizlenir
+  const charBtn = els.get('askWho').children.find(b => b.textContent === 'Robert Langdon');
+  assert.ok(charBtn);
+  charBtn.onclick();
+  assert.strictEqual(els.get('askMain').hidden, false);
+  assert.strictEqual(els.get('askMain').scrollTop, 0, 'Kişi sohbetine geçince #askMain üste kaydırılmalı');
+  assert.strictEqual(els.get('askRecapCard').hidden, true);
+});

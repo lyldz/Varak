@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.08` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-21 • **Aktif Sürüm:** `v103.09` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -194,3 +194,6 @@
 
 ### v103.08 — "Nerede kalmıştım?" kartında kalıcı bölüm özetleme erişimi (PR #79)
 - `ask.js`, `tests/ask.test.js`: `renderRecapCard()` içinde bağlam sınırına yaklaşıldığında veya metin kısaltıldığında (`cfg.key` ve `chunkPlan.canSummarize` etkinse) `"Baştakileri özetle (1 istek)"` düğmesi (sürerken `"Özetleniyor…"` ve devre dışı) mevcut `.askRecapBtn.muted` stiliyle hem açık hem kompakt `#askRecapCard` görünümünde gösterilir; böylece `#askClipNote` uyarısı `×` ile kapatılsa da bölüm özetleme akışına ulaşılabilir kalır.
+
+### v103.09 — "Nerede kalmıştım?" kart başlığı ve düğme yerleşimi düzeltmesi (PR #80)
+- `style.css`, `tests/ask.test.js`: `#askRecapCard` içindeki `.askRecapHead` dikey yığın (`flex-direction: column; align-items: stretch; min-width: 0`) olacak şekilde güncellendi; başlık/alt bilgi üstte, sarılabilir `.askRecapActs` düğmeleri (`white-space: normal`, `max-width: 100%`, `min-height: 40px`) altta yer alır. Böylece dar telefon ekranlarında kart başlığı ile özetleme düğmelerinin üst üste binmesi önlendi.

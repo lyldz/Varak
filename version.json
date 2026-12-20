@@ -1,7 +1,7 @@
 {
-  "version": "103.08",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.08.apk",
+  "version": "103.09",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.09.apk",
   "notes": [
-    "Varak'a Sor'da kısaltma/bağlam uyarı notu (×) kapatılsa bile \"Baştakileri özetle (1 istek)\" düğmesine \"Nerede kalmıştım?\" kartından ulaşılabilir"
+    "Dar telefon ekranlarında \"Nerede kalmıştım?\" kart başlığı ile özetleme düğmelerinin üst üste binmesi giderildi"
   ]
 }

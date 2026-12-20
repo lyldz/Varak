@@ -218,7 +218,8 @@
   const pos = full => ({ chapter: full.chapter, s: full.idx, o: full.end, ...(full.story ? { story: true, storyKey: full.storyKey } : {}) });
 
   function renderWarn() {
-    $('#askSpoil').textContent = 'Spoiler uyarısı: ' + (host().cfg().warn ? 'açık' : 'kapalı');
+    const cfg = host().cfg();
+    $('#askSpoil').textContent = 'Spoiler uyarısı: ' + (cfg.warn ? 'açık' : 'kapalı') + (cfg.provider === 'deepseek' ? ' · DeepSeek' : '');
     const cur = host().getCur(), modeBtn = $('#askMode');
     if (modeBtn) {
       const story = isStory(cur);
@@ -334,7 +335,7 @@
     suggesting.add(flight);
     sugNote = ctx.story ? 'Öykü soruları hazırlanıyor…' : 'Bölüm soruları hazırlanıyor…'; renderSugs();
     try {
-      const q = await C.suggest({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, text: read, story: !!ctx.story, signal: AbortSignal.timeout(60000) });
+      const q = await C.suggest({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, text: read, story: !!ctx.story, signal: AbortSignal.timeout(60000) });
       const all = sugStore(id);
       all[key] = { q, n: read.length };
       try { localStorage.setItem('varak.askQs.' + id, JSON.stringify(all)); } catch {}
@@ -387,7 +388,7 @@
         if (g.ask) { warn = { ...pos(full), cast: true }; return null; }
         ctx = g.ctx;
         if (!ctx.text) throw new Error(NOPLACE);
-        return C.cast({ fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text), signal: AbortSignal.timeout(90000) });
+        return C.cast({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text), signal: AbortSignal.timeout(90000) });
       });
       if (!list) return render(); // önce onay: uyarı üstte
       try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: C.CAST_VERSION, n: ctx.text.length, list })); } catch {}
@@ -433,13 +434,15 @@
   function render() {
     const story = isStory(host().getCur());
     if (story || (who && readLen && !person())) who = ''; // başlık, sohbet ve rol hep aynı kişi olsun
-    const box = $('#askThread'), key = host().cfg().key;
+    const box = $('#askThread'), cfg = host().cfg(), key = cfg.key;
     box.innerHTML = '';
     const p = story ? null : person();
     $('#askName').textContent = p ? p.name : "Varak'a sor";
     if (p && p.greet) box.append(el('div', 'askA', p.greet));
     if (!key) {
-      box.append(el('p', 'askHint', 'Sorabilmek için kendi Gemini API anahtarını bir kez girmen gerekiyor.'));
+      box.append(el('p', 'askHint', cfg.provider === 'deepseek'
+        ? 'Sorabilmek için kendi DeepSeek API anahtarını bir kez girmen gerekiyor.'
+        : 'Sorabilmek için kendi Gemini API anahtarını bir kez girmen gerekiyor.'));
       const b = el('button', 'primary', 'Anahtarı gir');
       b.type = 'button';
       b.onclick = () => host().openSettings();
@@ -452,7 +455,13 @@
     for (const t of shown()) {
       box.append(el('div', 'askQ', t.q));
       if (t.ask) box.append(el('p', 'askHint', 'Cevap için yukarıdaki uyarıyı yanıtla.'));
-      else if (t.a) { const a = el('div', 'askA'); a.innerHTML = C.mdLite(t.a); box.append(a); }
+      else if (t.a) {
+        const a = el('div', 'askA');
+        a.innerHTML = C.mdLite(t.a);
+        const uTxt = t.usage && cfg.provider === 'deepseek' && C.formatUsage ? C.formatUsage(t.usage) : '';
+        if (uTxt) a.append(el('small', 'askUsage', uTxt));
+        box.append(a);
+      }
       else if (t.err) {
         const err = el('div', 'askA err', t.err);
         const again = el('button', 'askRetry', 'Tekrar dene'); // soru yukarıda durur; yeniden yazmak gerekmez
@@ -532,9 +541,10 @@
       turn.a = await oneBig(() => {
         timer = setTimeout(() => { slow = true; ctl.abort(); }, 90000); // süre sıra gelince başlar
         return C.ask({
-          fetch: window.fetch.bind(window), key: cfg.key, base: cfg.base, model: cfg.model, signal: ctl.signal,
+          fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, signal: ctl.signal,
           bookText: C.clipBook(ctx.text), chapter: ctx.chapter, question: q, story: !!ctx.story,
           thinking: cfg.think, who: ctx.story ? '' : asked, nick: ctx.story ? false : askedNick, history: C.usableHistory(before, turn.n),
+          onUsage: u => { turn.usage = u; },
         });
       }, ctl.signal);
     } catch (e) {

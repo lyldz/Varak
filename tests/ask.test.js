@@ -2423,3 +2423,181 @@ test('davranışsal akış (Madde 45): Nerede kalmıştım? kartı, API\'siz Ki�
   assert.ok(htmlSrc.includes('id="askRecapCard"') && htmlSrc.includes('id="askCastBtn"') && htmlSrc.includes('id="askCast"') && htmlSrc.includes('id="sAskShowUsage"') && htmlSrc.includes('id="sAskUsageBox"'));
   assert.ok(cssSrc.includes('.askRecapCard{') && cssSrc.includes('.askCastItem{') && cssSrc.includes('.askUsageBox{'));
 });
+
+test('davranışsal akış: #askClipNote × ile kapatılınca #askRecapCard içindeki "Baştakileri özetle" düğmesi ulaşılabilir kalır ve çalışır', async () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const makeEl = (tag, id = '') => ({
+    tagName: String(tag || 'div').toUpperCase(),
+    id, className: '', hidden: false, disabled: false, title: '', value: '', _text: '', children: [],
+    style: { setProperty() {} },
+    classList: {
+      _s: new Set(),
+      add(c) { this._s.add(c); },
+      toggle(c, on) { if (on === undefined) { if (this._s.has(c)) this._s.delete(c); else this._s.add(c); } else if (on) this._s.add(c); else this._s.delete(c); },
+      remove(c) { this._s.delete(c); },
+      contains(c) { return this._s.has(c); },
+    },
+    attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    get textContent() { return this.children.length ? this.children.map(c => c.textContent).join(' ') : this._text; },
+    set textContent(v) { this._text = String(v ?? ''); this.children = []; },
+    get innerHTML() { return this._html || ''; },
+    set innerHTML(v) { this._html = String(v ?? ''); this.children = []; this._text = ''; },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
+    append(...nodes) { this.children.push(...nodes); },
+    cloneNode() { return makeEl(this.tagName); },
+    querySelectorAll(sel) { return sel === '.askQ' ? this.children.filter(c => c.className === 'askQ') : []; },
+    querySelector() { return null; },
+    getBoundingClientRect() { return { top: 0, bottom: 20 }; },
+    clientHeight: 400, scrollTop: 0, blur() {}, focus() {},
+  });
+
+  const findBtn = (root, pred) => {
+    if (!root) return null;
+    if (root.tagName === 'BUTTON' && pred(root)) return root;
+    for (const c of (root.children || [])) {
+      const hit = findBtn(c, pred);
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  const lsStore = new Map([
+    ['varak.askRead2.book-chunk-dismiss', '{"s":0,"o":220000}'],
+    ['varak.askRead2.book-chunk-compact', '{"s":0,"o":220000}'],
+  ]);
+  const ids = [
+    'mAsk', 'askName', 'askSub', 'askSpoil', 'askMode', 'askWarn', 'askClipNote', 'askOffline',
+    'askWho', 'askWhoNote', 'askRecapCard', 'askThread',
+    'askHist', 'askHistBtn', 'askHistBack', 'askSearch', 'askHistList',
+    'askCast', 'askCastBtn', 'askCastBack', 'askCastSearch', 'askCastList',
+    'askSugs', 'askUsageBar', 'askForm', 'askIn', 'askGo',
+    'askClear', 'askSmall', 'askBig', 'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll',
+    'askBtn', 'footAsk', 'askRecap', 'askPeople', 'askSoFar', 'askChips', 'askBar', 'btnAskSel',
+  ];
+  const els = new Map(ids.map(id => [id, makeEl('div', id)]));
+  const svg = makeEl('svg');
+  let curBook = { id: 'book-chunk-dismiss', title: 'Kalın Roman', cfi: 'epubcfi(/6/6!/4/2)', pct: 0.61 };
+  const cfgState = { provider: 'deepseek', key: 'sahte-key', base: '', model: '', think: '', show: true, warn: false, showUsage: false };
+  const threadsByBook = new Map([
+    ['book-chunk-compact', [{
+      id: 'book-chunk-compact', bookId: 'book-chunk-compact', who: '', storyKey: '', displayName: '', nick: false,
+      updatedAt: 1,
+      turns: [{ q: 'Önceki soru?', a: 'Önceki cevap.', n: 10000, provider: 'deepseek' }],
+    }]],
+  ]);
+  let fetchCalls = 0;
+  let releaseFetch = null;
+
+  const fv = {
+    resolveHref: () => ({ index: 0, anchor: () => null }),
+    sectionLinear: () => true,
+    sectionCount: () => 1,
+    currentLocation: () => ({ start: { cfi: 'epubcfi(/6/6!/4/2)', index: 2 } }),
+    cfiSectionIndex: () => 0,
+    askSection: async () => ({
+      text: 'M'.repeat(250000),
+      offsetOfAnchor: () => 0,
+      offsetOfCfi: (_cfi, isEnd) => (isEnd ? 210000 : 0),
+    }),
+  };
+
+  const ls = {
+    get length() { return lsStore.size; },
+    key: i => [...lsStore.keys()][i] ?? null,
+    getItem: k => (lsStore.has(k) ? lsStore.get(k) : null),
+    setItem: (k, v) => lsStore.set(k, String(v)),
+    removeItem: k => lsStore.delete(k),
+  };
+
+  const sandbox = {
+    window: null,
+    navigator: { onLine: true },
+    document: {
+      hidden: false, activeElement: { blur() {} }, body: makeEl('body'),
+      querySelector: sel => (sel === '#askBtn svg' ? svg : sel.startsWith('#') ? els.get(sel.slice(1)) || null : null),
+      createElement: tag => makeEl(tag),
+      addEventListener() {},
+    },
+    localStorage: ls,
+    AbortController, AbortSignal, DOMException, setTimeout, clearTimeout, Promise,
+    confirm: () => true,
+    addEventListener() {},
+  };
+  sandbox.window = sandbox;
+  sandbox.VarakAskCore = A;
+  sandbox.fetch = async () => {
+    fetchCalls++;
+    await new Promise(resolve => { releaseFetch = resolve; });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => dsJson('İlk bölümler özetlendi.'),
+    };
+  };
+  sandbox.VarakAskHost = {
+    getCur: () => curBook,
+    getFv: () => fv,
+    getView: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.61 }),
+    getLocation: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.61, spine: 2 }),
+    getToc: () => [{ href: 'ch1.xhtml', label: '12' }],
+    noteSection: () => -1,
+    cfg: () => ({ ...cfgState }),
+    loadAskThreads: async bookId => threadsByBook.get(bookId) || [],
+    saveAskThread: async () => true,
+    deleteAskThread: async () => true,
+    clearAskThreads: async () => true,
+    saveAskNote: async item => item,
+    openModal() {},
+    openSettings() {},
+    reshot() {},
+    toast() {},
+    takeSelection: () => '',
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ask.js'), 'utf8'), sandbox);
+
+  // 1) Açılışta hem #askClipNote hem #askRecapCard görünür; #askClipNote × ile kapatılır
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(els.get('askClipNote').hidden, false);
+  const closeClipBtn = findBtn(els.get('askClipNote'), b => b.textContent === '×');
+  assert.ok(closeClipBtn, '#askClipNote kapatma düğmesi bulunmalı');
+  closeClipBtn.onclick();
+  assert.strictEqual(els.get('askClipNote').hidden, true, '× tıklandıktan sonra #askClipNote kapanmalı');
+
+  // 2) Yeniden açıldığında #askClipNote kapalı kalır, ancak #askRecapCard içinde "Baştakileri özetle (1 istek)" görünür
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(els.get('askClipNote').hidden, true, 'Kapatılan #askClipNote yeniden açılışta gizli kalmalı');
+  assert.strictEqual(els.get('askRecapCard').hidden, false);
+  const recapChunkBtn = findBtn(els.get('askRecapCard'), b => b.textContent.includes('Baştakileri özetle (1 istek)'));
+  assert.ok(recapChunkBtn, '#askClipNote kapatılsa da #askRecapCard içinde Baştakileri özetle düğmesi görünmeli');
+  assert.ok(recapChunkBtn.className.includes('askRecapBtn'), 'Düğme .askRecapBtn sınıfını kullanmalı');
+  assert.strictEqual(recapChunkBtn.disabled, false);
+
+  // 3) Düğmeye basılınca makeSummaryChunk() tetiklenir; sürerken "Özetleniyor…" ve disabled olur, bitince önbelleğe kaydedilir
+  const clickPromise = recapChunkBtn.onclick();
+  for (let i = 0; i < 15 && !releaseFetch; i++) await new Promise(r => setImmediate(r));
+  assert.strictEqual(fetchCalls, 1, 'Düğme 1 özet isteği başlatmalı');
+  const runningBtn = findBtn(els.get('askRecapCard'), b => b.textContent === 'Özetleniyor…');
+  assert.ok(runningBtn, 'Özetleme sürerken düğme metni Özetleniyor… olmalı');
+  assert.strictEqual(runningBtn.disabled, true, 'Özetleme sürerken düğme devre dışı olmalı');
+
+  releaseFetch();
+  await clickPromise;
+  for (let i = 0; i < 15 && !lsStore.has('varak.askSum.book-chunk-dismiss'); i++) await new Promise(r => setImmediate(r));
+  const savedStore = JSON.parse(lsStore.get('varak.askSum.book-chunk-dismiss'));
+  assert.strictEqual(savedStore.novel.length, 1, 'Bölüm özeti önbelleğe kaydedilmeli');
+
+  // 4) Mevcut sohbet varken (kompakt kart) de #askClipNote × ile kapatılınca düğme #askRecapCard içinde ulaşılabilir kalır
+  curBook = { id: 'book-chunk-compact', title: 'İkinci Kalın Roman', cfi: 'epubcfi(/6/6!/4/2)', pct: 0.61 };
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(els.get('askClipNote').hidden, false);
+  findBtn(els.get('askClipNote'), b => b.textContent === '×').onclick();
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(els.get('askClipNote').hidden, true);
+  assert.strictEqual(els.get('askRecapCard').classList.contains('compact'), true);
+  const compactChunkBtn = findBtn(els.get('askRecapCard'), b => b.textContent.includes('Baştakileri özetle (1 istek)'));
+  assert.ok(compactChunkBtn, 'Kompakt #askRecapCard içinde de Baştakileri özetle düğmesi ulaşılabilir olmalı');
+  assert.strictEqual(compactChunkBtn.disabled, false);
+});

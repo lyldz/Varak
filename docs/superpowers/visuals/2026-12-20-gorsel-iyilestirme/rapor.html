@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Varak — Görsel İyileştirme Raporu</title>
+<style>
+  :root{--bg:#f4f1e9;--card:#fffdf8;--fg:#2b2a27;--mute:#7b7468;--line:#e2dccf;--accent:#9b4a33;--accentSoft:#f0e2d8;--ok:#2f6b4f;--okSoft:#e4f0e8}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;line-height:1.55}
+  .wrap{max-width:960px;margin:0 auto;padding:48px 24px 80px}
+  header.hero{padding-bottom:28px;border-bottom:1px solid var(--line);margin-bottom:32px}
+  .eyebrow{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--accent)}
+  h1{font-family:Georgia,'Fraunces',serif;font-weight:600;font-size:40px;letter-spacing:-.02em;line-height:1.1;margin:10px 0 12px}
+  .lede{font-size:17px;color:#5a544a;max-width:700px;margin:0}
+  .meta{margin-top:16px;font-size:12.5px;color:var(--mute);display:flex;gap:16px;flex-wrap:wrap}
+  .note{background:var(--accentSoft);border:1px solid var(--line);border-radius:14px;padding:12px 16px;font-size:13px;color:#5c3a2b;margin:22px 0 0}
+  h2{font-family:Georgia,'Fraunces',serif;font-weight:600;font-size:26px;letter-spacing:-.01em;margin:40px 0 12px}
+  h3{font-size:15px;margin:22px 0 6px}
+  p{margin:8px 0}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:16px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+  .card b{display:block;font-size:13.5px;margin-bottom:4px}
+  .card span{display:block;font-size:12.5px;color:var(--mute)}
+  .prio{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:var(--accentSoft);color:var(--accent);margin-bottom:6px}
+  .prio.ok{background:var(--okSoft);color:var(--ok)}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;font-size:13.5px;margin:14px 0}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+  th{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);background:#faf7f0}
+  tr:last-child td{border-bottom:0}
+  .toc{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+  .toc a{font-size:12.5px;font-weight:600;text-decoration:none;color:var(--fg);background:var(--card);border:1px solid var(--line);padding:6px 12px;border-radius:999px}
+  .toc a:hover{border-color:var(--accent);color:var(--accent)}
+  figure{margin:26px 0 34px}
+  figure img{display:block;width:100%;height:auto;border-radius:18px;border:1px solid var(--line);box-shadow:0 12px 30px rgba(30,25,18,.12)}
+  figcaption{font-size:12.5px;color:var(--mute);margin-top:8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  figcaption a{color:var(--accent);text-decoration:none;font-weight:600}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#efeadd;border-radius:5px;padding:1px 5px}
+  .pill-row{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+  .pill{font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+  footer{margin-top:48px;padding-top:20px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mute)}
+  @media (max-width:620px){h1{font-size:30px}.wrap{padding:28px 16px 60px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">Varak · Tasarım İncelemesi</div>
+    <h1>Görsel İyileştirme Raporu</h1>
+    <p class="lede">Ayarlar, eklentiler ve seçenekler ekranlarının açık/koyu tema incelemesi ve öncesi–sonrası tasarım önerileri.</p>
+    <div class="meta"><span>20 Aralık 2026</span><span>390 × 844 @2x</span><span>10 karşılaştırma</span><span>Durum: öneri / mockup</span></div>
+    <div class="note"><b>Not:</b> “Sonrası” görselleri aynı tasarım diliyle hazırlanan HTML mockup'lardır; henüz uygulama koduna işlenmedi. Uygulama planı: <code>docs/superpowers/plans/2026-12-20-gorsel-iyilestirme-plani.md</code></div>
+    <nav class="toc">
+      <a href="#ozet">Özet</a>
+      <a href="#oncelik">Öncelik Tablosu</a>
+      <a href="#gorseller">Öncesi / Sonrası</a>
+      <a href="#fazlar">Fazlar</a>
+    </nav>
+  </header>
+
+  <section id="ozet">
+    <h2>Özet</h2>
+    <p>Uygulamanın sıcak kâğıt estetiği güçlü; asıl iyileştirme alanı <b>ayar ekranlarının bilgi mimarisi ve bileşen tutarlılığı</b>. Öne çıkan bulgular:</p>
+    <div class="cards">
+      <div class="card"><span class="prio">P0 · Hata</span><b>Yedekleme modalı iki sütuna bölünüyor</b><span><code>.note</code> sınıfındaki <code>display:flex</code>, paragrafı ve kalın uyarıyı yan yana flex öğeleri yapıyor. <code>style.css:199</code></span></div>
+      <div class="card"><span class="prio">P1 · Tutarlılık</span><b>Emoji + sabit pastel renkler</b><span>Orbit alt ekranlarında emoji ikonlar ve hex renkli kutular koyu temada parlıyor; SVG + tema tokenlarına geçilmeli.</span></div>
+      <div class="card"><span class="prio">P1 · Hiyerarşi</span><b>Orbit Merkezi sayacı ve kartları</b><span>4 servis varken sayaç <code>0/3</code>; “Yedek &amp; Ayar” bir eklenti gibi duruyor. 4 eklenti + ayrı “Araçlar” bölümü öneriliyor.</span></div>
+      <div class="card"><span class="prio">P1 · Kullanılabilirlik</span><b>Bağlantı Ayarları tek uzun form</b><span>Etiketsiz 11 alan yerine OPDS / KOSync / PDF sekmeleri, görünür etiketler ve servis başına test butonu.</span></div>
+      <div class="card"><span class="prio">P1 · Öncelik</span><b>Aa → Metin’de yazı boyutu aşağıda kalıyor</b><span>İlk ekranı 6 büyük font kartı kaplıyor. Önizlemeye A−/A+ stepper, fontlara yatay şerit öneriliyor.</span></div>
+      <div class="card"><span class="prio">P2 · Erişilebilirlik</span><b>Koyu tema swatch'ları ve checkbox'lar</b><span>Koyu tema noktaları görünmüyor; büyük kare checkbox'lar yerine gruplu switch satırları ve mini “Aa” önizlemeli tema çipleri.</span></div>
+    </div>
+  </section>
+
+  <section id="oncelik">
+    <h2>Öncelik Tablosu</h2>
+    <table>
+      <thead><tr><th>Faz</th><th>İş</th><th>Öncelik</th><th>Efor</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td>Hızlı hata + token temizliği (<code>.note</code>, emoji→SVG, sabit renkler, <code>isdef</code>, metin taşması)</td><td>P0</td><td>0.5–1 gün</td></tr>
+        <tr><td>1</td><td>Orbit Merkezi + Sync / PDF / Yedek alt ekranları</td><td>P1</td><td>1–1.5 gün</td></tr>
+        <tr><td>2</td><td>Bağlantı Ayarları’nın sekmeli sheet’e dönüştürülmesi</td><td>P1</td><td>1 gün</td></tr>
+        <tr><td>3</td><td>Okuma Ayarları (Metin / Tema / Sistem) yenileme</td><td>P1</td><td>1.5–2 gün</td></tr>
+        <tr><td>4</td><td>Varak’a sor + Yedekleme modalı</td><td>P2</td><td>1 gün</td></tr>
+        <tr><td>5</td><td>Tutarlılık, erişilebilirlik, açık/koyu/E-Ink doğrulaması, testler</td><td>P2</td><td>0.5–1 gün</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="gorseller">
+    <h2>Öncesi / Sonrası Görselleri</h2>
+    <p>Her görselde solda mevcut uygulamanın gerçek ekran görüntüsü, sağda önerilen tasarım mockup’ı yer alır.</p>
+
+    <figure>
+      <img src="karsilastirma/01-orbit-merkezi.png" alt="Orbit Merkezi öncesi sonrası">
+      <figcaption><span>01 · Orbit Merkezi — 4 eklenti + ayrı “Araçlar” bölümü, 0/4 sayacı</span><a href="karsilastirma/01-orbit-merkezi.png">Görseli aç</a></figcaption>
+    </figure>
+    <figure>
+      <img src="karsilastirma/02-crosspoint-sync.png" alt="CrossPoint Sync öncesi sonrası">
+      <figcaption><span>02 · CrossPoint Sync — SVG ikonlar, tek listede eşitlenenler, switch satırı</span><a href="karsilastirma/02-crosspoint-sync.png">Görseli aç</a></figcaption>
+    </figure>
+    <figure>
+      <img src="karsilastirma/03-crosspoint-sync-koyu-tema.png" alt="CrossPoint Sync koyu tema öncesi sonrası">
+      <figcaption><span>03 · CrossPoint Sync (koyu tema) — sabit pastel kutular yerine tema tokenları</span><a href="karsilastirma/03-crosspoint-sync-koyu-tema.png">Görseli aç</a></figcaption>
+    </figure>
+    <figure>
+      <img src="karsilastirma/04-yedek-ve-ayarlar.png" alt="Yedek ve Ayarlar öncesi sonrası">
+      <figcaption><span>04 · Yedek &amp; Ayarlar — gruplu liste, token renkli ikonlar</span><a href="karsilastirma/04-yedek-ve-ayarlar.png">Görseli aç</a></figcaption>
+    </figure>
+    <figure>
+      <img src="karsilastirma/05-baglanti-ayarlari.png" alt="Bağlantı Ayarları öncesi sonrası">
+      <figcaption><span>05 · Bağlantı Ayarları — OPDS / KOSync / PDF sekmeleri, kalıcı etiketler, test butonu</span><a href="karsilastirma/05-baglanti-ayarlari.png">Görseli aç</a></figcaption>
+    </figure>
+    <figure>
+      <img src="karsilastirma/06-okuma-ayarlari-metin.png" alt="Okuma Ayarları Metin öncesi sonrası">
+      <figcaption><span>06 · Okuma Ayarları (Metin) — A−/A+ stepper, yatay font şeridi, switch</span><a href="karsilastirma/06-okuma-ayarlari-metin.png">Görseli aç</a></figcaption>
+    </figure>
+    <figure>
+      <img src="karsilastirma/07-okuma-ayarlari-tema.png" alt="Okuma Ayarları Tema öncesi sonrası">
+      <figcaption><span>07 · Okuma Ayarları (Tema) — mini “Aa” önizlemeli tema çipleri, gruplu doku/efekt satırları</span><a href="karsilastirma/07-okuma-ayarlari-tema.png">Görseli aç</a></figcaption>
+    </figure>
+    <figure>
+      <img src="karsilastirma/08-okuma-ayarlari-sistem.png" alt="Okuma Ayarları Sistem öncesi sonrası">
+      <figcaption><span>08 · Okuma Ayarları (Sistem) — gruplu switch kartları, katlanan gelişmiş ayarlar</span><a href="karsilastirma/08-okuma-ayarlari-sistem.png">Görseli aç</a></figcaption>
+    </figure>
+    <figure>
+      <img src="karsilastirma/09-varaka-sor.png" alt="Varak'a sor ayarları öncesi sonrası">
+      <figcaption><span>09 · Varak’a sor — etiketli alanlar, bilgi kutusu, stepper, sade tehlikeli satır</span><a href="karsilastirma/09-varaka-sor.png">Görseli aç</a></figcaption>
+    </figure>
+    <figure>
+      <img src="karsilastirma/10-yedekleme-modali.png" alt="Yedekleme modalı öncesi sonrası">
+      <figcaption><span>10 · Yedekleme modalı — <code>.note</code> flex hatası düzeltmesi + özet kartları + dikey butonlar</span><a href="karsilastirma/10-yedekleme-modali.png">Görseli aç</a></figcaption>
+    </figure>
+  </section>
+
+  <section id="fazlar">
+    <h2>Fazlar ve Kabul Ölçütleri</h2>
+    <h3>Faz 0 — Hızlı kazanımlar</h3>
+    <p><code>style.css:199</code> <code>.note</code> düzeltmesi; emoji → SVG ikonlar; Orbit alt ekranlarında sabit hex renklerin token’lara taşınması; <code>isdef</code> noktası; PDF profil metni taşması; dar ekranda modal butonlarının sarması. <b>Kabul:</b> Yedekleme modalı tek sütun, Orbit’te emoji yok, koyu temada parlak pastel kutu yok, <code>npm test</code> yeşil.</p>
+    <h3>Faz 1 — Orbit Merkezi &amp; alt ekranlar</h3>
+    <p>2x2 dört eklenti + “Araçlar” altında Yedek &amp; Ayarlar satırı; sayaç 4 servisi kapsar; Sync/Yedek ekranları gruplu satır kartları. <b>Kabul:</b> 390×844’te taşma yok, durum sayacı gerçek servis durumuyla uyumlu.</p>
+    <h3>Faz 2 — Bağlantı Ayarları</h3>
+    <p><code>#mConn</code> sheet + OPDS/KOSync/PDF sekmeleri; kalıcı <code>&lt;label&gt;</code>’lar; servis başına test; KOSync gelişmiş alanları katlanır bölümde. <b>Kabul:</b> 11 alan + 2 seçici kaydediliyor, sekmeler arası değerler korunuyor.</p>
+    <h3>Faz 3 — Okuma Ayarları</h3>
+    <p>Sheet yüksekliği ~%88–90; önizlemede A−/A+ stepper; yatay font şeridi; bölümlenmiş tema/doku/görünüm; switch bileşeni; Sistem grupları. <b>Kabul:</b> Yazı boyutu kaydırmadan görünür, tüm tercihler persist eder, E-Ink ve hareket azaltma korunur.</p>
+    <h3>Faz 4 — Varak’a sor &amp; Yedekleme</h3>
+    <p>Ortak sheet dili, etiketli alanlar, callout, switch, stepper, tehlikeli satır; yedekleme özet kartları ve dikey butonlar. <b>Kabul:</b> Mevcut ID’ler ve kaydet/yükle akışları değişmeden çalışır.</p>
+    <h3>Faz 5 — Doğrulama</h3>
+    <p>Açık/koyu/E-Ink, 390×844 ve 360×800 kontrolü; <code>:focus-visible</code>, <code>aria-label</code>, dokunma hedefleri; <code>npm test</code>. Sürüm yükseltilirse 4 noktada sürüm senkronu ve <code>PROJE_REHBERI.md</code> güncellemesi.</p>
+  </section>
+
+  <footer>
+    Kaynak plan: <code>docs/superpowers/plans/2026-12-20-gorsel-iyilestirme-plani.md</code> · Mockup kaynakları: <code>mockup-kaynak/</code> · Tüm görseller 390×844 @2x.
+  </footer>
+</div>
+</body>
+</html>

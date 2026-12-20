@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.03` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.04` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -175,3 +175,7 @@
 - `ask-core.js`, `ask.js`, `app.js`, `index.html`, `style.css`: Gemini varsayılan sağlayıcı olarak korunurken Varak'a sor ayarlarına opsiyonel **DeepSeek** (`deepseek-flash`, OpenAI uyumlu `/v1/chat/completions`) desteği eklendi. Hem sunucu proxy modu (`Authorization: Bearer <kod>`) hem doğrudan anahtar girişi (`AndroidKeyStore` şifreli, yedeğe/localStorage'a girmez), prefix önbellek sırası, spoiler koruması, öykü modu, kişi sohbeti ("hep ben") ve `parseUsage`/`formatUsage` token önbellek özeti desteklenir.
 - Ayar penceresinde sunucu bağlantısı varken "API anahtarı sunucu üzerinden yönetilir" notu, yokken doğrudan anahtar açıklama notu gösterilir.
 - `app.js`: Deneme paketlerinde alt gezinme çubuğunu örten `b3dbg` / `KIVRIM GÜNLÜĞÜ (ms)` hata ayıklama kutusu kaldırıldı (PR #74 + PR #73).
+
+### v103.04 — DeepSeek inceleme düzeltmeleri ve bağlantı/anahtar yönlendirmesi (PR #75)
+- `ask-core.js`, `ask.js`, `tests/ask.test.js`: DeepSeek yardımcı JSON çağrılarında (`buildSuggestRequest`, `buildCastRequest`) `reasoning_effort: 'none'` ve geniş `max_tokens` (`2048`/`8192`) ayarlandı; boş içerik + `finish_reason: 'length'` + `reasoning_content`/`reasoning_tokens` için ayrı Türkçe düşünme bütçesi uyarısı ve `formatUsage` içinde `Düşünme: N token` gösterimi eklendi.
+- Sağlayıcıya duyarlı `clipBook` (`DEEPSEEK_MAX_CHARS = 200000`, Gemini `MAX_CHARS = 2500000` korundu), `TimeoutError` ayrımı, 5xx önceliği + daraltılmış bakiye regex'i (`load balancer` ≠ bakiye), 400 bağlam/model/parametre ve DeepSeek proxy 401 mesajları, tur bazlı `turn.provider` kullanım satırı takibi (`formatTurnUsage`) ile anahtar/sunucu yokken `"Bağlan / Ayarlar"` yönlendirmesi eklendi.

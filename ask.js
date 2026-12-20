@@ -29,6 +29,10 @@
   let castNote = '';
   const casting = new Set();
   let curStoryKey = '';      // öykü modunda aktif öykünün anahtarı
+  let storyLoading = false;  // öykü modunda aktif öykü anahtarı henüz çözülmedi
+  let openSeq = 0;           // art arda açılışlarda eski collect() sonucu yok sayılır
+  let clipState = null;      // son hesaplanan kısaltma bilgisi
+  const clipDismissed = new Set(); // kitap+sağlayıcı başına bir kez kapatılan kısaltma notu
 
   /* ---------- Kitap türü (Öykü / Roman) ---------- */
   function isStory(cur) {
@@ -51,6 +55,10 @@
     const story = isStory(host().getCur());
     $('#askRecap').textContent = story ? STORY_RECAP : RECAP;
     $('#askPeople').textContent = story ? STORY_THEME : 'Kimler vardı?';
+    if ($('#askSoFar')) {
+      $('#askSoFar').textContent = 'Neyi unutmamalıyım?';
+      $('#askSoFar').hidden = story;
+    }
   }
 
   /* ---------- Metin ve konum ---------- */
@@ -219,11 +227,18 @@
 
   function renderWarn() {
     const cfg = host().cfg();
-    $('#askSpoil').textContent = 'Spoiler uyarısı: ' + (cfg.warn ? 'açık' : 'kapalı') + (cfg.provider === 'deepseek' ? ' · DeepSeek' : '');
+    const spoil = $('#askSpoil');
+    if (spoil) {
+      const metaTxt = C.metaLine(cfg);
+      spoil.textContent = metaTxt;
+      spoil.title = metaTxt;
+    }
     const cur = host().getCur(), modeBtn = $('#askMode');
     if (modeBtn) {
       const story = isStory(cur);
-      modeBtn.textContent = story ? 'Tür: Öykü ⇄' : 'Tür: Roman ⇄';
+      modeBtn.textContent = story ? 'Öykü modu ⇄' : 'Roman modu ⇄';
+      modeBtn.title = story ? 'Roman moduna geç' : 'Öykü moduna geç';
+      modeBtn.setAttribute('aria-label', story ? 'Öykü modu açık, roman moduna geç' : 'Roman modu açık, öykü moduna geç');
       modeBtn.disabled = !!busy;
       modeBtn.hidden = !cur;
     }
@@ -242,6 +257,31 @@
       b.onclick = () => answerWarn(info, ok);
       box.append(b);
     }
+  }
+
+  function renderOffline() {
+    const box = $('#askOffline');
+    if (!box) return;
+    box.hidden = !(typeof navigator !== 'undefined' && navigator.onLine === false);
+  }
+
+  function renderClipNote() {
+    const box = $('#askClipNote');
+    if (!box) return;
+    const cfg = host().cfg(), cur = host().getCur();
+    const dismissKey = cur && clipState ? cur.id + '|' + clipState.provider : '';
+    const txt = cfg.key && cur && clipState && clipState.clipped && !clipDismissed.has(dismissKey)
+      ? C.clipNote(clipState.total, clipState.provider)
+      : '';
+    box.innerHTML = '';
+    box.hidden = !txt;
+    if (!txt) return;
+    box.append(el('span', '', txt));
+    const close = el('button', '', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Notu kapat');
+    close.onclick = () => { clipDismissed.add(dismissKey); box.hidden = true; };
+    box.append(close);
   }
 
   // yanıt verilince bekleyen soru ya da kişi listesi kaldığı yerden sürer
@@ -306,12 +346,13 @@
   }
 
   function onBookClose() {
-    seq++; clearTimeout(endT); declined = false; warn = null;
+    seq++; openSeq++; clearTimeout(endT); declined = false; warn = null;
     if (busy) busy.abort();
     view = null; sugs = []; sugNote = ''; offer = null;
-    who = ''; readLen = 0; castNote = ''; curStoryKey = '';
+    who = ''; readLen = 0; castNote = ''; curStoryKey = ''; storyLoading = false; clipState = null;
     $('#askChips').hidden = true;
     $('#askBar').classList.remove('chips');
+    if ($('#askClipNote')) $('#askClipNote').hidden = true;
   }
 
   /* ---------- Bölüme özel sorular (yalnız pencere açılınca; bölüm başına bir kez) ---------- */
@@ -345,6 +386,10 @@
   }
 
   /* ---------- Sohbet ---------- */
+  const storyPending = () => {
+    const cur = host().getCur();
+    return !!(cur && isStory(cur) && !curStoryKey);
+  };
   const threadKey = () => {
     const cur = host().getCur();
     return isStory(cur) ? cur.id + '|story|' + curStoryKey : cur.id + '|' + who;
@@ -356,7 +401,7 @@
   };
 
   // geriye dönüldüyse ileride konuşulanlar görünmez (2-3 sayfalık geri dönüş sayılmaz)
-  const shown = () => thread().filter(t => !t.n || t.n <= readLen + 4000);
+  const shown = () => (storyPending() ? [] : thread().filter(t => !t.n || t.n <= readLen + 4000));
 
   /* ---------- Kitap kişileri (yalnız istenince üretilir, kitap başına saklanır) ---------- */
   const castStore = () => {
@@ -439,6 +484,7 @@
     const p = story ? null : person();
     $('#askName').textContent = p ? p.name : "Varak'a sor";
     if (p && p.greet) box.append(el('div', 'askA', p.greet));
+    const visible = shown();
     if (!key) {
       box.append(el('p', 'askHint', cfg.provider === 'deepseek'
         ? 'Sorabilmek için sunucu bağlantısını kurman veya ayarlardan kendi DeepSeek API anahtarını girmen gerekiyor.'
@@ -447,12 +493,15 @@
       b.type = 'button';
       b.onclick = () => host().openSettings();
       box.append(b);
-    } else if (!shown().length && !p) {
+    } else if (storyLoading && storyPending()) {
+      box.append(el('p', 'askHint', 'Öykü hazırlanıyor…'));
+    } else if (!visible.length && !p) {
       box.append(el('p', 'askHint', story
         ? 'Bu öyküyü, olayları ya da temasını sor. Yalnız aktif öyküye bakar; başka öyküleri karıştırmaz.'
         : 'Bölümü, olayları ya da kişileri sor. Yalnız okuduğun yere kadarki metne bakar; ilerisini söylemez.'));
     }
-    for (const t of shown()) {
+    const lastIdx = visible.length - 1;
+    visible.forEach((t, idx) => {
       box.append(el('div', 'askQ', t.q));
       if (t.ask) box.append(el('p', 'askHint', 'Cevap için yukarıdaki uyarıyı yanıtla.'));
       else if (t.a) {
@@ -461,22 +510,46 @@
         const uTxt = C.formatTurnUsage ? C.formatTurnUsage(t) : '';
         if (uTxt) a.append(el('small', 'askUsage', uTxt));
         box.append(a);
+        if (idx === lastIdx && !busy && Array.isArray(C.FOLLOWUPS) && C.FOLLOWUPS.length) {
+          const fol = el('div', 'askFollows');
+          for (const prompt of C.FOLLOWUPS) {
+            const fb = el('button', '', prompt);
+            fb.type = 'button';
+            fb.onclick = () => send(prompt);
+            fol.append(fb);
+          }
+          box.append(fol);
+        }
       }
       else if (t.err) {
         const err = el('div', 'askA err', t.err);
+        const acts = el('div', 'askErrActs');
         const again = el('button', 'askRetry', 'Tekrar dene'); // soru yukarıda durur; yeniden yazmak gerekmez
         again.type = 'button';
         again.disabled = !!busy;
         again.onclick = () => { const list = thread(), i = list.indexOf(t); if (i < 0 || busy) return; list.splice(i, 1); send(t.q); };
-        err.append(again);
+        acts.append(again);
+        if (t.errCfg) {
+          const openSet = el('button', 'askRetry askSetShortcut', 'Ayarları aç');
+          openSet.type = 'button';
+          openSet.onclick = () => {
+            if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+            host().openSettings();
+          };
+          acts.append(openSet);
+        }
+        err.append(acts);
         box.append(err);
       }
       else { const w = el('div', 'askA wait'); w.append($('#askBtn svg').cloneNode(true), el('span', '', casting.size ? 'Önce kişi listesi bitiyor…' : t.wait)); box.append(w); }
-    }
+    });
     $('#askForm').hidden = !key;
-    $('#askClear').hidden = !shown().length;
+    $('#askClear').hidden = !visible.length;
     $('#askGo').textContent = busy ? 'Durdur' : 'Sor';
+    $('#askGo').disabled = !busy && storyLoading && storyPending();
     renderWarn();
+    renderClipNote();
+    renderOffline();
     renderWho();
     renderSugs();
     showLastQuestion(box); // en son: öbür parçalar yerini aldıktan sonra
@@ -495,7 +568,7 @@
   function renderSugs() {
     const box = $('#askSugs');
     box.innerHTML = '';
-    box.hidden = !host().cfg().key || !!shown().length; // yalnız boş sohbette, en fazla 3 düğme
+    box.hidden = !host().cfg().key || !!shown().length || (storyLoading && storyPending()); // yalnız boş sohbette, en fazla 3 düğme
     if (box.hidden) return;
     const story = isStory(host().getCur()), p = story ? null : person();
     const defaults = story ? [STORY_RECAP, STORY_THEME] : (offer ? [RECAP, PEOPLE] : [RECAP, PEOPLE, SO_FAR]);
@@ -517,7 +590,7 @@
   async function send(question, ctxPromise) {
     const q = String(question || '').trim();
     const cfg = host().cfg(), cur = host().getCur();
-    if (!q || !cur || busy || !cfg.key) return;
+    if (!q || !cur || busy || !cfg.key || (storyLoading && storyPending() && !ctxPromise)) return;
     const storyMode = isStory(cur);
     if (storyMode || (who && readLen && !person())) who = ''; // başlıkta yazmayan kişinin rolüyle soru gitmesin
     const list = thread(), asked = storyMode ? '' : who, askedNick = !!(asked && person() && person().nick);
@@ -537,6 +610,7 @@
       readLen = ctx.text.length; // bu soru hep görünür kalsın
       if (ask) { turn.ask = true; warn = pos(full); return; }
       if (!ctx.text) throw new Error(ctx.story ? NO_STORY_PLACE : NOPLACE);
+      clipState = C.clipInfo(ctx.text, cfg.provider);
       turn.n = ctx.text.length;
       turn.a = await oneBig(() => {
         timer = setTimeout(() => { slow = true; ctl.abort(); }, 90000); // süre sıra gelince başlar
@@ -551,6 +625,8 @@
       turn.err = e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.'
         : e && e.name === 'AbortError' ? (slow ? 'Cevap çok uzun sürdü.' : 'Durduruldu.')
         : (/[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Kitabın metni okunamadı.'); // tarayıcının İngilizce iletisi görünmesin
+      turn.errKind = (e && e.kind) || '';
+      turn.errCfg = !!(e && (e.configError || (C.isConfigErrorKind && C.isConfigErrorKind(e.kind))));
     } finally {
       clearTimeout(timer);
       if (busy === ctl) busy = null;
@@ -562,16 +638,23 @@
   async function open(question) {
     const cur = host().getCur();
     if (!cur || !host().getFv()) return host().toast('Önce bir kitap aç');
+    const myOpen = ++openSeq;
+    const storyMode = isStory(cur);
     sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0; declined = false; warn = null;
-    if (question || isStory(cur)) who = ''; // hazır soru, "kim?" ve öykü modu hep Varak'a
+    curStoryKey = '';
+    storyLoading = storyMode && !!host().cfg().key;
+    clipState = null;
+    if (question || storyMode) who = ''; // hazır soru, "kim?" ve öykü modu hep Varak'a
     $('#askSub').textContent = 'Yalnız okuduğun yere kadar';
     syncChips();
     host().openModal('#mAsk');
     render();
     if (!host().cfg().key) return;
     const full = await collect().catch(() => null);
-    if (!full || !host().getCur() || host().getCur().id !== cur.id) return;
+    if (myOpen !== openSeq || !host().getCur() || host().getCur().id !== cur.id) return;
+    if (!full) { storyLoading = false; render(); return; }
     if (full.story) curStoryKey = full.storyKey;
+    storyLoading = false;
     const ctx = Promise.resolve(full);
     if (question) send(question, ctx);
     await refresh(ctx);
@@ -580,23 +663,30 @@
   // başlık altı, görünen geçmiş ve bölüm soruları: yalnız okunduğu bilinen yere göre
   async function refresh(pending) {
     const cur = host().getCur();
+    const myOpen = openSeq;
     const full = await (pending || collect().catch(() => null));
-    if (!full || !host().getCur() || host().getCur().id !== cur.id) return;
+    if (myOpen !== openSeq || !host().getCur() || host().getCur().id !== cur.id) return;
+    if (!full) { storyLoading = false; render(); return; }
     if (full.story) curStoryKey = full.storyKey;
+    storyLoading = false;
     const g = await guard(full), c = g.ctx;
+    if (myOpen !== openSeq || !host().getCur() || host().getCur().id !== cur.id) return;
+    const cfg = host().cfg();
     readLen = c.text.length;
+    clipState = C.clipInfo(c.text, cfg.provider);
     warn = g.ask ? { ...pos(full), cast: warn && warn.cast } : null; // sormadan, ekran açılır açılmaz görünür
     if (c.story || (who && !person())) who = ''; // geriye dönüldü: o kişi henüz tanınmıyor olabilir
     render();
     // gönderilen metnin büyüklüğü görünsün: eksik gidip gitmediği telefonda anlaşılır
     const words = (c.text.match(/\S+/g) || []).length;
-    $('#askSub').textContent = words ? C.subLine(c.chapter, words) : 'Yalnız okuduğun yere kadar';
+    $('#askSub').textContent = words ? C.subLine(c.chapter, words, clipState) : 'Yalnız okuduğun yere kadar';
     if (c.idx === full.idx && c.end === full.end) loadSugs(c, cur.id); // ileri atlamada bölüm sorusu yok
   }
 
   $('#askClear').onclick = () => {
     const cur = host().getCur();
-    if (!cur) return;
+    if (!cur || !shown().length) return;
+    if (!window.confirm('Bu sohbeti temizlemek istiyor musun?')) return;
     if (busy) { busy.abort(); busy = null; }
     threads.delete(threadKey());
     render();
@@ -618,10 +708,24 @@
   $('#askBig').onclick = () => setSize(1);
   $('#sAskSmall').onclick = () => setSize(-1);
   $('#sAskBig').onclick = () => setSize(1);
+  function clearAskCaches() {
+    try {
+      const del = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('varak.askQs.') || k.startsWith('varak.askWho.'))) del.push(k);
+      }
+      for (const k of del) localStorage.removeItem(k);
+    } catch {}
+  }
   $('#sAskClearAll').onclick = () => {
+    if (!window.confirm('Tüm sohbet geçmişi ile hazır soru ve kişi önbellekleri temizlensin mi?\n\nOkuma/spoiler yer işaretlerin korunur.')) return;
     if (busy) { busy.abort(); busy = null; }
     threads.clear();
-    host().toast('Sohbetler temizlendi');
+    sugs = []; sugNote = ''; offer = null; who = ''; castNote = '';
+    clearAskCaches();
+    render();
+    host().toast('Sohbetler ve önbellekler temizlendi');
   };
   // klavye kapanınca kutu büyür: son soru yine üstte kalsın
   let boxH = 0;
@@ -632,6 +736,10 @@
   }).observe($('#askThread'));
   $('#askBtn').onclick = () => open();
   $('#footAsk').onclick = () => open();
+  if ($('#askSpoil')) $('#askSpoil').onclick = () => {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    host().openSettings();
+  };
   document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg', document.hidden)); // arka planda logo atmasın
   $('#askMode').onclick = () => {
     const cur = host().getCur();
@@ -639,6 +747,9 @@
     const next = isStory(cur) ? 'novel' : 'story';
     try { localStorage.setItem('varak.askMode.' + cur.id, next); } catch {}
     who = ''; sugs = []; sugNote = ''; offer = null; warn = null; declined = false;
+    curStoryKey = '';
+    storyLoading = next === 'story' && !!host().cfg().key;
+    clipState = null;
     syncChips();
     render();
     refresh();
@@ -647,6 +758,11 @@
   };
   $('#askRecap').onclick = () => open(isStory(host().getCur()) ? STORY_RECAP : RECAP);
   $('#askPeople').onclick = () => open(isStory(host().getCur()) ? STORY_THEME : PEOPLE);
+  if ($('#askSoFar')) $('#askSoFar').onclick = () => open(SO_FAR);
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('online', renderOffline);
+    window.addEventListener('offline', renderOffline);
+  }
   $('#askForm').onsubmit = e => {
     e.preventDefault();
     if (busy) return busy.abort();

@@ -83,11 +83,66 @@
   const cleanName = s => String(s || '').replace(/[\r\n"]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
 
   const THINKING = ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH'];
+  const THINKING_OPTIONS = {
+    gemini: [
+      { value: '', label: 'Orta (önerilen)' },
+      { value: 'MINIMAL', label: 'En az, en hızlı' },
+      { value: 'LOW', label: 'Az' },
+      { value: 'HIGH', label: 'Çok, en yavaş' },
+    ],
+    deepseek: [
+      { value: 'LOW', label: 'Düşük (low)' },
+      { value: 'MINIMAL', label: 'En az / hızlı (none)' },
+      { value: 'HIGH', label: 'Yüksek (high)' },
+    ],
+  };
+  const thinkingOptions = provider => (normalizeProvider(provider) === 'deepseek' ? THINKING_OPTIONS.deepseek : THINKING_OPTIONS.gemini).map(o => ({ ...o }));
+  function normalizeThinking(thinking, provider) {
+    const prov = normalizeProvider(provider);
+    const t = String(thinking || '').trim().toUpperCase();
+    if (prov === 'deepseek') return (t === 'MINIMAL' || t === 'LOW' || t === 'HIGH') ? t : 'LOW';
+    return (t === 'MINIMAL' || t === 'LOW' || t === 'HIGH') ? t : '';
+  }
+  const FOLLOWUPS = ['Kısaca anlat', 'Daha basit anlat', 'Örnek ver'];
 
-  // başlık altı tek satır: "35. bölüm · 25 bin kelime"
-  function subLine(chapter, words) {
+  // başlık altı tek satır: "35. bölüm · 25 bin kelime okundu" (kısaltıldıysa sınır notuyla)
+  function subLine(chapter, words, clip) {
     const c = String(chapter || '').trim();
-    return [/^\d+\.?$/.test(c) ? parseInt(c, 10) + '. bölüm' : c, words >= 1000 ? `${Math.round(words / 1000)} bin kelime okundu` : `${words} kelime okundu`].filter(Boolean).join(' · ');
+    const parts = [
+      /^\d+\.?$/.test(c) ? parseInt(c, 10) + '. bölüm' : c,
+      words >= 1000 ? `${Math.round(words / 1000)} bin kelime okundu` : `${words} kelime okundu`,
+    ];
+    if (clip && clip.clipped) {
+      const limK = Math.round((clip.limit || DEEPSEEK_MAX_CHARS) / 1000).toLocaleString('tr-TR');
+      parts.push(`son ~${limK} bin karakter gönderilir`);
+    }
+    return parts.filter(Boolean).join(' · ');
+  }
+
+  function clipInfo(text, provider) {
+    const prov = normalizeProvider(provider);
+    const limit = maxCharsFor(prov);
+    const total = typeof text === 'number'
+      ? (Number.isFinite(text) && text > 0 ? Math.floor(text) : 0)
+      : String(text || '').length;
+    const clipped = total > limit;
+    return { provider: prov, total, limit, sent: clipped ? limit : total, clipped };
+  }
+
+  function clipNote(text, provider) {
+    const info = clipInfo(text, provider);
+    if (!info.clipped) return '';
+    const limK = Math.round(info.limit / 1000).toLocaleString('tr-TR');
+    const name = info.provider === 'deepseek' ? 'DeepSeek' : 'Gemini';
+    return `${name} bağlam sınırı nedeniyle okunan metnin yalnız son ~${limK} bin karakteri gönderilir; kitabın başı kısaltılır.`;
+  }
+
+  function metaLine(cfg) {
+    const c = cfg || {};
+    const warnTxt = 'Spoiler uyarısı: ' + (c.warn !== false ? 'açık' : 'kapalı');
+    const provTxt = normalizeProvider(c.provider) === 'deepseek' ? 'DeepSeek' : 'Gemini';
+    const connTxt = c.base ? 'sunucu' : 'doğrudan';
+    return `${warnTxt} · ${provTxt} · ${connTxt}`;
   }
 
   // Büyük istekler (soru, kişi listesi) sırayla gider: ikisi birden dakikalık sınırı doldurmasın.
@@ -376,28 +431,37 @@
     return sec > 0 && sec <= 600 ? `Dakikalık sınır doldu. Yaklaşık ${sec} saniye sonra tekrar dene.` : dict[kind];
   }
 
+  const CONFIG_ERROR_KINDS = new Set(['key', 'code', 'model', 'param']);
+  const isConfigErrorKind = kind => CONFIG_ERROR_KINDS.has(kind);
+  function makeAskError(message, kind) {
+    const err = new Error(message);
+    if (kind) err.kind = kind;
+    if (isConfigErrorKind(kind)) err.configError = true;
+    return err;
+  }
+
   // Geçmişe yalnız işe yarar cevaplar girer: hata ve "bulamadım" sonraki cevabı etkilemesin; ileridekiler de gitmez.
   const usableHistory = (turns, n) => (turns || []).filter(t => t.a && t.n <= n && !(t.a.length < 80 && /bulamadım/i.test(t.a)));
   const isTimeoutErr = (e, signal) => !!((e && e.name === 'TimeoutError') || (signal && signal.aborted && signal.reason && signal.reason.name === 'TimeoutError'));
 
   async function send(f, key, proxy, { url, body }, signal, provider, onUsage) {
     const prov = normalizeProvider(provider);
-    if (!key) throw new Error(prov === 'deepseek' ? 'Önce DeepSeek API anahtarını gir.' : 'Önce Gemini API anahtarını gir.');
+    if (!key) throw makeAskError(prov === 'deepseek' ? 'Önce DeepSeek API anahtarını gir.' : 'Önce Gemini API anahtarını gir.', 'key');
     const auth = (proxy || prov === 'deepseek') ? { Authorization: 'Bearer ' + key } : { 'x-goog-api-key': key };
     let res;
     try {
       res = await f(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body), signal });
     } catch (e) {
-      if (isTimeoutErr(e, signal)) throw new Error(MSG.timeout);
+      if (isTimeoutErr(e, signal)) throw makeAskError(MSG.timeout, 'timeout');
       if (e && e.name === 'AbortError') throw e;
-      throw new Error(MSG.offline);
+      throw makeAskError(MSG.offline, 'offline');
     }
     let json = null;
     try { json = await res.json(); } catch (e) {
-      if (isTimeoutErr(e, signal)) throw new Error(MSG.timeout);
+      if (isTimeoutErr(e, signal)) throw makeAskError(MSG.timeout, 'timeout');
       if (e && e.name === 'AbortError') throw e;
     }
-    if (!res.ok) throw new Error(errorMessage(res.status, json, proxy, prov));
+    if (!res.ok) throw makeAskError(errorMessage(res.status, json, proxy, prov), errorKind(res.status, json, proxy, prov));
     if (typeof onUsage === 'function') {
       const usage = parseUsage(json, prov);
       if (usage) onUsage(usage);
@@ -690,7 +754,7 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     const t = String(sel || '').replace(/­/g, '').replace(/\s+/g, ' ').trim();
     if (!t) return '';
     const name = t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-    if (name && name.split(' ').length <= 4) return story ? `“${name}” bu öyküdeki yeri ne?` : `“${name}” kim?`;
+    if (name && name.split(' ').length <= 4) return story ? `“${name}” bu öyküdeki yeri ne?` : `“${name}” kim ya da ne?`;
     return `Şu kısmı açıklar mısın: “${t.slice(0, 400)}”`;
   }
 
@@ -708,5 +772,5 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return html + (list ? '</ul>' : '');
   }
 
-  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, normalizeProvider, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
+  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
 });

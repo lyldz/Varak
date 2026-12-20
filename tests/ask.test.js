@@ -406,8 +406,10 @@ test('spoiler uyarısı: ayarda aç/kapa (varsayılan açık); uyarı başlığ�
 });
 
 test('seçimden soru', () => {
-  assert.strictEqual(A.selQuestion('  Raskol­nikov, '), '“Raskolnikov” kim?');
-  assert.strictEqual(A.selQuestion('Sofya Semyonovna'), '“Sofya Semyonovna” kim?');
+  assert.strictEqual(A.selQuestion('  Raskol­nikov, '), '“Raskolnikov” kim ya da ne?');
+  assert.strictEqual(A.selQuestion('Sofya Semyonovna'), '“Sofya Semyonovna” kim ya da ne?');
+  assert.strictEqual(A.selQuestion('kırmızı kapı'), '“kırmızı kapı” kim ya da ne?');
+  assert.strictEqual(A.selQuestion('antimadde'), '“antimadde” kim ya da ne?');
   assert.ok(A.selQuestion('o gün köprünün üstünde olanları kimse unutmadı').startsWith('Şu kısmı açıklar mısın:'));
   assert.strictEqual(A.selQuestion('   '), '');
 });
@@ -488,7 +490,7 @@ test('öykü modu önerileri: SUGGEST_STORY kullanılır, merakı açık kalan k
 test('seçimden soru: öykü modunda kısa seçim öyküdeki yeri sorar', () => {
   assert.strictEqual(A.selQuestion('  Raskol­nikov, ', { story: true }), '“Raskolnikov” bu öyküdeki yeri ne?');
   assert.strictEqual(A.selQuestion('Hoşça Kal Lokantası', { story: true }), '“Hoşça Kal Lokantası” bu öyküdeki yeri ne?');
-  assert.strictEqual(A.selQuestion('Raskolnikov', { story: false }), '“Raskolnikov” kim?');
+  assert.strictEqual(A.selQuestion('Raskolnikov', { story: false }), '“Raskolnikov” kim ya da ne?');
   assert.ok(A.selQuestion('o gün lokantanın kapısında bekleyenlerin yüzündeki ifade unutulmazdı', { story: true }).startsWith('Şu kısmı açıklar mısın:'));
 });
 
@@ -872,4 +874,625 @@ test('tur bazlı sağlayıcı takibi: Gemini/DeepSeek geçişi eski turların ku
   assert.ok(askSrc.includes('sunucu bağlantısını kurman veya ayarlardan kendi DeepSeek API anahtarını girmen gerekiyor.'));
   assert.ok(askSrc.includes('sunucu bağlantısını kurman veya ayarlardan kendi Gemini API anahtarını girmen gerekiyor.'));
   assert.ok(askSrc.includes("'Bağlan / Ayarlar'"));
+});
+
+/* ---------- UX quick-win testleri ---------- */
+
+test('DeepSeek kısaltma şeffaflığı: clipInfo, clipNote ve subLine sınır bilgisini doğru üretir', () => {
+  const shortLen = A.DEEPSEEK_MAX_CHARS - 10;
+  const exactLen = A.DEEPSEEK_MAX_CHARS;
+  const overLen = A.DEEPSEEK_MAX_CHARS + 54321;
+
+  // DeepSeek sınır altında veya eşitken kısaltma yok
+  const under = A.clipInfo(shortLen, 'deepseek');
+  assert.deepStrictEqual(under, { provider: 'deepseek', total: shortLen, limit: A.DEEPSEEK_MAX_CHARS, sent: shortLen, clipped: false });
+  assert.strictEqual(A.clipInfo(exactLen, 'deepseek').clipped, false);
+  assert.strictEqual(A.clipNote(shortLen, 'deepseek'), '');
+  assert.strictEqual(A.subLine('12', 18000, under), '12. bölüm · 18 bin kelime okundu');
+
+  // DeepSeek 200 bin karakteri aşınca kısaltma bilgisi, alt başlık ve tek seferlik not üretilir
+  const over = A.clipInfo('x'.repeat(overLen), 'deepseek');
+  assert.deepStrictEqual(over, { provider: 'deepseek', total: overLen, limit: A.DEEPSEEK_MAX_CHARS, sent: A.DEEPSEEK_MAX_CHARS, clipped: true });
+  const sub = A.subLine('35', 45000, over);
+  assert.strictEqual(sub, '35. bölüm · 45 bin kelime okundu · son ~200 bin karakter gönderilir');
+  const note = A.clipNote(overLen, 'deepseek');
+  assert.ok(note.includes('DeepSeek') && note.includes('~200 bin karakter') && note.includes('kısaltılır'), note);
+
+  // Aynı uzunlukta Gemini kısaltılmaz
+  const gem = A.clipInfo(overLen, 'gemini');
+  assert.strictEqual(gem.clipped, false);
+  assert.strictEqual(gem.limit, A.MAX_CHARS);
+  assert.strictEqual(A.clipNote(overLen, 'gemini'), '');
+  assert.strictEqual(A.subLine('35', 45000, gem), '35. bölüm · 45 bin kelime okundu');
+});
+
+test('meta satırı: sağlayıcı ve sunucu/doğrudan bağlantı yolu Gemini ve DeepSeek için her zaman gösterilir', () => {
+  assert.strictEqual(A.metaLine({ warn: true, provider: 'gemini', base: 'https://ornek.invalid' }), 'Spoiler uyarısı: açık · Gemini · sunucu');
+  assert.strictEqual(A.metaLine({ warn: true, provider: 'gemini', base: '' }), 'Spoiler uyarısı: açık · Gemini · doğrudan');
+  assert.strictEqual(A.metaLine({ warn: false, provider: 'gemini', base: '' }), 'Spoiler uyarısı: kapalı · Gemini · doğrudan');
+  assert.strictEqual(A.metaLine({ warn: true, provider: 'deepseek', base: 'https://ornek.invalid' }), 'Spoiler uyarısı: açık · DeepSeek · sunucu');
+  assert.strictEqual(A.metaLine({ warn: false, provider: 'deepseek', base: '' }), 'Spoiler uyarısı: kapalı · DeepSeek · doğrudan');
+  assert.strictEqual(A.metaLine(), 'Spoiler uyarısı: açık · Gemini · doğrudan');
+
+  // Arayüz sözleşmesi: #askSpoil tıklanabilir düğme, taşmada üç nokta, dokununca ayarları açar
+  const fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  const ask = fs.readFileSync(path.join(__dirname, '..', 'ask.js'), 'utf8');
+  assert.ok(/<button[^>]*id="askSpoil"[^>]*>/.test(html));
+  assert.ok(css.includes('#askSpoil{') && css.includes('text-overflow:ellipsis'));
+  assert.ok(ask.includes('C.metaLine(cfg)') && ask.includes("$('#askSpoil').onclick"));
+});
+
+test('öykü modu open(): collect() çözülene kadar önceki öykü sohbeti görünmez, hazırlık durumu gösterilir', async () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const makeEl = (tag, id = '') => {
+    const node = {
+      tagName: String(tag || 'div').toUpperCase(),
+      id,
+      className: '',
+      hidden: false,
+      disabled: false,
+      title: '',
+      value: '',
+      _text: '',
+      children: [],
+      style: { setProperty() {} },
+      classList: {
+        _s: new Set(),
+        toggle(c, on) { if (on === undefined) { if (this._s.has(c)) this._s.delete(c); else this._s.add(c); } else if (on) this._s.add(c); else this._s.delete(c); },
+        remove(c) { this._s.delete(c); },
+      },
+      attributes: {},
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      get textContent() { return this.children.length ? this.children.map(c => c.textContent).join(' ') : this._text; },
+      set textContent(v) { this._text = String(v ?? ''); this.children = []; },
+      get innerHTML() { return this._html || ''; },
+      set innerHTML(v) { this._html = String(v ?? ''); this.children = []; this._text = ''; },
+      get lastElementChild() { return this.children[this.children.length - 1] || null; },
+      append(...nodes) { this.children.push(...nodes); },
+      cloneNode() { return makeEl(this.tagName); },
+      querySelectorAll(sel) {
+        if (sel === '.askQ') return this.children.filter(c => c.className === 'askQ');
+        return [];
+      },
+      querySelector() { return null; },
+      getBoundingClientRect() { return { top: 0, bottom: 20 }; },
+      clientHeight: 400,
+      scrollTop: 0,
+      blur() {},
+    };
+    return node;
+  };
+
+  const ids = [
+    'mAsk', 'askName', 'askSub', 'askSpoil', 'askMode', 'askWarn', 'askClipNote', 'askOffline',
+    'askWho', 'askWhoNote', 'askThread', 'askSugs', 'askForm', 'askIn', 'askGo',
+    'askClear', 'askSmall', 'askBig', 'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll',
+    'askBtn', 'footAsk', 'askRecap', 'askPeople', 'askSoFar', 'askChips', 'askBar', 'btnAskSel',
+  ];
+  const els = new Map(ids.map(id => [id, makeEl('div', id)]));
+  const svg = makeEl('svg');
+  const store = new Map();
+  const curBook = { id: 'book-story-1', title: 'Bütün Öyküleri', cfi: 'cfi-a' };
+  let activeSecIdx = 0;
+  let pendingSectionResolve = null;
+  let settingsOpened = 0;
+
+  const secTexts = [
+    'Öykü A başı. ' + 'Kelime '.repeat(400),
+    'Öykü B başı. ' + 'Sözcük '.repeat(400),
+  ];
+  const fv = {
+    resolveHref: href => (href === 'a.xhtml' ? { index: 0, anchor: () => null } : { index: 1, anchor: () => null }),
+    sectionLinear: () => true,
+    sectionCount: () => 2,
+    currentLocation: () => ({ start: { cfi: activeSecIdx === 0 ? 'cfi-a' : 'cfi-b' } }),
+    cfiSectionIndex: cfi => (cfi === 'cfi-b' ? 1 : 0),
+    askSection: async i => {
+      if (pendingSectionResolve) {
+        await new Promise(r => { pendingSectionResolve = r; });
+      }
+      const text = secTexts[i];
+      return {
+        text,
+        offsetOfAnchor: () => 0,
+        offsetOfCfi: (_cfi, isEnd) => (isEnd ? text.length : 0),
+      };
+    },
+  };
+
+  const cfg = { provider: 'deepseek', key: 'sahte-kod', base: 'https://ornek.invalid', model: '', think: '', show: true, warn: false };
+  const doc = {
+    hidden: false,
+    activeElement: { blur() {} },
+    body: makeEl('body'),
+    querySelector: sel => {
+      if (sel === '#askBtn svg') return svg;
+      if (sel.startsWith('#')) return els.get(sel.slice(1)) || null;
+      return null;
+    },
+    createElement: tag => makeEl(tag),
+    addEventListener() {},
+  };
+
+  const sandbox = {
+    window: null,
+    document: doc,
+    localStorage: {
+      getItem: k => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+    },
+    AbortController,
+    AbortSignal,
+    DOMException,
+    setTimeout,
+    clearTimeout,
+    Promise,
+  };
+  sandbox.window = sandbox;
+  sandbox.VarakAskCore = A;
+  sandbox.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => dsJson('Öykü A cevabı.'),
+  });
+  sandbox.VarakAskHost = {
+    getCur: () => curBook,
+    getFv: () => fv,
+    getView: () => ({ cfi: activeSecIdx === 0 ? 'cfi-a' : 'cfi-b' }),
+    getToc: () => [{ href: 'a.xhtml', label: 'Öykü A' }, { href: 'b.xhtml', label: 'Öykü B' }],
+    noteSection: () => -1,
+    cfg: () => cfg,
+    openModal() {},
+    openSettings: () => { settingsOpened++; },
+    reshot() {},
+    toast() {},
+    takeSelection: () => '',
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ask.js'), 'utf8'), sandbox);
+
+  // 1) Öykü A'da sohbet aç ve soru sor
+  await sandbox.VarakAsk.open('Öykü A sorusu?');
+  // Cevap tamamlanmasını bekle
+  for (let i = 0; i < 10 && !els.get('askThread').textContent.includes('Öykü A cevabı.'); i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  assert.ok(els.get('askThread').textContent.includes('Öykü A sorusu?'));
+  assert.strictEqual(els.get('askSpoil').textContent, 'Spoiler uyarısı: kapalı · DeepSeek · sunucu');
+
+  // #askSpoil tıklanınca ayarlar açılır
+  els.get('askSpoil').onclick();
+  assert.strictEqual(settingsOpened, 1);
+
+  // 2) Aynı kitapta Öykü B'ye geç ve collect() askıdayken open() çağır
+  activeSecIdx = 1;
+  pendingSectionResolve = () => {}; // askSection() beklesin
+  const openPromise = sandbox.VarakAsk.open();
+
+  // collect() henüz çözülmeden: Öykü A mesajları ASLA parlamaz, hazırlık durumu görünür
+  const threadWhileLoading = els.get('askThread').textContent;
+  assert.ok(!threadWhileLoading.includes('Öykü A sorusu?'), 'Eski öykü sorusu parlamamalı: ' + threadWhileLoading);
+  assert.ok(!threadWhileLoading.includes('Öykü A cevabı.'), 'Eski öykü cevabı parlamamalı: ' + threadWhileLoading);
+  assert.ok(threadWhileLoading.includes('Öykü hazırlanıyor'), threadWhileLoading);
+  assert.strictEqual(els.get('askGo').disabled, true);
+  assert.strictEqual(els.get('askSugs').hidden, true);
+
+  // collect() çözülünce Öykü B'nin kendi boş durumu görünür
+  const release = pendingSectionResolve;
+  pendingSectionResolve = null;
+  release();
+  await openPromise;
+  const threadAfter = els.get('askThread').textContent;
+  assert.ok(!threadAfter.includes('Öykü A sorusu?'));
+  assert.ok(!threadAfter.includes('Öykü hazırlanıyor'));
+  assert.strictEqual(els.get('askGo').disabled, false);
+  assert.strictEqual(els.get('askSugs').hidden, false);
+
+  // 3) Öykü A'ya geri dönülünce Öykü A'nın sohbeti korunmuş olur
+  activeSecIdx = 0;
+  await sandbox.VarakAsk.open();
+  assert.ok(els.get('askThread').textContent.includes('Öykü A sorusu?'));
+});
+
+test('ayarlarda "Bağlantıyı kaldır" (#sAskUnlink): Vazgeç bağlantıyı silmez, Kaydet ile uygulanır ve geri alınabilir', () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+
+  // HTML/CSS sözleşmesi
+  assert.ok(htmlSrc.includes('id="sAskUnlinkHint"') && htmlSrc.includes('id="sAskUndoUnlink"'));
+  assert.ok(cssSrc.includes('#sAskUnlinkHint[hidden]'));
+
+  // app.js içinde ilgili bloğu doğrudan çalıştırarak davranışı doğrula
+  const start = appSrc.indexOf('const ASK_FIELDS =');
+  const end = appSrc.indexOf("$('#sTestSync').onclick");
+  assert.ok(start > 0 && end > start, 'app.js ask ayar bloğu bulunamadı');
+  const snippet = appSrc.slice(start, end)
+    // sadece Ask ayarlarına odaklan (connTabs/sSave yan bağımlılıklarını etkilemeden)
+    .replace(/function setConnTab[\s\S]*?openAskSettings\(\)/, 'function openAskSettings()');
+
+  const els = new Map();
+  const make = (extra = {}) => ({ hidden: false, checked: true, value: '', type: 'password', textContent: '', ...extra });
+  for (const id of ['sAskProvider', 'sGeminiKey', 'sAskModel', 'sDeepseekKey', 'sDeepseekModel', 'sAskThink', 'sAskGemini', 'sAskDeepseek', 'sAskCalloutTxt', 'sAskProxy', 'sAskDirect', 'sAskUnlink', 'sAskUnlinkHint', 'sAskUndoUnlink', 'sAskShow', 'sAskWarn', 'orbAskCard', 'sAskSave']) {
+    els.set(id, make());
+  }
+
+  let saved = 0, orbitRefreshed = 0, modalsClosed = 0, lastToast = '';
+  const conn = {
+    askUrl: 'https://ornek.invalid/varak-sor',
+    askCode: 'gizli-kod-12345678901234567890',
+    askProvider: 'gemini',
+    askOff: false,
+    askNoWarn: false,
+    geminiKey: '', askModel: '', deepseekKey: '', deepseekModel: '', askThink: '',
+  };
+
+  const ctx = vm.createContext({
+    window: { VarakAskCore: A },
+    document: { createElement: () => make() },
+    $: s => (s.startsWith('#') ? els.get(s.slice(1)) || null : null),
+    $$: () => [],
+    conn,
+    cur: null,
+    closeDrawer() {},
+    openModal() {},
+    closeModals: () => { modalsClosed++; },
+    saveConn: () => { saved++; },
+    renderOrbitStatus: () => { orbitRefreshed++; },
+    applyLayout() {},
+    reflow() {},
+    toast: m => { lastToast = m; },
+  });
+  vm.runInContext(snippet, ctx);
+
+  // 1) Ayarları aç -> proxy kutusu görünür, kaldırma uyarısı gizli
+  ctx.openAskSettings();
+  assert.strictEqual(els.get('sAskProxy').hidden, false);
+  assert.strictEqual(els.get('sAskDirect').hidden, true);
+  assert.strictEqual(els.get('sAskUnlinkHint').hidden, true);
+
+  // 2) "Bağlantıyı kaldır" tıkla -> conn.askUrl / askCode HEMEN SİLİNMEZ, saveConn çağrılmaz
+  els.get('sAskUnlink').onclick();
+  assert.strictEqual(conn.askUrl, 'https://ornek.invalid/varak-sor');
+  assert.strictEqual(conn.askCode, 'gizli-kod-12345678901234567890');
+  assert.strictEqual(saved, 0);
+  assert.strictEqual(orbitRefreshed, 0);
+  assert.strictEqual(els.get('sAskProxy').hidden, true);
+  assert.strictEqual(els.get('sAskDirect').hidden, false);
+  assert.strictEqual(els.get('sAskUnlinkHint').hidden, false);
+
+  // 3) "Geri al" tıkla -> proxy kutusu geri gelir
+  els.get('sAskUndoUnlink').onclick();
+  assert.strictEqual(els.get('sAskProxy').hidden, false);
+  assert.strictEqual(els.get('sAskDirect').hidden, true);
+  assert.strictEqual(els.get('sAskUnlinkHint').hidden, true);
+
+  // 4) Tekrar "Bağlantıyı kaldır" deyip Kaydet'e basmadan Vazgeç (modalı kapatıp yeniden aç) -> bağlantı korunur
+  els.get('sAskUnlink').onclick();
+  ctx.openAskSettings();
+  assert.strictEqual(conn.askUrl, 'https://ornek.invalid/varak-sor');
+  assert.strictEqual(conn.askCode, 'gizli-kod-12345678901234567890');
+  assert.strictEqual(els.get('sAskProxy').hidden, false);
+  assert.strictEqual(els.get('sAskUnlinkHint').hidden, true);
+
+  // 5) "Bağlantıyı kaldır" + "Kaydet" -> bağlantı şimdi temizlenir ve kaydedilir
+  els.get('sAskUnlink').onclick();
+  els.get('sAskSave').onclick();
+  assert.strictEqual(conn.askUrl, '');
+  assert.strictEqual(conn.askCode, '');
+  assert.strictEqual(saved, 1);
+  assert.strictEqual(orbitRefreshed, 1);
+  assert.strictEqual(modalsClosed, 1);
+  assert.strictEqual(lastToast, 'Sunucu bağlantısı kaldırıldı');
+});
+
+test('düşünme düzeyi seçenekleri: DeepSeek için açık etiketler, Gemini korunur ve geçişte normalize edilir', () => {
+  const gemOpts = A.thinkingOptions('gemini');
+  assert.deepStrictEqual(gemOpts.map(o => [o.value, o.label]), [
+    ['', 'Orta (önerilen)'],
+    ['MINIMAL', 'En az, en hızlı'],
+    ['LOW', 'Az'],
+    ['HIGH', 'Çok, en yavaş'],
+  ]);
+  const dsOpts = A.thinkingOptions('deepseek');
+  assert.deepStrictEqual(dsOpts.map(o => [o.value, o.label]), [
+    ['LOW', 'Düşük (low)'],
+    ['MINIMAL', 'En az / hızlı (none)'],
+    ['HIGH', 'Yüksek (high)'],
+  ]);
+  // Normalize: Gemini "" -> DeepSeek LOW; geçersiz değerler güvenli varsayılana döner
+  assert.strictEqual(A.normalizeThinking('', 'deepseek'), 'LOW');
+  assert.strictEqual(A.normalizeThinking('MEDIUM', 'deepseek'), 'LOW');
+  assert.strictEqual(A.normalizeThinking('MINIMAL', 'deepseek'), 'MINIMAL');
+  assert.strictEqual(A.normalizeThinking('HIGH', 'deepseek'), 'HIGH');
+  assert.strictEqual(A.normalizeThinking('', 'gemini'), '');
+  assert.strictEqual(A.normalizeThinking('LOW', 'gemini'), 'LOW');
+  assert.strictEqual(A.normalizeThinking('SAÇMA', 'gemini'), '');
+
+  // app.js syncAskProviderUI DeepSeek'e geçince #sAskThink seçeneklerini ve seçili değeri günceller
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const start = appSrc.indexOf('const ASK_FIELDS =');
+  const end = appSrc.indexOf("$('#sTestSync').onclick");
+  const snippet = appSrc.slice(start, end)
+    .replace(/function setConnTab[\s\S]*?openAskSettings\(\)/, 'function openAskSettings()');
+
+  const els = new Map();
+  const make = (extra = {}) => ({
+    hidden: false, checked: true, value: '', type: 'password', textContent: '', innerHTML: '', options: [],
+    replaceChildren(...nodes) { this.options = nodes; },
+    ...extra,
+  });
+  for (const id of ['sAskProvider', 'sGeminiKey', 'sAskModel', 'sDeepseekKey', 'sDeepseekModel', 'sAskThink', 'sAskGemini', 'sAskDeepseek', 'sAskCalloutTxt', 'sAskProxy', 'sAskDirect', 'sAskUnlink', 'sAskUnlinkHint', 'sAskUndoUnlink', 'sAskShow', 'sAskWarn', 'orbAskCard', 'sAskSave']) {
+    els.set(id, make());
+  }
+  const conn = { askUrl: '', askCode: '', askProvider: 'gemini', askThink: '', askOff: false, askNoWarn: false, geminiKey: '', askModel: '', deepseekKey: '', deepseekModel: '' };
+  const ctx = vm.createContext({
+    window: { VarakAskCore: A },
+    document: { createElement: () => make() },
+    $: s => (s.startsWith('#') ? els.get(s.slice(1)) || null : null),
+    $$: () => [],
+    conn, cur: null,
+    closeDrawer() {}, openModal() {}, closeModals() {}, saveConn() {}, renderOrbitStatus() {}, applyLayout() {}, reflow() {}, toast() {},
+  });
+  vm.runInContext(snippet, ctx);
+
+  ctx.openAskSettings();
+  assert.strictEqual(els.get('sAskThink').options.length, 4);
+  assert.strictEqual(els.get('sAskThink').value, '');
+
+  // DeepSeek'e geçişte 3 açık etiketli seçenek gelir ve '' -> 'LOW' normalize olur
+  els.get('sAskProvider').value = 'deepseek';
+  els.get('sAskProvider').onchange();
+  assert.deepStrictEqual(els.get('sAskThink').options.map(o => o.textContent), ['Düşük (low)', 'En az / hızlı (none)', 'Yüksek (high)']);
+  assert.strictEqual(els.get('sAskThink').value, 'LOW');
+
+  // Kaydet'te normalize edilmiş askThink kaydedilir
+  els.get('sAskSave').onclick();
+  assert.strictEqual(conn.askProvider, 'deepseek');
+  assert.strictEqual(conn.askThink, 'LOW');
+});
+
+test('yapılandırma hataları: err.kind ve configError işaretlenir; DeepSeek asla "AI Studio" demez', async () => {
+  // Yapılandırma hataları (key, code, model, param) -> configError = true
+  await assert.rejects(
+    A.ask({ ...base, key: '', fetch: reply(200, okJson('x')) }),
+    e => e.kind === 'key' && e.configError === true
+  );
+  await assert.rejects(
+    A.ask({ ...base, fetch: reply(401, { error: { message: 'API key not valid.' } }) }),
+    e => e.kind === 'key' && e.configError === true
+  );
+  await assert.rejects(
+    A.ask({ ...base, base: 'https://ornek.invalid', fetch: reply(401, {}) }),
+    e => e.kind === 'code' && e.configError === true
+  );
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(404, { error: { code: 'model_not_found' } }) }),
+    e => e.kind === 'model' && e.configError === true
+  );
+  await assert.rejects(
+    A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: reply(400, { error: { message: 'Unknown parameter: reasoning_effort' } }) }),
+    e => e.kind === 'param' && e.configError === true
+  );
+
+  // Geçici/ağ hataları -> configError yok
+  await assert.rejects(
+    A.ask({ ...base, fetch: reply(503, {}) }),
+    e => e.kind === 'busy' && !e.configError
+  );
+  await assert.rejects(
+    A.ask({ ...base, fetch: async () => { throw new TypeError('offline'); } }),
+    e => e.kind === 'offline' && !e.configError
+  );
+
+  // DeepSeek hata mesajlarının hiçbirinde Gemini'ye özgü "AI Studio" geçmez
+  for (const [st, body] of [[402, {}], [401, {}], [429, {}], [404, {}], [503, {}], [400, { error: { message: 'Insufficient balance' } }]]) {
+    const msg = A.errorMessage(st, body, false, 'deepseek');
+    assert.ok(!/AI Studio/i.test(msg), msg);
+  }
+  assert.ok(/AI Studio/.test(A.errorMessage(402, {}, false, 'gemini')));
+});
+
+test('sohbet akışı: takip çipleri, hata ayar kısayolu, temizleme onayı, bölüm sonu 3. çip ve çevrimdışı notu', async () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const makeEl = (tag, id = '') => ({
+    tagName: String(tag || 'div').toUpperCase(),
+    id, className: '', hidden: false, disabled: false, title: '', value: '', _text: '', children: [],
+    style: { setProperty() {} },
+    classList: { _s: new Set(), toggle() {}, remove() {} },
+    attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    get textContent() { return this.children.length ? this.children.map(c => c.textContent).join(' ') : this._text; },
+    set textContent(v) { this._text = String(v ?? ''); this.children = []; },
+    get innerHTML() { return this._html || ''; },
+    set innerHTML(v) { this._html = String(v ?? ''); this.children = []; this._text = ''; },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
+    append(...nodes) { this.children.push(...nodes); },
+    cloneNode() { return makeEl(this.tagName); },
+    querySelectorAll(sel) { return sel === '.askQ' ? this.children.filter(c => c.className === 'askQ') : []; },
+    querySelector() { return null; },
+    getBoundingClientRect() { return { top: 0, bottom: 20 }; },
+    clientHeight: 400, scrollTop: 0, blur() {},
+  });
+
+  const ids = [
+    'mAsk', 'askName', 'askSub', 'askSpoil', 'askMode', 'askWarn', 'askClipNote', 'askOffline',
+    'askWho', 'askWhoNote', 'askThread', 'askSugs', 'askForm', 'askIn', 'askGo',
+    'askClear', 'askSmall', 'askBig', 'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll',
+    'askBtn', 'footAsk', 'askRecap', 'askPeople', 'askSoFar', 'askChips', 'askBar', 'btnAskSel',
+  ];
+  const els = new Map(ids.map(id => [id, makeEl('div', id)]));
+  const svg = makeEl('svg');
+  const store = new Map([
+    ['varak.askQs.book-1', '{"0:0":{"q":["?"],"n":2000}}'],
+    ['varak.askWho.book-1', '{"v":3,"n":2000,"list":[]}'],
+    ['varak.askRead2.book-1', '{"s":0,"o":500}'],
+    ['varak.askStoryRead.book-1', '{"0:0":{"s":0,"o":500}}'],
+  ]);
+  const ls = {
+    get length() { return store.size; },
+    key: i => [...store.keys()][i] ?? null,
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  };
+
+  let curBook = { id: 'book-1', title: 'Roman Kitabı', cfi: 'cfi-1' };
+  let fetchMode = 'ok';
+  let confirmAnswer = true;
+  let confirmCalls = [];
+  let settingsOpened = 0;
+  let sentQuestions = [];
+  const nav = { onLine: false };
+  const listeners = {};
+
+  const fv = {
+    resolveHref: () => ({ index: 0, anchor: () => null }),
+    sectionLinear: () => true,
+    sectionCount: () => 1,
+    currentLocation: () => ({ start: { cfi: 'cfi-1' } }),
+    cfiSectionIndex: () => 0,
+    askSection: async () => ({
+      text: 'Birinci bölüm metni. ' + 'Kelime '.repeat(120),
+      offsetOfAnchor: () => 0,
+      offsetOfCfi: (_cfi, isEnd) => (isEnd ? 500 : 0),
+    }),
+  };
+
+  const sandbox = {
+    window: null,
+    navigator: nav,
+    document: {
+      hidden: false, activeElement: { blur() {} }, body: makeEl('body'),
+      querySelector: sel => (sel === '#askBtn svg' ? svg : sel.startsWith('#') ? els.get(sel.slice(1)) || null : null),
+      createElement: tag => makeEl(tag),
+      addEventListener() {},
+    },
+    localStorage: ls,
+    AbortController, AbortSignal, DOMException, setTimeout, clearTimeout, Promise,
+    confirm: msg => { confirmCalls.push(msg); return confirmAnswer; },
+    addEventListener: (ev, fn) => { listeners[ev] = fn; },
+  };
+  sandbox.window = sandbox;
+  sandbox.VarakAskCore = A;
+  sandbox.fetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    const lastPart = body.contents.at(-1).parts.at(-1).text;
+    sentQuestions.push(lastPart);
+    if (fetchMode === 'keyErr') return { ok: false, status: 401, json: async () => ({ error: { message: 'API key not valid.' } }) };
+    if (fetchMode === 'busyErr') return { ok: false, status: 503, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => okJson('Yanıt: ' + sentQuestions.length) };
+  };
+  sandbox.VarakAskHost = {
+    getCur: () => curBook,
+    getFv: () => fv,
+    getView: () => ({ cfi: 'cfi-1' }),
+    getToc: () => [{ href: 'ch1.xhtml', label: '1' }],
+    noteSection: () => -1,
+    cfg: () => ({ provider: 'gemini', key: 'sahte-key', base: '', model: '', think: '', show: true, warn: false }),
+    openModal() {},
+    openSettings: () => { settingsOpened++; },
+    reshot() {},
+    toast() {},
+    takeSelection: () => '',
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ask.js'), 'utf8'), sandbox);
+
+  // 1) Roman modunda aç: 3. bölüm sonu çipi görünür, mod düğmesi "Roman modu ⇄", çevrimdışı uyarısı görünür ama engellemez
+  await sandbox.VarakAsk.open('İlk soru?');
+  for (let i = 0; i < 10 && !els.get('askThread').innerHTML && !els.get('askThread').children.some(c => c.className === 'askFollows'); i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  assert.strictEqual(els.get('askSoFar').hidden, false);
+  assert.strictEqual(els.get('askMode').textContent, 'Roman modu ⇄');
+  assert.strictEqual(els.get('askOffline').hidden, false);
+  assert.strictEqual(els.get('askGo').disabled, false);
+
+  // Çevrimiçi olunca uyarı gizlenir
+  nav.onLine = true;
+  listeners.online();
+  assert.strictEqual(els.get('askOffline').hidden, true);
+
+  // 2) Yalnız son cevabın altında 3 takip düğmesi çıkar; tıklayınca doğrudan gönderilir
+  const followBox = els.get('askThread').children.find(c => c.className === 'askFollows');
+  assert.ok(followBox, 'Son cevap altında .askFollows olmalı');
+  assert.deepStrictEqual(followBox.children.map(b => b.textContent), ['Kısaca anlat', 'Daha basit anlat', 'Örnek ver']);
+  followBox.children[0].onclick();
+  for (let i = 0; i < 10 && sentQuestions.length < 2; i++) await new Promise(r => setImmediate(r));
+  for (let i = 0; i < 10 && els.get('askThread').children.filter(c => c.className === 'askFollows').length !== 1; i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  assert.ok(sentQuestions[1].endsWith('Kısaca anlat'));
+  // İki cevap olmasına rağmen YALNIZ son cevabın altında tek bir .askFollows var
+  assert.strictEqual(els.get('askThread').children.filter(c => c.className === 'askFollows').length, 1);
+
+  // 3) Yapılandırma hatası -> "Ayarları aç" kısayolu çıkar ve tıklayınca ayarları açar; 503 hatasında çıkmaz
+  fetchMode = 'keyErr';
+  els.get('askIn').value = 'Anahtar hatalı soru?';
+  els.get('askForm').onsubmit({ preventDefault() {} });
+  for (let i = 0; i < 15 && !els.get('askThread').children.some(c => c.className === 'askA err'); i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  const errBox = els.get('askThread').children.filter(c => c.className === 'askA err').at(-1);
+  const acts = errBox.children.find(c => c.className === 'askErrActs');
+  assert.ok(acts, '.askErrActs bulunmalı');
+  const setBtn = acts.children.find(b => b.textContent === 'Ayarları aç');
+  assert.ok(setBtn, 'Yapılandırma hatasında Ayarları aç düğmesi olmalı');
+  setBtn.onclick();
+  assert.strictEqual(settingsOpened, 1);
+
+  fetchMode = 'busyErr';
+  els.get('askIn').value = 'Yoğun sunucu sorusu?';
+  els.get('askForm').onsubmit({ preventDefault() {} });
+  for (let i = 0; i < 15 && els.get('askThread').children.filter(c => c.className === 'askA err').length < 2; i++) {
+    await new Promise(r => setImmediate(r));
+  }
+  const busyBox = els.get('askThread').children.filter(c => c.className === 'askA err').at(-1);
+  const busyActs = busyBox.children.find(c => c.className === 'askErrActs');
+  assert.ok(!busyActs.children.some(b => b.textContent === 'Ayarları aç'), 'Geçici 503 hatasında Ayarları aç çıkmamalı');
+
+  // 4) Temizleme onayı: #askClear reddedilirse silmez, onaylanırsa yalnız aktif sohbeti siler
+  confirmAnswer = false;
+  els.get('askClear').onclick();
+  assert.ok(confirmCalls.at(-1).includes('Bu sohbeti temizlemek'));
+  assert.ok(els.get('askThread').children.some(c => c.className === 'askQ'));
+
+  confirmAnswer = true;
+  els.get('askClear').onclick();
+  assert.ok(!els.get('askThread').children.some(c => c.className === 'askQ'));
+
+  // 5) #sAskClearAll: onaylanırsa önbellekleri temizler ama spoiler yer işaretlerini (askRead2/askStoryRead) ASLA silmez
+  confirmAnswer = false;
+  els.get('sAskClearAll').onclick();
+  assert.ok(store.has('varak.askQs.book-1') && store.has('varak.askWho.book-1'));
+
+  confirmAnswer = true;
+  els.get('sAskClearAll').onclick();
+  assert.ok(!store.has('varak.askQs.book-1'), 'askQs temizlenmeli');
+  assert.ok(!store.has('varak.askWho.book-1'), 'askWho temizlenmeli');
+  assert.ok(store.has('varak.askRead2.book-1'), 'askRead2 korunmalı');
+  assert.ok(store.has('varak.askStoryRead.book-1'), 'askStoryRead korunmalı');
+
+  // 6) Öykü moduna geçince #askSoFar gizlenir ve mod etiketi "Öykü modu ⇄" olur
+  els.get('askMode').onclick();
+  assert.strictEqual(els.get('askSoFar').hidden, true);
+  assert.strictEqual(els.get('askMode').textContent, 'Öykü modu ⇄');
+
+  // 7) HTML/CSS mikrokopya ve E-Ink dokunma alanı sözleşmesi
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  assert.ok(html.includes('placeholder="Bir soru yaz…"') && !html.includes('placeholder="Sorunu yaz…"'));
+  assert.ok(html.includes('id="askSoFar"') && html.includes('id="askOffline"'));
+  assert.ok(html.includes('aria-label="Bu sohbeti temizle"'));
+  assert.ok(html.includes('Tüm sohbetleri ve soru önbelleklerini temizle'));
+  assert.ok(css.includes('#askBar button{pointer-events:auto;height:40px;'));
+  assert.ok(css.includes('.askModeBtn{') && css.includes('min-height:40px'));
+  assert.ok(css.includes('.askFollows button{'));
 });

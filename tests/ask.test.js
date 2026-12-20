@@ -400,7 +400,7 @@ test('spoiler uyarısı: ayarda aç/kapa (varsayılan açık); uyarı başlığ�
   const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
   const html = read('index.html'), app = read('app.js'), ask = read('ask.js');
   assert.ok(html.indexOf('id="askSub"') < html.indexOf('id="askWarn"') && html.indexOf('id="askWarn"') < html.indexOf('id="askThread"'));
-  assert.ok(html.includes('<input type="checkbox" id="sAskWarn"><span>Spoiler uyarısı</span>'));
+  assert.ok(/<input type="checkbox" id="sAskWarn">/.test(html) && html.includes('<b>Spoiler uyarısı</b>'));
   assert.ok(app.includes('askNoWarn: false') && app.includes('warn = !conn.askNoWarn'));
   assert.ok(ask.includes('if (!host().cfg().warn) return { ctx };'));
 });

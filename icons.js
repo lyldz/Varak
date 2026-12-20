@@ -30,6 +30,7 @@
     bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
     highlight: '<path d="m9 11-6 6v3h3l6-6M15 4l5 5-9 9H6l9-9z"/>',
     star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   };
 
   const ic = name => `<svg class="i" data-n="${name}" viewBox="0 0 24 24">${icons[name]}</svg>`;

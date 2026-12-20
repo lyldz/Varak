@@ -733,7 +733,13 @@
     note.textContent = '';
     note.hidden = true;
     if (box.hidden) return;
-    const chip = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; box.append(b); };
+    let selected = null;
+    const chip = (text, cls, fn) => {
+      const b = el('button', cls, text);
+      b.type = 'button'; b.onclick = fn;
+      if (String(cls || '').split(' ').includes('on')) selected = b;
+      box.append(b);
+    };
     const c = castStore();
     chip('Varak', who ? '' : 'on', () => pick(''));
     const curP = person();
@@ -747,6 +753,7 @@
       if (readLen - c.n > (c.list.length ? 20000 : 5000)) chip('↻ Kişileri yenile', 'askMore', makeCast);
     }
     if (castNote) { note.textContent = castNote; note.hidden = false; }
+    if (selected && typeof selected.scrollIntoView === 'function') selected.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
 
   /* ---------- API'siz Kişiler / sözlük paneli ---------- */
@@ -942,7 +949,7 @@
       ? C.getRecapForPosition(store, { ...scope, readLen })
       : null;
     const cachedChunks = cur && readLen ? activeSummariesFor(cur, readLen) : [];
-    const hide = histOpen || castOpen || !cur || isViewingOtherStory() || (storyLoading && storyPending()) || (!cfg.key && !cachedRecap);
+    const hide = histOpen || castOpen || !cur || !!who || isViewingOtherStory() || (storyLoading && storyPending()) || (!cfg.key && !cachedRecap);
     card.innerHTML = '';
     card.hidden = hide;
     if (hide) return;

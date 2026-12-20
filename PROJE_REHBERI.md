@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-21 • **Aktif Sürüm:** `v103.09` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-21 • **Aktif Sürüm:** `v103.10` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -197,3 +197,6 @@
 
 ### v103.09 — "Nerede kalmıştım?" kart başlığı ve düğme yerleşimi düzeltmesi (PR #80)
 - `style.css`, `tests/ask.test.js`: `#askRecapCard` içindeki `.askRecapHead` dikey yığın (`flex-direction: column; align-items: stretch; min-width: 0`) olacak şekilde güncellendi; başlık/alt bilgi üstte, sarılabilir `.askRecapActs` düğmeleri (`white-space: normal`, `max-width: 100%`, `min-height: 40px`) altta yer alır. Böylece dar telefon ekranlarında kart başlığı ile özetleme düğmelerinin üst üste binmesi önlendi.
+
+### v103.10 — Kişi sohbetinde "Nerede kalmıştım?" kartını gizleme ve dar sohbet düzeni düzeltmesi (PR #81)
+- `ask.js`, `style.css`, `tests/ask.test.js`: Kişi sohbeti aktifken (`who` dolu) `renderRecapCard()` içinde `#askRecapCard` gizlenir ve `Varak` sohbetine dönünce yeniden gösterilir; `renderWho()` içinde seçili kişi hapı `scrollIntoView({ inline: "nearest", block: "nearest" })` ile yatay şeritte görünür alana kaydırılır. `#askThread` minimum okunabilir yükseklik (`min(30dvh, 180px)`), `.askRecapCard` esneyip kendi içinde kaydırılabilir yerleşim (`flex: 0 2 auto`, `min-height: 0`, `overflow-y: auto`) ve `#askSugs` kaydırma/kesilme korumasıyla dar ekran yüksekliğinde sohbet alanının ezilmesi önlendi.

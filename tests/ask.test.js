@@ -2629,3 +2629,133 @@ test('CSS sözleşmesi: .askRecapHead başlık ve düğmeleri alt alta dizer, da
   assert.doesNotMatch(btn, /white-space:nowrap/);
   assert.match(rule('.askRecapCard.compact .askRecapHead'), /gap:6px/);
 });
+
+test('kişi sohbetinde #askRecapCard gizlenir, Varak sohbetine dönünce tekrar görünür; seçili kişi hapı görünür alana kaydırılır', async () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const makeEl = (tag, id = '') => ({
+    tagName: String(tag || 'div').toUpperCase(),
+    id, className: '', hidden: false, disabled: false, title: '', value: '', _text: '', children: [],
+    style: { setProperty() {} },
+    classList: {
+      _s: new Set(),
+      add(c) { this._s.add(c); },
+      toggle(c, on) { if (on === undefined) { if (this._s.has(c)) this._s.delete(c); else this._s.add(c); } else if (on) this._s.add(c); else this._s.delete(c); },
+      remove(c) { this._s.delete(c); },
+    },
+    attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    scrollIntoView(opts) { this.scrolledIntoView = opts; },
+    get textContent() { return this.children.length ? this.children.map(c => c.textContent).join(' ') : this._text; },
+    set textContent(v) { this._text = String(v ?? ''); this.children = []; },
+    get innerHTML() { return this._html || ''; },
+    set innerHTML(v) { this._html = String(v ?? ''); this.children = []; this._text = ''; },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
+    append(...nodes) { this.children.push(...nodes); },
+    cloneNode() { return makeEl(this.tagName); },
+    querySelectorAll(sel) { return sel === '.askQ' ? this.children.filter(c => c.className === 'askQ') : []; },
+    querySelector() { return null; },
+    getBoundingClientRect() { return { top: 0, bottom: 20 }; },
+    clientHeight: 400, scrollTop: 0, blur() {}, focus() {},
+  });
+
+  const lsStore = new Map([
+    ['varak.askWho.book-char', JSON.stringify({
+      v: A.CAST_VERSION,
+      n: 1000,
+      list: [{ name: 'Maximilian Kohler', greet: 'Ben Maximilian Kohler.', qs: ['Kimsin?', 'Ne yapıyorsun?', 'Nerede kaldın?'] }],
+    })],
+  ]);
+  const ids = [
+    'mAsk', 'askName', 'askSub', 'askSpoil', 'askMode', 'askWarn', 'askClipNote', 'askOffline',
+    'askWho', 'askWhoNote', 'askRecapCard', 'askThread',
+    'askHist', 'askHistBtn', 'askHistBack', 'askSearch', 'askHistList',
+    'askCast', 'askCastBtn', 'askCastBack', 'askCastSearch', 'askCastList',
+    'askSugs', 'askUsageBar', 'askForm', 'askIn', 'askGo',
+    'askClear', 'askSmall', 'askBig', 'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll',
+    'askBtn', 'footAsk', 'askRecap', 'askPeople', 'askSoFar', 'askChips', 'askBar', 'btnAskSel',
+  ];
+  const els = new Map(ids.map(id => [id, makeEl('div', id)]));
+  const svg = makeEl('svg');
+  const curBook = { id: 'book-char', title: 'Melekler ve Şeytanlar', cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42 };
+  const fv = {
+    resolveHref: () => ({ index: 0, anchor: () => null }),
+    sectionLinear: () => true,
+    sectionCount: () => 1,
+    currentLocation: () => ({ start: { cfi: 'epubcfi(/6/6!/4/2)', index: 2 } }),
+    cfiSectionIndex: () => 0,
+    askSection: async () => ({
+      text: 'K'.repeat(20000),
+      offsetOfAnchor: () => 0,
+      offsetOfCfi: (_cfi, isEnd) => (isEnd ? 20000 : 0),
+    }),
+  };
+  const ls = {
+    get length() { return lsStore.size; },
+    key: i => [...lsStore.keys()][i] ?? null,
+    getItem: k => (lsStore.has(k) ? lsStore.get(k) : null),
+    setItem: (k, v) => lsStore.set(k, String(v)),
+    removeItem: k => lsStore.delete(k),
+  };
+  const sandbox = {
+    window: null,
+    navigator: { onLine: true },
+    document: {
+      hidden: false, activeElement: { blur() {} }, body: makeEl('body'),
+      querySelector: sel => (sel === '#askBtn svg' ? svg : sel.startsWith('#') ? els.get(sel.slice(1)) || null : null),
+      createElement: tag => makeEl(tag),
+      addEventListener() {},
+    },
+    localStorage: ls,
+    AbortController, AbortSignal, DOMException, setTimeout, clearTimeout, Promise,
+    confirm: () => true,
+    addEventListener() {},
+  };
+  sandbox.window = sandbox;
+  sandbox.VarakAskCore = A;
+  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => okJson('Tamam.') });
+  sandbox.VarakAskHost = {
+    getCur: () => curBook,
+    getFv: () => fv,
+    getView: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42 }),
+    getLocation: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42, spine: 2 }),
+    getToc: () => [{ href: 'ch1.xhtml', label: '5' }],
+    noteSection: () => -1,
+    cfg: () => ({ provider: 'gemini', key: 'sahte-key', base: '', model: '', think: '', show: true, warn: false, showUsage: false }),
+    loadAskThreads: async () => [],
+    saveAskThread: async () => true,
+    deleteAskThread: async () => true,
+    clearAskThreads: async () => true,
+    saveAskNote: async item => item,
+    openModal() {},
+    openSettings() {},
+    reshot() {},
+    toast() {},
+    takeSelection: () => '',
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ask.js'), 'utf8'), sandbox);
+
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(els.get('askRecapCard').hidden, false, 'Varak sohbetinde #askRecapCard görünür olmalı');
+  assert.ok(els.get('askRecapCard').textContent.includes('Nerede kalmıştım?'));
+
+  const kohlerBtn = els.get('askWho').children.find(b => b.textContent === 'Maximilian Kohler');
+  assert.ok(kohlerBtn, 'kişi hapı #askWho içinde olmalı');
+  kohlerBtn.onclick();
+  assert.strictEqual(els.get('askName').textContent, 'Maximilian Kohler');
+  assert.strictEqual(els.get('askRecapCard').hidden, true, 'Kişi sohbetinde #askRecapCard gizlenmeli');
+  assert.ok(els.get('askThread').textContent.includes('Ben Maximilian Kohler.'));
+  const charSugs = els.get('askSugs').children.filter(b => b.tagName === 'BUTTON');
+  assert.deepStrictEqual(charSugs.map(b => b.textContent), ['Kimsin?', 'Ne yapıyorsun?', 'Nerede kaldın?']);
+  const selectedChip = els.get('askWho').children.find(b => b.className === 'on');
+  assert.ok(selectedChip);
+  assert.strictEqual(selectedChip.scrolledIntoView.inline, 'nearest');
+  assert.strictEqual(selectedChip.scrolledIntoView.block, 'nearest');
+
+  const varakBtn = els.get('askWho').children.find(b => b.textContent === 'Varak');
+  assert.ok(varakBtn);
+  varakBtn.onclick();
+  assert.strictEqual(els.get('askName').textContent, "Varak'a sor");
+  assert.strictEqual(els.get('askRecapCard').hidden, false, "Varak sohbetine dönünce #askRecapCard tekrar görünmeli");
+  assert.ok(els.get('askRecapCard').textContent.includes('Nerede kalmıştım?'));
+});

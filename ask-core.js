@@ -772,5 +772,194 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return html + (list ? '</ul>' : '');
   }
 
-  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite };
+  /* ---------- Kalıcı sohbet geçmişi, arama ve Kaydedilenler yardımcıları ---------- */
+  const SPOILER_SLACK = 4000;
+  const SAVED_ASK_TYPE = 'ask';
+  const MAX_SAVED_Q = 300;
+  const MAX_SAVED_A = 4000;
+
+  const isStoryThreadKey = key => String(key || '').startsWith('story|');
+
+  function makeThreadKey({ story = false, storyKey = '', who = '' } = {}) {
+    if (story) return 'story|' + String(storyKey || '').trim();
+    const name = cleanName(who);
+    if (name) return 'char|' + (cleanCmp(name) || low(name));
+    return 'varak';
+  }
+
+  function makeThreadId(bookId, threadKey) {
+    const bid = String(bookId || '').trim();
+    const tk = String(threadKey || 'varak').trim() || 'varak';
+    return bid ? `${bid}|${tk}` : '';
+  }
+
+  function sanitizeUsage(usage) {
+    if (!usage || typeof usage !== 'object') return null;
+    const promptTokens = nonNegInt(usage.promptTokens);
+    const cacheHit = nonNegInt(usage.cacheHit);
+    const cacheMiss = nonNegInt(usage.cacheMiss);
+    const completionTokens = nonNegInt(usage.completionTokens);
+    const reasoningTokens = nonNegInt(usage.reasoningTokens);
+    const totalTokens = nonNegInt(usage.totalTokens);
+    if (promptTokens === null && cacheHit === null && cacheMiss === null && completionTokens === null && reasoningTokens === null && totalTokens === null) return null;
+    return {
+      promptTokens: promptTokens ?? 0,
+      cacheHit: cacheHit ?? 0,
+      cacheMiss: cacheMiss ?? 0,
+      completionTokens: completionTokens ?? 0,
+      ...(reasoningTokens !== null ? { reasoningTokens } : {}),
+      totalTokens: totalTokens ?? ((promptTokens || 0) + (completionTokens || 0)),
+    };
+  }
+
+  function sanitizeTurn(t) {
+    if (!t || typeof t !== 'object') return null;
+    const q = String(t.q || '').trim();
+    const a = String(t.a || '').trim();
+    if (!q || !a) return null;
+    const n = nonNegInt(t.n) ?? 0;
+    const provider = normalizeProvider(t.provider);
+    const usage = sanitizeUsage(t.usage);
+    const at = typeof t.at === 'number' && Number.isFinite(t.at) && t.at > 0 ? Math.floor(t.at) : 0;
+    const chapter = cleanName(t.chapter || '').slice(0, 120);
+    return {
+      q,
+      a,
+      n,
+      provider,
+      ...(usage ? { usage } : {}),
+      ...(at ? { at } : {}),
+      ...(chapter ? { chapter } : {}),
+    };
+  }
+
+  function sanitizeThreadRecord(rec) {
+    if (!rec || typeof rec !== 'object') return null;
+    const bookId = String(rec.bookId || '').trim();
+    if (!bookId) return null;
+    const rawKey = String(rec.threadKey || '').trim();
+    const threadKey = rawKey || makeThreadKey({ story: rec.kind === 'story' || !!rec.storyKey, storyKey: rec.storyKey, who: rec.who || rec.displayName });
+    const kind = isStoryThreadKey(threadKey) ? 'story' : (threadKey.startsWith('char|') ? 'char' : 'varak');
+    const storyKey = kind === 'story' ? String(rec.storyKey || threadKey.slice(6)).trim() : '';
+    const who = kind === 'char' ? cleanName(rec.who || rec.displayName || rec.label || '') : '';
+    const displayName = kind === 'char'
+      ? (cleanName(rec.displayName || rec.label || who) || 'Kişi')
+      : kind === 'story'
+        ? (cleanName(rec.displayName || rec.label || rec.chapter) || 'Öykü')
+        : (cleanName(rec.displayName || rec.label) || 'Varak');
+    const turns = (Array.isArray(rec.turns) ? rec.turns : []).map(sanitizeTurn).filter(Boolean);
+    const latestTurnAt = turns.reduce((m, t) => Math.max(m, t.at || 0), 0);
+    const updatedAt = typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) && rec.updatedAt > 0
+      ? Math.floor(rec.updatedAt)
+      : (latestTurnAt || Date.now());
+    return {
+      id: makeThreadId(bookId, threadKey),
+      bookId,
+      threadKey,
+      kind,
+      who,
+      nick: kind === 'char' ? !!rec.nick : false,
+      storyKey,
+      displayName,
+      updatedAt,
+      turns,
+    };
+  }
+
+  function visibleTurns(turns, readLen) {
+    const list = Array.isArray(turns) ? turns : [];
+    if (readLen === null || readLen === undefined) return list.slice();
+    const lim = Math.max(0, Number(readLen) || 0) + SPOILER_SLACK;
+    return list.filter(t => t && (!t.n || t.n <= lim));
+  }
+
+  function plainPreview(s, max = 140) {
+    const t = String(s || '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/^\s*(?:[-*•]|\d+[.)]|#+)\s+/gm, '').replace(/\s+/g, ' ').trim();
+    return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
+  }
+
+  function searchThreads(records, query, opts = {}) {
+    const { story = null, readLen = null, activeStoryKey = '', storyReadLens = null } = opts || {};
+    const q = low(query).trim();
+    const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    const out = [];
+    for (const raw of (Array.isArray(records) ? records : [])) {
+      const rec = sanitizeThreadRecord(raw);
+      if (!rec) continue;
+      const isSt = isStoryThreadKey(rec.threadKey);
+      if (story === true && !isSt) continue;
+      if (story === false && isSt) continue;
+      let vis;
+      if (!isSt) vis = visibleTurns(rec.turns, readLen);
+      else if (activeStoryKey && rec.storyKey === activeStoryKey) vis = visibleTurns(rec.turns, readLen);
+      else if (storyReadLens && typeof storyReadLens[rec.storyKey] === 'number') vis = visibleTurns(rec.turns, storyReadLens[rec.storyKey]);
+      else vis = rec.turns.slice();
+      if (!vis.length) continue;
+
+      if (!terms.length) {
+        out.push({ ...rec, visibleTurns: vis, matchedTurns: vis, matchCount: vis.length, previewTurn: vis[vis.length - 1], matchedLabel: false });
+        continue;
+      }
+      const labelHay = low(rec.displayName || rec.who || '');
+      const matchedLabel = terms.every(w => labelHay.includes(w));
+      const matchedTurns = vis.filter(t => {
+        const hay = labelHay + ' ' + low(t.q) + ' ' + low(t.a);
+        return terms.every(w => hay.includes(w));
+      });
+      if (!matchedTurns.length) continue;
+      out.push({ ...rec, visibleTurns: vis, matchedTurns, matchCount: matchedTurns.length, previewTurn: matchedTurns[matchedTurns.length - 1], matchedLabel });
+    }
+    return out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || a.id.localeCompare(b.id));
+  }
+
+  function clipSavedText(s, max) {
+    const t = String(s || '').replace(/\r\n?/g, '\n').trim();
+    if (!t) return '';
+    return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
+  }
+
+  function buildSavedAskNote({ id, bookId, question, answer, cfi, pct, spine, who, chapter, createdAt } = {}) {
+    const bid = String(bookId || '').trim();
+    const q = clipSavedText(String(question || '').replace(/\s+/g, ' '), MAX_SAVED_Q);
+    const a = clipSavedText(answer, MAX_SAVED_A);
+    if (!bid || !a) return null;
+    const ts = typeof createdAt === 'number' && Number.isFinite(createdAt) && createdAt > 0 ? Math.floor(createdAt) : Date.now();
+    const rawPct = Number(pct);
+    const normPct = Number.isFinite(rawPct) ? Math.max(0, Math.min(1, rawPct)) : 0;
+    const normCfi = typeof cfi === 'string' && cfi.trim() ? cfi.trim().slice(0, 1024) : '';
+    const normSpine = nonNegInt(spine) ?? 0;
+    const whoName = cleanName(who || '');
+    const chapName = cleanName(chapter || '');
+    return {
+      id: String(id || '').trim() || ('ask-' + ts.toString(36) + '-' + Math.random().toString(36).slice(2, 8)),
+      type: SAVED_ASK_TYPE,
+      bookId: bid,
+      cfi: normCfi,
+      pct: normPct,
+      spine: normSpine,
+      text: q || "Varak'a sor",
+      note: a,
+      ...(whoName ? { who: whoName } : {}),
+      ...(chapName ? { chapter: chapName } : {}),
+      createdAt: ts,
+      date: ts,
+    };
+  }
+
+  const isSyncableClipping = item => !!(item && typeof item === 'object' && item.type !== SAVED_ASK_TYPE && item.type !== 'mark' && (!item.type || item.type === 'hl'));
+
+  function formatSavedAskMarkdown(item, { bookTitle = '', dateStr = '' } = {}) {
+    if (!item || typeof item !== 'object') return [];
+    const lines = [];
+    const bName = bookTitle ? `**${bookTitle}** · ` : '';
+    const pct = item.pct ? `%${Math.round(item.pct * 100)}` : '';
+    const whoLabel = item.who ? ` (${item.who})` : '';
+    const meta = [pct, dateStr].filter(Boolean).join(' · ');
+    if (item.text) lines.push(`> **Varak'a sor${whoLabel}:** ${String(item.text).replace(/\n+/g, ' ')}`);
+    if (item.note) lines.push(`- **Cevap:** ${String(item.note).replace(/\n+/g, '\n  ')}`);
+    lines.push(`- *${bName}${meta}*`, '');
+    return lines;
+  }
+
+  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown };
 });

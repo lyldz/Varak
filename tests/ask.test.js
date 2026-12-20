@@ -1496,3 +1496,421 @@ test('sohbet akışı: takip çipleri, hata ayar kısayolu, temizleme onayı, b�
   assert.ok(css.includes('.askModeBtn{') && css.includes('min-height:40px'));
   assert.ok(css.includes('.askFollows button{'));
 });
+
+/* ---------- Madde 44: Kalıcı kitap bazlı sohbet geçmişi, arama (IDB v4) ve Kaydedilenler ---------- */
+
+test('kalıcı sohbet yardımcıları: anahtar ayrımı, sanitizasyon, öykü yalıtımı ve displayName koruması', () => {
+  assert.strictEqual(A.makeThreadKey({}), 'varak');
+  assert.strictEqual(A.makeThreadKey({ who: 'Vittoria Vetra' }), 'char|vittoria vetra');
+  assert.strictEqual(A.makeThreadKey({ who: 'Dr. Raskolnikov' }), A.makeThreadKey({ who: 'Dr Raskolnikov' }));
+  assert.strictEqual(A.makeThreadKey({ story: true, storyKey: '2:120' }), 'story|2:120');
+  assert.strictEqual(A.isStoryThreadKey('story|2:120'), true);
+  assert.strictEqual(A.isStoryThreadKey('varak'), false);
+  // Karakter adı "story|0:0" olsa bile öykü anahtarıyla çakışmaz
+  const weirdChar = A.makeThreadKey({ who: 'story|0:0' });
+  assert.strictEqual(A.isStoryThreadKey(weirdChar), false);
+  assert.ok(weirdChar.startsWith('char|'));
+
+  const rec = A.sanitizeThreadRecord({
+    bookId: 'kitap-1',
+    threadKey: 'char|kohler',
+    who: 'Kohler',
+    displayName: 'Kohler',
+    nick: true,
+    updatedAt: 1700000005000,
+    turns: [
+      { q: 'Neden aradın?', a: 'CERN hakkında konuşmak için.', n: 12000, provider: 'deepseek', usage: { promptTokens: 1000, cacheHit: 800, cacheMiss: 200, completionTokens: 50, totalTokens: 1050 }, at: 1700000001000, chapter: 'Bölüm 3' },
+      { q: 'Hatalı tur', err: 'timeout', n: 13000 }, // cevapsız tur kalıcı kayda girmez
+      { q: '', a: 'boş soru' },
+    ],
+  });
+  assert.strictEqual(rec.id, 'kitap-1|char|kohler');
+  assert.strictEqual(rec.kind, 'char');
+  assert.strictEqual(rec.displayName, 'Kohler');
+  assert.strictEqual(rec.nick, true);
+  assert.strictEqual(rec.turns.length, 1);
+  assert.strictEqual(rec.turns[0].n, 12000);
+  assert.strictEqual(rec.turns[0].provider, 'deepseek');
+  assert.strictEqual(rec.turns[0].usage.cacheHit, 800);
+  assert.strictEqual(A.sanitizeThreadRecord({ bookId: '' }), null);
+});
+
+test('sohbet arama ve spoiler süzgeci: soru/cevap/kişi araması, geriye dönünce gizleme ve öykü yalıtımı', () => {
+  const records = [
+    {
+      bookId: 'b1', threadKey: 'varak', displayName: 'Varak', updatedAt: 3000,
+      turns: [
+        { q: 'Antimadde nerede üretildi?', a: 'CERN laboratuvarında üretildi.', n: 5000, provider: 'gemini', at: 1000 },
+        { q: 'İkinci suikast nerede oldu?', a: 'Roma meydanında gerçekleşti.', n: 45000, provider: 'gemini', at: 3000 },
+      ],
+    },
+    {
+      bookId: 'b1', threadKey: 'char|kohler', who: 'Kohler', displayName: 'Kohler', updatedAt: 2000,
+      turns: [
+        { q: 'Leonardo ile ilişkin ne?', a: 'Çok eski bir dostumdu.', n: 6000, provider: 'deepseek', at: 2000 },
+      ],
+    },
+    {
+      bookId: 'b1', threadKey: 'story|0:0', storyKey: '0:0', displayName: 'Hoşça Kal Lokantası', updatedAt: 4000,
+      turns: [
+        { q: 'Lokantadaki sürpriz ne?', a: 'Eski dostlar aynı masada buluştu.', n: 3000, provider: 'gemini', at: 4000 },
+      ],
+    },
+  ];
+
+  // Roman modunda öykü anahtarları yalıtılır
+  const novelAll = A.searchThreads(records, '', { story: false, readLen: 50000 });
+  assert.deepStrictEqual(novelAll.map(r => r.threadKey), ['varak', 'char|kohler']);
+
+  // Öykü modunda yalnız öykü anahtarları döner
+  const storyAll = A.searchThreads(records, '', { story: true, readLen: 5000, activeStoryKey: '0:0' });
+  assert.deepStrictEqual(storyAll.map(r => r.threadKey), ['story|0:0']);
+
+  // Soru, cevap ve kişi/sohbet adına göre Türkçe duyarlı arama
+  assert.deepStrictEqual(A.searchThreads(records, 'antimadde', { story: false, readLen: 50000 }).map(r => r.threadKey), ['varak']);
+  assert.deepStrictEqual(A.searchThreads(records, 'laboratuvarında', { story: false, readLen: 50000 }).map(r => r.threadKey), ['varak']);
+  assert.deepStrictEqual(A.searchThreads(records, 'KOHLER', { story: false, readLen: 50000 }).map(r => r.threadKey), ['char|kohler']);
+  assert.deepStrictEqual(A.searchThreads(records, 'kohler dostumdu', { story: false, readLen: 50000 }).map(r => r.threadKey), ['char|kohler']);
+
+  // Geriye dönüldüğünde (readLen = 8000): n=45000 olan tur spoiler süzgecinden gizlenir
+  const steppedBack = A.searchThreads(records, 'Roma', { story: false, readLen: 8000 });
+  assert.strictEqual(steppedBack.length, 0);
+  const visibleAtEarly = A.visibleTurns(records[0].turns, 8000);
+  assert.strictEqual(visibleAtEarly.length, 1);
+  assert.strictEqual(visibleAtEarly[0].q, 'Antimadde nerede üretildi?');
+  // İleri dönülünce n=45000 turu yeniden görünür
+  assert.strictEqual(A.searchThreads(records, 'Roma', { story: false, readLen: 45000 }).length, 1);
+});
+
+test('IndexedDB v3 -> v4 yükseltmesi: mevcut 6 depo korunur, askThreads bookId indeksiyle açılır ve yedekten hariç tutulur', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+
+  assert.match(appSrc, /indexedDB\.open\('varak', 4\)/);
+  assert.match(swSrc, /indexedDB\.open\('varak', 4\)/);
+  assert.ok(appSrc.includes("createObjectStore('askThreads', { keyPath: 'id' })"));
+  assert.ok(appSrc.includes("createIndex('bookId', 'bookId', { unique: false })"));
+  assert.ok(swSrc.includes("createObjectStore('askThreads', { keyPath: 'id' })"));
+  assert.ok(swSrc.includes("createIndex('bookId', 'bookId', { unique: false })"));
+
+  // Varsayılan yedek dışa aktarma (btnBackup) askThreads deposunu içermez
+  const backupMatch = appSrc.match(/\$\('#btnBackup'\)\.onclick = async \(\) => \{[\s\S]*?const data = \{([\s\S]*?)\};/);
+  assert.ok(backupMatch, 'btnBackup bloğu bulunmalı');
+  assert.ok(!backupMatch[1].includes('askThreads'), 'askThreads varsayılan yedeğe girmemeli');
+
+  // v3 veritabanında mevcut depolar varken v4 onupgradeneeded çalıştırıldığında mevcut veriler korunur
+  const existingStores = new Map([
+    ['books', { keyPath: 'id', indexes: new Set() }],
+    ['files', { keyPath: 'id', indexes: new Set() }],
+    ['saved', { keyPath: 'id', indexes: new Set() }],
+    ['fonts', { keyPath: 'id', indexes: new Set() }],
+    ['stats', { keyPath: 'day', indexes: new Set() }],
+    ['sessions', { keyPath: 'id', indexes: new Set() }],
+  ]);
+  const createdStores = [];
+  const fakeDb = {
+    objectStoreNames: { contains: name => existingStores.has(name) },
+    createObjectStore(name, opts) {
+      createdStores.push({ name, opts });
+      const st = {
+        keyPath: opts.keyPath,
+        indexes: new Set(),
+        indexNames: { contains: idx => st.indexes.has(idx) },
+        createIndex(idx, keyPath, idxOpts) { st.indexes.add(idx); st.lastIdx = { idx, keyPath, idxOpts }; },
+      };
+      existingStores.set(name, st);
+      return st;
+    },
+  };
+  const fakeReq = { result: fakeDb, transaction: { objectStore: n => existingStores.get(n) } };
+  // app.js içindeki onupgradeneeded gövdesini doğrula
+  const upgMatch = appSrc.match(/const r = indexedDB\.open\('varak', 4\);\s*r\.onupgradeneeded = \(\) => \{([\s\S]*?)\};/);
+  assert.ok(upgMatch);
+  new Function('r', upgMatch[1])(fakeReq);
+  assert.deepStrictEqual(createdStores, [{ name: 'askThreads', opts: { keyPath: 'id' } }]);
+  assert.ok(existingStores.get('askThreads').indexes.has('bookId'));
+  for (const keep of ['books', 'files', 'saved', 'fonts', 'stats', 'sessions']) {
+    assert.ok(existingStores.has(keep), keep + ' korunmalı');
+  }
+});
+
+test('Kaydedilenler notu, Markdown dışa aktarımı ve CrossPoint syncClippingPush yalıtımı', async () => {
+  const longQ = 'Soru '.repeat(120);
+  const longA = 'Cevap '.repeat(1000);
+  const note = A.buildSavedAskNote({
+    bookId: 'book-42',
+    question: longQ,
+    answer: longA,
+    cfi: 'epubcfi(/6/12!/4/2/1:0)',
+    pct: 0.42,
+    spine: 5,
+    who: 'Vittoria Vetra',
+    chapter: 'Bölüm 5',
+    createdAt: 1700000000000,
+  });
+  assert.ok(note);
+  assert.strictEqual(note.type, 'ask');
+  assert.strictEqual(note.bookId, 'book-42');
+  assert.strictEqual(note.cfi, 'epubcfi(/6/12!/4/2/1:0)');
+  assert.strictEqual(note.pct, 0.42);
+  assert.strictEqual(note.spine, 5);
+  assert.strictEqual(note.who, 'Vittoria Vetra');
+  assert.strictEqual(note.createdAt, 1700000000000);
+  assert.strictEqual(note.date, 1700000000000);
+  assert.ok(note.text.length <= A.MAX_SAVED_Q && note.text.endsWith('…'));
+  assert.ok(note.note.length <= A.MAX_SAVED_A && note.note.endsWith('…'));
+  assert.strictEqual(A.buildSavedAskNote({ bookId: 'b1', question: 'q', answer: '   ' }), null);
+
+  // Markdown dışa aktarma formatı
+  const md = A.formatSavedAskMarkdown({
+    type: 'ask',
+    text: 'Antimadde neden tehlikeli?',
+    note: 'Maddeyle temas edince yok olur.\nİkinci satır.',
+    who: 'Vittoria Vetra',
+    pct: 0.35,
+  }, { bookTitle: 'Melekler ve Şeytanlar', dateStr: '20.12.2026' }).join('\n');
+  assert.ok(md.includes("> **Varak'a sor (Vittoria Vetra):** Antimadde neden tehlikeli?"));
+  assert.ok(md.includes('- **Cevap:** Maddeyle temas edince yok olur.\n  İkinci satır.'));
+  assert.ok(md.includes('**Melekler ve Şeytanlar** · %35 · 20.12.2026'));
+
+  // CrossPoint syncClippingPush yalıtımı (saf yardımcı + app.js gerçek fonksiyonu)
+  assert.strictEqual(A.isSyncableClipping({ id: '1', type: 'hl', text: 'x' }), true);
+  assert.strictEqual(A.isSyncableClipping({ id: '2', text: 'eski vurgu' }), true);
+  assert.strictEqual(A.isSyncableClipping({ id: '3', type: 'ask', text: 'q', note: 'a' }), false);
+  assert.strictEqual(A.isSyncableClipping({ id: '4', type: 'mark', text: 'm' }), false);
+  assert.strictEqual(A.isSyncableClipping({ id: '5', type: 'bilinmeyen', text: 'x' }), false);
+
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const syncFnMatch = appSrc.match(/async function syncClippingPush\([\s\S]*?\n\}/);
+  assert.ok(syncFnMatch, 'syncClippingPush bulunmalı');
+  const pushed = [];
+  const syncCtx = vm.createContext({
+    window: { VarakAskCore: A },
+    cur: { id: 'b1' },
+    syncOn: () => true,
+    docHash: () => 'hash123',
+    ks: async (u, o) => { pushed.push({ u, o }); },
+  });
+  vm.runInContext(syncFnMatch[0], syncCtx);
+  await syncCtx.syncClippingPush(note, false, { id: 'b1' });
+  await syncCtx.syncClippingPush({ id: 'u1', type: 'unknown', text: 'x' }, false, { id: 'b1' });
+  assert.strictEqual(pushed.length, 0, 'ask veya bilinmeyen tür CrossPoint syncClippingPush ile gönderilmemeli');
+  await syncCtx.syncClippingPush({ id: 'h1', type: 'hl', text: 'vurgu', note: 'n', color: '#e0b84a', spine: 1, date: 1700000000000 }, false, { id: 'b1' });
+  assert.strictEqual(pushed.length, 1);
+
+  // app.js renderSaved, restoreHighlights ve btnExportMd sözleşmeleri
+  assert.ok(appSrc.includes("s.type !== 'mark' && s.type !== 'ask' && s.cfi"));
+  assert.ok(appSrc.includes('askSavedTag'));
+  assert.ok(appSrc.includes('formatSavedAskMarkdown'));
+});
+
+test('kalıcı sohbet akışı: yeniden açılışta yükleme, Sohbetler arama, kişi adı değişse de korunma, temizleme ve Kaydet düğmesi', async () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const makeEl = (tag, id = '') => ({
+    tagName: String(tag || 'div').toUpperCase(),
+    id, className: '', hidden: false, disabled: false, title: '', value: '', _text: '', children: [],
+    style: { setProperty() {} },
+    classList: {
+      _s: new Set(),
+      add(c) { this._s.add(c); },
+      toggle(c, on) { if (on === undefined) { if (this._s.has(c)) this._s.delete(c); else this._s.add(c); } else if (on) this._s.add(c); else this._s.delete(c); },
+      remove(c) { this._s.delete(c); },
+    },
+    attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    get textContent() { return this.children.length ? this.children.map(c => c.textContent).join(' ') : this._text; },
+    set textContent(v) { this._text = String(v ?? ''); this.children = []; },
+    get innerHTML() { return this._html || ''; },
+    set innerHTML(v) { this._html = String(v ?? ''); this.children = []; this._text = ''; },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
+    append(...nodes) { this.children.push(...nodes); },
+    cloneNode() { return makeEl(this.tagName); },
+    querySelectorAll(sel) { return sel === '.askQ' ? this.children.filter(c => c.className === 'askQ') : []; },
+    querySelector() { return null; },
+    getBoundingClientRect() { return { top: 0, bottom: 20 }; },
+    clientHeight: 400, scrollTop: 0, blur() {}, focus() {},
+  });
+
+  // Paylaşılan sahte IndexedDB depoları (yeniden açılışlar arasında kalır)
+  const idbAskThreads = new Map();
+  const idbSaved = [];
+  const lsStore = new Map([
+    ['varak.askRead2.book-p', '{"s":0,"o":25000}'],
+    ['varak.askStoryRead.book-p', '{"0:0":{"s":0,"o":1000}}'],
+    ['varak.askWho.book-p', JSON.stringify({ v: A.CAST_VERSION, n: 1000, list: [{ name: 'Kohler', greet: 'Merhaba.', qs: ['Ne oldu?'] }] })],
+  ]);
+
+  function mountAsk(readCharsRef) {
+    const ids = [
+      'mAsk', 'askName', 'askSub', 'askSpoil', 'askMode', 'askWarn', 'askClipNote', 'askOffline',
+      'askWho', 'askWhoNote', 'askThread', 'askHist', 'askHistBtn', 'askHistBack', 'askSearch', 'askHistList',
+      'askSugs', 'askForm', 'askIn', 'askGo',
+      'askClear', 'askSmall', 'askBig', 'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll',
+      'askBtn', 'footAsk', 'askRecap', 'askPeople', 'askSoFar', 'askChips', 'askBar', 'btnAskSel',
+    ];
+    const els = new Map(ids.map(id => [id, makeEl('div', id)]));
+    const svg = makeEl('svg');
+    const curBook = { id: 'book-p', title: 'Melekler ve Şeytanlar', cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42 };
+    const sent = [];
+
+    const fv = {
+      resolveHref: () => ({ index: 0, anchor: () => null }),
+      sectionLinear: () => true,
+      sectionCount: () => 1,
+      currentLocation: () => ({ start: { cfi: 'epubcfi(/6/6!/4/2)', index: 2 } }),
+      cfiSectionIndex: () => 0,
+      askSection: async () => ({
+        text: 'A'.repeat(readCharsRef.len),
+        offsetOfAnchor: () => 0,
+        offsetOfCfi: (_cfi, isEnd) => (isEnd ? readCharsRef.len : 0),
+      }),
+    };
+
+    const ls = {
+      get length() { return lsStore.size; },
+      key: i => [...lsStore.keys()][i] ?? null,
+      getItem: k => (lsStore.has(k) ? lsStore.get(k) : null),
+      setItem: (k, v) => lsStore.set(k, String(v)),
+      removeItem: k => lsStore.delete(k),
+    };
+
+    const sandbox = {
+      window: null,
+      navigator: { onLine: true },
+      document: {
+        hidden: false, activeElement: { blur() {} }, body: makeEl('body'),
+        querySelector: sel => (sel === '#askBtn svg' ? svg : sel.startsWith('#') ? els.get(sel.slice(1)) || null : null),
+        createElement: tag => makeEl(tag),
+        addEventListener() {},
+      },
+      localStorage: ls,
+      AbortController, AbortSignal, DOMException, setTimeout, clearTimeout, Promise,
+      confirm: () => true,
+      addEventListener() {},
+    };
+    sandbox.window = sandbox;
+    sandbox.VarakAskCore = A;
+    sandbox.fetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      const q = body.contents.at(-1).parts.at(-1).text;
+      sent.push(q);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ...okJson('Cevap: ' + q.split('\n').at(-1)),
+          usageMetadata: { promptTokenCount: 1500, cachedContentTokenCount: 1000, candidatesTokenCount: 80, totalTokenCount: 1580 },
+        }),
+      };
+    };
+    sandbox.VarakAskHost = {
+      getCur: () => curBook,
+      getFv: () => fv,
+      getView: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42 }),
+      getLocation: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42, spine: 2 }),
+      getToc: () => [{ href: 'ch1.xhtml', label: '1' }],
+      noteSection: () => -1,
+      cfg: () => ({ provider: 'gemini', key: 'sahte-key', base: '', model: '', think: '', show: true, warn: false }),
+      loadAskThreads: async bookId => [...idbAskThreads.values()].filter(r => r.bookId === bookId).map(r => JSON.parse(JSON.stringify(r))),
+      saveAskThread: async rec => { idbAskThreads.set(rec.id, JSON.parse(JSON.stringify(rec))); return true; },
+      deleteAskThread: async id => { idbAskThreads.delete(id); return true; },
+      clearAskThreads: async () => { idbAskThreads.clear(); return true; },
+      saveAskNote: async item => { idbSaved.push(JSON.parse(JSON.stringify(item))); return item; },
+      openModal() {},
+      openSettings() {},
+      reshot() {},
+      toast() {},
+      takeSelection: () => '',
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ask.js'), 'utf8'), sandbox);
+    return { sandbox, els, sent };
+  }
+
+  // Oturum 1: Varak'a ve "Kohler" kişisine soru sor -> IndexedDB'ye yazılır
+  const readRef = { len: 20000 };
+  const s1 = mountAsk(readRef);
+  await s1.sandbox.VarakAsk.open('Antimadde nedir?');
+  for (let i = 0; i < 15 && !idbAskThreads.has('book-p|varak'); i++) await new Promise(r => setImmediate(r));
+  assert.ok(idbAskThreads.has('book-p|varak'));
+  const savedVarak = idbAskThreads.get('book-p|varak');
+  assert.ok(savedVarak.turns[0].n >= 20000);
+  assert.strictEqual(savedVarak.turns[0].provider, 'gemini');
+  assert.strictEqual(savedVarak.turns[0].usage.cacheHit, 1000);
+  assert.ok(savedVarak.updatedAt > 0);
+
+  // Kişi "Kohler" seç ve sor
+  const kohlerBtn = s1.els.get('askWho').children.find(b => b.textContent === 'Kohler');
+  assert.ok(kohlerBtn);
+  kohlerBtn.onclick();
+  s1.els.get('askIn').value = 'Neden beni çağırdın?';
+  s1.els.get('askForm').onsubmit({ preventDefault() {} });
+  for (let i = 0; i < 15 && !idbAskThreads.has('book-p|char|kohler'); i++) await new Promise(r => setImmediate(r));
+  assert.strictEqual(idbAskThreads.get('book-p|char|kohler').displayName, 'Kohler');
+
+  // Cevap üstündeki "Kaydet" düğmesine bas -> saved deposuna type:'ask' olarak eklenir
+  const answerEl = s1.els.get('askThread').children.find(c => c.className === 'askA' && c.children.some(x => x.className === 'askAFoot'));
+  assert.ok(answerEl, 'Cevap kutusunda .askAFoot olmalı');
+  const foot = answerEl.children.find(x => x.className === 'askAFoot');
+  const saveBtn = foot.children.find(b => b.className.includes('askSaveBtn'));
+  assert.strictEqual(saveBtn.textContent, 'Kaydet');
+  await saveBtn.onclick();
+  assert.strictEqual(idbSaved.length, 1);
+  assert.strictEqual(idbSaved[0].type, 'ask');
+  assert.strictEqual(idbSaved[0].bookId, 'book-p');
+  assert.strictEqual(idbSaved[0].cfi, 'epubcfi(/6/6!/4/2)');
+  assert.strictEqual(idbSaved[0].pct, 0.42);
+  assert.strictEqual(idbSaved[0].who, 'Kohler');
+  assert.strictEqual(saveBtn.textContent, 'Kaydedildi ✓');
+  assert.strictEqual(saveBtn.disabled, true);
+
+  // Oturum 2 (uygulama yeniden açıldı + kişi listesi "Maximilian Kohler" olarak değişti!)
+  lsStore.set('varak.askWho.book-p', JSON.stringify({ v: A.CAST_VERSION, n: 1000, list: [{ name: 'Maximilian Kohler', greet: 'Ben Maximilian.', qs: ['Soru?'] }] }));
+  const s2 = mountAsk(readRef);
+  s2.sandbox.VarakAsk.onBookOpen('book-p');
+  await s2.sandbox.VarakAsk.open();
+  // Kalıcı Varak sohbeti yüklendi
+  assert.ok(s2.els.get('askThread').textContent.includes('Antimadde nedir?'));
+  assert.strictEqual(s2.els.get('askHistBtn').textContent, 'Sohbetler (2)');
+
+  // "Sohbetler" görünümünü aç ve "Kohler" ara -> ad değişmiş olsa bile "Kohler" yetim kalmaz!
+  s2.els.get('askHistBtn').onclick();
+  assert.strictEqual(s2.els.get('askHist').hidden, false);
+  assert.strictEqual(s2.els.get('askThread').hidden, true);
+  s2.els.get('askSearch').value = 'kohler';
+  s2.els.get('askSearch').oninput({ target: { value: 'kohler' } });
+  const rows = s2.els.get('askHistList').children;
+  assert.strictEqual(rows.length, 1);
+  assert.ok(rows[0].textContent.includes('Kohler'));
+
+  // Satıra dokun -> "Kohler" sohbeti açılır, başlık "Kohler" kalır (Varak'a düşmez!)
+  rows[0].children[0].onclick();
+  assert.strictEqual(s2.els.get('askHist').hidden, true);
+  assert.strictEqual(s2.els.get('askName').textContent, 'Kohler');
+  assert.ok(s2.els.get('askThread').textContent.includes('Neden beni çağırdın?'));
+
+  // Geriye dönüldüğünde (readLen = 2000): n=20000 olan turlar shown() tarafından gizlenir ama IDB'den silinmez
+  readRef.len = 2000;
+  const s3 = mountAsk(readRef);
+  await s3.sandbox.VarakAsk.open();
+  assert.ok(!s3.els.get('askThread').textContent.includes('Antimadde nedir?'));
+  assert.strictEqual(idbAskThreads.size, 2);
+
+  // İleri dönülüp mevcut sohbet temizlenince yalnız o sohbet IDB'den silinir; spoiler işaretleri korunur
+  readRef.len = 20000;
+  const s4 = mountAsk(readRef);
+  await s4.sandbox.VarakAsk.open();
+  s4.els.get('askClear').onclick();
+  assert.strictEqual(idbAskThreads.has('book-p|varak'), false);
+  assert.strictEqual(idbAskThreads.has('book-p|char|kohler'), true);
+  assert.ok(lsStore.has('varak.askRead2.book-p'));
+  assert.ok(lsStore.has('varak.askStoryRead.book-p'));
+
+  // Tümünü temizle (#sAskClearAll): IDB askThreads temizlenir ama spoiler yer işaretleri (askRead2/askStoryRead) korunur
+  s4.els.get('sAskClearAll').onclick();
+  assert.strictEqual(idbAskThreads.size, 0);
+  assert.ok(lsStore.has('varak.askRead2.book-p'));
+  assert.ok(lsStore.has('varak.askStoryRead.book-p'));
+});

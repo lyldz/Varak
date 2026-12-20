@@ -2561,7 +2561,7 @@ function renderCollections() {
   }
   box.append(wrap);
 }
-for (const sel of ['#tabs', '#aaTabs', '#hTabs', '#hViewSeg', '#colTabs']) Mo.segment($(sel));
+for (const sel of ['#tabs', '#aaTabs', '#connTabs', '#hTabs', '#hViewSeg', '#colTabs']) Mo.segment($(sel));
 $$('#hViewSeg button').forEach(btn => {
   btn.classList.toggle('on', btn.dataset.v === homeView);
   btn.onclick = () => {
@@ -4528,8 +4528,34 @@ const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) if ($('
 $$('.passEye').forEach(b => (b.onclick = () => { const i = $('#' + b.dataset.for); i.type = i.type === 'password' ? 'text' : 'password'; }));
 function askProxyRow() { $('#sAskProxy').hidden = !conn.askUrl; $('#sAskDirect').hidden = !!conn.askUrl; }
 $('#sAskUnlink').onclick = () => { conn.askUrl = ''; conn.askCode = ''; saveConn(); askProxyRow(); toast('Sunucu bağlantısı kaldırıldı'); };
-function openConnModal() { closeDrawer(); for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || ''; $('#sMsg').textContent = ''; $('#sSyncMsg').textContent = ''; openModal('#mConn'); }
-$('#sSave').onclick = () => { readFields(); saveConn(); closeModals(); toast('Kaydedildi'); };
+function setConnTab(tab = 'opds') {
+  const tabs = $$('#connTabs button[data-t]');
+  if (!tabs.some(b => b.dataset.t === tab)) tab = 'opds';
+  tabs.forEach(b => { const on = b.dataset.t === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+  $$('#mConn .connPanel').forEach(p => { p.hidden = p.dataset.panel !== tab; });
+  const body = $('#mConn .connBody'); if (body) body.scrollTop = 0;
+}
+function refreshConnStatus() {
+  const set = (id, ok) => {
+    const el = $('#' + id); if (!el) return;
+    el.classList.toggle('on', !!ok);
+    const b = el.querySelector('b'); if (b) b.textContent = ok ? 'Bağlı' : 'Kapalı';
+  };
+  set('connStOpds', !!conn.opds);
+  set('connStSync', syncOn());
+  set('connStPdf', !!conn.pdfSvc);
+}
+function openConnModal(tab = 'opds') {
+  closeDrawer();
+  for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || '';
+  for (const id of ['sMsg', 'sSyncMsg', 'sOpdsMsg', 'sPdfMsg']) { const el = $('#' + id); if (el) el.textContent = ''; }
+  for (const b of $$('#mConn .passEye')) { const i = $('#' + b.dataset.for); if (i) i.type = 'password'; }
+  setConnTab(tab);
+  refreshConnStatus();
+  openModal('#mConn');
+}
+$$('#connTabs button').forEach(b => (b.onclick = () => setConnTab(b.dataset.t)));
+$('#sSave').onclick = () => { readFields(); saveConn(); renderOrbitStatus(); closeModals(); toast('Kaydedildi'); };
 function openAskSettings() {
   closeDrawer(); $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn; $('#sGeminiKey').type = 'password'; askProxyRow();
   for (const [id, k] of Object.entries(ASK_FIELDS)) $('#' + id).value = conn[k] || '';
@@ -4550,13 +4576,23 @@ $('#sTestSync').onclick = async () => {
   m.textContent = 'Deneniyor…';
   try { const r = await ks('/users/auth'); m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Hata: ' + r.status; }
   catch { m.textContent = 'Ulaşılamadı (CORS?)'; }
+  refreshConnStatus();
 };
-$('#sTest').onclick = async () => {
-  readFields(); const m = $('#sMsg'); m.textContent = 'Deneniyor…'; const out = [];
-  if (conn.sync) { try { const r = await ks('/users/auth'); out.push('KOSync: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('KOSync: ulaşılamadı (CORS?)'); } }
-  if (conn.opds) { try { const r = await fetch(new URL(conn.opds, location.href).href, { headers: opdsAuth() }); out.push('OPDS: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('OPDS: ulaşılamadı (CORS?)'); } }
-  if (conn.pdfSvc) { try { const r = await fetch(conn.pdfSvc.replace(/\/$/, '') + '/', { headers: pdfAuth() }); out.push('PDF: ' + (r.ok ? 'tamam ✓' : 'hata ' + r.status)); } catch { out.push('PDF: ulaşılamadı (CORS?)'); } }
-  m.textContent = out.join('  ·  ') || 'Adres girilmedi';
+$('#sTestOpds').onclick = async () => {
+  readFields(); const m = $('#sOpdsMsg');
+  if (!conn.opds) { m.textContent = 'Adres gir'; return; }
+  m.textContent = 'Deneniyor…';
+  try { const r = await fetch(new URL(conn.opds, location.href).href, { headers: opdsAuth(conn.opds) }); m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Hata: ' + r.status; }
+  catch { m.textContent = 'Ulaşılamadı (CORS?)'; }
+  refreshConnStatus();
+};
+$('#sTestPdf').onclick = async () => {
+  readFields(); const m = $('#sPdfMsg');
+  if (!conn.pdfSvc) { m.textContent = 'Adres gir'; return; }
+  m.textContent = 'Deneniyor…';
+  try { const r = await fetch(conn.pdfSvc.replace(/\/$/, '') + '/', { headers: pdfAuth() }); m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Hata: ' + r.status; }
+  catch { m.textContent = 'Ulaşılamadı (CORS?)'; }
+  refreshConnStatus();
 };
 
 /* ---------- OPDS ---------- */
@@ -4746,9 +4782,9 @@ $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srv
 
 let orbitSub = null;
 const ORB_SUB_META = {
-  orbit: { title: 'BookOrbit', sub: 'OPDS kütüphane & indirme', cls: 'orbIcOrbit', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal() },
-  sync: { title: 'CrossPoint Sync', sub: 'Eşitleme & bağlı cihazlar', cls: 'orbIcSync', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal() },
-  pdf: { title: 'PDF Çevirici', sub: 'PDF / CBZ → temiz EPUB', cls: 'orbIcPdf', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal() },
+  orbit: { title: 'BookOrbit', sub: 'OPDS kütüphane & indirme', cls: 'orbIcOrbit', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal('opds') },
+  sync: { title: 'CrossPoint Sync', sub: 'Eşitleme & bağlı cihazlar', cls: 'orbIcSync', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal('sync') },
+  pdf: { title: 'PDF Çevirici', sub: 'PDF / CBZ → temiz EPUB', cls: 'orbIcPdf', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal('pdf') },
   backup: { title: 'Yedek & Ayarlar', sub: 'Yedekleme · bağlantılar', cls: 'orbIcBackup', act: 'Test', icon: 'sync', onAct: () => testOrbitServices() }
 };
 function renderOrbitStatus() {
@@ -4813,7 +4849,7 @@ function renderOrbitSubSync() {
         <span class="orbSw ${autoOn ? 'on' : ''}" aria-hidden="true"></span>
       </div>
     </div>`;
-  $('#orbDoSync').onclick = () => { if (on) syncNow(); else openConnModal(); };
+  $('#orbDoSync').onclick = () => { if (on) syncNow(); else openConnModal('sync'); };
   const toggleAuto = () => {
     setPref('autoSync', !autoOn); renderOrbitSubSync();
     toast(P().autoSync ? 'Otomatik senkron açıldı' : 'Otomatik senkron kapatıldı');
@@ -4842,13 +4878,13 @@ function renderOrbitSubPdf() {
       <div><b>Çevirici Sunucu</b><small>${host}</small></div>
       <span class="orbMiniTag ${ok ? 'on' : ''}">${ok ? 'Hazır' : 'Kapalı'}</span>
     </div>`;
-  $('#orbPdfGo').onclick = () => { if (ok) openPdfModal(); else openConnModal(); };
-  $('#orbPdfSrvRow').onclick = openConnModal;
+  $('#orbPdfGo').onclick = () => { if (ok) openPdfModal(); else openConnModal('pdf'); };
+  $('#orbPdfSrvRow').onclick = () => openConnModal('pdf');
   renderPdfJobs();
   if (ok) refreshPdfJobs();
   box.querySelectorAll('[data-pt]').forEach(btn => {
     btn.onclick = () => {
-      if (!ok) { openConnModal(); return; }
+      if (!ok) { openConnModal('pdf'); return; }
       if (typeof setPdfTarget === 'function') setPdfTarget(btn.dataset.pt);
       openPdfModal();
     };
@@ -4896,7 +4932,7 @@ function renderOrbitSubBackup(testNote = '') {
     </div>`;
   $('#orbBkExp').onclick = () => { if ($('#btnBackup')) $('#btnBackup').click(); else openModal('#mBackup'); };
   $('#orbBkImp').onclick = () => { if ($('#btnRestore')) $('#btnRestore').click(); else openModal('#mBackup'); };
-  $('#orbBkConn').onclick = openConnModal;
+  $('#orbBkConn').onclick = () => openConnModal('opds');
   $('#orbBkTest').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); testOrbitServices(); } };
   $('#orbBkNotif').onclick = async () => {
     if (window.VarakNative && window.VarakNative.requestNotificationPermission && !hasPerm && updNotifOn) {

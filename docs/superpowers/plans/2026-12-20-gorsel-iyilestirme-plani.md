@@ -1,6 +1,6 @@
 # Varak — Görsel İyileştirme Planı (Ayarlar, Eklentiler, Seçenekler)
 
-> **Tarih:** 2026-12-20 • **Durum:** Öneri / uygulama öncesi plan
+> **Tarih:** 2026-12-20 • **Durum:** Uygulandı (Faz 0–5 tamamlandı; sonuçlar için bkz. Bölüm 6)
 > **Kapsam:** Orbit Merkezi (eklentiler), Orbit alt ekranları, Bağlantı Ayarları, Okuma Ayarları (Aa), Varak'a sor ayarları, Yedekleme modalı ve Seçenekler sayfası.
 > **Görseller:** [Görsel rapor](file:///root/repolar/Varak/docs/superpowers/visuals/2026-12-20-gorsel-iyilestirme/rapor.html) · `docs/superpowers/visuals/2026-12-20-gorsel-iyilestirme/karsilastirma/`
 > **Yöntem:** Uygulama yerel olarak çalıştırıldı; ekranlar 390×844 @2x boyutunda açık ve koyu temada yakalandı. "Sonrası" görselleri, aynı tasarım diliyle (Krem palet, terakota vurgu, Fraunces + DM Sans) hazırlanan HTML mockup'lardır; henüz koda uygulanmadı.
@@ -206,3 +206,20 @@ Ekran genel olarak iyi. İyileştirme fırsatları: kapak yoksa boş kare yerine
 - `karsilastirma/09-varaka-sor.png`
 - `karsilastirma/10-yedekleme-modali.png`
 - `mockup-kaynak/after.html`, `mockup-kaynak/compare.html` — mockup kaynak dosyaları (fontlar için kök `fonts/` klasörüne göreceli yol bekler)
+
+---
+
+## 6. Uygulama Sonucu (2026-12-20)
+
+| Faz | Commit | Özet |
+|---|---|---|
+| Doküman | `3da92e5` | Plan + 10 öncesi/sonrası görsel + `rapor.html` eklendi |
+| Faz 0–1 | `03528d4` | `.note` düzeltmesi, SVG ikonlar, tema tokenları, Orbit Merkezi 2x2 + “Araçlar”, Sync/PDF/Yedek ekranları |
+| Faz 2 | `5abb579` | Bağlantı Ayarları: OPDS / KOSync / PDF sekmeleri, kalıcı etiketler, servis başına test, gelişmiş bölüm |
+| Faz 3 | `240c4b0` | Okuma Ayarları: A−/A+ stepper, yatay font şeridi, mini “Aa” tema çipleri, bölümlenmiş switch kartları |
+| Faz 4 | `c0c2ab4` | Varak’a sor sheet’i (etiketli alanlar, switch, stepper, callout, tehlikeli satır) + Yedekleme özet kartları |
+| Faz 5 | bu commit | `:focus-visible` erişilebilirlik çerçeveleri, 360/390 açık-koyu doğrulaması, plan durumu |
+
+**Doğrulama:** `npm test` 193/193; headless Chromium 390×844 ve 360×800’de Orbit hub + Sync + PDF + Yedek + Bağlantı sekmeleri + Aa dört sekmesi + Varak’a sor + Yedekleme modalı açık/koyu temada taşmasız ve konsol hatasız doğrulandı. `tests/ask.test.js` içindeki spoiler uyarısı DOM beklentisi yeni switch yapısına göre güncellendi. Sürüm artırılmadı; APK/CI tetiklenmedi.
+
+**Not:** `antigravity/gemini-helium` alt ajan modeli oturumda mevcut değildi; uygulama ve doğrulama doğrudan yapıldı.

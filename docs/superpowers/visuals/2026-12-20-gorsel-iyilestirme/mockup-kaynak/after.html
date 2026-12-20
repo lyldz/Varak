@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Varak — Öneri Mockup'ları</title>
+<style>
+@font-face{font-family:'DM Sans';font-weight:100 1000;font-display:swap;src:url(fonts/dm-sans-latin-ext-wght-normal.woff2) format('woff2-variations');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'DM Sans';font-weight:100 1000;font-display:swap;src:url(fonts/dm-sans-latin-wght-normal.woff2) format('woff2-variations');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Fraunces';font-weight:100 900;font-display:swap;src:url(fonts/fraunces-latin-ext-wght-normal.woff2) format('woff2-variations');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Fraunces';font-weight:100 900;font-display:swap;src:url(fonts/fraunces-latin-wght-normal.woff2) format('woff2-variations');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{
+  --bg:#f7f4ed; --fg:#2b2a27; --mute:#807a6e; --line:#e4dfd2; --card:#fff; --soft:#efebe1;
+  --accent:#9b4a33; --accentSoft:#f0e2d8;
+  --ui:'DM Sans',system-ui,sans-serif; --disp:'Fraunces',Georgia,serif;
+  --ok:#238636; --okBg:color-mix(in srgb,#2ea043 15%,var(--card));
+  --warn:#9a6a14; --warnBg:color-mix(in srgb,#e0a63a 18%,var(--card));
+}
+html,body{margin:0;background:#e9e5dc}
+.sheet-wrap{padding:24px;display:flex;flex-wrap:wrap;gap:28px;justify-content:center}
+.phone{position:relative;width:390px;height:844px;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--ui);flex:none}
+.phone.dark{--bg:#1c1b19;--fg:#dad5c9;--mute:#948f83;--line:#363431;--card:#2b2a27;--soft:#33312e;--accent:#d98f6e;--accentSoft:#3a2d26;--ok:#56d364;--warn:#e6b45c}
+svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+svg i{font-style:normal}
+h1,h2{font-family:var(--disp);font-weight:500;letter-spacing:-.01em;margin:0}
+
+/* header */
+.bar{height:56px;display:flex;align-items:center;padding:4px 10px;background:var(--bg);gap:6px}
+.brand{display:flex;align-items:baseline;gap:7px}
+.brand img{width:24px;height:24px;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.15);align-self:center}
+.brand span{font-family:var(--disp);font-size:20px;font-weight:600}
+.brand small{font-size:11px;color:var(--mute);opacity:.72}
+
+/* bottom nav */
+.bnav{position:absolute;left:14px;right:14px;bottom:10px;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border:1px solid var(--line);border-radius:22px;padding:6px;box-shadow:0 8px 28px rgba(0,0,0,.13);z-index:5}
+.bnav button{background:none;border:0;border-radius:16px;padding:6px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--mute);font-weight:600;font-family:var(--ui);font-size:13px}
+.bnav button small{font-size:11px;line-height:1}
+.bnav button.on{color:#2b5d8c;background:color-mix(in srgb,#2b5d8c 14%,var(--card))}
+.bnav svg{width:20px;height:20px}
+.phone.dark .bnav button.on{color:#7cb4ec;background:color-mix(in srgb,#7cb4ec 18%,var(--card))}
+
+.content{position:absolute;top:56px;left:0;right:0;bottom:78px;padding:8px 20px 16px;overflow:hidden}
+.hubTop{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:4px 2px 12px}
+.hubTop h1{font-size:31px;line-height:1.08}
+.hubTop p{margin:5px 0 0;font-size:13px;color:var(--mute);line-height:1.35}
+.badge{flex:none;margin-top:5px;font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.hubGrid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.hubCard{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:13px 13px 13px;display:flex;flex-direction:column;justify-content:space-between;min-height:128px;box-shadow:0 6px 18px rgba(0,0,0,.04);font-family:var(--ui);color:var(--fg)}
+.hubCardTop{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.hubIc{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;flex:none;box-shadow:0 6px 14px rgba(0,0,0,.14)}
+.hubIc svg{width:30px;height:30px}
+.icOrbit{background:linear-gradient(145deg,#2b5876,#4e4376)}
+.icSync{background:linear-gradient(145deg,#1f7a6e,#2f9e8f)}
+.icPdf{background:linear-gradient(145deg,#b84a32,#d97a4a)}
+.icAsk{background:linear-gradient(145deg,#2b2a27,#55514a)}
+.icBackup{background:linear-gradient(145deg,#5c4b3b,#8a6d52)}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--soft);color:var(--mute);white-space:nowrap}
+.pill i{width:6px;height:6px;border-radius:50%;background:var(--mute);display:inline-block}
+.pill.on{background:var(--okBg);color:var(--fg)}
+.pill.on i{background:#2ea043}
+.pill.warn{background:var(--warnBg);color:var(--warn)}
+.hubMeta strong{display:block;font-size:15px;font-weight:700;line-height:1.2}
+.hubMeta small{display:block;font-size:11px;color:var(--mute);margin-top:3px}
+.secLabel{font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:16px 2px 7px}
+.toolCard{display:flex;align-items:center;gap:11px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:11px 13px;box-shadow:0 4px 12px rgba(0,0,0,.03)}
+.toolCard .hubIc{width:40px;height:40px;border-radius:13px}
+.toolCard .hubIc svg{width:22px;height:22px}
+.toolCard .txt{flex:1;min-width:0}
+.toolCard b{display:block;font-size:14px;font-weight:700}
+.toolCard small{display:block;font-size:11px;color:var(--mute);margin-top:2px}
+.chev{color:var(--mute);flex:none;display:grid;place-items:center}
+.chev svg{width:18px;height:18px}
+
+/* sub views */
+.subHead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 0 12px}
+.subHeadL{display:flex;align-items:center;gap:10px;min-width:0}
+.backBtn{width:36px;height:36px;padding:0;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:17px;font-weight:700;display:grid;place-items:center;flex:none;color:var(--fg)}
+.subIc{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none}
+.subIc svg{width:23px;height:23px}
+.subT strong{display:block;font-size:17px;font-weight:700;line-height:1.15;white-space:nowrap}
+.subT small{display:block;font-size:11px;color:var(--mute);margin-top:2px;white-space:nowrap}
+.actBtn{flex:none;display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--fg);font-family:var(--ui)}
+.actBtn svg{width:14px;height:14px}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:13px 14px;margin-bottom:10px}
+.hero{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.heroSt{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:700}
+.heroSt i{width:8px;height:8px;border-radius:50%;background:var(--mute);display:inline-block}
+.heroSt.on i{background:#2ea043}
+.hero small{display:block;font-size:11.5px;color:var(--mute);margin-top:4px;line-height:1.35;font-weight:500}
+.primaryBtn{flex:none;padding:9px 15px;border-radius:999px;border:0;background:var(--accent);color:#fff;font-size:12.5px;font-weight:700;font-family:var(--ui)}
+.phone.dark .primaryBtn{color:#fff}
+.cardCap{font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+.listCard{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;margin-bottom:10px}
+.lrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;border-top:1px solid var(--line)}
+.lrow:first-child{border-top:0}
+.lrowL{display:flex;align-items:center;gap:11px;min-width:0}
+.lrowL .txt{min-width:0}
+.lrow b{display:block;font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lrow small{display:block;font-size:11px;color:var(--mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.icTile{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;background:var(--accentSoft);color:var(--accent)}
+.icTile svg{width:19px;height:19px}
+.icTile.green{background:color-mix(in srgb,#2ea043 13%,var(--card));color:#238636}
+.phone.dark .icTile.green{color:#56d364}
+.icTile.blue{background:color-mix(in srgb,#2b5d8c 13%,var(--card));color:#2b5d8c}
+.phone.dark .icTile.blue{color:#7cb4ec}
+.icTile.violet{background:color-mix(in srgb,#6e4b9e 13%,var(--card));color:#6e4b9e}
+.phone.dark .icTile.violet{color:#b998eb}
+.numTile{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;background:var(--soft);color:var(--mute)}
+.numTile svg{width:18px;height:18px}
+.miniTag{flex:none;font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--soft);color:var(--mute);white-space:nowrap}
+.miniTag.on{background:var(--okBg);color:var(--ok)}
+.miniTag.warn{background:var(--warnBg);color:var(--warn)}
+.linkTxt{flex:none;font-size:12px;font-weight:700;color:var(--accent);white-space:nowrap}
+.rowAct{display:flex;align-items:center;gap:6px}
+.rowAct svg{width:15px;height:15px;color:var(--mute)}
+
+/* switch */
+.sw{width:42px;height:26px;border-radius:999px;background:var(--line);position:relative;flex:none;display:inline-block;transition:background .15s}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
+.sw.on{background:var(--accent)}
+.sw.on::after{transform:translateX(16px);background:#fff}
+.swRow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 13px;border-top:1px solid var(--line)}
+.swRow:first-child{border-top:0}
+.swRow b{display:block;font-size:13.5px;font-weight:600}
+.swRow small{display:block;font-size:11px;color:var(--mute);margin-top:2px;line-height:1.35}
+
+/* modal sheet backdrop */
+.backdrop{position:absolute;inset:0;background:var(--bg);overflow:hidden}
+.bgBlur{position:absolute;inset:0;filter:blur(3px);opacity:.75}
+.bgPage{padding:70px 20px;color:var(--mute);font-size:12px;line-height:2}
+.bgPage i{display:block;height:8px;border-radius:4px;background:var(--line);margin-bottom:12px}
+.bgPage i:nth-child(3n){width:72%}
+.bgDim{position:absolute;inset:0;background:rgba(0,0,0,.18)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-radius:26px 26px 0 0;box-shadow:0 -14px 44px rgba(0,0,0,.22);display:flex;flex-direction:column;overflow:hidden}
+.grab{width:38px;height:4px;border-radius:99px;background:var(--line);margin:9px auto 0;flex:none}
+.sHead{display:flex;align-items:center;justify-content:space-between;padding:8px 16px 8px 20px;flex:none}
+.sHead h2{font-size:20px}
+.xBtn{width:38px;height:38px;border-radius:12px;border:0;background:none;color:var(--fg);display:grid;place-items:center}
+.xBtn svg{width:20px;height:20px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--soft);border:1px solid var(--line);border-radius:15px;padding:3px;margin:2px 18px 6px;flex:none}
+.tabs button{border:0;background:none;padding:8px 4px;border-radius:12px;font-size:12.5px;font-weight:600;color:var(--mute);font-family:var(--ui)}
+.tabs button.on{background:var(--card);color:var(--fg);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.sBody{flex:1;overflow:hidden;padding:8px 20px 10px}
+.sFoot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 20px 16px;border-top:1px solid var(--line);background:var(--card);flex:none}
+.sFoot .fbtn{padding:8px 13px;border-radius:12px;font-size:12.5px;font-weight:600;font-family:var(--ui);border:1px solid var(--line);background:none;color:var(--accent)}
+.sFoot .chkLbl{display:flex;align-items:center;gap:9px;font-size:12.5px;font-weight:600}
+.sFoot .sw{width:38px;height:23px}
+.sFoot .sw::after{width:17px;height:17px}
+.sFoot .sw.on::after{transform:translateX(15px)}
+
+/* form */
+.field{margin-bottom:10px}
+.field label{display:block;font-size:12px;font-weight:700;color:var(--fg);margin-bottom:5px}
+.field .inp{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:0 12px;height:44px;font-size:13.5px;color:var(--mute)}
+.field .inp svg{width:18px;height:18px;color:var(--mute);flex:none}
+.field .inp span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.field .help{font-size:11px;color:var(--mute);line-height:1.35;margin-top:5px}
+.field .inp.val span{color:var(--fg);font-weight:600}
+.svcIntro{display:flex;align-items:center;gap:11px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:11px 12px;margin-bottom:12px}
+.svcIntro .txt{flex:1;min-width:0}
+.svcIntro b{display:block;font-size:14px;font-weight:700}
+.svcIntro small{display:block;font-size:11px;color:var(--mute);margin-top:2px}
+.testRow{display:flex;align-items:center;gap:10px;margin-top:12px}
+.testRow button{display:inline-flex;align-items:center;gap:6px;padding:9px 13px;border-radius:12px;border:1px solid var(--line);background:none;color:var(--accent);font-size:12.5px;font-weight:700;font-family:var(--ui)}
+.testRow button svg{width:15px;height:15px}
+.testRow span{font-size:11.5px;color:var(--mute)}
+.tabs3{grid-template-columns:repeat(3,1fr)}
+
+/* Aa */
+.preview{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:13px 14px 11px;margin-bottom:12px}
+.pvText{font-family:'Literata',Georgia,serif;font-size:22px;line-height:1.35;color:var(--fg)}
+.pvRow{display:flex;align-items:center;justify-content:space-between;margin-top:9px;padding-top:8px;border-top:1px solid var(--line)}
+.pvMeta{font-size:11px;color:var(--mute);font-weight:600}
+.stepper{display:inline-flex;align-items:center;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:2px}
+.stepper button{width:30px;height:28px;border:0;background:none;border-radius:999px;font-size:12.5px;font-weight:700;color:var(--accent);font-family:var(--ui)}
+.stepper b{font-size:12.5px;font-weight:700;min-width:26px;text-align:center;font-variant-numeric:tabular-nums}
+.fontStrip{display:flex;gap:8px;overflow:hidden;margin:0 -20px 12px;padding:0 20px}
+.fontChip{flex:none;width:108px;padding:8px 10px;border-radius:13px;background:var(--soft);border:1.5px solid transparent;font-family:var(--ui)}
+.fontChip .aa{font-size:19px;line-height:1.1;font-weight:600;color:var(--fg)}
+.fontChip .nm{font-size:10.5px;font-weight:600;color:var(--mute);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fontChip.on{background:var(--card);border-color:var(--accent);box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.fontChip.on .nm{color:var(--accent)}
+.labRow{display:flex;align-items:baseline;justify-content:space-between;margin:10px 0 3px}
+.labRow b{font-size:13px;font-weight:700}
+.labRow .v{font-size:12.5px;font-weight:600;color:var(--accent)}
+.range{height:8px;border-radius:999px;background:var(--soft);border:1px solid var(--line);position:relative;margin:10px 0 14px}
+.range i{position:absolute;top:50%;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:50%;background:var(--accent);border:2px solid var(--card);box-shadow:0 1px 5px rgba(0,0,0,.25)}
+.advRow{display:flex;align-items:center;justify-content:space-between;padding:11px 2px;border-top:1px solid var(--line);font-size:13px;font-weight:600;color:var(--fg)}
+.advRow svg{width:16px;height:16px;color:var(--mute)}
+
+/* theme swatches */
+.swGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.swItem{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:13px;border:1.5px solid var(--line);background:var(--card);font-size:12px;font-weight:600;min-width:0;position:relative}
+.swItem .page{width:25px;height:31px;border-radius:6px;border:1px solid rgba(0,0,0,.17);flex:none;display:grid;place-items:center;font-family:var(--disp);font-size:12px;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.swItem span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.swItem.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accentSoft);color:var(--accent)}
+.swItem.on{background:var(--card)}
+.selectRow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 13px;border-top:1px solid var(--line);font-size:13px;font-weight:600}
+.selectRow:first-child{border-top:0}
+.selectRow .val{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;color:var(--accent)}
+.selectRow .val svg{width:14px;height:14px}
+
+/* ask callout */
+.callout{display:flex;gap:9px;align-items:flex-start;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:10px 11px;font-size:11.5px;line-height:1.4;color:var(--mute);margin-bottom:12px}
+.callout svg{width:16px;height:16px;flex:none;color:var(--accent);margin-top:1px}
+.dangerRow{display:flex;align-items:center;gap:8px;color:#b3402b;font-size:12.5px;font-weight:700;padding:10px 2px 0}
+.phone.dark .dangerRow{color:#f08a70}
+.dangerRow svg{width:16px;height:16px}
+
+/* backup modal */
+.modalWrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px}
+.mcard{width:100%;background:var(--card);border:1px solid var(--line);border-radius:26px;box-shadow:0 20px 60px rgba(0,0,0,.28);overflow:hidden}
+.mHead{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 12px 22px;border-bottom:1px solid var(--line)}
+.mHead h2{font-size:26px}
+.mBody{padding:14px 20px 16px}
+.bkGroup{border:1px solid var(--line);border-radius:16px;padding:12px 13px;margin-bottom:10px;background:var(--bg)}
+.bkGroup .t{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;margin-bottom:5px}
+.bkGroup .t svg{width:15px;height:15px}
+.bkGroup.yes .t{color:var(--ok)}
+.bkGroup.no .t{color:var(--accent)}
+.bkGroup p{margin:0;font-size:11.5px;line-height:1.45;color:var(--mute)}
+.mFoot{padding:12px 20px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.mFoot .fbtn{width:100%;padding:12px 14px;border-radius:13px;font-size:13.5px;font-weight:700;font-family:var(--ui);display:flex;align-items:center;justify-content:center;gap:7px}
+.mFoot .fbtn svg{width:17px;height:17px}
+.mFoot .fbtn.primary{background:var(--fg);color:var(--bg);border:1px solid var(--fg)}
+.mFoot .fbtn.outline{background:none;color:var(--accent);border:1px solid var(--line)}
+</style>
+</head>
+<body>
+
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-orbit" viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="13" stroke="white" stroke-width="2.4" opacity=".95"/><ellipse cx="24" cy="24" rx="20" ry="7.5" transform="rotate(-22 24 24)" stroke="#ffd394" stroke-width="2.4"/><path d="M18 19.5c2.2-1 4.2-.8 6 .6 1.8-1.4 3.8-1.6 6-.6v9.5c-2.2-1-4.2-.8-6 .6-1.8-1.4-3.8-1.6-6-.6v-9.5Z" fill="white" fill-opacity=".92"/></symbol>
+  <symbol id="i-syncbig" viewBox="0 0 48 48" fill="none"><path d="M35 19a12 12 0 0 0-21-5" stroke="white" stroke-width="2.8" stroke-linecap="round"/><path d="M36 12v7h-7" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 29a12 12 0 0 0 21 5" stroke="#c8f7ec" stroke-width="2.8" stroke-linecap="round"/><path d="M12 36v-7h7" stroke="#c8f7ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="24" r="3.5" fill="white"/></symbol>
+  <symbol id="i-pdfbig" viewBox="0 0 48 48" fill="none"><rect x="10" y="10" width="15" height="20" rx="3" fill="white" fill-opacity=".92"/><rect x="23" y="18" width="15" height="20" rx="3" fill="#ffe1c6" stroke="white" stroke-width="2"/><path d="M27 14h6m0 0-2.5-2.5M33 14l-2.5 2.5" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 17h7M14 22h5" stroke="#b84a32" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-backupbig" viewBox="0 0 48 48" fill="none"><path d="M15 32h18a7 7 0 0 0 1.4-13.8A10 10 0 0 0 15.2 16 6.5 6.5 0 0 0 15 32Z" fill="white" fill-opacity=".92"/><path d="M24 20v11m0-11-3.5 3.5M24 20l3.5 3.5" stroke="#5c4b3b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-askbig" viewBox="-5 -4.2 34 34" fill="white"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v9H4zM10 20v-6h4v6"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9.5 4.3 4.3 0 0 1 17.5 18z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+  <symbol id="i-ul" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20v2H6.5"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4z"/></symbol>
+  <symbol id="i-highlight" viewBox="0 0 24 24"><path d="m9 11-6 6v3h3l6-6M15 4l5 5-9 9H6l9-9z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6z"/></symbol>
+</svg>
+
+<div class="sheet-wrap">
+
+<!-- 1. ORBIT HUB -->
+<div class="phone" id="s-hub">
+  <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+  <div class="content">
+    <div class="hubTop">
+      <div><h1>Orbit Merkezi</h1><p>Kütüphanen, eşitleme ve sunucu araçların tek yerde.</p></div>
+      <span class="badge">0/4 Bağlı</span>
+    </div>
+    <div class="hubGrid">
+      <button class="hubCard"><div class="hubCardTop"><div class="hubIc icOrbit"><svg viewBox="0 0 48 48"><use href="#i-orbit"/></svg></div><span class="pill"><i></i>Kapalı</span></div><div class="hubMeta"><strong>BookOrbit</strong><small>Kütüphane &amp; indirme</small></div></button>
+      <button class="hubCard"><div class="hubCardTop"><div class="hubIc icSync"><svg viewBox="0 0 48 48"><use href="#i-syncbig"/></svg></div><span class="pill"><i></i>Kapalı</span></div><div class="hubMeta"><strong>CrossPoint Sync</strong><small>Cihazlar &amp; ilerleme</small></div></button>
+      <button class="hubCard"><div class="hubCardTop"><div class="hubIc icPdf"><svg viewBox="0 0 48 48"><use href="#i-pdfbig"/></svg></div><span class="pill"><i></i>Kapalı</span></div><div class="hubMeta"><strong>PDF Çevirici</strong><small>PDF → EPUB dönüştür</small></div></button>
+      <button class="hubCard"><div class="hubCardTop"><div class="hubIc icAsk"><svg viewBox="-5 -4.2 34 34"><use href="#i-askbig"/></svg></div><span class="pill"><i></i>Kapalı</span></div><div class="hubMeta"><strong>Varak'a sor</strong><small>Kitaba soru sor</small></div></button>
+    </div>
+    <div class="secLabel">Araçlar</div>
+    <div class="toolCard">
+      <div class="hubIc icBackup"><svg viewBox="0 0 48 48"><use href="#i-backupbig"/></svg></div>
+      <div class="txt"><b>Yedek &amp; Ayarlar</b><small>JSON yedek · sunucu bağlantıları · güncelleme</small></div>
+      <span class="chev"><svg><use href="#i-chev"/></svg></span>
+    </div>
+  </div>
+  <nav class="bnav">
+    <button><svg><use href="#i-home"/></svg><small>Ana Sayfa</small></button>
+    <button><svg><use href="#i-lib"/></svg><small>Kitaplık</small></button>
+    <button class="on"><svg><use href="#i-cloud"/></svg><small>Orbit</small></button>
+    <button><svg><use href="#i-chart"/></svg><small>İstatistik</small></button>
+  </nav>
+</div>
+
+<!-- 2. SYNC -->
+<div class="phone" id="s-sync">
+  <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+  <div class="content">
+    <div class="subHead">
+      <div class="subHeadL"><button class="backBtn">←</button><div class="subIc icSync"><svg viewBox="0 0 48 48"><use href="#i-syncbig"/></svg></div><div class="subT"><strong>CrossPoint Sync</strong><small>Eşitleme &amp; bağlı cihazlar</small></div></div>
+      <button class="actBtn"><svg><use href="#i-gear"/></svg>Bağlantı</button>
+    </div>
+    <div class="card hero">
+      <div><div class="heroSt"><i></i>Senkron kapalı</div><small>Başlamak için KOSync sunucu bilgilerini gir.</small></div>
+      <button class="primaryBtn">Bağlan</button>
+    </div>
+    <div class="listCard">
+      <div class="lrow" style="border-top:0;padding:11px 13px 4px"><span class="cardCap" style="margin:0">Bağlı Cihazlar &amp; Sunucu</span></div>
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile green"><svg><use href="#i-phone"/></svg></span><div class="txt"><b>Varak</b><small>Kimlik: 1822A8D9B2</small></div></div>
+        <span class="miniTag">Yerel</span>
+      </div>
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile"><svg><use href="#i-book"/></svg></span><div class="txt"><b>CrossPoint / KOSync</b><small>Sunucu tanımlı değil</small></div></div>
+        <span class="miniTag">Yok</span>
+      </div>
+    </div>
+    <div class="secLabel" style="margin-top:12px">Eşitlenenler</div>
+    <div class="listCard">
+      <div class="lrow"><div class="lrowL"><span class="numTile"><svg><use href="#i-check"/></svg></span><b>İlerleme</b></div><span class="miniTag">Kapalı</span></div>
+      <div class="lrow"><div class="lrowL"><span class="numTile"><svg><use href="#i-highlight"/></svg></span><b>Not &amp; vurgu</b></div><span class="miniTag">Kapalı</span></div>
+      <div class="lrow"><div class="lrowL"><span class="numTile"><svg><use href="#i-bookmark"/></svg></span><b>Yer işareti</b></div><span class="miniTag">Kapalı</span></div>
+      <div class="lrow"><div class="lrowL"><span class="numTile"><svg><use href="#i-clock"/></svg></span><b>Oturumlar</b></div><span class="miniTag">Kapalı</span></div>
+    </div>
+    <div class="listCard">
+      <div class="swRow"><div><b>Otomatik Senkronizasyon</b><small>Sayfa çevirdikçe ve uygulamaya dönünce eşitler</small></div><span class="sw on"></span></div>
+    </div>
+  </div>
+  <nav class="bnav">
+    <button><svg><use href="#i-home"/></svg><small>Ana Sayfa</small></button>
+    <button><svg><use href="#i-lib"/></svg><small>Kitaplık</small></button>
+    <button class="on"><svg><use href="#i-cloud"/></svg><small>Orbit</small></button>
+    <button><svg><use href="#i-chart"/></svg><small>İstatistik</small></button>
+  </nav>
+</div>
+
+<!-- 3. BACKUP & SETTINGS -->
+<div class="phone" id="s-backup">
+  <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+  <div class="content">
+    <div class="subHead">
+      <div class="subHeadL"><button class="backBtn">←</button><div class="subIc icBackup"><svg viewBox="0 0 48 48"><use href="#i-backupbig"/></svg></div><div class="subT"><strong>Yedek &amp; Ayarlar</strong><small>Yedekleme · bağlantılar · uygulama</small></div></div>
+      <button class="actBtn"><svg><use href="#i-refresh"/></svg>Test</button>
+    </div>
+    <div class="secLabel" style="margin-top:2px">Yedekleme</div>
+    <div class="listCard">
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile"><svg><use href="#i-dl"/></svg></span><div class="txt"><b>Tam Yedek Al</b><small>Ayarlar, notlar, vurgular ve istatistikler</small></div></div>
+        <span class="linkTxt">İndir</span>
+      </div>
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile green"><svg><use href="#i-ul"/></svg></span><div class="txt"><b>Yedekten Geri Yükle</b><small>Daha önce alınmış JSON dosyasını seç</small></div></div>
+        <span class="linkTxt">Yükle</span>
+      </div>
+    </div>
+    <div class="secLabel">Bağlantılar</div>
+    <div class="listCard">
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile blue"><svg><use href="#i-gear"/></svg></span><div class="txt"><b>Sunucu Bağlantıları</b><small>BookOrbit · CrossPoint · PDF adresleri</small></div></div>
+        <span class="rowAct"><span class="linkTxt">Düzenle</span><svg><use href="#i-chev"/></svg></span>
+      </div>
+    </div>
+    <div class="secLabel">Uygulama</div>
+    <div class="listCard">
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile"><svg><use href="#i-bell"/></svg></span><div class="txt"><b>Güncelleme Bildirimleri</b><small>Yeni sürüm çıkınca haber ver</small></div></div>
+        <span class="miniTag warn">İzin Ver</span>
+      </div>
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile violet"><svg><use href="#i-refresh"/></svg></span><div class="txt"><b>Sürüm Kontrolü</b><small>Mevcut sürüm: v103.01</small></div></div>
+        <span class="linkTxt">Kontrol Et</span>
+      </div>
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile" style="background:var(--soft);color:var(--mute)"><svg><use href="#i-cloud"/></svg></span><div class="txt"><b>Servis Durumu</b><small>BookOrbit — · Sync — · PDF —</small></div></div>
+        <span class="miniTag">0/3 Aktif</span>
+      </div>
+    </div>
+  </div>
+  <nav class="bnav">
+    <button><svg><use href="#i-home"/></svg><small>Ana Sayfa</small></button>
+    <button><svg><use href="#i-lib"/></svg><small>Kitaplık</small></button>
+    <button class="on"><svg><use href="#i-cloud"/></svg><small>Orbit</small></button>
+    <button><svg><use href="#i-chart"/></svg><small>İstatistik</small></button>
+  </nav>
+</div>
+
+<!-- 2b. SYNC DARK -->
+<div class="phone dark" id="s-sync-dark">
+  <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+  <div class="content">
+    <div class="subHead">
+      <div class="subHeadL"><button class="backBtn">←</button><div class="subIc icSync"><svg viewBox="0 0 48 48"><use href="#i-syncbig"/></svg></div><div class="subT"><strong>CrossPoint Sync</strong><small>Eşitleme &amp; bağlı cihazlar</small></div></div>
+      <button class="actBtn"><svg><use href="#i-gear"/></svg>Bağlantı</button>
+    </div>
+    <div class="card hero">
+      <div><div class="heroSt"><i></i>Senkron kapalı</div><small>Başlamak için KOSync sunucu bilgilerini gir.</small></div>
+      <button class="primaryBtn">Bağlan</button>
+    </div>
+    <div class="listCard">
+      <div class="lrow" style="border-top:0;padding:11px 13px 4px"><span class="cardCap" style="margin:0">Bağlı Cihazlar &amp; Sunucu</span></div>
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile green"><svg><use href="#i-phone"/></svg></span><div class="txt"><b>Varak</b><small>Kimlik: 1822A8D9B2</small></div></div>
+        <span class="miniTag">Yerel</span>
+      </div>
+      <div class="lrow">
+        <div class="lrowL"><span class="icTile"><svg><use href="#i-book"/></svg></span><div class="txt"><b>CrossPoint / KOSync</b><small>Sunucu tanımlı değil</small></div></div>
+        <span class="miniTag">Yok</span>
+      </div>
+    </div>
+    <div class="secLabel" style="margin-top:12px">Eşitlenenler</div>
+    <div class="listCard">
+      <div class="lrow"><div class="lrowL"><span class="numTile"><svg><use href="#i-check"/></svg></span><b>İlerleme</b></div><span class="miniTag">Kapalı</span></div>
+      <div class="lrow"><div class="lrowL"><span class="numTile"><svg><use href="#i-highlight"/></svg></span><b>Not &amp; vurgu</b></div><span class="miniTag">Kapalı</span></div>
+      <div class="lrow"><div class="lrowL"><span class="numTile"><svg><use href="#i-bookmark"/></svg></span><b>Yer işareti</b></div><span class="miniTag">Kapalı</span></div>
+      <div class="lrow"><div class="lrowL"><span class="numTile"><svg><use href="#i-clock"/></svg></span><b>Oturumlar</b></div><span class="miniTag">Kapalı</span></div>
+    </div>
+    <div class="listCard">
+      <div class="swRow"><div><b>Otomatik Senkronizasyon</b><small>Sayfa çevirdikçe ve uygulamaya dönünce eşitler</small></div><span class="sw on"></span></div>
+    </div>
+  </div>
+  <nav class="bnav">
+    <button><svg><use href="#i-home"/></svg><small>Ana Sayfa</small></button>
+    <button><svg><use href="#i-lib"/></svg><small>Kitaplık</small></button>
+    <button class="on"><svg><use href="#i-cloud"/></svg><small>Orbit</small></button>
+    <button><svg><use href="#i-chart"/></svg><small>İstatistik</small></button>
+  </nav>
+</div>
+
+<!-- 4. CONNECTION -->
+<div class="phone" id="s-conn">
+  <div class="backdrop">
+    <div class="bgBlur">
+      <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+      <div class="bgPage"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="bgDim"></div>
+  </div>
+  <div class="sheet" style="height:730px">
+    <div class="grab"></div>
+    <div class="sHead"><h2>Bağlantı Ayarları</h2><button class="xBtn"><svg><use href="#i-close"/></svg></button></div>
+    <div class="tabs tabs3"><button class="on">OPDS</button><button>KOSync</button><button>PDF</button></div>
+    <div class="sBody">
+      <div class="svcIntro">
+        <span class="subIc icOrbit" style="width:38px;height:38px"><svg viewBox="0 0 48 48"><use href="#i-orbit"/></svg></span>
+        <div class="txt"><b>BookOrbit / OPDS</b><small>Kitap kaynağı ve indirme sunucusu</small></div>
+        <span class="pill"><i></i>Kapalı</span>
+      </div>
+      <div class="field"><label>Sunucu adresi</label><div class="inp"><span>https://ornek.com/opds</span></div></div>
+      <div class="field"><label>Kullanıcı adı</label><div class="inp"><span>kullanıcı adın</span></div></div>
+      <div class="field"><label>Parola</label><div class="inp"><span>••••••••</span><svg style="margin-left:auto"><use href="#i-eye"/></svg></div></div>
+      <div class="testRow"><button><svg><use href="#i-check"/></svg>Bağlantıyı dene</button><span>Henüz denenmedi</span></div>
+      <div class="callout" style="margin-top:14px"><svg><use href="#i-info"/></svg><span>Kaydet, üç sekmedeki tüm sunucu bilgilerini birlikte saklar. Parolalar cihazda şifreli tutulur ve yedeğe girmez.</span></div>
+    </div>
+    <div class="sFoot">
+      <span style="font-size:11.5px;color:var(--mute)">OPDS sekmesi · 1/3</span>
+      <div style="display:flex;gap:8px"><button class="fbtn">Vazgeç</button><button class="fbtn" style="background:var(--fg);color:var(--bg);border-color:var(--fg);padding:8px 16px">Kaydet</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- 5. AA FONT -->
+<div class="phone" id="s-aa-font">
+  <div class="backdrop">
+    <div class="bgBlur">
+      <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+      <div class="bgPage"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="bgDim"></div>
+  </div>
+  <div class="sheet" style="height:776px">
+    <div class="grab"></div>
+    <div class="sHead"><h2>Okuma ayarları</h2><button class="xBtn"><svg><use href="#i-close"/></svg></button></div>
+    <div class="tabs"><button class="on">Metin</button><button>Düzen</button><button>Tema</button><button>Sistem</button></div>
+    <div class="sBody">
+      <div class="preview">
+        <div class="pvText">Hızlı kahverengi tilki tembel köpeğin üzerinden atlar.</div>
+        <div class="pvRow">
+          <span class="pvMeta">Literata · 20 px</span>
+          <div class="stepper"><button>A−</button><b>20</b><button>A+</button></div>
+        </div>
+      </div>
+      <div class="labRow" style="margin-top:2px"><b>Yazı tipi</b><span style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:var(--accent)"><svg style="width:13px;height:13px"><use href="#i-star"/></svg>Önerilen</span></div>
+      <div class="fontStrip">
+        <div class="fontChip on" style="font-family:'Literata',Georgia,serif"><div class="aa">Aa</div><div class="nm" style="font-family:var(--ui)">Literata</div></div>
+        <div class="fontChip" style="font-family:'Charis SIL',Georgia,serif"><div class="aa">Aa</div><div class="nm" style="font-family:var(--ui)">Charis SIL</div></div>
+        <div class="fontChip" style="font-family:'Charter',Georgia,serif"><div class="aa">Aa</div><div class="nm" style="font-family:var(--ui)">Charter</div></div>
+        <div class="fontChip" style="font-family:Georgia,serif"><div class="aa">Aa</div><div class="nm" style="font-family:var(--ui)">Source Serif</div></div>
+      </div>
+      <div class="labRow"><b>Yazı boyutu</b><span class="v">20 px</span></div>
+      <div class="range"><i style="left:40%"></i></div>
+      <div class="labRow"><b>Kalınlık</b><span class="v">400</span></div>
+      <div class="range"><i style="left:45%"></i></div>
+      <div class="listCard" style="margin-top:2px">
+        <div class="swRow"><div><b>Okunur yazıyı otomatik düzelt</b><small>Çok ince veya küçük yazıları düzeltir</small></div><span class="sw on"></span></div>
+      </div>
+      <div class="advRow"><span>Gelişmiş tipografi</span><svg><use href="#i-chev"/></svg></div>
+      <div class="advRow"><span>Özel yazı tipi ekle</span><svg><use href="#i-chev"/></svg></div>
+    </div>
+    <div class="sFoot"><label class="chkLbl"><span class="sw"></span>Bu kitap için özel</label><button class="fbtn">Sıfırla</button></div>
+  </div>
+</div>
+
+<!-- 6. AA VIEW -->
+<div class="phone" id="s-aa-view">
+  <div class="backdrop">
+    <div class="bgBlur">
+      <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+      <div class="bgPage"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="bgDim"></div>
+  </div>
+  <div class="sheet" style="height:776px">
+    <div class="grab"></div>
+    <div class="sHead"><h2>Okuma ayarları</h2><button class="xBtn"><svg><use href="#i-close"/></svg></button></div>
+    <div class="tabs"><button>Metin</button><button>Düzen</button><button class="on">Tema</button><button>Sistem</button></div>
+    <div class="sBody">
+      <div class="labRow" style="margin-top:0"><b>Sayfa teması</b></div>
+      <div class="swGrid">
+        <div class="swItem"><span class="page" style="background:#f7f4ed;color:#2b2a27">Aa</span><span>Krem</span></div>
+        <div class="swItem"><span class="page" style="background:#fff;color:#2b2a27">Aa</span><span>Beyaz</span></div>
+        <div class="swItem"><span class="page" style="background:#f1e4c8;color:#3b2f1e">Aa</span><span>Sepya</span></div>
+        <div class="swItem"><span class="page" style="background:#e6eee4;color:#223026">Aa</span><span>Adaçayı</span></div>
+        <div class="swItem"><span class="page" style="background:#e8eff6;color:#1e2a38">Aa</span><span>Buz Mavisi</span></div>
+        <div class="swItem"><span class="page" style="background:#1c1b19;color:#dad5c9">Aa</span><span>Koyu</span></div>
+        <div class="swItem"><span class="page" style="background:#131b2b;color:#d6e0ee">Aa</span><span>Lacivert</span></div>
+        <div class="swItem"><span class="page" style="background:#16221c;color:#d7e3d8">Aa</span><span>Orman</span></div>
+        <div class="swItem"><span class="page" style="background:#000;color:#cbc7bc">Aa</span><span>Siyah</span></div>
+        <div class="swItem"><span class="page" style="background:#e8e7e2;color:#1a1a18">Aa</span><span>E-Kâğıt</span></div>
+        <div class="swItem on"><span class="page" style="background:linear-gradient(135deg,#f7f4ed 50%,#1c1b19 50%);color:#2b2a27;text-shadow:0 0 2px #fff">Aa</span><span>Otomatik</span></div>
+      </div>
+      <div class="secLabel" style="margin-top:2px">Doku &amp; efekt</div>
+      <div class="listCard">
+        <div class="selectRow"><span>Kâğıt dokusu</span><span class="val">Yok <svg><use href="#i-chev"/></svg></span></div>
+        <div class="selectRow"><span>Mürekkep dokusu</span><span class="val">Yok <svg><use href="#i-chev"/></svg></span></div>
+        <div class="selectRow"><span>Gece modundaki görseller</span><span class="val">Orijinal <svg><use href="#i-chev"/></svg></span></div>
+      </div>
+      <div class="listCard">
+        <div class="swRow"><div><b>Tam ekran okuma</b><small>Üst ve alt çubuklar dokununca görünür</small></div><span class="sw on"></span></div>
+        <div class="swRow"><div><b>Siyah-beyaz mod</b><small>Tüm ekranı gri tonlara çevirir</small></div><span class="sw"></span></div>
+        <div class="swRow"><div><b>Açılışta siyah-beyaz modu aç</b><small>Her açılışta etkinleştirir</small></div><span class="sw"></span></div>
+      </div>
+    </div>
+    <div class="sFoot"><label class="chkLbl"><span class="sw"></span>Bu kitap için özel</label><button class="fbtn">Sıfırla</button></div>
+  </div>
+</div>
+
+<!-- 7. AA SYS -->
+<div class="phone" id="s-aa-sys">
+  <div class="backdrop">
+    <div class="bgBlur">
+      <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+      <div class="bgPage"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="bgDim"></div>
+  </div>
+  <div class="sheet" style="height:776px">
+    <div class="grab"></div>
+    <div class="sHead"><h2>Okuma ayarları</h2><button class="xBtn"><svg><use href="#i-close"/></svg></button></div>
+    <div class="tabs"><button>Metin</button><button>Düzen</button><button>Tema</button><button class="on">Sistem</button></div>
+    <div class="sBody">
+      <div class="secLabel" style="margin-top:2px">Okuma</div>
+      <div class="listCard">
+        <div class="swRow"><div><b>Okurken ekranı açık tut</b><small>Ekran kendiliğinden kapanmaz</small></div><span class="sw on"></span></div>
+        <div class="swRow"><div><b>Dipnotları açılır pencerede göster</b></div><span class="sw on"></span></div>
+        <div class="swRow"><div><b>Klavye kısayolları</b><small>Ok tuşları, Boşluk, PageUp/PageDown</small></div><span class="sw on"></span></div>
+        <div class="swRow"><div><b>Otomatik senkronizasyon</b><small>Sayfa çevirdikçe KOSync ile eşitler</small></div><span class="sw on"></span></div>
+      </div>
+      <div class="secLabel">Görünüm &amp; başlangıç</div>
+      <div class="listCard">
+        <div class="swRow"><div><b>Ana ekranda istatistik kartlarını göster</b></div><span class="sw on"></span></div>
+        <div class="swRow"><div><b>Açılışta son kitabı otomatik aç</b></div><span class="sw"></span></div>
+        <div class="swRow"><div><b>Tek kitap eklenince otomatik aç</b></div><span class="sw"></span></div>
+        <div class="swRow"><div><b>PDF dönüşümünü Orbit'e de gönder</b></div><span class="sw"></span></div>
+      </div>
+      <div class="advRow" style="margin-top:4px"><span>Gelişmiş zamanlamalar</span><svg><use href="#i-chev"/></svg></div>
+      <div class="advRow"><span>İstatistik eşikleri</span><svg><use href="#i-chev"/></svg></div>
+    </div>
+    <div class="sFoot"><label class="chkLbl"><span class="sw"></span>Bu kitap için özel</label><button class="fbtn">Sıfırla</button></div>
+  </div>
+</div>
+
+<!-- 8. ASK SETTINGS -->
+<div class="phone" id="s-ask">
+  <div class="backdrop">
+    <div class="bgBlur">
+      <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+      <div class="bgPage"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="bgDim"></div>
+  </div>
+  <div class="sheet" style="height:770px">
+    <div class="grab"></div>
+    <div class="sHead"><h2>Varak'a sor</h2><button class="xBtn"><svg><use href="#i-close"/></svg></button></div>
+    <div class="sBody">
+      <div class="secLabel" style="margin-top:2px">Bağlantı</div>
+      <div class="field"><label>Gemini API anahtarı</label><div class="inp"><span>AIza••••••••••••••••••••</span><svg style="margin-left:auto"><use href="#i-eye"/></svg></div><div class="help">Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</div></div>
+      <div class="field"><label>Model</label><div class="inp"><span>gemini-3.5-flash-lite</span></div><div class="help">Boş bırakılırsa varsayılan model kullanılır.</div></div>
+      <div class="secLabel" style="margin-top:14px">Yanıt</div>
+      <div class="field"><label>Cevap verirken düşünme</label><div class="inp val"><span>Orta (önerilen)</span><svg style="margin-left:auto"><use href="#i-chev"/></svg></div></div>
+      <div class="listCard">
+        <div class="swRow"><div><b>Spoiler uyarısı</b><small>Okumadığın bir yere atlayınca önce uyarır</small></div><span class="sw on"></span></div>
+        <div class="swRow"><div><b>Okuma ekranında sor düğmesini göster</b></div><span class="sw on"></span></div>
+      </div>
+      <div class="callout"><svg><use href="#i-shield"/></svg><span>Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Okumadığın kısımlar gönderilmez.</span></div>
+      <div class="secLabel" style="margin-top:12px">Sohbet</div>
+      <div class="listCard">
+        <div class="lrow"><div class="lrowL"><span class="numTile"><svg><use href="#i-info"/></svg></span><b>Sohbet yazısı</b></div><div class="stepper"><button>A−</button><b>17</b><button>A+</button></div></div>
+      </div>
+      <div class="dangerRow"><svg><use href="#i-trash"/></svg>Sohbet geçmişini temizle</div>
+    </div>
+    <div class="sFoot"><span style="font-size:11.5px;color:var(--mute)">Değişiklikler kaydedilince uygulanır</span><div style="display:flex;gap:8px"><button class="fbtn">Vazgeç</button><button class="fbtn" style="background:var(--fg);color:var(--bg);border-color:var(--fg);padding:8px 16px">Kaydet</button></div></div>
+  </div>
+</div>
+
+<!-- 9. BACKUP MODAL -->
+<div class="phone" id="s-bkmodal">
+  <div class="backdrop">
+    <div class="bgBlur">
+      <div class="bar"><div class="brand"><img src="icon.svg"><span>Varak</span><small>v103.01</small></div></div>
+      <div class="bgPage"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="bgDim" style="background:rgba(0,0,0,.36)"></div>
+  </div>
+  <div class="modalWrap">
+    <div class="mcard">
+      <div class="mHead"><h2>Yedekleme</h2><button class="xBtn"><svg><use href="#i-close"/></svg></button></div>
+      <div class="mBody">
+        <div class="bkGroup yes">
+          <div class="t"><svg><use href="#i-check"/></svg>Yedeklenenler</div>
+          <p>Okuma ayarları, yer işaretleri, vurgular, notlar, istatistikler ve kitap ilerlemeleri</p>
+        </div>
+        <div class="bkGroup no">
+          <div class="t"><svg><use href="#i-x"/></svg>Yedeklenmeyenler</div>
+          <p>EPUB kitap dosyaları ve parolalar</p>
+        </div>
+        <p style="margin:2px 2px 0;font-size:11px;color:var(--mute);line-height:1.4">Yedek, tek bir JSON dosyası olarak indirilir; istediğin zaman geri yükleyebilirsin.</p>
+      </div>
+      <div class="mFoot">
+        <button class="fbtn primary"><svg><use href="#i-dl"/></svg>Yedeği indir (JSON)</button>
+        <button class="fbtn outline"><svg><use href="#i-ul"/></svg>Yedekten geri yükle</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div>
+</body>
+</html>

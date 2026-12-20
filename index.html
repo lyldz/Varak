@@ -136,9 +136,9 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
         <div class="orbHubTop">
           <div>
             <h1>Orbit Merkezi</h1>
-            <p>Kütüphanen, senkron cihazların ve sunucu araçların.</p>
+            <p>Kütüphanen, eşitleme ve sunucu araçların tek yerde.</p>
           </div>
-          <span id="orbHubBadge" class="orbHubBadge">● 0/3 Bağlı</span>
+          <span id="orbHubBadge" class="orbHubBadge">● 0/4 Bağlı</span>
         </div>
         <div class="orbHubGrid">
           <button type="button" class="orbHubCard" data-osub="orbit">
@@ -148,7 +148,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
               </div>
               <span id="orbStOrbit" class="orbCardPill"><i></i><b>Kapalı</b></span>
             </div>
-            <div class="orbHubMeta"><strong>BookOrbit</strong><small>Kütüphane & İndirme</small></div>
+            <div class="orbHubMeta"><strong>BookOrbit</strong><small>Kütüphane & indirme</small></div>
           </button>
 
           <button type="button" class="orbHubCard" data-osub="sync">
@@ -158,7 +158,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
               </div>
               <span id="orbStSync" class="orbCardPill"><i></i><b>Kapalı</b></span>
             </div>
-            <div class="orbHubMeta"><strong>CrossPoint Sync</strong><small>Cihazlar & İlerleme</small></div>
+            <div class="orbHubMeta"><strong>CrossPoint Sync</strong><small>Cihazlar & ilerleme</small></div>
           </button>
 
           <button type="button" class="orbHubCard" data-osub="pdf">
@@ -168,29 +168,27 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
               </div>
               <span id="orbStPdf" class="orbCardPill"><i></i><b>Kapalı</b></span>
             </div>
-            <div class="orbHubMeta"><strong>PDF Çevirici</strong><small>PDF → EPUB Dönüştür</small></div>
+            <div class="orbHubMeta"><strong>PDF Çevirici</strong><small>PDF → EPUB dönüştür</small></div>
           </button>
 
-          <button type="button" class="orbHubCard" data-osub="backup">
+          <button type="button" class="orbHubCard" id="orbAskCard">
             <div class="orbHubCardTop">
-              <div class="orbHubIc orbIcBackup">
-                <svg viewBox="0 0 48 48" fill="none"><path d="M15 32h18a7 7 0 0 0 1.4-13.8A10 10 0 0 0 15.2 16 6.5 6.5 0 0 0 15 32Z" fill="white" fill-opacity=".92"/><path d="M24 20v11m0-11-3.5 3.5M24 20l3.5 3.5" stroke="#5c4b3b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </div>
-              <span id="orbStBackup" class="orbCardPill on"><i></i><b>Hazır</b></span>
-            </div>
-            <div class="orbHubMeta"><strong>Yedek & Ayar</strong><small>Sunucu · JSON Yedek</small></div>
-          </button>
-
-          <button type="button" class="orbHubCard orbHubWide" id="orbAskCard">
-            <div class="orbHubWideL">
               <div class="orbHubIc orbIcAsk">
                 <svg viewBox="-5 -4.2 34 34" fill="white"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg>
               </div>
-              <div class="orbHubMeta"><strong>Varak'a sor</strong><small>Kitaba soru sor · Anahtar ve ayarlar</small></div>
+              <span id="orbStAsk" class="orbCardPill"><i></i><b>Kapalı</b></span>
             </div>
-            <span id="orbStAsk" class="orbCardPill"><i></i><b>Kapalı</b></span>
+            <div class="orbHubMeta"><strong>Varak'a sor</strong><small>Kitaba soru sor</small></div>
           </button>
         </div>
+        <div class="orbSecLabel orbToolsLabel">Araçlar</div>
+        <button type="button" class="orbHubCard orbHubTool" data-osub="backup">
+          <div class="orbHubIc orbIcBackup">
+            <svg viewBox="0 0 48 48" fill="none"><path d="M15 32h18a7 7 0 0 0 1.4-13.8A10 10 0 0 0 15.2 16 6.5 6.5 0 0 0 15 32Z" fill="white" fill-opacity=".92"/><path d="M24 20v11m0-11-3.5 3.5M24 20l3.5 3.5" stroke="#5c4b3b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="orbHubMeta"><strong>Yedek & Ayarlar</strong><small>JSON yedek · sunucu bağlantıları · güncelleme</small></div>
+          <span class="orbHubToolChev" data-ic="chev"></span>
+        </button>
       </div>
 
       <!-- Alt Menü Detay Görünümü -->
@@ -331,68 +329,106 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
     </nav>
     <div class="mBody" id="aaBody"></div>
     <div class="mFoot">
-      <label class="chk"><input type="checkbox" id="perBook"><span>Bu kitap için özel</span></label>
+      <label class="aaBookToggle"><input type="checkbox" id="perBook"><span class="orbSw" aria-hidden="true"></span><span>Bu kitap için özel</span></label>
       <button id="aaReset" class="outline">Sıfırla</button>
     </div>
   </div>
 </section>
 
 <!-- Bağlantı ayarları -->
-<section id="mConn" class="modal" hidden>
-  <div class="card tall">
-    <div class="mHead"><h2>Bağlantı</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
-    <div class="mBody">
-      <h3>OPDS (kitap kaynağı)</h3>
-      <input id="sOpds" placeholder="OPDS adresi, ör. https://…/opds" autocapitalize="off">
-      <input id="sOpdsUser" placeholder="Kullanıcı adı" autocapitalize="off">
-      <div class="passWrap"><input id="sOpdsPass" placeholder="Parola" type="password"><button type="button" class="passEye" data-for="sOpdsPass" aria-label="Parolayı göster" data-ic="eye"></button></div>
-      <h3>KOSync (ilerleme senkronu)</h3>
-      <input id="sSync" placeholder="KOSync adresi, ör. https://…/kosync" autocapitalize="off">
-      <input id="sSyncUser" placeholder="Kullanıcı adı" autocapitalize="off">
-      <div class="passWrap"><input id="sSyncPass" placeholder="Parola" type="password"><button type="button" class="passEye" data-for="sSyncPass" aria-label="Parolayı göster" data-ic="eye"></button></div>
-      <div class="syncTestRow"><button type="button" id="sTestSync" class="outline">Sync'i test et</button><span id="sSyncMsg" class="note"></span></div>
-      <label class="fld">Belge kimliği
-        <select id="sDocId"><option value="content">İçerik (KOReader)</option><option value="filename">Dosya adı</option></select>
-      </label>
-      <label class="fld">Cihaz adı <input id="sDevice" placeholder="Varak"></label>
-      <h3>PDF → epub dönüştürücü</h3>
-      <input id="sPdf" placeholder="PDF dönüştürücü adresi, ör. https://…" autocapitalize="off">
-      <input id="sPdfUser" placeholder="Kullanıcı adı" autocapitalize="off">
-      <div class="passWrap"><input id="sPdfPass" placeholder="Parola" type="password"><button type="button" class="passEye" data-for="sPdfPass" aria-label="Parolayı göster" data-ic="eye"></button></div>
-      <p id="sMsg" class="note"></p>
+<section id="mConn" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="connTitle" hidden>
+  <div class="card tall connCard">
+    <div class="aaGrab"></div>
+    <div class="mHead"><h2 id="connTitle">Bağlantı Ayarları</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <nav class="seg tabs connTabs" id="connTabs" role="tablist" aria-label="Bağlantı servisi">
+      <button type="button" data-t="opds" class="on" role="tab" aria-selected="true">OPDS</button>
+      <button type="button" data-t="sync" role="tab" aria-selected="false">KOSync</button>
+      <button type="button" data-t="pdf" role="tab" aria-selected="false">PDF</button>
+    </nav>
+    <div class="mBody connBody">
+      <div class="connPanel" data-panel="opds" role="tabpanel">
+        <div class="connIntro">
+          <div class="orbHubIc orbIcOrbit sm"><svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="13" stroke="white" stroke-width="2.4" opacity=".95"/><ellipse cx="24" cy="24" rx="20" ry="7.5" transform="rotate(-22 24 24)" stroke="#ffd394" stroke-width="2.4"/><path d="M18 19.5c2.2-1 4.2-.8 6 .6 1.8-1.4 3.8-1.6 6-.6v9.5c-2.2-1-4.2-.8-6 .6-1.8-1.4-3.8-1.6-6-.6v-9.5Z" fill="white" fill-opacity=".92"/></svg></div>
+          <div class="txt"><b>BookOrbit / OPDS</b><small>Kitap kaynağı ve indirme sunucusu</small></div>
+          <span id="connStOpds" class="orbCardPill"><i></i><b>Kapalı</b></span>
+        </div>
+        <div class="connField"><label for="sOpds">Sunucu adresi</label><input id="sOpds" placeholder="https://ornek.com/opds" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+        <div class="connField"><label for="sOpdsUser">Kullanıcı adı</label><input id="sOpdsUser" placeholder="kullanıcı adın" autocapitalize="off" autocomplete="username"></div>
+        <div class="connField"><label for="sOpdsPass">Parola</label><div class="passWrap"><input id="sOpdsPass" placeholder="••••••••" type="password" autocomplete="current-password"><button type="button" class="passEye" data-for="sOpdsPass" aria-label="Parolayı göster" data-ic="eye"></button></div></div>
+        <div class="connTestRow"><button type="button" id="sTestOpds" class="outline connTestBtn"><span data-ic="check"></span>Bağlantıyı dene</button><span id="sOpdsMsg" class="note" role="status"></span></div>
+      </div>
+      <div class="connPanel" data-panel="sync" role="tabpanel" hidden>
+        <div class="connIntro">
+          <div class="orbHubIc orbIcSync sm"><svg viewBox="0 0 48 48" fill="none"><path d="M35 19a12 12 0 0 0-21-5" stroke="white" stroke-width="2.8" stroke-linecap="round"/><path d="M36 12v7h-7" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 29a12 12 0 0 0 21 5" stroke="#c8f7ec" stroke-width="2.8" stroke-linecap="round"/><path d="M12 36v-7h7" stroke="#c8f7ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="24" r="3.5" fill="white"/></svg></div>
+          <div class="txt"><b>CrossPoint Sync / KOSync</b><small>İlerleme, not ve yer işaretlerini eşitler</small></div>
+          <span id="connStSync" class="orbCardPill"><i></i><b>Kapalı</b></span>
+        </div>
+        <div class="connField"><label for="sSync">Sunucu adresi</label><input id="sSync" placeholder="https://ornek.com/kosync" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+        <div class="connField"><label for="sSyncUser">Kullanıcı adı</label><input id="sSyncUser" placeholder="kullanıcı adın" autocapitalize="off" autocomplete="username"></div>
+        <div class="connField"><label for="sSyncPass">Parola</label><div class="passWrap"><input id="sSyncPass" placeholder="••••••••" type="password" autocomplete="current-password"><button type="button" class="passEye" data-for="sSyncPass" aria-label="Parolayı göster" data-ic="eye"></button></div></div>
+        <div class="connTestRow"><button type="button" id="sTestSync" class="outline connTestBtn"><span data-ic="check"></span>Bağlantıyı dene</button><span id="sSyncMsg" class="note" role="status"></span></div>
+        <details class="adv connAdv">
+          <summary>Gelişmiş</summary>
+          <div class="connAdvBody">
+            <div class="connField"><label for="sDocId">Belge kimliği</label><select id="sDocId"><option value="content">İçerik (KOReader)</option><option value="filename">Dosya adı</option></select></div>
+            <div class="connField"><label for="sDevice">Cihaz adı</label><input id="sDevice" placeholder="Varak" autocomplete="off"></div>
+          </div>
+        </details>
+      </div>
+      <div class="connPanel" data-panel="pdf" role="tabpanel" hidden>
+        <div class="connIntro">
+          <div class="orbHubIc orbIcPdf sm"><svg viewBox="0 0 48 48" fill="none"><rect x="10" y="10" width="15" height="20" rx="3" fill="white" fill-opacity=".92"/><rect x="23" y="18" width="15" height="20" rx="3" fill="#ffe1c6" stroke="white" stroke-width="2"/><path d="M27 14h6m0 0-2.5-2.5M33 14l-2.5 2.5" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 17h7M14 22h5" stroke="#b84a32" stroke-width="2" stroke-linecap="round"/></svg></div>
+          <div class="txt"><b>PDF Dönüştürücü</b><small>PDF / CBZ → temiz EPUB</small></div>
+          <span id="connStPdf" class="orbCardPill"><i></i><b>Kapalı</b></span>
+        </div>
+        <div class="connField"><label for="sPdf">Dönüştürücü adresi</label><input id="sPdf" placeholder="https://ornek.com" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+        <div class="connField"><label for="sPdfUser">Kullanıcı adı</label><input id="sPdfUser" placeholder="kullanıcı adın" autocapitalize="off" autocomplete="username"></div>
+        <div class="connField"><label for="sPdfPass">Parola</label><div class="passWrap"><input id="sPdfPass" placeholder="••••••••" type="password" autocomplete="current-password"><button type="button" class="passEye" data-for="sPdfPass" aria-label="Parolayı göster" data-ic="eye"></button></div></div>
+        <div class="connTestRow"><button type="button" id="sTestPdf" class="outline connTestBtn"><span data-ic="check"></span>Bağlantıyı dene</button><span id="sPdfMsg" class="note" role="status"></span></div>
+      </div>
+      <p id="sMsg" class="note connNote" role="status"></p>
     </div>
-    <div class="mFoot row">
-      <button id="sTest" class="outline">Dene</button>
-      <button id="sSave" class="primary">Kaydet</button>
+    <div class="mFoot connFoot">
+      <span class="connFootHint">Tüm sekmeler birlikte kaydedilir</span>
+      <div class="connFootActs">
+        <button type="button" class="mClose outline">Vazgeç</button>
+        <button id="sSave" class="primary">Kaydet</button>
+      </div>
     </div>
   </div>
 </section>
 
 <!-- Varak'a sor ayarları (Merkez'deki kutudan açılır) -->
-<section id="mAskSet" class="modal" hidden>
-  <div class="card tall">
-    <div class="mHead"><h2>Varak'a sor</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
-    <div class="mBody">
-      <h3>Bağlantı</h3>
-      <div id="sAskProxy" class="syncTestRow" hidden><span class="note">Kendi sunucun üzerinden bağlı ✓</span><button type="button" id="sAskUnlink" class="outline">Bağlantıyı kaldır</button></div>
+<section id="mAskSet" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="askSetTitle" hidden>
+  <div class="card tall askSetCard">
+    <div class="aaGrab"></div>
+    <div class="mHead"><h2 id="askSetTitle">Varak'a sor</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody askSetBody">
+      <div class="aaGroupLabel aaGroupLabelFirst">Bağlantı</div>
+      <div id="sAskProxy" class="syncTestRow askProxyRow" hidden><span class="note">Kendi sunucun üzerinden bağlı ✓</span><button type="button" id="sAskUnlink" class="outline">Bağlantıyı kaldır</button></div>
       <div id="sAskDirect">
-      <div class="passWrap"><input id="sGeminiKey" placeholder="Gemini API anahtarı" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sGeminiKey" aria-label="Anahtarı göster" data-ic="eye"></button></div>
-      <input id="sAskModel" placeholder="Model (boş bırak: gemini-3.5-flash-lite)" autocapitalize="off" spellcheck="false">
+        <div class="connField"><label for="sGeminiKey">Gemini API anahtarı</label><div class="passWrap"><input id="sGeminiKey" placeholder="AIza…" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sGeminiKey" aria-label="Anahtarı göster" data-ic="eye"></button></div><div class="connHelp">Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</div></div>
+        <div class="connField"><label for="sAskModel">Model</label><input id="sAskModel" placeholder="gemini-3.5-flash-lite" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="connHelp">Boş bırakılırsa varsayılan model (gemini-3.5-flash-lite) kullanılır.</div></div>
       </div>
-      <h3>Cevap ve görünüm</h3>
-      <label class="fld">Cevap verirken düşünme
-        <select id="sAskThink"><option value="">Orta (önerilen)</option><option value="MINIMAL">En az, en hızlı</option><option value="LOW">Az</option><option value="HIGH">Çok, en yavaş</option></select>
-      </label>
-      <label class="chk"><input type="checkbox" id="sAskWarn"><span>Spoiler uyarısı</span></label>
-      <p class="note">Okumadığın bir yere atlayıp soru sorarsan önce uyarır. Sayfa çevirerek okurken çıkmaz.</p>
-      <label class="chk"><input type="checkbox" id="sAskShow"><span>Okuma ekranında "Varak'a sor" düğmesini göster</span></label>
-      <p class="note">Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</p>
-      <div class="syncTestRow"><span class="note">Sohbet yazısı: <b id="sAskSize">17</b></span><button type="button" id="sAskSmall" class="outline" aria-label="Sohbet yazısını küçült">A−</button><button type="button" id="sAskBig" class="outline" aria-label="Sohbet yazısını büyüt">A+</button></div>
-      <div class="syncTestRow"><button type="button" id="sAskClearAll" class="outline">Sohbetleri temizle</button></div>
+      <div class="aaGroupLabel">Yanıt</div>
+      <div class="connField"><label for="sAskThink">Cevap verirken düşünme</label><select id="sAskThink"><option value="">Orta (önerilen)</option><option value="MINIMAL">En az, en hızlı</option><option value="LOW">Az</option><option value="HIGH">Çok, en yavaş</option></select></div>
+      <div class="aaListCard">
+        <label class="aaSwitchRow"><span class="aaSwitchTxt"><b>Spoiler uyarısı</b><small>Okumadığın bir yere atlayınca önce uyarır</small></span><span class="aaSwitchCtl"><input type="checkbox" id="sAskWarn"><span class="orbSw" aria-hidden="true"></span></span></label>
+        <label class="aaSwitchRow"><span class="aaSwitchTxt"><b>Okuma ekranında sor düğmesini göster</b></span><span class="aaSwitchCtl"><input type="checkbox" id="sAskShow"><span class="orbSw" aria-hidden="true"></span></span></label>
+      </div>
+      <div class="askCallout"><span data-ic="info"></span><span>Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Okumadığın kısımlar gönderilmez.</span></div>
+      <div class="aaGroupLabel">Sohbet</div>
+      <div class="aaListCard">
+        <div class="aaSelectRow"><label>Sohbet yazısı</label><div class="stepper"><button type="button" id="sAskSmall" aria-label="Sohbet yazısını küçült">A−</button><b id="sAskSize">17</b><button type="button" id="sAskBig" aria-label="Sohbet yazısını büyüt">A+</button></div></div>
+      </div>
+      <button type="button" id="sAskClearAll" class="askDangerRow"><span data-ic="trash"></span>Sohbet geçmişini temizle</button>
     </div>
-    <div class="mFoot row">
-      <button type="button" class="outline mClose">Vazgeç</button>
-      <button id="sAskSave" class="primary">Kaydet</button>
+    <div class="mFoot askSetFoot">
+      <span class="connFootHint">Değişiklikler kaydedilince uygulanır</span>
+      <div class="connFootActs">
+        <button type="button" class="outline mClose">Vazgeç</button>
+        <button id="sAskSave" class="primary">Kaydet</button>
+      </div>
     </div>
   </div>
 </section>
@@ -400,15 +436,23 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
 
 <!-- Yedekleme -->
 <section id="mBackup" class="modal" role="dialog" aria-modal="true" hidden>
-  <div class="card">
+  <div class="card bkCard">
     <div class="mHead"><h2>Yedekleme</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
-    <div class="mBody">
-      <p class="note" style="margin-top:0">Okuma ayarları, yer işaretleri, vurgular, notlar, istatistikler ve kitap ilerlemeleri JSON olarak dışa aktarılır. <b>EPUB kitap dosyaları ve parolalar yedeklenmez.</b></p>
+    <div class="mBody bkBody">
+      <div class="bkGroup yes">
+        <div class="t"><span data-ic="check"></span>Yedeklenenler</div>
+        <p>Okuma ayarları, yer işaretleri, vurgular, notlar, istatistikler ve kitap ilerlemeleri</p>
+      </div>
+      <div class="bkGroup no">
+        <div class="t"><span data-ic="close"></span>Yedeklenmeyenler</div>
+        <p>EPUB kitap dosyaları ve parolalar</p>
+      </div>
+      <p class="note bkNote">Yedek, tek bir JSON dosyası olarak indirilir; istediğin zaman geri yükleyebilirsin.</p>
       <p id="storageNote" class="note"></p>
     </div>
-    <div class="mFoot row">
-      <button id="btnRestore" class="outline">Yedekten geri yükle</button>
-      <button id="btnBackup" class="primary">Yedeği indir (JSON)</button>
+    <div class="mFoot row bkFoot">
+      <button id="btnBackup" class="primary bkBtn"><span data-ic="download"></span>Yedeği indir (JSON)</button>
+      <button id="btnRestore" class="outline bkBtn"><span data-ic="upload"></span>Yedekten geri yükle</button>
     </div>
   </div>
 </section>

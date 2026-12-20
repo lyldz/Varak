@@ -1,8 +1,10 @@
 {
-  "version": "103.01",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.01.apk",
+  "version": "103.02",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.02.apk",
   "notes": [
-    "E-Kâğıt (E-Ink) teması deneme amaçlı tema seçim listesinden gizlendi",
-    "Önceden E-Kâğıt teması seçili kayıtlı ayarlar otomatik olarak Krem temasına geçer"
+    "Ayarlar ve Orbit ekranları yenilendi: gruplu kartlar, SVG ikonlar ve koyu temada uyumlu renkler",
+    "Bağlantı Ayarları OPDS / KOSync / PDF sekmelerine ayrıldı; her servis ayrı test edilebilir",
+    "Okuma Ayarları: yazı boyutu önizlemeden A−/A+ ile ayarlanır, tema ve sistem ayarları gruplandı",
+    "Varak'a sor ve Yedekleme ekranları sadeleşti; Yedekleme modalındaki metin taşması giderildi"
   ]
 }

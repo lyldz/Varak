@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Varak — Öncesi / Sonrası</title>
+<style>
+@font-face{font-family:'DM Sans';font-weight:100 1000;font-display:swap;src:url(fonts/dm-sans-latin-ext-wght-normal.woff2) format('woff2-variations');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'DM Sans';font-weight:100 1000;font-display:swap;src:url(fonts/dm-sans-latin-wght-normal.woff2) format('woff2-variations');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Fraunces';font-weight:100 900;font-display:swap;src:url(fonts/fraunces-latin-ext-wght-normal.woff2) format('woff2-variations');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Fraunces';font-weight:100 900;font-display:swap;src:url(fonts/fraunces-latin-wght-normal.woff2) format('woff2-variations');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+*{box-sizing:border-box}
+body{margin:0;background:#dcd7cc;font-family:'DM Sans',system-ui,sans-serif;color:#2b2a27}
+.cmp{width:868px;background:#f4f1e9;padding:24px 24px 28px;margin:0}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:14px;padding:0 2px}
+.head h2{margin:0;font-family:'Fraunces',Georgia,serif;font-weight:600;font-size:25px;letter-spacing:-.01em;color:#2b2a27}
+.head p{margin:0;font-size:12.5px;color:#756e63;text-align:right;max-width:470px;line-height:1.35}
+.cols{display:flex;gap:16px}
+.col{width:394px}
+.lbl{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;margin-bottom:7px}
+.lbl::before{content:'';width:7px;height:7px;border-radius:50%;display:block}
+.lbl.before{color:#8a5a4a}.lbl.before::before{background:#b25c42}
+.lbl.after{color:#2f6b4f}.lbl.after::before{background:#2f8a5f}
+.shot{width:394px;height:852.4px;border-radius:18px;overflow:hidden;box-shadow:0 10px 28px rgba(30,25,18,.18),0 0 0 1px rgba(30,25,18,.08);background:#fff}
+.shot img{display:block;width:394px;height:auto}
+.foot{margin-top:12px;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#8b8377;padding:0 2px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const pairs = [
+  ['orbit-hub','Orbit Merkezi','5 karma kart yerine 4 eklenti + ayrı “Araçlar”; sayaç 0/4 bağlıyı gösteriyor.','02-orbit-hub.png','after-s-hub.png'],
+  ['sync','CrossPoint Sync','Emoji ve sabit pastel kutular yerine SVG ikon + tema tokenları; eşitlenenler tek listede, switch satırı.','03-orbit-sync.png','after-s-sync.png'],
+  ['sync-dark','CrossPoint Sync — Koyu Tema','Sabit açık pastel ikon kutuları koyu temada parlıyordu; token tabanlı yüzeyler artık temayla uyumlu.','14-orbit-sync-dark.png','after-s-sync-dark.png'],
+  ['backup','Yedek & Ayarlar','6 satırlık düz liste; Yedekleme / Bağlantılar / Uygulama grupları, token renkli ikonlar, net aksiyonlar.','05-orbit-backup.png','after-s-backup.png'],
+  ['connection','Bağlantı Ayarları','Tek uzun form yerine OPDS / KOSync / PDF sekmeleri; görünür alan etiketleri, servis başına test butonu.','08-connection.png','after-s-conn.png'],
+  ['aa-font','Okuma Ayarları — Metin','Yazı boyutu ilk ekranda: önizleme içinde A−/A+; büyük font kartları yerine yatay şerit; switch.','10-aa-font.png','after-s-aa-font.png'],
+  ['aa-view','Okuma Ayarları — Tema','Tema çipleri mini “Aa” sayfa önizlemesi taşıyor; doku/efekt satırları ve switch’ler gruplu.','11-aa-view.png','after-s-aa-view.png'],
+  ['aa-sys','Okuma Ayarları — Sistem','Tek düz checkbox listesi yerine gruplu switch kartları; uzun açıklamalar sadeleşti, gelişmiş ayarlar katlandı.','11-aa-sys.png','after-s-aa-sys.png'],
+  ['ask','Varak’a sor','Taşan placeholder yerine etiketli alanlar; bilgi kutusu, switch’ler, yazı boyutu stepper’ı, sade tehlikeli satır.','07-ask-settings.png','after-s-ask.png'],
+  ['bkmodal','Yedekleme','“.note” flex hatası paragrafı iki sütuna bölüyordu; özet kartları ve dikey butonlarla düzeltildi.','09-backup-modal.png','after-s-bkmodal.png'],
+];
+const root = document.getElementById('root');
+root.innerHTML = pairs.map(([slug,title,note,b,a]) => `
+<div class="cmp" id="cmp-${slug}">
+  <div class="head"><h2>${title}</h2><p>${note}</p></div>
+  <div class="cols">
+    <div class="col"><div class="lbl before">Öncesi · mevcut uygulama</div><div class="shot"><img src="../shots/${b}"></div></div>
+    <div class="col"><div class="lbl after">Sonrası · tasarım önerisi</div><div class="shot"><img src="../shots/${a}"></div></div>
+  </div>
+  <div class="foot"><span>Varak · görsel iyileştirme önerisi</span><span>390 × 844 · @2x</span></div>
+</div>`).join('');
+</script>
+</body>
+</html>

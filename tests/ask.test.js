@@ -683,10 +683,12 @@ test('DeepSeek uyarı: anahtar boş ve internet yok', async () => {
 test('DeepSeek ayar arayüzü ve gizli anahtar koruması: Gemini varsayılan, anahtar yedeğe/localStoragea girmez', () => {
   const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
   const html = read('index.html'), app = read('app.js'), ask = read('ask.js'), css = read('style.css');
-  assert.ok(html.includes('id="sAskProvider"') && html.includes('<option value="gemini">Gemini (varsayılan)</option>') && html.includes('<option value="deepseek">DeepSeek (deneme)</option>'));
+  assert.ok(html.includes('id="sAskProvider"') && html.includes('<option value="gemini">Gemini (varsayılan)</option>') && html.includes('<option value="deepseek">DeepSeek</option>'));
+  assert.ok(html.includes('id="sAskProxy"') && html.includes('API anahtarı sunucu üzerinden yönetilir; telefona girilmez. Sağlayıcıyı değiştirmen yeterli.'));
+  assert.ok(html.includes('id="sAskDirect"') && html.includes('Sunucu bağlantısı yoksa kendi API anahtarını burada girebilirsin.'));
   assert.ok(html.includes('id="sDeepseekKey"') && html.includes('id="sDeepseekModel"'));
   assert.ok(app.includes("askProvider: 'gemini'") && app.includes('deepseekKey: \'\'') && app.includes('deepseekModel: \'\''));
   assert.ok(app.includes('deepseekKey: conn.deepseekKey') && app.includes('geminiKey, deepseekKey, askCode, askUrl'));
   assert.ok(ask.includes('provider: cfg.provider') && ask.includes('onUsage:') && ask.includes('askUsage'));
-  assert.ok(css.includes('.askUsage{'));
+  assert.ok(css.includes('.askUsage{') && css.includes('.askProxyBox{'));
 });

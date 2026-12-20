@@ -472,6 +472,7 @@
     storyLoading = false; clipState = null;
     $('#askChips').hidden = true;
     $('#askBar').classList.remove('chips');
+    if ($('#askMain')) $('#askMain').hidden = false;
     if ($('#askClipNote')) $('#askClipNote').hidden = true;
     if ($('#askRecapCard')) $('#askRecapCard').hidden = true;
     if ($('#askUsageBar')) $('#askUsageBar').hidden = true;
@@ -874,7 +875,10 @@
       if (here()) recapNote = e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Özet hazırlanamadı. Tekrar dene.';
     } finally {
       summarizing.delete(flight);
-      if (here()) render();
+      if (here()) {
+        render();
+        if (recapExpanded && !histOpen && !castOpen && $('#askMain')) $('#askMain').scrollTop = 0;
+      }
     }
   }
 
@@ -1157,6 +1161,7 @@
       who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false;
     }
     const panelOpen = histOpen || castOpen;
+    const main = $('#askMain');
     const box = $('#askThread'), cfg = host().cfg(), key = cfg.key;
     const rec = activeRecord();
     const otherStory = isViewingOtherStory();
@@ -1170,6 +1175,7 @@
           : p
             ? p.name
             : (who ? (activeDisplayName || (rec && rec.displayName) || who) : "Varak'a sor");
+    if (main) main.hidden = panelOpen;
     box.hidden = panelOpen;
     if (!panelOpen) {
       box.innerHTML = '';
@@ -1270,12 +1276,14 @@
 
   // son soru üstte durur; uzun cevabın başı kaçmaz
   function showLastQuestion(box) {
+    const scroller = $('#askMain') || box;
     const all = box.querySelectorAll('.askQ'), q = all[all.length - 1];
-    if (!q) { box.scrollTop = 0; return; }
+    if (!q) { scroller.scrollTop = 0; return; }
     const top = q.getBoundingClientRect().top;
-    const room = box.clientHeight - (box.lastElementChild.getBoundingClientRect().bottom - top) - 28;
+    const last = box.lastElementChild || q;
+    const room = scroller.clientHeight - (last.getBoundingClientRect().bottom - top) - 28;
     if (room > 0) { const pad = el('div', 'askPad'); pad.style.height = room + 'px'; box.append(pad); }
-    box.scrollTop += q.getBoundingClientRect().top - box.getBoundingClientRect().top - 10;
+    scroller.scrollTop += q.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 10;
   }
 
   function renderSugs() {
@@ -1518,11 +1526,12 @@
   };
   // klavye kapanınca kutu büyür: son soru yine üstte kalsın
   let boxH = 0;
-  if (window.ResizeObserver) new ResizeObserver(([e]) => {
-    const box = $('#askThread'), h = e.contentRect.height, pad = box.querySelector('.askPad');
-    if (!histOpen && !castOpen && h > boxH + 40) { if (pad) pad.remove(); showLastQuestion(box); }
+  const scrollTarget = $('#askMain') || $('#askThread');
+  if (window.ResizeObserver && scrollTarget) new ResizeObserver(([e]) => {
+    const box = $('#askThread'), h = e.contentRect.height, pad = box && box.querySelector('.askPad');
+    if (!histOpen && !castOpen && box && h > boxH + 40) { if (pad) pad.remove(); showLastQuestion(box); }
     boxH = h;
-  }).observe($('#askThread'));
+  }).observe(scrollTarget);
   $('#askBtn').onclick = () => open();
   $('#footAsk').onclick = () => open();
   if ($('#askSpoil')) $('#askSpoil').onclick = () => {

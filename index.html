@@ -405,10 +405,17 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
     <div class="mHead"><h2 id="askSetTitle">Varak'a sor</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody askSetBody">
       <div class="aaGroupLabel aaGroupLabelFirst">Bağlantı</div>
+      <div class="connField"><label for="sAskProvider">Sağlayıcı</label><select id="sAskProvider"><option value="gemini">Gemini (varsayılan)</option><option value="deepseek">DeepSeek (deneme)</option></select></div>
       <div id="sAskProxy" class="syncTestRow askProxyRow" hidden><span class="note">Kendi sunucun üzerinden bağlı ✓</span><button type="button" id="sAskUnlink" class="outline">Bağlantıyı kaldır</button></div>
       <div id="sAskDirect">
-        <div class="connField"><label for="sGeminiKey">Gemini API anahtarı</label><div class="passWrap"><input id="sGeminiKey" placeholder="AIza…" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sGeminiKey" aria-label="Anahtarı göster" data-ic="eye"></button></div><div class="connHelp">Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</div></div>
-        <div class="connField"><label for="sAskModel">Model</label><input id="sAskModel" placeholder="gemini-3.5-flash-lite" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="connHelp">Boş bırakılırsa varsayılan model (gemini-3.5-flash-lite) kullanılır.</div></div>
+        <div id="sAskGemini">
+          <div class="connField"><label for="sGeminiKey">Gemini API anahtarı</label><div class="passWrap"><input id="sGeminiKey" placeholder="AIza…" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sGeminiKey" aria-label="Anahtarı göster" data-ic="eye"></button></div><div class="connHelp">Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</div></div>
+          <div class="connField"><label for="sAskModel">Model</label><input id="sAskModel" placeholder="gemini-3.5-flash-lite" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="connHelp">Boş bırakılırsa varsayılan model (gemini-3.5-flash-lite) kullanılır.</div></div>
+        </div>
+        <div id="sAskDeepseek" hidden>
+          <div class="connField"><label for="sDeepseekKey">DeepSeek API anahtarı</label><div class="passWrap"><input id="sDeepseekKey" placeholder="sk-…" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sDeepseekKey" aria-label="Anahtarı göster" data-ic="eye"></button></div><div class="connHelp">Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</div></div>
+          <div class="connField"><label for="sDeepseekModel">Model</label><input id="sDeepseekModel" placeholder="deepseek-flash" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="connHelp">Boş bırakılırsa varsayılan model (deepseek-flash) kullanılır.</div></div>
+        </div>
       </div>
       <div class="aaGroupLabel">Yanıt</div>
       <div class="connField"><label for="sAskThink">Cevap verirken düşünme</label><select id="sAskThink"><option value="">Orta (önerilen)</option><option value="MINIMAL">En az, en hızlı</option><option value="LOW">Az</option><option value="HIGH">Çok, en yavaş</option></select></div>
@@ -416,7 +423,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
         <label class="aaSwitchRow"><span class="aaSwitchTxt"><b>Spoiler uyarısı</b><small>Okumadığın bir yere atlayınca önce uyarır</small></span><span class="aaSwitchCtl"><input type="checkbox" id="sAskWarn"><span class="orbSw" aria-hidden="true"></span></span></label>
         <label class="aaSwitchRow"><span class="aaSwitchTxt"><b>Okuma ekranında sor düğmesini göster</b></span><span class="aaSwitchCtl"><input type="checkbox" id="sAskShow"><span class="orbSw" aria-hidden="true"></span></span></label>
       </div>
-      <div class="askCallout"><span data-ic="info"></span><span>Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Okumadığın kısımlar gönderilmez.</span></div>
+      <div class="askCallout"><span data-ic="info"></span><span id="sAskCalloutTxt">Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Okumadığın kısımlar gönderilmez.</span></div>
       <div class="aaGroupLabel">Sohbet</div>
       <div class="aaListCard">
         <div class="aaSelectRow"><label>Sohbet yazısı</label><div class="stepper"><button type="button" id="sAskSmall" aria-label="Sohbet yazısını küçült">A−</button><b id="sAskSize">17</b><button type="button" id="sAskBig" aria-label="Sohbet yazısını büyüt">A+</button></div></div>

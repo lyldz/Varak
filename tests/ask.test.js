@@ -501,3 +501,192 @@ test('öykü modu arayüz ve akış bağları: düğme sırası, stiller ve depo
     assert.ok(ask.includes(s), s);
   }
 });
+
+/* ---------- DeepSeek (opsiyonel ikinci sağlayıcı) testleri ---------- */
+const dsJson = (content, extra = {}) => ({
+  id: 'cmpl-test',
+  model: 'deepseek-flash',
+  choices: [{ index: 0, message: { role: 'assistant', content, ...(extra.reasoning ? { reasoning_content: extra.reasoning } : {}) }, finish_reason: extra.finish || 'stop' }],
+  ...(extra.usage ? { usage: extra.usage } : {}),
+});
+
+test('sağlayıcı geçişi: varsayılan Gemini kalır, bilinmeyen değer Gemini olur, DeepSeek tanınır', () => {
+  assert.strictEqual(A.DEFAULT_PROVIDER, 'gemini');
+  assert.strictEqual(A.normalizeProvider(), 'gemini');
+  assert.strictEqual(A.normalizeProvider(''), 'gemini');
+  assert.strictEqual(A.normalizeProvider('bilinmeyen'), 'gemini');
+  assert.strictEqual(A.normalizeProvider('deepseek'), 'deepseek');
+  assert.strictEqual(A.normalizeProvider(' DeepSeek '), 'deepseek');
+  // Sağlayıcı verilmezse mevcut Gemini yolu aynen korunur
+  const gem = A.buildRequest(base);
+  assert.ok(gem.url.includes('generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'));
+  assert.ok(Array.isArray(gem.body.contents));
+  // DeepSeek seçilince OpenAI uyumlu uç nokta kullanılır
+  const ds = A.buildRequest({ ...base, provider: 'deepseek' });
+  assert.strictEqual(ds.url, 'https://api.deepseek.com/v1/chat/completions');
+  assert.strictEqual(ds.body.model, 'deepseek-flash');
+  assert.ok(Array.isArray(ds.body.messages));
+});
+
+test('DeepSeek doğrudan istek: adres, model, Bearer başlığı, anahtar gövdede/URLde yok', async () => {
+  let seenUsage = null;
+  const usage = { prompt_tokens: 1200, prompt_cache_hit_tokens: 1024, prompt_cache_miss_tokens: 176, completion_tokens: 45, total_tokens: 1245 };
+  const f = reply(200, dsJson('Bir adam.', { usage }));
+  const out = await A.ask({ ...base, provider: 'deepseek', key: 'sahte-ds-anahtar', fetch: f, onUsage: u => { seenUsage = u; } });
+  assert.strictEqual(out, 'Bir adam.');
+  assert.strictEqual(reply.last.url, 'https://api.deepseek.com/v1/chat/completions');
+  assert.strictEqual(reply.last.opts.method, 'POST');
+  assert.strictEqual(reply.last.opts.headers.Authorization, 'Bearer sahte-ds-anahtar');
+  assert.strictEqual(reply.last.opts.headers['x-goog-api-key'], undefined);
+  assert.ok(!reply.last.url.includes('sahte-ds-anahtar'));
+  assert.ok(!reply.last.opts.body.includes('sahte-ds-anahtar'));
+  assert.strictEqual(reply.last.body.model, 'deepseek-flash');
+  assert.strictEqual(reply.last.body.max_tokens, 8192);
+  assert.deepStrictEqual(seenUsage, { promptTokens: 1200, cacheHit: 1024, cacheMiss: 176, completionTokens: 45, totalTokens: 1245 });
+
+  // Doğrudan modda özel model adı geçerli
+  const custom = A.buildRequest({ ...base, provider: 'deepseek', model: 'deepseek-v4-pro' });
+  assert.strictEqual(custom.body.model, 'deepseek-v4-pro');
+  assert.strictEqual(custom.body.reasoning_effort, 'low');
+  // Eski/özel model adında reasoning_effort gönderilmez
+  const other = A.buildRequest({ ...base, provider: 'deepseek', model: 'deepseek-chat' });
+  assert.strictEqual(other.body.model, 'deepseek-chat');
+  assert.strictEqual(other.body.reasoning_effort, undefined);
+});
+
+test('DeepSeek proxy modu: aynı sunucu adresinde /v1/chat/completions, Bearer bağlantı kodu, varsayılan model', async () => {
+  const f = reply(200, dsJson('Tamam.'));
+  const out = await A.ask({ ...base, provider: 'deepseek', key: 'sahte-kod', base: 'https://ornek.invalid/varak-sor/', model: 'baska-model', fetch: f });
+  assert.strictEqual(out, 'Tamam.');
+  assert.strictEqual(reply.last.url, 'https://ornek.invalid/varak-sor/v1/chat/completions');
+  assert.strictEqual(reply.last.opts.headers.Authorization, 'Bearer sahte-kod');
+  assert.strictEqual(reply.last.opts.headers['x-goog-api-key'], undefined);
+  assert.strictEqual(reply.last.body.model, 'deepseek-flash');
+  await assert.rejects(A.ask({ ...base, provider: 'deepseek', base: 'https://ornek.invalid', key: 'sahte-kod', fetch: reply(401, {}) }), /Sunucu bağlantısı tanınmadı/);
+});
+
+test('DeepSeek önbellek sırası: sabit talimat -> kitap metni -> geçmiş -> soru korunur', () => {
+  const a = A.buildRequest({ ...base, provider: 'deepseek', chapter: '1. Bölüm' }).body;
+  const b = A.buildRequest({ ...base, provider: 'deepseek', question: 'Ne oldu?', chapter: '2. Bölüm', history: [{ q: 'Ali kim?', a: 'Bir adam.' }] }).body;
+  assert.deepStrictEqual(a.messages[0], b.messages[0]);
+  assert.strictEqual(a.messages[0].role, 'system');
+  const bookPrefix = 'KİTAP METNİ (okurun okuduğu yere kadar):\nAli eve geldi.\n\n';
+  assert.ok(a.messages[1].content.startsWith(bookPrefix));
+  assert.ok(b.messages[1].content.startsWith(bookPrefix));
+  assert.deepStrictEqual(b.messages.map(m => m.role), ['system', 'user', 'assistant', 'user']);
+  assert.ok(b.messages.at(-1).content.includes('2. Bölüm') && b.messages.at(-1).content.endsWith('Ne oldu?'));
+  // Okudukça metin sondan uzar: eski metin yeni isteğin ön eki kalır
+  const c = A.buildRequest({ ...base, provider: 'deepseek', bookText: base.bookText + ' Sonra uyudu.' }).body;
+  assert.ok(c.messages[1].content.startsWith('KİTAP METNİ (okurun okuduğu yere kadar):\nAli eve geldi.'));
+  // Geçmiş en fazla son 6 tur
+  const history = Array.from({ length: 9 }, (_, i) => ({ q: 's' + i, a: 'c' + i }));
+  const longReq = A.buildRequest({ ...base, provider: 'deepseek', history }).body;
+  assert.strictEqual(longReq.messages.length, 1 + 6 * 2 + 1);
+  assert.ok(longReq.messages[1].content.endsWith('s3'));
+});
+
+test('DeepSeek düşünme düzeyi: MINIMAL->none, LOW/varsayılan->low, HIGH->high', () => {
+  const eff = thinking => A.buildRequest({ ...base, provider: 'deepseek', thinking }).body.reasoning_effort;
+  assert.strictEqual(eff('MINIMAL'), 'none');
+  assert.strictEqual(eff('LOW'), 'low');
+  assert.strictEqual(eff(''), 'low');
+  assert.strictEqual(eff('MEDIUM'), 'low');
+  assert.strictEqual(eff('HIGH'), 'high');
+});
+
+test('DeepSeek öykü modu, kişi sohbeti ("hep ben") ve kişi listesi / öneriler çalışır', async () => {
+  // Öykü modu
+  const st = A.buildRequest({ ...base, provider: 'deepseek', story: true, chapter: 'Lokanta', who: 'Ali', nick: true }).body;
+  assert.ok(st.messages[0].content.includes('tek bir bağımsız öykü'));
+  assert.ok(st.messages[1].content.startsWith('ÖYKÜ METNİ (okurun bu öyküde okuduğu yere kadar):\n'));
+  assert.ok(!st.messages.at(-1).content.includes('ROL:'));
+
+  // Kişi rolü ("hep ben" kuralı + önbellek ön eki sabit)
+  const normal = A.buildRequest({ ...base, provider: 'deepseek' }).body;
+  const role = A.buildRequest({ ...base, provider: 'deepseek', who: 'Vittoria Vetra', nick: true, question: 'Neden gittin?' }).body;
+  assert.deepStrictEqual(normal.messages[0], role.messages[0]);
+  const last = role.messages.at(-1).content;
+  assert.ok(last.includes('ROL: Vittoria Vetra\n(Sen Vittoria Vetra kişisisin.'));
+  assert.ok(last.includes('Gerçek adın ve kimliğin henüz açıklanmadı'));
+
+  // Kişi listesi (json_object sarmalayıcı desteği)
+  const castPayload = JSON.stringify({ list: [person('Maximilian Kohler'), person('Vittoria Vetra')] });
+  const cf = reply(200, dsJson(castPayload));
+  const list = await A.cast({ fetch: cf, provider: 'deepseek', key: 'sahte-ds-anahtar', bookText: story });
+  assert.deepStrictEqual(list.map(p => p.name), ['Maximilian Kohler', 'Vittoria Vetra']);
+  assert.deepStrictEqual(reply.last.body.response_format, { type: 'json_object' });
+  assert.strictEqual(reply.last.body.messages[0].content, normal.messages[0].content);
+
+  // Öneriler
+  const sf = reply(200, dsJson('1. Ali neden döndü?\n2. Veli kim?\n3. Kapı niye açıktı?'));
+  const qs = await A.suggest({ fetch: sf, provider: 'deepseek', key: 'sahte-ds-anahtar', text: 'Öykü metni.', story: true });
+  assert.deepStrictEqual(qs, ['Ali neden döndü?', 'Veli kim?', 'Kapı niye açıktı?']);
+  assert.strictEqual(reply.last.body.reasoning_effort, 'none');
+});
+
+test('DeepSeek yanıt ayrıştırma: reasoning_content gizli, yarıda kesilme ve boş/engelli yanıt', () => {
+  assert.strictEqual(A.parseAnswer(dsJson('Açık cevap.', { reasoning: 'gizli düşünce' }), 'deepseek'), 'Açık cevap.');
+  assert.strictEqual(A.parseAnswer(dsJson('Yarım kaldı', { finish: 'length' }), 'deepseek'), 'Yarım kaldı…');
+  assert.throws(() => A.parseAnswer(dsJson('', { finish: 'content_filter' }), 'deepseek'), /güvenlik süzgecine/);
+  assert.throws(() => A.parseAnswer(dsJson('   ', { finish: 'length' }), 'deepseek'), /Cevap yarım kaldı/);
+  assert.throws(() => A.parseAnswer({ choices: [] }, 'deepseek'), /DeepSeek bu soruya cevap vermedi/);
+});
+
+test('DeepSeek usage ve önbellek token ayrıştırma güvenli çalışır', () => {
+  const u1 = A.parseUsage({
+    usage: { prompt_tokens: 61234, prompt_cache_hit_tokens: 58880, prompt_cache_miss_tokens: 2354, completion_tokens: 412, total_tokens: 61646 },
+  }, 'deepseek');
+  assert.deepStrictEqual(u1, { promptTokens: 61234, cacheHit: 58880, cacheMiss: 2354, completionTokens: 412, totalTokens: 61646 });
+  assert.ok(A.formatUsage(u1).includes('isabet') && A.formatUsage(u1).includes('412'));
+
+  // prompt_tokens_details.cached_tokens yedeği
+  const u2 = A.parseUsage({
+    usage: { prompt_tokens: 500, completion_tokens: 60, prompt_tokens_details: { cached_tokens: 320 } },
+  }, 'deepseek');
+  assert.deepStrictEqual(u2, { promptTokens: 500, cacheHit: 320, cacheMiss: 180, completionTokens: 60, totalTokens: 560 });
+
+  // Cache hit 0 iken temiz özet
+  const u3 = A.parseUsage({ usage: { prompt_tokens: 200, prompt_cache_hit_tokens: 0, prompt_cache_miss_tokens: 200, completion_tokens: 30 } }, 'deepseek');
+  assert.ok(A.formatUsage(u3).startsWith('Girdi:') && A.formatUsage(u3).includes('30'));
+
+  // Eksik veya bozuk alanlarda patlamaz
+  for (const bad of [null, undefined, {}, { usage: null }, { usage: 'x' }, { usage: { prompt_tokens: -5, completion_tokens: NaN } }]) {
+    assert.strictEqual(A.parseUsage(bad, 'deepseek'), null);
+  }
+  assert.strictEqual(A.formatUsage(null), '');
+});
+
+const dsErrors = [
+  ['bakiye yetersiz (402)', 402, { error: { type: 'insufficient_balance', message: 'Insufficient Balance' } }, /bakiyesi yetersiz/],
+  ['geçersiz anahtar (401)', 401, { error: { type: 'authentication_error', message: 'Authentication Fails, Your api key is invalid' } }, /DeepSeek API anahtarı geçersiz/],
+  ['dakikalık sınır (429)', 429, { error: { type: 'rate_limit_error', message: 'Rate limit reached' } }, /dakikalık/],
+  ['dakikalık süre (429)', 429, { error: { type: 'rate_limit_error', message: 'Please retry in 18.2s' } }, /Yaklaşık 19 saniye/],
+  ['model bulunamadı (404)', 404, { error: { code: 'model_not_found', message: 'Model does not exist' } }, /modeli bulunamadı/],
+  ['sunucu yoğun (503)', 503, { error: { message: 'Server Overloaded' } }, /DeepSeek şu an çok yoğun/],
+  ['bilinmeyen (422)', 422, { error: { message: 'Invalid parameters' } }, /Cevap alınamadı/],
+];
+for (const [name, status, json, re] of dsErrors) {
+  test('DeepSeek uyarı: ' + name, async () => {
+    await assert.rejects(A.ask({ ...base, provider: 'deepseek', key: 'sahte-ds-anahtar', fetch: reply(status, json) }), e => {
+      assert.match(e.message, re);
+      assert.doesNotMatch(e.message, /\d{3}|sahte|authentication_error|insufficient_balance|Overloaded/);
+      return true;
+    });
+  });
+}
+
+test('DeepSeek uyarı: anahtar boş ve internet yok', async () => {
+  await assert.rejects(A.ask({ ...base, provider: 'deepseek', key: '', fetch: reply(200, dsJson('x')) }), /DeepSeek API anahtar/);
+  await assert.rejects(A.ask({ ...base, provider: 'deepseek', key: 'sahte', fetch: async () => { throw new TypeError('Failed to fetch'); } }), /İnternet bağlantısı yok/);
+});
+
+test('DeepSeek ayar arayüzü ve gizli anahtar koruması: Gemini varsayılan, anahtar yedeğe/localStoragea girmez', () => {
+  const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
+  const html = read('index.html'), app = read('app.js'), ask = read('ask.js'), css = read('style.css');
+  assert.ok(html.includes('id="sAskProvider"') && html.includes('<option value="gemini">Gemini (varsayılan)</option>') && html.includes('<option value="deepseek">DeepSeek (deneme)</option>'));
+  assert.ok(html.includes('id="sDeepseekKey"') && html.includes('id="sDeepseekModel"'));
+  assert.ok(app.includes("askProvider: 'gemini'") && app.includes('deepseekKey: \'\'') && app.includes('deepseekModel: \'\''));
+  assert.ok(app.includes('deepseekKey: conn.deepseekKey') && app.includes('geminiKey, deepseekKey, askCode, askUrl'));
+  assert.ok(ask.includes('provider: cfg.provider') && ask.includes('onUsage:') && ask.includes('askUsage'));
+  assert.ok(css.includes('.askUsage{'));
+});

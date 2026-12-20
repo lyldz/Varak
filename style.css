@@ -1374,8 +1374,9 @@ body:not(.askOn) #footAsk{display:none}
 #askWarn>*{flex:none}
 #askWarn button{width:100%;margin:0;text-align:center;font-size:14px;font-weight:700;padding:11px 14px;border-radius:999px}
 .askRetry{display:block;margin-top:8px;border-radius:999px;border:1px solid var(--accent);background:none;color:var(--accent);font-weight:700;font-size:13px;padding:6px 14px}
-#sAskProxy[hidden],#sAskDirect[hidden]{display:none}
-#sAskDirect{display:flex;flex-direction:column;gap:inherit}
+#sAskProxy[hidden],#sAskDirect[hidden],#sAskGemini[hidden],#sAskDeepseek[hidden]{display:none}
+#sAskDirect,#sAskGemini,#sAskDeepseek{display:flex;flex-direction:column;gap:inherit}
+.askUsage{display:block;margin-top:6px;color:var(--mute);font-size:11.5px;line-height:1.35}
 /* atlama kartı şeridin üstünde durur: düğme hep ulaşılır kalsın */
 body.hasBook.askOn #jumpCard{bottom:calc(var(--sab) + 50px)}
 body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc(var(--sab) + 52px)}

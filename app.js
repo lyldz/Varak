@@ -94,6 +94,7 @@ const conn = loadJ('varak.conn', {
   sync: '', syncUser: '', syncPass: '',
   docId: 'content', device: 'Varak', pdfSvc: '', pdfUser: '', pdfPass: '',
   geminiKey: '', askModel: '', askOff: false, askNoWarn: false, askUrl: '', askCode: '', askThink: '',
+  askProvider: 'gemini', deepseekKey: '', deepseekModel: '',
 });
 const _loadConnSecrets = () => {
   try { if (window.VarakNative && window.VarakNative.getSecrets) return JSON.parse(window.VarakNative.getSecrets() || '{}') || {}; } catch {}
@@ -102,7 +103,7 @@ const _loadConnSecrets = () => {
 const _saveConnSecrets = sec => {
   try {
     if (window.VarakNative && window.VarakNative.setSecrets)
-      return window.VarakNative.setSecrets(JSON.stringify({ opdsPass: sec.opdsPass || '', syncPass: sec.syncPass || '', pdfPass: sec.pdfPass || '', geminiKey: sec.geminiKey || '', askCode: sec.askCode || '' })) === true;
+      return window.VarakNative.setSecrets(JSON.stringify({ opdsPass: sec.opdsPass || '', syncPass: sec.syncPass || '', pdfPass: sec.pdfPass || '', geminiKey: sec.geminiKey || '', askCode: sec.askCode || '', ...(sec.deepseekKey ? { deepseekKey: sec.deepseekKey } : {}) })) === true;
   } catch {}
   return false;
 };
@@ -110,7 +111,7 @@ const _saveConnSecrets = sec => {
 // Güvenli depoya yazılamazsa (ya da tarayıcıda) eskisi gibi localStorage'da kalır: şifre kaybolmaz.
 const saveConn = () => {
   const { opdsPass, syncPass, pdfPass, ...safeConn } = conn;
-  const rest = { ...conn }, ai = { geminiKey: conn.geminiKey || '', askCode: conn.askCode || '' };
+  const rest = { ...conn }, ai = { geminiKey: conn.geminiKey || '', deepseekKey: conn.deepseekKey || '', askCode: conn.askCode || '' };
   for (const k of Object.keys(ai)) { delete safeConn[k]; delete rest[k]; }
   const stored = _saveConnSecrets({ opdsPass, syncPass, pdfPass, ...ai });
   localStorage.setItem('varak.conn', JSON.stringify(stored ? safeConn : rest));
@@ -120,8 +121,8 @@ const saveConn = () => {
 // Açılışta: güvenli depodaki şifreleri yükle; localStorage'da düz metin şifre kaldıysa güvenli depoya taşı.
 (() => {
   const sec = _loadConnSecrets();
-  for (const k of ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'askCode']) if (!conn[k] && sec[k]) conn[k] = sec[k];
-  try { for (const k of ['geminiKey', 'askCode']) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
+  for (const k of ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'deepseekKey', 'askCode']) if (!conn[k] && sec[k]) conn[k] = sec[k];
+  try { for (const k of ['geminiKey', 'deepseekKey', 'askCode']) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
   if (window.VarakNative && window.VarakNative.setSecrets && (localStorage.getItem('varak.conn') || '').match(/"(opds|sync|pdf)Pass":"[^"]/)) saveConn();
   // Kaldırılan özellikten kalan adres ve anahtar cihazdan silinir (güvenli depo yeniden yazılır).
   if ('lore' in conn || 'loreToken' in conn || sec.loreToken) { delete conn.lore; delete conn.loreToken; saveConn(); }
@@ -3769,7 +3770,7 @@ function exportTextFile(filename, mime, text, webToast) {
 }
 $('#btnBackup').onclick = async () => {
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
-  const { opdsPass, syncPass, pdfPass, geminiKey, askCode, askUrl, ...safeConn } = conn;
+  const { opdsPass, syncPass, pdfPass, geminiKey, deepseekKey, askCode, askUrl, ...safeConn } = conn;
   const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions') };
   const jsonStr = JSON.stringify(data, null, 2);
   exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi');
@@ -3787,7 +3788,7 @@ $('#backupFile').onchange = async e => {
     if (d.conn) {
       const changedSrv = (d.conn.opds && d.conn.opds !== conn.opds) || (d.conn.sync && d.conn.sync !== conn.sync) || (d.conn.pdfSvc && d.conn.pdfSvc !== conn.pdfSvc);
       if (!changedSrv || confirm(`Yedekteki sunucu adresleri uygulansın mı?\nOPDS: ${d.conn.opds || '-'}\nSync: ${d.conn.sync || '-'}`)) {
-        const { opdsPass: _op, syncPass: _sp, pdfPass: _pp, lore: _l, loreToken: _lt, geminiKey: _gk, askCode: _ac, askUrl: _au, ...safeIn } = d.conn;
+        const { opdsPass: _op, syncPass: _sp, pdfPass: _pp, lore: _l, loreToken: _lt, geminiKey: _gk, deepseekKey: _dk, askCode: _ac, askUrl: _au, ...safeIn } = d.conn;
         Object.assign(conn, safeIn); saveConn();
       }
     }
@@ -4604,11 +4605,20 @@ window.addEventListener('pagehide', () => { persistPositionOnHide(true); });
 
 /* ---------- Bağlantı ayarları ---------- */
 const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sSync: 'sync', sSyncUser: 'syncUser', sSyncPass: 'syncPass', sDocId: 'docId', sDevice: 'device', sPdf: 'pdfSvc', sPdfUser: 'pdfUser', sPdfPass: 'pdfPass' };
-const ASK_FIELDS = { sGeminiKey: 'geminiKey', sAskModel: 'askModel', sAskThink: 'askThink' }; // kendi penceresinde
+const ASK_FIELDS = { sAskProvider: 'askProvider', sGeminiKey: 'geminiKey', sAskModel: 'askModel', sDeepseekKey: 'deepseekKey', sDeepseekModel: 'deepseekModel', sAskThink: 'askThink' }; // kendi penceresinde
 const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim(); };
 $$('.passEye').forEach(b => (b.onclick = () => { const i = $('#' + b.dataset.for); i.type = i.type === 'password' ? 'text' : 'password'; }));
-function askProxyRow() { $('#sAskProxy').hidden = !conn.askUrl; $('#sAskDirect').hidden = !!conn.askUrl; }
-$('#sAskUnlink').onclick = () => { conn.askUrl = ''; conn.askCode = ''; saveConn(); askProxyRow(); toast('Sunucu bağlantısı kaldırıldı'); };
+function syncAskProviderUI() {
+  const prov = ($('#sAskProvider') && $('#sAskProvider').value === 'deepseek') ? 'deepseek' : 'gemini';
+  if ($('#sAskGemini')) $('#sAskGemini').hidden = prov !== 'gemini';
+  if ($('#sAskDeepseek')) $('#sAskDeepseek').hidden = prov !== 'deepseek';
+  if ($('#sAskCalloutTxt')) $('#sAskCalloutTxt').textContent = prov === 'deepseek'
+    ? "Soru sorunca kitabın okuduğun kısmı DeepSeek'e gönderilir. Okumadığın kısımlar gönderilmez."
+    : "Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Okumadığın kısımlar gönderilmez.";
+}
+if ($('#sAskProvider')) $('#sAskProvider').onchange = syncAskProviderUI;
+function askProxyRow() { $('#sAskProxy').hidden = !conn.askUrl; $('#sAskDirect').hidden = !!conn.askUrl; syncAskProviderUI(); }
+$('#sAskUnlink').onclick = () => { conn.askUrl = ''; conn.askCode = ''; saveConn(); askProxyRow(); renderOrbitStatus(); toast('Sunucu bağlantısı kaldırıldı'); };
 function setConnTab(tab = 'opds') {
   const tabs = $$('#connTabs button[data-t]');
   if (!tabs.some(b => b.dataset.t === tab)) tab = 'opds';
@@ -4638,17 +4648,21 @@ function openConnModal(tab = 'opds') {
 $$('#connTabs button').forEach(b => (b.onclick = () => setConnTab(b.dataset.t)));
 $('#sSave').onclick = () => { readFields(); saveConn(); renderOrbitStatus(); closeModals(); toast('Kaydedildi'); };
 function openAskSettings() {
-  closeDrawer(); $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn; $('#sGeminiKey').type = 'password'; askProxyRow();
-  for (const [id, k] of Object.entries(ASK_FIELDS)) $('#' + id).value = conn[k] || '';
+  closeDrawer(); $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn;
+  $('#sGeminiKey').type = 'password'; if ($('#sDeepseekKey')) $('#sDeepseekKey').type = 'password';
+  for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || '';
+  if ($('#sAskProvider')) $('#sAskProvider').value = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
+  askProxyRow();
   openModal('#mAskSet');
 }
 $('#orbAskCard').onclick = openAskSettings;
 $('#sAskSave').onclick = () => {
   const was = !!conn.askOff;
-  for (const [id, k] of Object.entries(ASK_FIELDS)) conn[k] = $('#' + id).value.trim();
+  for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim();
+  conn.askProvider = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
   conn.askOff = !$('#sAskShow').checked;
   conn.askNoWarn = !$('#sAskWarn').checked;
-  saveConn(); closeModals(); toast('Kaydedildi');
+  saveConn(); renderOrbitStatus(); closeModals(); toast('Kaydedildi');
   if (was !== !!conn.askOff) { applyLayout(); if (cur) reflow(0, true); }
 };
 $('#sTestSync').onclick = async () => {
@@ -4870,7 +4884,8 @@ const ORB_SUB_META = {
 };
 function renderOrbitStatus() {
   const opdsOk = !!conn.opds, syncOk = syncOn(), pdfOk = !!conn.pdfSvc;
-  const askOk = !!(conn.geminiKey || (conn.askUrl && conn.askCode));
+  const askKey = conn.askProvider === 'deepseek' ? conn.deepseekKey : conn.geminiKey;
+  const askOk = !!(askKey || (conn.askUrl && conn.askCode));
   const cnt = (opdsOk ? 1 : 0) + (syncOk ? 1 : 0) + (pdfOk ? 1 : 0) + (askOk ? 1 : 0);
   const badge = $('#orbHubBadge');
   if (badge) {
@@ -5620,8 +5635,10 @@ window.VarakAskHost = {
   noteSection: () => (jump ? noteSec : -1), // yalnız atlama beklerken (dipnota bakılıyor)
   cfg: () => {
     const show = !conn.askOff, warn = !conn.askNoWarn;
-    if (conn.askUrl && conn.askCode) return { key: conn.askCode, base: conn.askUrl, model: '', think: conn.askThink || '', show, warn };
-    return { key: conn.geminiKey || '', base: '', model: conn.askModel || '', think: conn.askThink || '', show, warn };
+    const provider = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
+    if (conn.askUrl && conn.askCode) return { provider, key: conn.askCode, base: conn.askUrl, model: '', think: conn.askThink || '', show, warn };
+    if (provider === 'deepseek') return { provider, key: conn.deepseekKey || '', base: '', model: conn.deepseekModel || '', think: conn.askThink || '', show, warn };
+    return { provider: 'gemini', key: conn.geminiKey || '', base: '', model: conn.askModel || '', think: conn.askThink || '', show, warn };
   },
   setProxy: (url, code) => { conn.askUrl = url; conn.askCode = code; saveConn(); closeModals(); },
   takeSelection: () => {

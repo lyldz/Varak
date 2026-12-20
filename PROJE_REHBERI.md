@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.05` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.06` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -15,7 +15,7 @@
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
    - Service Worker (`sw.js`, `CACHE = 'varak-v102-15'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
-   - **IndexedDB (`varak`, v3):** 6 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları).
+   - **IndexedDB (`varak`, v4):** 7 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
    - **AndroidKeyStore (`MainActivity.java`):** OPDS, KOSync ve BookOrbit kimlik bilgileri `AndroidKeyStore` içindeki `varak_conn_key` ile AES-256-GCM şifrelenerek `SharedPreferences("varak_secrets")` altında saklanır (`VarakNative.getSecrets()` / `setSecrets()`).
 3. **Okuma, Türkçe Arama, Okuma Hızı & Sayfa Çevirme Motorları:**
@@ -182,3 +182,6 @@
 
 ### v103.05 — Varak'a Sor UX hızlı kazanımları (PR #76)
 - `ask-core.js`, `ask.js`, `app.js`, `index.html`, `style.css`, `tests/ask.test.js`: 11 UX iyileştirmesi eklendi — DeepSeek 200 bin karakter kısaltma şeffaflığı (`clipInfo`/`clipNote`/`subLine` + kapatılabilir `#askClipNote`), her zaman görünür sağlayıcı/bağlantı yolu ve ayarlara giden `#askSpoil` düğmesi (`metaLine`), öykü modu `open()` eski sohbet parlaması düzeltmesi (`Öykü hazırlanıyor…`), `#sAskUnlink` için `Kaydet`e ertelenen kaldırma ve `Geri al` koruması, sağlayıcıya duyarlı `#sAskThink` etiketleri ve normalizasyon, nötr kısa seçim sorusu (`“…” kim ya da ne?`), yapılandırma hatalarında (`key`/`code`/`model`/`param`) `Ayarları aç` kısayolu, roman modu 3. bölüm sonu çipi (`#askSoFar`) ve 40–42px E-Ink dokunma hedefleri, son cevap altında 3 sıfır-maliyetli takip çipi (`Kısaca anlat`, `Daha basit anlat`, `Örnek ver`), `confirm()` korumalı temizleme ayrımı (`askRead2`/`askStoryRead` korunur) ile `Bir soru yaz…` / `Öykü modu ⇄` mikrokopyası ve engelleyici olmayan `#askOffline` uyarısı.
+
+### v103.06 — Varak'a Sor kalıcı sohbet geçmişi (IDB v4), arama ve Kaydedilenler'e kaydetme (PR #77)
+- `ask-core.js`, `ask.js`, `app.js`, `sw.js`, `index.html`, `style.css`, `tests/ask.test.js`, `tests/timeline.test.js`: `varak` IndexedDB veritabanı v3'ten v4'e yükseltilerek `bookId` indeksli `askThreads` deposu eklendi (mevcut 6 depo korunur; `askThreads` varsayılan JSON yedekten hariçtir). Tamamlanan turlar (`t.n`, `provider`, `usage`, `updatedAt`, karakter `displayName`/`who`/`nick`, yalıtılmış `story|*` öykü anahtarları) kalıcı olarak saklanır ve kitap açılışında yüklenir; geriye dönünce `shown()` spoiler süzgeci korunur. Varak'a Sor içine E-Ink uyumlu **Sohbetler** geçmiş & arama görünümü ve `.askA` cevap kartlarına **Kaydet** düğmesi eklendi; `type: 'ask'` notları `saved` deposunda saklanır, `renderSaved` ve Markdown dışa aktarmada temiz gösterilir, CrossPoint `syncClippingPush` akışından açıkça hariç tutulur.

@@ -180,12 +180,12 @@ test('timeline-core.js tüm paket, SW, HTML, CI ve yedekleme noktalarında kayı
 
   assert.match(buildWww, /'timeline-core\.js'/);
   assert.match(sw, /'timeline-core\.js'/);
-  assert.match(sw, /indexedDB\.open\('varak', 3\)/);
+  assert.match(sw, /indexedDB\.open\('varak', [3-9]\d*\)/);
   assert.match(sw, /\['sessions', 'id'\]/);
   assert.match(html, /<script src="timeline-core\.js\?v=\d+"><\/script>/);
   assert.match(html, /id="baTimeline"/);
   assert.match(wf, /'timeline-core\.js'/);
-  assert.match(app, /indexedDB\.open\('varak', 3\)/);
+  assert.match(app, /indexedDB\.open\('varak', [3-9]\d*\)/);
   assert.match(app, /\['sessions', 'id'\]/);
   assert.match(app, /sessions:\s*await DB\.all\('sessions'\)/);
   assert.match(app, /if \(Array\.isArray\(d\.sessions\)\)/);

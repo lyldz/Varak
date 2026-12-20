@@ -587,12 +587,16 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
   <div class="card askSheet">
     <div class="mHead"><div class="askTitle"><h2 id="askName">Varak'a sor</h2></div><button type="button" id="askSmall" class="askSize" aria-label="Yazıyı küçült">A−</button><button type="button" id="askBig" class="askSize" aria-label="Yazıyı büyüt">A+</button><button type="button" id="askClear" class="ib" aria-label="Bu sohbeti temizle" title="Bu sohbeti temizle" data-ic="trash" hidden></button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <small id="askSub"></small>
-    <div class="askMeta"><button type="button" id="askSpoil" aria-label="Varak'a sor ayarlarını aç"></button><button type="button" id="askMode" class="askModeBtn" aria-label="Kitap türünü değiştir"></button></div>
+    <div class="askMeta"><button type="button" id="askSpoil" aria-label="Varak'a sor ayarlarını aç"></button><div class="askMetaActs"><button type="button" id="askHistBtn" class="askModeBtn" aria-pressed="false" aria-label="Bu kitaptaki sohbetler">Sohbetler</button><button type="button" id="askMode" class="askModeBtn" aria-label="Kitap türünü değiştir"></button></div></div>
     <div id="askWarn" role="alert" hidden></div>
     <div id="askClipNote" role="note" hidden></div>
     <div id="askWho" role="group" aria-label="Kiminle konuşulacağı" hidden></div>
     <small id="askWhoNote" hidden></small>
     <div class="mBody" id="askThread" aria-live="polite"></div>
+    <div class="mBody" id="askHist" hidden>
+      <div class="askHistTop"><input id="askSearch" type="search" placeholder="Soru, cevap veya kişi ara…" autocomplete="off" aria-label="Sohbetlerde ara"><button type="button" id="askHistBack" class="askModeBtn">← Sohbet</button></div>
+      <div id="askHistList" class="askHistList"></div>
+    </div>
     <div id="askSugs"></div>
     <div id="askOffline" class="askOfflineNote" role="status" hidden>Çevrimdışısın — soru sorabilmek için internet bağlantısı gerekir.</div>
     <form id="askForm"><input id="askIn" placeholder="Bir soru yaz…" maxlength="500" autocomplete="off" enterkeyhint="send"><button id="askGo" class="primary" type="submit">Sor</button></form>

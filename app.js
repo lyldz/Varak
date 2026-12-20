@@ -34,11 +34,18 @@ fillIcons();
 const DB = (() => {
   let db;
   const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
-    const r = indexedDB.open('varak', 3);
+    const r = indexedDB.open('varak', 4);
     r.onupgradeneeded = () => {
       const d = r.result;
       for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day'], ['sessions', 'id']])
         if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: k });
+      if (!d.objectStoreNames.contains('askThreads')) {
+        const st = d.createObjectStore('askThreads', { keyPath: 'id' });
+        st.createIndex('bookId', 'bookId', { unique: false });
+      } else if (r.transaction) {
+        const st = r.transaction.objectStore('askThreads');
+        if (!st.indexNames.contains('bookId')) st.createIndex('bookId', 'bookId', { unique: false });
+      }
     };
     r.onsuccess = () => { db = r.result; res(db); };
     r.onerror = () => rej(r.error);
@@ -55,8 +62,10 @@ const DB = (() => {
   return {
     get: (s, k) => tx(s, 'readonly', o => o.get(k)),
     all: s => tx(s, 'readonly', o => o.getAll()),
+    byIndex: (s, idx, val) => tx(s, 'readonly', o => o.index(idx).getAll(val)),
     put: (s, v) => tx(s, 'readwrite', o => o.put(v)),
     del: (s, k) => tx(s, 'readwrite', o => o.delete(k)),
+    clear: s => tx(s, 'readwrite', o => o.clear()),
   };
 })();
 
@@ -526,6 +535,7 @@ async function openBook(id) {
     meta.last = Date.now(); queueMeta();
     syncPull();
     window.Pace && Pace.onBookOpen();
+    window.VarakAsk && VarakAsk.onBookOpen && VarakAsk.onBookOpen(meta.id);
   } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
 }
 
@@ -3309,6 +3319,10 @@ async function deleteBookNow(id) {
   await DB.del('books', id); await DB.del('files', id);
   window.Pace && Pace.onBookDeleted(id);
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
+  try {
+    for (const t of await DB.byIndex('askThreads', 'bookId', id)) await DB.del('askThreads', t.id);
+  } catch {}
+  window.VarakAsk && VarakAsk.onBookDeleted && VarakAsk.onBookDeleted(id);
 }
 async function removeBook(id) {
   const m = await DB.get('books', id); if (!m || pendingDel.has('book:' + id)) return;
@@ -3365,7 +3379,7 @@ function paint(cfi, color, item) {
   if (!fv || !cfi || !cfi.startsWith('epubcfi(')) return;
   fv.addAnnotation(cfi, col, item);
 }
-async function restoreHighlights() { for (const s of await allSaved()) if (cur && s.bookId === cur.id && s.type !== 'mark') paint(s.cfi, s.color, s); }
+async function restoreHighlights() { for (const s of await allSaved()) if (cur && s.bookId === cur.id && s.type !== 'mark' && s.type !== 'ask' && s.cfi) paint(s.cfi, s.color, s); }
 async function repaintHighlights() {
   if (!fv || !cur) return;
   fv.clearAnnotations();
@@ -3459,11 +3473,14 @@ $('#btnMark').onclick = async () => {
 };
 let noteCtx = null;
 function openNoteModal(item, onNewSave) {
+  const isAsk = item && item.type === 'ask';
   noteCtx = { item, onNewSave, color: item.color || '#e0b84a' };
   $('#noteQuote').textContent = item.text || '';
-  $('#noteQuote').style.borderLeftColor = noteCtx.color;
+  $('#noteQuote').style.borderLeftColor = isAsk ? 'var(--accent)' : noteCtx.color;
   $('#noteIn').value = item.note || '';
   $('#noteDel').hidden = !!onNewSave;
+  $('#noteDel').textContent = isAsk ? 'Notu sil' : 'Vurguyu sil';
+  if ($('#noteColors')) $('#noteColors').hidden = !!isAsk;
   $$('#noteColors .hlDot').forEach(b => b.classList.toggle('on', b.dataset.c === noteCtx.color));
   openModal('#mNote');
   setTimeout(() => $('#noteIn').focus(), 60);
@@ -3481,10 +3498,12 @@ $('#noteSave').onclick = async () => {
     await noteCtx.onNewSave(noteCtx.color, note);
   } else {
     const s = noteCtx.item;
-    const colorChanged = s.color !== noteCtx.color;
-    s.note = note; s.color = noteCtx.color;
+    const isAsk = s.type === 'ask';
+    const colorChanged = !isAsk && s.color !== noteCtx.color;
+    s.note = note;
+    if (!isAsk) s.color = noteCtx.color;
     await DB.put('saved', s);
-    syncClippingPush(s, false);
+    if (!isAsk) syncClippingPush(s, false);
     if (colorChanged && fv && s.cfi) {
       fv.removeAnnotation(s.cfi);
       paint(s.cfi, s.color, s);
@@ -3501,22 +3520,22 @@ async function refreshSaved() {
 }
 // Hemen gizlenir, 5 sn "Geri al" süresi dolunca kalıcı silinir
 async function removeSaved(s) {
-  const book = cur, isMark = s.type === 'mark';
+  const book = cur, isMark = s.type === 'mark', isAsk = s.type === 'ask';
   const row = $$(`[data-fk="${CSS.escape('saved:' + s.id)}"]`);
   await Mo.exit(row);
   pendingDel.add('saved:' + s.id, {
-    label: isMark ? 'Yer işareti silindi' : 'Vurgu silindi',
+    label: isMark ? 'Yer işareti silindi' : isAsk ? 'Sohbet notu silindi' : 'Vurgu silindi',
     commit: async () => {
       await DB.del('saved', s.id);
-      if (isMark) syncBookmarkPush(s, true, book); else syncClippingPush(s, true, book);
+      if (isMark) syncBookmarkPush(s, true, book); else if (!isAsk) syncClippingPush(s, true, book);
     },
     undo: async () => {
-      if (!isMark && fv && s.cfi && cur && cur.id === s.bookId) paint(s.cfi, s.color, s);
+      if (!isMark && !isAsk && fv && s.cfi && cur && cur.id === s.bookId) paint(s.cfi, s.color, s);
       await refreshSaved();
       if (isMark) await renderScrubMarks();
     },
   });
-  if (!isMark && fv && s.cfi && cur && cur.id === s.bookId) fv.removeAnnotation(s.cfi);
+  if (!isMark && !isAsk && fv && s.cfi && cur && cur.id === s.bookId) fv.removeAnnotation(s.cfi);
   await refreshSaved();
   if (isMark) renderScrubMarks();
 }
@@ -3560,15 +3579,22 @@ function drawSaved(box, all, titles) {
   box.innerHTML = '';
   if (!all.length) { box.innerHTML = '<p class="note" style="justify-content:flex-start">Üstteki yer işareti simgesine dokun ya da metin seçip vurgula.</p>'; return; }
   for (const s of all) {
-    const el = document.createElement('div'); el.className = 'item' + (s.type === 'mark' ? ' mark' : '');
+    const isMark = s.type === 'mark', isAsk = s.type === 'ask';
+    const el = document.createElement('div'); el.className = 'item' + (isMark ? ' mark' : isAsk ? ' askSaved' : '');
     el.dataset.fk = 'saved:' + s.id;
-    const q = document.createElement('q'); q.textContent = (s.type === 'mark' ? '🔖 ' : '') + (s.text || 'Yer işareti');
-    if (s.type !== 'mark' && s.color) q.style.borderLeftColor = s.color;
+    if (isAsk) {
+      const tag = document.createElement('span'); tag.className = 'askSavedTag';
+      tag.textContent = s.who ? `Varak'a sor · ${s.who}` : "Varak'a sor";
+      el.append(tag);
+    }
+    const q = document.createElement('q'); q.textContent = (isMark ? '🔖 ' : '') + (s.text || (isAsk ? "Varak'a sor notu" : 'Yer işareti'));
+    if (!isMark && !isAsk && s.color) q.style.borderLeftColor = s.color;
     el.append(q);
     if (s.note) { const nt = document.createElement('div'); nt.className = 'hlNote'; nt.textContent = s.note; el.append(nt); }
     const sm = document.createElement('small');
-    sm.textContent = (cur ? '' : (titles[s.bookId] || '') + ' · ') + '%' + Math.round((s.pct || 0) * 100) + ' · ' + new Date(s.date).toLocaleDateString('tr-TR') + ' · ';
-    if (s.type !== 'mark') {
+    const ts = s.date || s.createdAt || Date.now();
+    sm.textContent = (cur ? '' : (titles[s.bookId] || '') + ' · ') + '%' + Math.round((s.pct || 0) * 100) + ' · ' + new Date(ts).toLocaleDateString('tr-TR') + ' · ';
+    if (!isMark) {
       const ed = document.createElement('a'); ed.textContent = s.note ? 'notu düzenle' : 'not ekle'; ed.href = '#';
       ed.onclick = e => { e.preventDefault(); e.stopPropagation(); openNoteModal(s); };
       sm.append(ed, ' · ');
@@ -4376,6 +4402,8 @@ async function syncSessionPush(keep) {
 }
 async function syncClippingPush(item, deleted = false, book = cur) {
   if (!syncOn() || !book || !item) return;
+  if (window.VarakAskCore && window.VarakAskCore.isSyncableClipping && !window.VarakAskCore.isSyncableClipping(item)) return;
+  if (item.type === 'ask' || item.type === 'mark') return;
   const payload = deleted
     ? { id: item.id, deleted: 1 }
     : { id: item.id, spine: item.spine || 0, text: item.text, note: item.note || null, color: item.color || '#e0b84a', created_at: Math.floor((item.date || Date.now()) / 1000) };
@@ -4398,7 +4426,7 @@ async function syncAnnotationsPull() {
     ]);
     const localAll = (await DB.all('saved')).filter(s => s.bookId === bookId);
     const byId = new Map(localAll.map(s => [s.id, s]));
-    const byText = new Map(localAll.filter(s => s.text).map(s => [s.text, s]));
+    const byText = new Map(localAll.filter(s => s.type !== 'ask' && s.type !== 'mark' && s.text).map(s => [s.text, s]));
     let changed = false, bookmarksChanged = false;
     if (rc && Array.isArray(rc.items)) {
       for (const it of rc.items) {
@@ -5226,16 +5254,31 @@ function setAppBrightness(v) {
 
 if ($('#btnExportMd')) $('#btnExportMd').onclick = async () => {
   const books = Object.fromEntries((await allBooks()).map(b => [b.id, b]));
-  const items = (await DB.all('saved')).filter(s => !cur || s.bookId === cur.id).sort((a, b) => (a.pct || 0) - (b.pct || 0));
+  const items = (await allSaved()).filter(s => !cur || s.bookId === cur.id).sort((a, b) => (a.pct || 0) - (b.pct || 0));
   if (!items.length) { toast('Dışa aktarılacak not veya vurgu yok'); return; }
   const title = cur ? cur.title : 'Varak Notlarım';
   const lines = [`# ${title}`, ''];
   for (const s of items) {
-    const bName = !cur && books[s.bookId] ? `**${books[s.bookId].title}** · ` : '';
+    const bookTitle = !cur && books[s.bookId] ? books[s.bookId].title : '';
+    const dateStr = new Date(s.date || s.createdAt || Date.now()).toLocaleDateString('tr-TR');
+    if (s.type === 'ask') {
+      if (window.VarakAskCore && window.VarakAskCore.formatSavedAskMarkdown) {
+        lines.push(...window.VarakAskCore.formatSavedAskMarkdown(s, { bookTitle, dateStr }));
+      } else {
+        const bName = bookTitle ? `**${bookTitle}** · ` : '';
+        const pct = s.pct ? `%${Math.round(s.pct * 100)}` : '';
+        const whoLabel = s.who ? ` (${s.who})` : '';
+        if (s.text) lines.push(`> **Varak'a sor${whoLabel}:** ${s.text.replace(/\n+/g, ' ')}`);
+        if (s.note) lines.push(`- **Cevap:** ${s.note.replace(/\n+/g, '\n  ')}`);
+        lines.push(`- *${bName}${pct ? pct + ' · ' : ''}${dateStr}*`, '');
+      }
+      continue;
+    }
+    const bName = bookTitle ? `**${bookTitle}** · ` : '';
     const pct = s.pct ? `%${Math.round(s.pct * 100)}` : '';
     if (s.text) lines.push(`> ${s.text.replace(/\n+/g, ' ')}`);
     if (s.note) lines.push(`- **Not:** ${s.note}`);
-    lines.push(`- *${bName}${pct} · ${new Date(s.date).toLocaleDateString('tr-TR')}*`, '');
+    lines.push(`- *${bName}${pct} · ${dateStr}*`, '');
   }
   const md = lines.join('\n');
   exportTextFile(`${title.replace(/[\\/:*?"<>|]/g, '_')}-notlar.md`, 'text/markdown', md, 'Markdown indirildi');
@@ -5447,7 +5490,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '103.05';
+const APP_VERSION = '103.06';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -5617,6 +5660,32 @@ window.VarakAskHost = {
   getFv: () => fv,
   getView: () => view,
   getToc: () => tocFlat,
+  getLocation: () => {
+    const loc = fv && fv.currentLocation && fv.currentLocation();
+    return {
+      cfi: (view && view.cfi) || (loc && loc.start && loc.start.cfi) || (cur && cur.cfi) || '',
+      pct: viewPct(),
+      spine: loc && loc.start && typeof loc.start.index === 'number' ? loc.start.index : 0,
+    };
+  },
+  loadAskThreads: async bookId => {
+    try { return await DB.byIndex('askThreads', 'bookId', bookId); } catch { return []; }
+  },
+  saveAskThread: async rec => {
+    try { await DB.put('askThreads', rec); return true; } catch { return false; }
+  },
+  deleteAskThread: async id => {
+    try { await DB.del('askThreads', id); return true; } catch { return false; }
+  },
+  clearAskThreads: async () => {
+    try { await DB.clear('askThreads'); return true; } catch { return false; }
+  },
+  saveAskNote: async item => {
+    const rec = { ...item, id: (item && item.id) || uid() };
+    await DB.put('saved', rec);
+    if (!$('#tabSaved').hidden) renderSaved();
+    return rec;
+  },
   noteSection: () => (jump ? noteSec : -1), // yalnız atlama beklerken (dipnota bakılıyor)
   cfg: () => {
     const show = !conn.askOff, warn = !conn.askNoWarn;

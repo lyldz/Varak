@@ -2601,3 +2601,31 @@ test('davranışsal akış: #askClipNote × ile kapatılınca #askRecapCard içi
   assert.ok(compactChunkBtn, 'Kompakt #askRecapCard içinde de Baştakileri özetle düğmesi ulaşılabilir olmalı');
   assert.strictEqual(compactChunkBtn.disabled, false);
 });
+
+test('CSS sözleşmesi: .askRecapHead başlık ve düğmeleri alt alta dizer, dar ekranda taşma/üst üste binme olmaz', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  const rule = sel => {
+    const i = cssSrc.indexOf(sel + '{');
+    assert.ok(i >= 0, `${sel} kuralı style.css içinde bulunmalı`);
+    return cssSrc.slice(i + sel.length + 1, cssSrc.indexOf('}', i));
+  };
+  const head = rule('.askRecapHead');
+  assert.match(head, /display:flex/);
+  assert.match(head, /flex-direction:column/);
+  assert.match(head, /align-items:stretch/);
+  assert.match(head, /min-width:0/);
+  const title = rule('.askRecapTitle');
+  assert.match(title, /min-width:0/);
+  assert.match(title, /max-width:100%/);
+  const acts = rule('.askRecapActs');
+  assert.match(acts, /flex-wrap:wrap/);
+  assert.match(acts, /min-width:0/);
+  assert.match(acts, /max-width:100%/);
+  const btn = rule('.askRecapBtn');
+  assert.match(btn, /min-height:40px/);
+  assert.match(btn, /max-width:100%/);
+  assert.match(btn, /white-space:normal/);
+  assert.doesNotMatch(btn, /white-space:nowrap/);
+  assert.match(rule('.askRecapCard.compact .askRecapHead'), /gap:6px/);
+});

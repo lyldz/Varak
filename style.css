@@ -1441,17 +1441,18 @@ body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #jumpCard{bottom:calc
 .askRecapCard{flex:none;margin:6px 12px 4px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;gap:8px}
 .askRecapCard[hidden]{display:none}
 .askRecapCard.compact{padding:7px 12px;gap:6px}
-.askRecapHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.askRecapTitle{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-.askRecapTitle b{font-size:13.5px;font-weight:700;line-height:1.25}
+.askRecapHead{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0}
+.askRecapCard.compact .askRecapHead{gap:6px}
+.askRecapTitle{display:flex;flex-direction:column;gap:2px;min-width:0;max-width:100%}
+.askRecapTitle b{font-size:13.5px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
 .askRecapTitle small{font-size:12px;color:var(--mute);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .askRecapBody{font-size:calc(var(--askfs,17px)*.88);line-height:1.5;max-height:170px;overflow-y:auto;padding-top:4px;border-top:1px solid var(--line)}
 .askRecapBody p{margin:0 0 6px}
 .askRecapBody p:last-child{margin:0}
 .askRecapBody ul{margin:4px 0 0;padding-left:18px}
 .askRecapBody li{margin:2px 0}
-.askRecapActs{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
-.askRecapBtn{border-radius:999px;border:1px solid var(--accent);background:none;color:var(--accent);font-size:12.5px;font-weight:600;min-height:40px;padding:0 13px;cursor:pointer;white-space:nowrap}
+.askRecapActs{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}
+.askRecapBtn{border-radius:999px;border:1px solid var(--accent);background:none;color:var(--accent);font-size:12.5px;font-weight:600;min-height:40px;min-width:0;max-width:100%;padding:0 13px;cursor:pointer;white-space:normal;line-height:1.2;text-align:center;flex:0 1 auto}
 .askRecapBtn.muted{border-color:var(--line);color:var(--fg)}
 .askRecapBtn:disabled{opacity:.5;cursor:default}
 .askRecapNote{font-size:12px;color:var(--mute);line-height:1.35}

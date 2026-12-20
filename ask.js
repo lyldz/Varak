@@ -954,8 +954,12 @@
     const chapTxt = /^\d+\.?$/.test(chapRaw) ? `${parseInt(chapRaw, 10)}. bölüm` : chapRaw;
     const metaParts = [chapTxt, pctTxt].filter(Boolean);
     if (cachedChunks.length) metaParts.push(`${cachedChunks.length} özet önbellekte`);
-    const flight = cur.id + '|recap|' + C.summaryScopeKey(scope);
+    const scopeKey = C.summaryScopeKey(scope);
+    const flight = cur.id + '|recap|' + scopeKey;
     const running = summarizing.has(flight);
+    const chunkFlight = cur.id + '|chunk|' + scopeKey;
+    const chunkRunning = summarizing.has(chunkFlight);
+    const showChunkBtn = !!(cfg.key && chunkPlan && chunkPlan.canSummarize && (chunkPlan.needed || (clipState && clipState.clipped)));
 
     const head = el('div', 'askRecapHead');
     const title = el('div', 'askRecapTitle');
@@ -964,6 +968,14 @@
     head.append(title);
 
     const acts = el('div', 'askRecapActs');
+    const appendChunkBtn = () => {
+      if (!showChunkBtn) return;
+      const chunkBtn = el('button', 'askRecapBtn muted', chunkRunning ? 'Özetleniyor…' : 'Baştakileri özetle (1 istek)');
+      chunkBtn.type = 'button';
+      chunkBtn.disabled = !!busy || chunkRunning;
+      chunkBtn.onclick = () => makeSummaryChunk();
+      acts.append(chunkBtn);
+    };
     if (compact) {
       if (cachedRecap) {
         const showBtn = el('button', 'askRecapBtn muted', 'Göster');
@@ -978,6 +990,7 @@
         goBtn.onclick = () => makeRecap();
         acts.append(goBtn);
       }
+      appendChunkBtn();
     } else {
       if (cfg.key) {
         const label = running ? 'Özetleniyor…' : (cachedRecap ? (cachedRecap.stale ? 'Özeti güncelle' : 'Yeniden özetle') : 'Buraya kadar özetle');
@@ -987,6 +1000,7 @@
         goBtn.onclick = () => makeRecap();
         acts.append(goBtn);
       }
+      appendChunkBtn();
       if (hasTurns) {
         const hideBtn = el('button', 'askRecapBtn muted', 'Gizle');
         hideBtn.type = 'button';

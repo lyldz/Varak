@@ -1,10 +1,7 @@
 {
-  "version": "103.07",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.07.apk",
+  "version": "103.08",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.08.apk",
   "notes": [
-    "Varak'a Sor içine E-Ink uyumlu \"Nerede kalmıştım?\" kartı ve spoiler korumalı bölüm/öykü özet önbelleği eklendi",
-    "Uzun kitaplarda bağlam sınırına yaklaşıldığında baştaki bölümleri onaylı olarak özetleyip önbelleğe alma seçeneği eklendi",
-    "Varak'a Sor içine ek API çağrısı yapmayan \"Kişiler\" sözlük paneli eklendi: kişi adları, ipuçları ve hızlı \"Kim?\" / \"Sohbet et\" eylemleri",
-    "Ayarlara varsayılan kapalı, isteğe bağlı (tahmini) Gemini + DeepSeek soru ve token kullanım özeti eklendi"
+    "Varak'a Sor'da kısaltma/bağlam uyarı notu (×) kapatılsa bile \"Baştakileri özetle (1 istek)\" düğmesine \"Nerede kalmıştım?\" kartından ulaşılabilir"
   ]
 }

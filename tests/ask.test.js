@@ -1914,3 +1914,512 @@ test('kalıcı sohbet akışı: yeniden açılışta yükleme, Sohbetler arama, 
   assert.ok(lsStore.has('varak.askRead2.book-p'));
   assert.ok(lsStore.has('varak.askStoryRead.book-p'));
 });
+
+/* ---------- Madde 45: Özet önbelleği + Nerede kalmıştım?, API'siz Kişiler paneli ve kullanım özeti ---------- */
+
+test('özet önbelleği: spoiler yalıtımı, geriye dönünce dışlama ve öykü modu kapsam ayrımı', () => {
+  let store = A.emptySummaryStore();
+  store = A.upsertSummaryChunk(store, {
+    story: false,
+    entry: { startPos: 0, endPos: 40000, chapter: '1. Bölüm – 4. Bölüm', text: 'İlk dört bölümde gizem başladı.', updatedAt: 1000 },
+  });
+  store = A.upsertSummaryChunk(store, {
+    story: false,
+    entry: { startPos: 40000, endPos: 80000, chapter: '5. Bölüm – 8. Bölüm', text: 'Sekizinci bölümde şifre çözüldü.', updatedAt: 2000 },
+  });
+  // Öykü modu özetleri romandan ve başka öykülerden tamamen ayrı
+  store = A.upsertSummaryChunk(store, {
+    story: true,
+    storyKey: '1:0',
+    entry: { startPos: 0, endPos: 6000, chapter: 'İlk Öykü', text: 'İlk öyküdeki buluşma.', updatedAt: 3000 },
+  });
+  store = A.upsertSummaryChunk(store, {
+    story: true,
+    storyKey: '2:50',
+    entry: { startPos: 0, endPos: 7000, chapter: 'İkinci Öykü', text: 'İkinci öyküdeki sır.', updatedAt: 4000 },
+  });
+
+  // 90K okunmuşken her iki roman özeti de seçilir
+  const novelAll = A.getScopedSummaries(store, { story: false });
+  assert.strictEqual(A.selectSummariesForPosition(novelAll, 90000).length, 2);
+
+  // Geriye dönüldüğünde (readLen = 79999): endPos=80000 olan ikinci özet KESİNLİKLE dışlanır (1 harf bile ileri yok!)
+  const steppedBack = A.selectSummariesForPosition(novelAll, 79999);
+  assert.deepStrictEqual(steppedBack.map(e => e.id), ['0:40000']);
+  assert.ok(!steppedBack.some(e => e.text.includes('şifre çözüldü')));
+
+  // Daha da geriye (readLen = 20000): hiçbir özet seçilmez
+  assert.deepStrictEqual(A.selectSummariesForPosition(novelAll, 20000), []);
+
+  // Öykü modu izolasyonu: story '1:0' romanı ya da story '2:50'yi asla görmez
+  const st1 = A.getScopedSummaries(store, { story: true, storyKey: '1:0' });
+  const st2 = A.getScopedSummaries(store, { story: true, storyKey: '2:50' });
+  assert.deepStrictEqual(st1.map(e => e.text), ['İlk öyküdeki buluşma.']);
+  assert.deepStrictEqual(st2.map(e => e.text), ['İkinci öyküdeki sır.']);
+  assert.deepStrictEqual(A.selectSummariesForPosition(st1, 5000), []); // geriye dönünce öykü özeti de gizlenir
+
+  // Recap önbelleği: roman ve öykü ayrı; geriye dönünce gizlenir, ileri gidince stale işaretlenir
+  store = A.saveRecapEntry(store, { story: false, endPos: 50000, chapter: '5. Bölüm', text: 'Roman özeti.' });
+  store = A.saveRecapEntry(store, { story: true, storyKey: '1:0', endPos: 6000, chapter: 'İlk Öykü', text: 'Öykü özeti.' });
+  assert.strictEqual(A.getRecapForPosition(store, { story: false, readLen: 49999 }), null);
+  assert.strictEqual(A.getRecapForPosition(store, { story: false, readLen: 50000 }).stale, false);
+  assert.strictEqual(A.getRecapForPosition(store, { story: false, readLen: 55000 }).stale, true);
+  assert.strictEqual(A.getRecapForPosition(store, { story: true, storyKey: '1:0', readLen: 6000 }).text, 'Öykü özeti.');
+  assert.strictEqual(A.getRecapForPosition(store, { story: true, storyKey: '2:50', readLen: 9000 }), null);
+
+  // planNextSummaryChunk: yalnız okunan sınır içinde parça planlar, DeepSeek bağlam sınırında headroom uyarısı verir
+  const bigText = 'M'.repeat(210000);
+  const plan = A.planNextSummaryChunk({ text: bigText, summaries: [], provider: 'deepseek' });
+  assert.strictEqual(plan.needed, true);
+  assert.strictEqual(plan.canSummarize, true);
+  assert.strictEqual(plan.startPos, 0);
+  assert.ok(plan.endPos <= bigText.length && plan.slice.length === plan.endPos - plan.startPos);
+});
+
+test('önbellek ön ek kararlılığı: sistem -> sabit eski özet bloğu -> son tam metin -> geçmiş -> soru (Gemini + DeepSeek)', async () => {
+  const summaries = [
+    { startPos: 0, endPos: 20, chapter: '1. Bölüm', text: 'Ali şehre geldi.', updatedAt: 111 },
+    { startPos: 20, endPos: 45, chapter: '2. Bölüm', text: 'Veli ile anlaştı.', updatedAt: 222 },
+  ];
+  const bookV1 = '01234567890123456789' + 'abcdefghijklmnopqrstuvwxy' + 'Son sahne basladi.';
+  const bookV2 = bookV1 + ' Yeni paragraf eklendi.';
+
+  for (const prov of ['gemini', 'deepseek']) {
+    const r1 = A.buildRequest({
+      provider: prov,
+      bookText: bookV1,
+      summaries,
+      question: 'Ali ne yaptı?',
+      chapter: '3. Bölüm',
+    }).body;
+    const r2 = A.buildRequest({
+      provider: prov,
+      bookText: bookV1,
+      summaries: summaries.map(s => ({ ...s, updatedAt: 999999 })), // zaman damgası değişse de ön ek değişmez!
+      history: [{ q: 'Ali ne yaptı?', a: 'Şehre geldi.' }],
+      question: 'Son sahnede kim var?',
+      chapter: '3. Bölüm',
+    }).body;
+    const r3 = A.buildRequest({
+      provider: prov,
+      bookText: bookV2,
+      summaries,
+      question: 'Yeni paragrafta ne oldu?',
+      chapter: '3. Bölüm',
+    }).body;
+
+    if (prov === 'gemini') {
+      assert.deepStrictEqual(r1.systemInstruction, r2.systemInstruction);
+      const p1 = r1.contents[0].parts[0].text;
+      const p2 = r2.contents[0].parts[0].text;
+      const p3 = r3.contents[0].parts[0].text;
+      assert.strictEqual(p1, p2);
+      assert.ok(p3.startsWith(p1), 'Gemini: okudukça yeni tam metin sondan uzar, ön ek korunur');
+      assert.ok(p1.indexOf('Ali şehre geldi.') < p1.indexOf('Veli ile anlaştı.'));
+      assert.ok(p1.indexOf('Veli ile anlaştı.') < p1.indexOf('Son sahne basladi.'));
+      assert.ok(!p1.includes('0123456789'), 'Özetlenen eski parça tam metin olarak tekrarlanmaz');
+      assert.ok(!p1.includes('999999'), 'Zaman damgası ön eke sızmaz');
+    } else {
+      assert.deepStrictEqual(r1.messages[0], r2.messages[0]);
+      const m1 = r1.messages[1].content;
+      const m2 = r2.messages[1].content;
+      const m3 = r3.messages[1].content;
+      const prefixOnly = A.composeBookPrefix({ bookText: bookV1, summaries, provider: 'deepseek' }).prefix;
+      assert.ok(m1.startsWith(prefixOnly + '\n\n'));
+      assert.ok(m2.startsWith(prefixOnly + '\n\n'));
+      assert.ok(m3.startsWith(prefixOnly), 'DeepSeek: ön ek sırası korunur');
+      assert.ok(prefixOnly.indexOf('Ali şehre geldi.') < prefixOnly.indexOf('Son sahne basladi.'));
+      assert.deepStrictEqual(r2.messages.map(m => m.role), ['system', 'user', 'assistant', 'user']);
+    }
+  }
+
+  // Geriye dönüldüğünde (bookText 30 karakter): endPos=45 özeti otomatik dışlanır, 20..30 arası tam metin gider
+  const backPrefix = A.composeBookPrefix({ bookText: bookV1.slice(0, 30), summaries, provider: 'gemini' });
+  assert.deepStrictEqual(backPrefix.usedSummaries.map(s => s.id), ['0:20']);
+  assert.ok(backPrefix.prefix.includes('Ali şehre geldi.'));
+  assert.ok(!backPrefix.prefix.includes('Veli ile anlaştı.'));
+  assert.ok(backPrefix.prefix.includes('abcdefghij'));
+
+  // buildSummaryRequest & summarize (Gemini + DeepSeek)
+  let capturedUsage = null;
+  const dsSum = await A.summarize({
+    fetch: reply(200, dsJson('- Olay 1\n- Olay 2', { usage: { prompt_tokens: 900, prompt_cache_hit_tokens: 600, completion_tokens: 80, total_tokens: 980 } })),
+    provider: 'deepseek',
+    key: 'sahte-ds',
+    text: bookV1,
+    summaries,
+    chapter: '3. Bölüm',
+    mode: 'recap',
+    onUsage: u => { capturedUsage = u; },
+  });
+  assert.ok(dsSum.includes('Olay 1'));
+  assert.strictEqual(reply.last.body.reasoning_effort, 'none');
+  assert.strictEqual(capturedUsage.cacheHit, 600);
+});
+
+test('API\'siz Kişiler / sözlük yardımcısı: önbellek okuma, takma adlar, lakap koruması, arama ve spoiler filtresi', () => {
+  const cache = {
+    v: A.CAST_VERSION,
+    n: 18000,
+    list: [
+      { name: 'Maximilian Kohler', aliases: ['Bay Kohler', 'Kohler', 'Maximilian Kohler'], greet: 'CERN direktörüyüm.', qs: ['Neden aradın?'] },
+      { name: 'Suikastçı', aliases: ['Gerçek Ad Sızmasın'], nick: true, greet: 'Gölgelerdeyim.', qs: ['Kimsin?'] },
+      { name: 'Vittoria Vetra', greet: '', qs: ['Antimadde nedir?'] },
+    ],
+  };
+
+  // Okunan konum uygunsa (18000 >= 18000) liste açılır, lakaplı kişide takma ad gizlenir
+  const ready = A.getCastGlossary(cache, 18000, '');
+  assert.strictEqual(ready.status, 'ready');
+  assert.strictEqual(ready.total, 3);
+  assert.deepStrictEqual(ready.entries[0].aliases, ['Bay Kohler', 'Kohler']);
+  assert.strictEqual(ready.entries[0].askPrompt, '“Maximilian Kohler” kim?');
+  assert.deepStrictEqual(ready.entries[1].aliases, [], 'nick:true kişide takma ad/kimlik gösterilmez');
+  assert.strictEqual(ready.entries[2].hint, 'Antimadde nedir?');
+
+  // Türkçe duyarlı istemci içi arama (ad, takma ad ve karşılama)
+  assert.deepStrictEqual(A.getCastGlossary(cache, 18000, 'direktör').entries.map(e => e.name), ['Maximilian Kohler']);
+  assert.deepStrictEqual(A.getCastGlossary(cache, 18000, 'bay kohler').entries.map(e => e.name), ['Maximilian Kohler']);
+  assert.deepStrictEqual(A.getCastGlossary(cache, 18000, 'SUİKASTÇI').entries.map(e => e.name), ['Suikastçı']);
+
+  // Geriye dönülünce (10000 + 4000 < 18000) spoiler koruması listeyi gizler
+  const ahead = A.getCastGlossary(cache, 10000, '');
+  assert.strictEqual(ahead.status, 'ahead');
+  assert.deepStrictEqual(ahead.entries, []);
+
+  // Önbellek yoksa veya eski sürümse boş döner
+  assert.strictEqual(A.getCastGlossary(null, 18000).status, 'empty');
+  assert.strictEqual(A.getCastGlossary({ v: 2, n: 100, list: [] }, 18000).status, 'empty');
+});
+
+test('kullanım takibi ve özeti: Gemini (usageMetadata + thoughtsTokenCount) ve DeepSeek (usage) birleşik toplanır, tahmini etiketli ve fiyatsızdır', () => {
+  // Gemini usageMetadata: prompt, cached, output ve thoughtsTokenCount (reasoningTokens)
+  const g1 = A.parseUsage({
+    usageMetadata: {
+      promptTokenCount: 12000,
+      cachedContentTokenCount: 9000,
+      candidatesTokenCount: 350,
+      thoughtsTokenCount: 220,
+      totalTokenCount: 12570,
+    },
+  }, 'gemini');
+  assert.deepStrictEqual(g1, {
+    promptTokens: 12000,
+    cacheHit: 9000,
+    cacheMiss: 3000,
+    completionTokens: 350,
+    reasoningTokens: 220,
+    totalTokens: 12570,
+  });
+
+  // DeepSeek usage
+  const d1 = A.parseUsage({
+    usage: {
+      prompt_tokens: 8000,
+      prompt_cache_hit_tokens: 6000,
+      prompt_cache_miss_tokens: 2000,
+      completion_tokens: 250,
+      completion_tokens_details: { reasoning_tokens: 180 },
+      total_tokens: 8250,
+    },
+  }, 'deepseek');
+
+  let ledger = A.emptyUsageLedger();
+  ledger = A.addUsageSample(ledger, g1, 'gemini');
+  ledger = A.addUsageSample(ledger, d1, 'deepseek');
+
+  assert.strictEqual(ledger.total.count, 2);
+  assert.strictEqual(ledger.total.promptTokens, 20000);
+  assert.strictEqual(ledger.total.cacheHit, 15000);
+  assert.strictEqual(ledger.total.completionTokens, 600);
+  assert.strictEqual(ledger.total.reasoningTokens, 400);
+  assert.strictEqual(ledger.total.totalTokens, 20820);
+  assert.strictEqual(ledger.byProvider.gemini.count, 1);
+  assert.strictEqual(ledger.byProvider.deepseek.count, 1);
+
+  const summary = A.formatUsageSummary(ledger);
+  assert.ok(summary.includes('2 soru') && summary.includes('Gemini: 1') && summary.includes('DeepSeek: 1'), summary);
+  assert.ok(summary.includes('önbellek') && summary.includes('Düşünme:') && summary.includes('(tahmini)'), summary);
+  assert.doesNotMatch(summary, /\$|USD|EUR|₺|\bTL\b/i, 'Sabit fiyat yazılmamalı');
+
+  const compact = A.formatUsageSummary(ledger, { compact: true });
+  assert.ok(compact.includes('2 soru') && compact.includes('(tahmini)'), compact);
+  assert.strictEqual(A.formatUsageSummary(A.emptyUsageLedger(), { compact: true }), '');
+
+  // formatTurnUsage varsayılanı DeepSeek korur; allProviders:true iken Gemini turunu da biçimlendirir
+  assert.strictEqual(A.formatTurnUsage({ provider: 'gemini', usage: g1 }), '');
+  assert.ok(A.formatTurnUsage({ provider: 'gemini', usage: g1 }, { allProviders: true }).includes('Düşünme: 220 token'));
+});
+
+test('davranışsal akış (Madde 45): Nerede kalmıştım? kartı, API\'siz Kişiler paneli, bağlam özeti ve opsiyonel kullanım özeti', async () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const makeEl = (tag, id = '') => ({
+    tagName: String(tag || 'div').toUpperCase(),
+    id, className: '', hidden: false, disabled: false, title: '', value: '', _text: '', children: [],
+    style: { setProperty() {} },
+    classList: {
+      _s: new Set(),
+      add(c) { this._s.add(c); },
+      toggle(c, on) { if (on === undefined) { if (this._s.has(c)) this._s.delete(c); else this._s.add(c); } else if (on) this._s.add(c); else this._s.delete(c); },
+      remove(c) { this._s.delete(c); },
+    },
+    attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    get textContent() { return this.children.length ? this.children.map(c => c.textContent).join(' ') : this._text; },
+    set textContent(v) { this._text = String(v ?? ''); this.children = []; },
+    get innerHTML() { return this._html || ''; },
+    set innerHTML(v) { this._html = String(v ?? ''); this.children = []; this._text = ''; },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
+    append(...nodes) { this.children.push(...nodes); },
+    cloneNode() { return makeEl(this.tagName); },
+    querySelectorAll(sel) { return sel === '.askQ' ? this.children.filter(c => c.className === 'askQ') : []; },
+    querySelector() { return null; },
+    getBoundingClientRect() { return { top: 0, bottom: 20 }; },
+    clientHeight: 400, scrollTop: 0, blur() {}, focus() {},
+  });
+
+  const findBtn = (root, pred) => {
+    if (!root) return null;
+    if (root.tagName === 'BUTTON' && pred(root)) return root;
+    for (const c of (root.children || [])) {
+      const hit = findBtn(c, pred);
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  const lsStore = new Map([
+    ['varak.askRead2.book-45', '{"s":0,"o":220000}'],
+    ['varak.askWho.book-45', JSON.stringify({
+      v: A.CAST_VERSION,
+      n: 15000,
+      list: [
+        { name: 'Maximilian Kohler', aliases: ['Bay Kohler'], greet: 'CERN direktörüyüm.', qs: ['Ne oldu?'] },
+        { name: 'Vittoria Vetra', greet: 'Fizikçiyim.', qs: ['Antimadde nedir?'] },
+      ],
+    })],
+  ]);
+
+  const ids = [
+    'mAsk', 'askName', 'askSub', 'askSpoil', 'askMode', 'askWarn', 'askClipNote', 'askOffline',
+    'askWho', 'askWhoNote', 'askRecapCard', 'askThread',
+    'askHist', 'askHistBtn', 'askHistBack', 'askSearch', 'askHistList',
+    'askCast', 'askCastBtn', 'askCastBack', 'askCastSearch', 'askCastList',
+    'askSugs', 'askUsageBar', 'askForm', 'askIn', 'askGo',
+    'askClear', 'askSmall', 'askBig', 'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll',
+    'askBtn', 'footAsk', 'askRecap', 'askPeople', 'askSoFar', 'askChips', 'askBar', 'btnAskSel',
+  ];
+  const els = new Map(ids.map(id => [id, makeEl('div', id)]));
+  const svg = makeEl('svg');
+  const curBook = { id: 'book-45', title: 'Uzun Roman', cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42 };
+  const readRef = { len: 20000 };
+  const cfgState = { provider: 'gemini', key: 'sahte-key', base: '', model: '', think: '', show: true, warn: false, showUsage: false };
+  let confirmAnswer = false;
+  let fetchCalls = 0;
+  const fetchBodies = [];
+
+  const fv = {
+    resolveHref: () => ({ index: 0, anchor: () => null }),
+    sectionLinear: () => true,
+    sectionCount: () => 1,
+    currentLocation: () => ({ start: { cfi: 'epubcfi(/6/6!/4/2)', index: 2 } }),
+    cfiSectionIndex: () => 0,
+    askSection: async () => ({
+      text: 'K'.repeat(250000),
+      offsetOfAnchor: () => 0,
+      offsetOfCfi: (_cfi, isEnd) => (isEnd ? readRef.len : 0),
+    }),
+  };
+
+  const ls = {
+    get length() { return lsStore.size; },
+    key: i => [...lsStore.keys()][i] ?? null,
+    getItem: k => (lsStore.has(k) ? lsStore.get(k) : null),
+    setItem: (k, v) => lsStore.set(k, String(v)),
+    removeItem: k => lsStore.delete(k),
+  };
+
+  const sandbox = {
+    window: null,
+    navigator: { onLine: true },
+    document: {
+      hidden: false, activeElement: { blur() {} }, body: makeEl('body'),
+      querySelector: sel => (sel === '#askBtn svg' ? svg : sel.startsWith('#') ? els.get(sel.slice(1)) || null : null),
+      createElement: tag => makeEl(tag),
+      addEventListener() {},
+    },
+    localStorage: ls,
+    AbortController, AbortSignal, DOMException, setTimeout, clearTimeout, Promise,
+    confirm: () => confirmAnswer,
+    addEventListener() {},
+  };
+  sandbox.window = sandbox;
+  sandbox.VarakAskCore = A;
+  sandbox.fetch = async (_url, opts) => {
+    fetchCalls++;
+    const body = JSON.parse(opts.body);
+    fetchBodies.push(body);
+    if (cfgState.provider === 'deepseek') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => dsJson('DeepSeek özeti veya cevabı.', {
+          usage: { prompt_tokens: 4000, prompt_cache_hit_tokens: 3000, prompt_cache_miss_tokens: 1000, completion_tokens: 120, completion_tokens_details: { reasoning_tokens: 40 }, total_tokens: 4120 },
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...okJson('- Önemli olaylar özetlendi.'),
+        usageMetadata: { promptTokenCount: 2500, cachedContentTokenCount: 1500, candidatesTokenCount: 90, thoughtsTokenCount: 30, totalTokenCount: 2620 },
+      }),
+    };
+  };
+  sandbox.VarakAskHost = {
+    getCur: () => curBook,
+    getFv: () => fv,
+    getView: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42 }),
+    getLocation: () => ({ cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42, spine: 2 }),
+    getToc: () => [{ href: 'ch1.xhtml', label: '5' }],
+    noteSection: () => -1,
+    cfg: () => ({ ...cfgState }),
+    loadAskThreads: async () => [],
+    saveAskThread: async () => true,
+    deleteAskThread: async () => true,
+    clearAskThreads: async () => true,
+    saveAskNote: async item => item,
+    openModal() {},
+    openSettings() {},
+    reshot() {},
+    toast() {},
+    takeSelection: () => '',
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ask.js'), 'utf8'), sandbox);
+
+  // 1) Açılış: Nerede kalmıştım? kartı bölüm + %42 gösterir, 0 API çağrısı yapar; kullanım çubuğu varsayılan kapalı
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(fetchCalls, 0, 'Açılışta habersiz API çağrısı yapılmamalı');
+  assert.strictEqual(els.get('askRecapCard').hidden, false);
+  assert.ok(els.get('askRecapCard').textContent.includes('Nerede kalmıştım?'));
+  assert.ok(els.get('askRecapCard').textContent.includes('5. bölüm'));
+  assert.ok(els.get('askRecapCard').textContent.includes('%42'));
+  assert.strictEqual(els.get('askUsageBar').hidden, true, 'Kullanım özeti varsayılan kapalı');
+
+  // 2) API'siz Kişiler paneli: 0 API çağrısı ile açılır, filtreler ve "Sohbet et" 0 API çağrısı ile kişiye geçer
+  assert.strictEqual(els.get('askCastBtn').hidden, false);
+  assert.strictEqual(els.get('askCastBtn').textContent, 'Kişiler (2)');
+  els.get('askCastBtn').onclick();
+  assert.strictEqual(fetchCalls, 0, 'Kişiler paneli API çağrısı yapmamalı');
+  assert.strictEqual(els.get('askCast').hidden, false);
+  assert.strictEqual(els.get('askCastList').children.length, 2);
+  assert.ok(els.get('askCastList').textContent.includes('Bay Kohler'));
+  // Filtreleme
+  els.get('askCastSearch').value = 'vittoria';
+  els.get('askCastSearch').oninput({ target: { value: 'vittoria' } });
+  assert.strictEqual(els.get('askCastList').children.length, 1);
+  // "Sohbet et" -> 0 API çağrısı ile Vittoria Vetra sohbetine geçer
+  const chatBtn = findBtn(els.get('askCastList'), b => b.textContent === 'Sohbet et');
+  assert.ok(chatBtn);
+  chatBtn.onclick();
+  assert.strictEqual(fetchCalls, 0);
+  assert.strictEqual(els.get('askCast').hidden, true);
+  assert.strictEqual(els.get('askName').textContent, 'Vittoria Vetra');
+
+  // Kişiler panelinde "Kim?" -> Varak'a soru gönderir (rol yapmaz)
+  els.get('askCastBtn').onclick();
+  els.get('askCastSearch').value = '';
+  els.get('askCastSearch').oninput({ target: { value: '' } });
+  const whoBtn = findBtn(els.get('askCastList'), b => b.textContent === 'Kim?');
+  assert.ok(whoBtn);
+  whoBtn.onclick();
+  for (let i = 0; i < 15 && fetchCalls < 1; i++) await new Promise(r => setImmediate(r));
+  assert.strictEqual(fetchCalls, 1);
+  assert.ok(fetchBodies[0].contents.at(-1).parts.at(-1).text.includes('“Maximilian Kohler” kim?'));
+  assert.ok(!fetchBodies[0].contents.at(-1).parts.at(-1).text.includes('ROL:'));
+
+  // 3) "Buraya kadar özetle" düğmesi: açık aksiyonla özet üretir ve önbelleğe alır
+  const recapBtn = findBtn(els.get('askRecapCard'), b => b.textContent.includes('Buraya kadar özetle'));
+  assert.ok(recapBtn);
+  recapBtn.onclick();
+  for (let i = 0; i < 15 && !lsStore.has('varak.askSum.book-45'); i++) await new Promise(r => setImmediate(r));
+  assert.strictEqual(fetchCalls, 2);
+  assert.ok(lsStore.has('varak.askSum.book-45'));
+  // Yeniden açınca önbellekten gelir (0 yeni API çağrısı); mevcut sohbet varken kompakt görünür, "Göster" ile açılır
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(fetchCalls, 2);
+  const showRecapBtn = findBtn(els.get('askRecapCard'), b => b.textContent === 'Göster');
+  assert.ok(showRecapBtn, 'Sohbet varken önbellekteki özet için Göster düğmesi çıkmalı');
+  showRecapBtn.onclick();
+  assert.strictEqual(fetchCalls, 2, 'Göster tıklaması API çağrısı yapmamalı');
+  const recapBody = els.get('askRecapCard').children.find(c => c.className === 'askRecapBody');
+  assert.ok(recapBody && recapBody.innerHTML.includes('Önemli olaylar özetlendi.'));
+
+  // 4) Geriye dönüldüğünde (readLen = 5000): hem ilerideki özet hem ilerideki Kişiler paneli gizlenir (0 API çağrısı)
+  readRef.len = 5000;
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(fetchCalls, 2);
+  assert.ok(!els.get('askRecapCard').children.some(c => c.className === 'askRecapBody'), 'Geriye dönünce ilerideki özet gizlenmeli');
+  assert.ok(!findBtn(els.get('askRecapCard'), b => b.textContent === 'Göster'), 'Geriye dönünce önbellekteki ileri özet için Göster düğmesi çıkmamalı');
+  els.get('askCastBtn').onclick();
+  assert.ok(els.get('askCastList').textContent.includes('spoiler olmaması için gizlendi'));
+  assert.strictEqual(fetchCalls, 2);
+  els.get('askCastBack').onclick();
+
+  // 5) DeepSeek bağlam sınırı aşıldığında (210K karakter): onay reddedilirse 0 API, onaylanırsa 1 özet isteği + sonraki soruda sabit özet ön eki!
+  readRef.len = 210000;
+  cfgState.provider = 'deepseek';
+  cfgState.showUsage = true;
+  await sandbox.VarakAsk.open();
+  assert.strictEqual(els.get('askUsageBar').hidden, false, 'showUsage:true iken kullanım satırı görünmeli');
+  assert.ok(els.get('askUsageBar').textContent.includes('tahmini'));
+  const chunkBtn = findBtn(els.get('askClipNote'), b => b.textContent.includes('Baştakileri özetle'));
+  assert.ok(chunkBtn, 'DeepSeek bağlam sınırında baştakileri özetleme düğmesi çıkmalı');
+  const beforeChunkCalls = fetchCalls;
+  confirmAnswer = false;
+  chunkBtn.onclick();
+  await new Promise(r => setImmediate(r));
+  assert.strictEqual(fetchCalls, beforeChunkCalls, 'Onay reddedilince ekstra API çağrısı olmamalı');
+
+  confirmAnswer = true;
+  chunkBtn.onclick();
+  for (let i = 0; i < 15 && fetchCalls === beforeChunkCalls; i++) await new Promise(r => setImmediate(r));
+  for (let i = 0; i < 15 && JSON.parse(lsStore.get('varak.askSum.book-45')).novel.length < 1; i++) await new Promise(r => setImmediate(r));
+  assert.strictEqual(fetchCalls, beforeChunkCalls + 1);
+  assert.strictEqual(JSON.parse(lsStore.get('varak.askSum.book-45')).novel.length, 1);
+
+  // Sonraki soruda DeepSeek isteği sabit özet bloğu + devam eden tam metin sırasıyla gider
+  els.get('askIn').value = 'Şimdi ne oldu?';
+  els.get('askForm').onsubmit({ preventDefault() {} });
+  for (let i = 0; i < 15 && fetchCalls < beforeChunkCalls + 2; i++) await new Promise(r => setImmediate(r));
+  const dsMsg = fetchBodies.at(-1).messages[1].content;
+  assert.ok(dsMsg.includes('ÖNCEKİ BÖLÜM ÖZETLERİ') && dsMsg.includes('DEVAM EDEN TAM METİN'));
+  assert.ok(dsMsg.indexOf('ÖNCEKİ BÖLÜM ÖZETLERİ') < dsMsg.indexOf('DEVAM EDEN TAM METİN'));
+
+  // 6) Kullanım özeti hem Gemini hem DeepSeek çağrılarını oturum + kitap bazında toplar
+  const sum = sandbox.VarakAsk.getUsageSummary('book-45');
+  assert.ok(sum.session.byProvider.gemini.count >= 2);
+  assert.ok(sum.session.byProvider.deepseek.count >= 2);
+  assert.strictEqual(sum.session.total.count, sum.book.total.count);
+  assert.ok(sum.book.total.reasoningTokens > 0);
+  sandbox.VarakAsk.resetUsage('book-45');
+  assert.strictEqual(sandbox.VarakAsk.getUsageSummary('book-45').session.total.count, 0);
+  assert.strictEqual(lsStore.has('varak.askUsage.book-45'), false);
+
+  // 7) Öykü modunda #askCastBtn ve #askCast gizlenir (askWho kuralıyla aynı)
+  els.get('askMode').onclick();
+  assert.strictEqual(els.get('askCastBtn').hidden, true);
+  assert.strictEqual(els.get('askCast').hidden, true);
+
+  // 8) Varsayılan yedek (btnBackup) askSum/askUsage içermez, IDB v4 değişmez, HTML/CSS sözleşmeleri tam
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  assert.match(appSrc, /indexedDB\.open\('varak', 4\)/);
+  assert.ok(appSrc.includes('askShowUsage: false'));
+  assert.ok(htmlSrc.includes('id="askRecapCard"') && htmlSrc.includes('id="askCastBtn"') && htmlSrc.includes('id="askCast"') && htmlSrc.includes('id="sAskShowUsage"') && htmlSrc.includes('id="sAskUsageBox"'));
+  assert.ok(cssSrc.includes('.askRecapCard{') && cssSrc.includes('.askCastItem{') && cssSrc.includes('.askUsageBox{'));
+});

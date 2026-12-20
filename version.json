@@ -1,11 +1,10 @@
 {
-  "version": "103.05",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.05.apk",
+  "version": "103.06",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.06.apk",
   "notes": [
-    "Varak'a Sor üst çubuğunda sağlayıcı ve bağlantı yolu (sunucu/doğrudan) her zaman görünür; dokununca ayarlar açılır",
-    "DeepSeek 200 bin karakter sınırı aşıldığında kısaltma notu gösterilir; düşünme seçenekleri sağlayıcıya göre netleştirildi",
-    "Son cevap altına hızlı takip düğmeleri, roman moduna 3. bölüm sonu çipi ve E-Ink uyumlu geniş dokunma alanları eklendi",
-    "Öykü modunda eski sohbet parlaması giderildi; bağlantı kaldırma ve sohbet temizleme için koruma eklendi",
-    "Yapılandırma hatalarına Ayarları aç kısayolu, nötr seçim sorusu ve çevrimdışı ipucu eklendi"
+    "Varak'a Sor sohbetleri artık kitap bazında cihazda kalıcı olarak saklanır; kitap veya uygulama kapansa da geçmiş korunur",
+    "Varak'a Sor içine E-Ink uyumlu Sohbetler görünümü eklendi: soru, cevap veya kişi adına göre arama yapıp eski sohbetleri açabilirsin",
+    "Geriye dönüldüğünde spoiler süzgeci korunur; kişi adı değişse de eski kişi sohbetleri yetim kalmaz ve öykü modu sohbetleri ayrı tutulur",
+    "Varak'a Sor cevaplarına Kaydet düğmesi eklendi; kaydedilen cevaplar Kaydedilenler'de ve Markdown dışa aktarmada görünür"
   ]
 }

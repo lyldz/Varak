@@ -411,6 +411,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
         <div class="connHelp askProxyNote">API anahtarı sunucu üzerinden yönetilir; telefona girilmez. Sağlayıcıyı değiştirmen yeterli.</div>
       </div>
       <div id="sAskDirect">
+        <div id="sAskUnlinkHint" class="syncTestRow askProxyRow" hidden><span class="note">Sunucu bağlantısı Kaydet ile kaldırılacak.</span><button type="button" id="sAskUndoUnlink" class="outline">Geri al</button></div>
         <div class="connHelp askDirectNote">Sunucu bağlantısı yoksa kendi API anahtarını burada girebilirsin.</div>
         <div id="sAskGemini">
           <div class="connField"><label for="sGeminiKey">Gemini API anahtarı</label><div class="passWrap"><input id="sGeminiKey" placeholder="AIza…" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-for="sGeminiKey" aria-label="Anahtarı göster" data-ic="eye"></button></div><div class="connHelp">Anahtar yalnız bu cihazda saklanır, yedeğe girmez.</div></div>
@@ -432,7 +433,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
       <div class="aaListCard">
         <div class="aaSelectRow"><label>Sohbet yazısı</label><div class="stepper"><button type="button" id="sAskSmall" aria-label="Sohbet yazısını küçült">A−</button><b id="sAskSize">17</b><button type="button" id="sAskBig" aria-label="Sohbet yazısını büyüt">A+</button></div></div>
       </div>
-      <button type="button" id="sAskClearAll" class="askDangerRow"><span data-ic="trash"></span>Sohbet geçmişini temizle</button>
+      <button type="button" id="sAskClearAll" class="askDangerRow"><span data-ic="trash"></span>Tüm sohbetleri ve soru önbelleklerini temizle</button>
     </div>
     <div class="mFoot askSetFoot">
       <span class="connFootHint">Değişiklikler kaydedilince uygulanır</span>
@@ -579,20 +580,22 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
 </div>
 <!-- Varak'a sor: sayfa altı şeridi (metne ayrılmış boşlukta) ve sohbet -->
 <div id="askBar">
-  <div id="askChips" hidden><button type="button" id="askRecap">Bu bölümde ne oldu?</button><button type="button" id="askPeople">Kimler vardı?</button></div>
+  <div id="askChips" hidden><button type="button" id="askRecap">Bu bölümde ne oldu?</button><button type="button" id="askPeople">Kimler vardı?</button><button type="button" id="askSoFar">Neyi unutmamalıyım?</button></div>
   <button type="button" id="askBtn" aria-label="Varak'a sor"><svg viewBox="1 1.8 22 22" aria-hidden="true" focusable="false"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg></button>
 </div>
 <section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-label="Varak'a sor" hidden>
   <div class="card askSheet">
-    <div class="mHead"><div class="askTitle"><h2 id="askName">Varak'a sor</h2></div><button type="button" id="askSmall" class="askSize" aria-label="Yazıyı küçült">A−</button><button type="button" id="askBig" class="askSize" aria-label="Yazıyı büyüt">A+</button><button type="button" id="askClear" class="ib" aria-label="Sohbeti temizle" title="Temizle" data-ic="trash" hidden></button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><div class="askTitle"><h2 id="askName">Varak'a sor</h2></div><button type="button" id="askSmall" class="askSize" aria-label="Yazıyı küçült">A−</button><button type="button" id="askBig" class="askSize" aria-label="Yazıyı büyüt">A+</button><button type="button" id="askClear" class="ib" aria-label="Bu sohbeti temizle" title="Bu sohbeti temizle" data-ic="trash" hidden></button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <small id="askSub"></small>
-    <div class="askMeta"><small id="askSpoil"></small><button type="button" id="askMode" class="askModeBtn" aria-label="Kitap türünü değiştir"></button></div>
+    <div class="askMeta"><button type="button" id="askSpoil" aria-label="Varak'a sor ayarlarını aç"></button><button type="button" id="askMode" class="askModeBtn" aria-label="Kitap türünü değiştir"></button></div>
     <div id="askWarn" role="alert" hidden></div>
+    <div id="askClipNote" role="note" hidden></div>
     <div id="askWho" role="group" aria-label="Kiminle konuşulacağı" hidden></div>
     <small id="askWhoNote" hidden></small>
     <div class="mBody" id="askThread" aria-live="polite"></div>
     <div id="askSugs"></div>
-    <form id="askForm"><input id="askIn" placeholder="Sorunu yaz…" maxlength="500" autocomplete="off" enterkeyhint="send"><button id="askGo" class="primary" type="submit">Sor</button></form>
+    <div id="askOffline" class="askOfflineNote" role="status" hidden>Çevrimdışısın — soru sorabilmek için internet bağlantısı gerekir.</div>
+    <form id="askForm"><input id="askIn" placeholder="Bir soru yaz…" maxlength="500" autocomplete="off" enterkeyhint="send"><button id="askGo" class="primary" type="submit">Sor</button></form>
   </div>
 </section>
 <div id="dropZone" hidden><div><b>Bırakarak ekle</b><span>EPUB doğrudan kitaplığa eklenir, PDF dönüştürücüye gönderilir.</span></div></div>

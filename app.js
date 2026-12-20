@@ -4552,17 +4552,53 @@ const FIELDS = { sOpds: 'opds', sOpdsUser: 'opdsUser', sOpdsPass: 'opdsPass', sS
 const ASK_FIELDS = { sAskProvider: 'askProvider', sGeminiKey: 'geminiKey', sAskModel: 'askModel', sDeepseekKey: 'deepseekKey', sDeepseekModel: 'deepseekModel', sAskThink: 'askThink' }; // kendi penceresinde
 const readFields = () => { for (const [id, k] of Object.entries(FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim(); };
 $$('.passEye').forEach(b => (b.onclick = () => { const i = $('#' + b.dataset.for); i.type = i.type === 'password' ? 'text' : 'password'; }));
-function syncAskProviderUI() {
+function syncAskThinkOptions(prov, preferred) {
+  const sel = $('#sAskThink');
+  if (!sel) return;
+  const AC = window.VarakAskCore;
+  const opts = AC && AC.thinkingOptions
+    ? AC.thinkingOptions(prov)
+    : (prov === 'deepseek'
+      ? [{ value: 'LOW', label: 'Düşük (low)' }, { value: 'MINIMAL', label: 'En az / hızlı (none)' }, { value: 'HIGH', label: 'Yüksek (high)' }]
+      : [{ value: '', label: 'Orta (önerilen)' }, { value: 'MINIMAL', label: 'En az, en hızlı' }, { value: 'LOW', label: 'Az' }, { value: 'HIGH', label: 'Çok, en yavaş' }]);
+  const raw = preferred !== undefined ? preferred : sel.value;
+  const norm = AC && AC.normalizeThinking
+    ? AC.normalizeThinking(raw, prov)
+    : (prov === 'deepseek' ? (['MINIMAL', 'LOW', 'HIGH'].includes(raw) ? raw : 'LOW') : (['MINIMAL', 'LOW', 'HIGH'].includes(raw) ? raw : ''));
+  if (typeof document !== 'undefined' && typeof sel.replaceChildren === 'function') {
+    sel.replaceChildren(...opts.map(o => { const el = document.createElement('option'); el.value = o.value; el.textContent = o.label; return el; }));
+  } else {
+    sel.innerHTML = opts.map(o => `<option value="${o.value}">${o.label}</option>`).join('');
+  }
+  sel.value = norm;
+}
+function syncAskProviderUI(preferredThink) {
   const prov = ($('#sAskProvider') && $('#sAskProvider').value === 'deepseek') ? 'deepseek' : 'gemini';
   if ($('#sAskGemini')) $('#sAskGemini').hidden = prov !== 'gemini';
   if ($('#sAskDeepseek')) $('#sAskDeepseek').hidden = prov !== 'deepseek';
   if ($('#sAskCalloutTxt')) $('#sAskCalloutTxt').textContent = prov === 'deepseek'
     ? "Soru sorunca kitabın okuduğun kısmı DeepSeek'e gönderilir. Okumadığın kısımlar gönderilmez."
     : "Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Okumadığın kısımlar gönderilmez.";
+  syncAskThinkOptions(prov, preferredThink);
 }
-if ($('#sAskProvider')) $('#sAskProvider').onchange = syncAskProviderUI;
-function askProxyRow() { $('#sAskProxy').hidden = !conn.askUrl; $('#sAskDirect').hidden = !!conn.askUrl; syncAskProviderUI(); }
-$('#sAskUnlink').onclick = () => { conn.askUrl = ''; conn.askCode = ''; saveConn(); askProxyRow(); renderOrbitStatus(); toast('Sunucu bağlantısı kaldırıldı'); };
+if ($('#sAskProvider')) $('#sAskProvider').onchange = () => syncAskProviderUI();
+let askUnlinkPending = false;
+function askProxyRow(preferredThink) {
+  const linked = !!(conn.askUrl && !askUnlinkPending);
+  $('#sAskProxy').hidden = !linked;
+  $('#sAskDirect').hidden = linked;
+  if ($('#sAskUnlinkHint')) $('#sAskUnlinkHint').hidden = !(conn.askUrl && askUnlinkPending);
+  syncAskProviderUI(preferredThink);
+}
+$('#sAskUnlink').onclick = () => {
+  if (!conn.askUrl) return;
+  askUnlinkPending = true;
+  askProxyRow();
+};
+if ($('#sAskUndoUnlink')) $('#sAskUndoUnlink').onclick = () => {
+  askUnlinkPending = false;
+  askProxyRow();
+};
 function setConnTab(tab = 'opds') {
   const tabs = $$('#connTabs button[data-t]');
   if (!tabs.some(b => b.dataset.t === tab)) tab = 'opds';
@@ -4592,21 +4628,26 @@ function openConnModal(tab = 'opds') {
 $$('#connTabs button').forEach(b => (b.onclick = () => setConnTab(b.dataset.t)));
 $('#sSave').onclick = () => { readFields(); saveConn(); renderOrbitStatus(); closeModals(); toast('Kaydedildi'); };
 function openAskSettings() {
-  closeDrawer(); $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn;
+  closeDrawer(); askUnlinkPending = false; $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn;
   $('#sGeminiKey').type = 'password'; if ($('#sDeepseekKey')) $('#sDeepseekKey').type = 'password';
   for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || '';
   if ($('#sAskProvider')) $('#sAskProvider').value = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
-  askProxyRow();
+  askProxyRow(conn.askThink || '');
   openModal('#mAskSet');
 }
 $('#orbAskCard').onclick = openAskSettings;
 $('#sAskSave').onclick = () => {
   const was = !!conn.askOff;
+  const unlinked = !!(askUnlinkPending && conn.askUrl);
+  if (askUnlinkPending) { conn.askUrl = ''; conn.askCode = ''; askUnlinkPending = false; }
   for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim();
   conn.askProvider = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
+  if (window.VarakAskCore && window.VarakAskCore.normalizeThinking) {
+    conn.askThink = window.VarakAskCore.normalizeThinking(conn.askThink, conn.askProvider);
+  }
   conn.askOff = !$('#sAskShow').checked;
   conn.askNoWarn = !$('#sAskWarn').checked;
-  saveConn(); renderOrbitStatus(); closeModals(); toast('Kaydedildi');
+  saveConn(); renderOrbitStatus(); closeModals(); toast(unlinked ? 'Sunucu bağlantısı kaldırıldı' : 'Kaydedildi');
   if (was !== !!conn.askOff) { applyLayout(); if (cur) reflow(0, true); }
 };
 $('#sTestSync').onclick = async () => {
@@ -5406,7 +5447,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '103.04';
+const APP_VERSION = '103.05';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -5584,7 +5625,7 @@ window.VarakAskHost = {
     if (provider === 'deepseek') return { provider, key: conn.deepseekKey || '', base: '', model: conn.deepseekModel || '', think: conn.askThink || '', show, warn };
     return { provider: 'gemini', key: conn.geminiKey || '', base: '', model: conn.askModel || '', think: conn.askThink || '', show, warn };
   },
-  setProxy: (url, code) => { conn.askUrl = url; conn.askCode = code; saveConn(); closeModals(); },
+  setProxy: (url, code) => { askUnlinkPending = false; conn.askUrl = url; conn.askCode = code; saveConn(); closeModals(); },
   takeSelection: () => {
     const sel = pendingSel;
     if (!sel) return '';

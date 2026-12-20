@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.04` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.05` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -179,3 +179,6 @@
 ### v103.04 — DeepSeek inceleme düzeltmeleri ve bağlantı/anahtar yönlendirmesi (PR #75)
 - `ask-core.js`, `ask.js`, `tests/ask.test.js`: DeepSeek yardımcı JSON çağrılarında (`buildSuggestRequest`, `buildCastRequest`) `reasoning_effort: 'none'` ve geniş `max_tokens` (`2048`/`8192`) ayarlandı; boş içerik + `finish_reason: 'length'` + `reasoning_content`/`reasoning_tokens` için ayrı Türkçe düşünme bütçesi uyarısı ve `formatUsage` içinde `Düşünme: N token` gösterimi eklendi.
 - Sağlayıcıya duyarlı `clipBook` (`DEEPSEEK_MAX_CHARS = 200000`, Gemini `MAX_CHARS = 2500000` korundu), `TimeoutError` ayrımı, 5xx önceliği + daraltılmış bakiye regex'i (`load balancer` ≠ bakiye), 400 bağlam/model/parametre ve DeepSeek proxy 401 mesajları, tur bazlı `turn.provider` kullanım satırı takibi (`formatTurnUsage`) ile anahtar/sunucu yokken `"Bağlan / Ayarlar"` yönlendirmesi eklendi.
+
+### v103.05 — Varak'a Sor UX hızlı kazanımları (PR #76)
+- `ask-core.js`, `ask.js`, `app.js`, `index.html`, `style.css`, `tests/ask.test.js`: 11 UX iyileştirmesi eklendi — DeepSeek 200 bin karakter kısaltma şeffaflığı (`clipInfo`/`clipNote`/`subLine` + kapatılabilir `#askClipNote`), her zaman görünür sağlayıcı/bağlantı yolu ve ayarlara giden `#askSpoil` düğmesi (`metaLine`), öykü modu `open()` eski sohbet parlaması düzeltmesi (`Öykü hazırlanıyor…`), `#sAskUnlink` için `Kaydet`e ertelenen kaldırma ve `Geri al` koruması, sağlayıcıya duyarlı `#sAskThink` etiketleri ve normalizasyon, nötr kısa seçim sorusu (`“…” kim ya da ne?`), yapılandırma hatalarında (`key`/`code`/`model`/`param`) `Ayarları aç` kısayolu, roman modu 3. bölüm sonu çipi (`#askSoFar`) ve 40–42px E-Ink dokunma hedefleri, son cevap altında 3 sıfır-maliyetli takip çipi (`Kısaca anlat`, `Daha basit anlat`, `Örnek ver`), `confirm()` korumalı temizleme ayrımı (`askRead2`/`askStoryRead` korunur) ile `Bir soru yaz…` / `Öykü modu ⇄` mikrokopyası ve engelleyici olmayan `#askOffline` uyarısı.

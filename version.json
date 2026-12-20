@@ -1,10 +1,10 @@
 {
-  "version": "103.06",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.06.apk",
+  "version": "103.07",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.07.apk",
   "notes": [
-    "Varak'a Sor sohbetleri artık kitap bazında cihazda kalıcı olarak saklanır; kitap veya uygulama kapansa da geçmiş korunur",
-    "Varak'a Sor içine E-Ink uyumlu Sohbetler görünümü eklendi: soru, cevap veya kişi adına göre arama yapıp eski sohbetleri açabilirsin",
-    "Geriye dönüldüğünde spoiler süzgeci korunur; kişi adı değişse de eski kişi sohbetleri yetim kalmaz ve öykü modu sohbetleri ayrı tutulur",
-    "Varak'a Sor cevaplarına Kaydet düğmesi eklendi; kaydedilen cevaplar Kaydedilenler'de ve Markdown dışa aktarmada görünür"
+    "Varak'a Sor içine E-Ink uyumlu \"Nerede kalmıştım?\" kartı ve spoiler korumalı bölüm/öykü özet önbelleği eklendi",
+    "Uzun kitaplarda bağlam sınırına yaklaşıldığında baştaki bölümleri onaylı olarak özetleyip önbelleğe alma seçeneği eklendi",
+    "Varak'a Sor içine ek API çağrısı yapmayan \"Kişiler\" sözlük paneli eklendi: kişi adları, ipuçları ve hızlı \"Kim?\" / \"Sohbet et\" eylemleri",
+    "Ayarlara varsayılan kapalı, isteğe bağlı (tahmini) Gemini + DeepSeek soru ve token kullanım özeti eklendi"
   ]
 }

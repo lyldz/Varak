@@ -432,6 +432,12 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
       <div class="aaGroupLabel">Sohbet</div>
       <div class="aaListCard">
         <div class="aaSelectRow"><label>Sohbet yazısı</label><div class="stepper"><button type="button" id="sAskSmall" aria-label="Sohbet yazısını küçült">A−</button><b id="sAskSize">17</b><button type="button" id="sAskBig" aria-label="Sohbet yazısını büyüt">A+</button></div></div>
+        <label class="aaSwitchRow"><span class="aaSwitchTxt"><b>Kullanım özetini göster</b><small>Oturum ve kitap bazlı soru/token özeti (tahmini)</small></span><span class="aaSwitchCtl"><input type="checkbox" id="sAskShowUsage"><span class="orbSw" aria-hidden="true"></span></span></label>
+      </div>
+      <div id="sAskUsageBox" class="askUsageBox" hidden>
+        <div class="askUsageHead"><b>Kullanım özeti (tahmini)</b><button type="button" id="sAskUsageReset" class="outline">Sıfırla</button></div>
+        <div id="sAskUsageBody" class="askUsageBody"></div>
+        <small class="askUsageFoot">Token sayıları sağlayıcı yanıtından toplanır; ücretlendirme tarifene bağlıdır.</small>
       </div>
       <button type="button" id="sAskClearAll" class="askDangerRow"><span data-ic="trash"></span>Tüm sohbetleri ve soru önbelleklerini temizle</button>
     </div>
@@ -587,17 +593,23 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
   <div class="card askSheet">
     <div class="mHead"><div class="askTitle"><h2 id="askName">Varak'a sor</h2></div><button type="button" id="askSmall" class="askSize" aria-label="Yazıyı küçült">A−</button><button type="button" id="askBig" class="askSize" aria-label="Yazıyı büyüt">A+</button><button type="button" id="askClear" class="ib" aria-label="Bu sohbeti temizle" title="Bu sohbeti temizle" data-ic="trash" hidden></button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <small id="askSub"></small>
-    <div class="askMeta"><button type="button" id="askSpoil" aria-label="Varak'a sor ayarlarını aç"></button><div class="askMetaActs"><button type="button" id="askHistBtn" class="askModeBtn" aria-pressed="false" aria-label="Bu kitaptaki sohbetler">Sohbetler</button><button type="button" id="askMode" class="askModeBtn" aria-label="Kitap türünü değiştir"></button></div></div>
+    <div class="askMeta"><button type="button" id="askSpoil" aria-label="Varak'a sor ayarlarını aç"></button><div class="askMetaActs"><button type="button" id="askCastBtn" class="askModeBtn" aria-pressed="false" aria-label="Bu kitaptaki kişiler" hidden>Kişiler</button><button type="button" id="askHistBtn" class="askModeBtn" aria-pressed="false" aria-label="Bu kitaptaki sohbetler">Sohbetler</button><button type="button" id="askMode" class="askModeBtn" aria-label="Kitap türünü değiştir"></button></div></div>
     <div id="askWarn" role="alert" hidden></div>
     <div id="askClipNote" role="note" hidden></div>
     <div id="askWho" role="group" aria-label="Kiminle konuşulacağı" hidden></div>
     <small id="askWhoNote" hidden></small>
+    <div id="askRecapCard" class="askRecapCard" hidden></div>
     <div class="mBody" id="askThread" aria-live="polite"></div>
     <div class="mBody" id="askHist" hidden>
       <div class="askHistTop"><input id="askSearch" type="search" placeholder="Soru, cevap veya kişi ara…" autocomplete="off" aria-label="Sohbetlerde ara"><button type="button" id="askHistBack" class="askModeBtn">← Sohbet</button></div>
       <div id="askHistList" class="askHistList"></div>
     </div>
+    <div class="mBody" id="askCast" hidden>
+      <div class="askHistTop"><input id="askCastSearch" type="search" placeholder="Kişi veya lakap ara…" autocomplete="off" aria-label="Kişilerde ara"><button type="button" id="askCastBack" class="askModeBtn">← Sohbet</button></div>
+      <div id="askCastList" class="askCastList"></div>
+    </div>
     <div id="askSugs"></div>
+    <div id="askUsageBar" class="askUsageBar" hidden></div>
     <div id="askOffline" class="askOfflineNote" role="status" hidden>Çevrimdışısın — soru sorabilmek için internet bağlantısı gerekir.</div>
     <form id="askForm"><input id="askIn" placeholder="Bir soru yaz…" maxlength="500" autocomplete="off" enterkeyhint="send"><button id="askGo" class="primary" type="submit">Sor</button></form>
   </div>

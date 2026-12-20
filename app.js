@@ -102,7 +102,7 @@ const conn = loadJ('varak.conn', {
   opds: '', opdsUser: '', opdsPass: '',
   sync: '', syncUser: '', syncPass: '',
   docId: 'content', device: 'Varak', pdfSvc: '', pdfUser: '', pdfPass: '',
-  geminiKey: '', askModel: '', askOff: false, askNoWarn: false, askUrl: '', askCode: '', askThink: '',
+  geminiKey: '', askModel: '', askOff: false, askNoWarn: false, askShowUsage: false, askUrl: '', askCode: '', askThink: '',
   askProvider: 'gemini', deepseekKey: '', deepseekModel: '',
 });
 const _loadConnSecrets = () => {
@@ -4657,12 +4657,41 @@ $$('#connTabs button').forEach(b => (b.onclick = () => setConnTab(b.dataset.t)))
 $('#sSave').onclick = () => { readFields(); saveConn(); renderOrbitStatus(); closeModals(); toast('Kaydedildi'); };
 function openAskSettings() {
   closeDrawer(); askUnlinkPending = false; $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn;
+  if ($('#sAskShowUsage')) $('#sAskShowUsage').checked = !!conn.askShowUsage;
   $('#sGeminiKey').type = 'password'; if ($('#sDeepseekKey')) $('#sDeepseekKey').type = 'password';
   for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || '';
   if ($('#sAskProvider')) $('#sAskProvider').value = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
   askProxyRow(conn.askThink || '');
+  renderAskUsageSettings();
   openModal('#mAskSet');
 }
+function renderAskUsageSettings() {
+  const box = $('#sAskUsageBox'), body = $('#sAskUsageBody'), sw = $('#sAskShowUsage');
+  if (!box || !body) return;
+  const on = !!(sw && sw.checked);
+  box.hidden = !on;
+  if (!on) return;
+  const AC = window.VarakAskCore;
+  const sum = window.VarakAsk && window.VarakAsk.getUsageSummary ? window.VarakAsk.getUsageSummary(cur && cur.id) : null;
+  const fmt = ledger => (AC && AC.formatUsageSummary ? AC.formatUsageSummary(ledger) : 'Henüz kayıtlı soru yok.');
+  body.innerHTML = '';
+  const addRow = (label, val) => {
+    const row = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = label + ': ';
+    const sp = document.createElement('span'); sp.textContent = val;
+    row.append(b, sp);
+    body.append(row);
+  };
+  addRow('Bu oturum', fmt(sum && sum.session));
+  if (cur) addRow(cur.title ? `Bu kitap (${cur.title})` : 'Bu kitap', fmt(sum && sum.book));
+}
+if ($('#sAskShowUsage')) $('#sAskShowUsage').onchange = () => renderAskUsageSettings();
+if ($('#sAskUsageReset')) $('#sAskUsageReset').onclick = () => {
+  if (!window.confirm('Oturum ve bu kitap için kayıtlı kullanım sayacı sıfırlansın mı?')) return;
+  if (window.VarakAsk && window.VarakAsk.resetUsage) window.VarakAsk.resetUsage(cur && cur.id);
+  renderAskUsageSettings();
+  toast('Kullanım sayacı sıfırlandı');
+};
 $('#orbAskCard').onclick = openAskSettings;
 $('#sAskSave').onclick = () => {
   const was = !!conn.askOff;
@@ -4675,6 +4704,7 @@ $('#sAskSave').onclick = () => {
   }
   conn.askOff = !$('#sAskShow').checked;
   conn.askNoWarn = !$('#sAskWarn').checked;
+  if ($('#sAskShowUsage')) conn.askShowUsage = !!$('#sAskShowUsage').checked;
   saveConn(); renderOrbitStatus(); closeModals(); toast(unlinked ? 'Sunucu bağlantısı kaldırıldı' : 'Kaydedildi');
   if (was !== !!conn.askOff) { applyLayout(); if (cur) reflow(0, true); }
 };
@@ -5490,7 +5520,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '103.06';
+const APP_VERSION = '103.07';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -5688,11 +5718,11 @@ window.VarakAskHost = {
   },
   noteSection: () => (jump ? noteSec : -1), // yalnız atlama beklerken (dipnota bakılıyor)
   cfg: () => {
-    const show = !conn.askOff, warn = !conn.askNoWarn;
+    const show = !conn.askOff, warn = !conn.askNoWarn, showUsage = !!conn.askShowUsage;
     const provider = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
-    if (conn.askUrl && conn.askCode) return { provider, key: conn.askCode, base: conn.askUrl, model: '', think: conn.askThink || '', show, warn };
-    if (provider === 'deepseek') return { provider, key: conn.deepseekKey || '', base: '', model: conn.deepseekModel || '', think: conn.askThink || '', show, warn };
-    return { provider: 'gemini', key: conn.geminiKey || '', base: '', model: conn.askModel || '', think: conn.askThink || '', show, warn };
+    if (conn.askUrl && conn.askCode) return { provider, key: conn.askCode, base: conn.askUrl, model: '', think: conn.askThink || '', show, warn, showUsage };
+    if (provider === 'deepseek') return { provider, key: conn.deepseekKey || '', base: '', model: conn.deepseekModel || '', think: conn.askThink || '', show, warn, showUsage };
+    return { provider: 'gemini', key: conn.geminiKey || '', base: '', model: conn.askModel || '', think: conn.askThink || '', show, warn, showUsage };
   },
   setProxy: (url, code) => { askUnlinkPending = false; conn.askUrl = url; conn.askCode = code; saveConn(); closeModals(); },
   takeSelection: () => {

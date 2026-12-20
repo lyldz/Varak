@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.06` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-20 • **Aktif Sürüm:** `v103.07` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -185,3 +185,9 @@
 
 ### v103.06 — Varak'a Sor kalıcı sohbet geçmişi (IDB v4), arama ve Kaydedilenler'e kaydetme (PR #77)
 - `ask-core.js`, `ask.js`, `app.js`, `sw.js`, `index.html`, `style.css`, `tests/ask.test.js`, `tests/timeline.test.js`: `varak` IndexedDB veritabanı v3'ten v4'e yükseltilerek `bookId` indeksli `askThreads` deposu eklendi (mevcut 6 depo korunur; `askThreads` varsayılan JSON yedekten hariçtir). Tamamlanan turlar (`t.n`, `provider`, `usage`, `updatedAt`, karakter `displayName`/`who`/`nick`, yalıtılmış `story|*` öykü anahtarları) kalıcı olarak saklanır ve kitap açılışında yüklenir; geriye dönünce `shown()` spoiler süzgeci korunur. Varak'a Sor içine E-Ink uyumlu **Sohbetler** geçmiş & arama görünümü ve `.askA` cevap kartlarına **Kaydet** düğmesi eklendi; `type: 'ask'` notları `saved` deposunda saklanır, `renderSaved` ve Markdown dışa aktarmada temiz gösterilir, CrossPoint `syncClippingPush` akışından açıkça hariç tutulur.
+
+### v103.07 — Varak'a Sor özet önbelleği, "Nerede kalmıştım?", API'siz Kişiler paneli ve kullanım özeti (PR #78)
+- `ask-core.js`, `ask.js`, `app.js`, `index.html`, `style.css`, `tests/ask.test.js`:
+  - **Bölüm özet önbelleği + "Nerede kalmıştım?" kartı (`varak.askSum.<id>`):** IDB v4 şemasını değiştirmeden `localStorage`'da (varsayılan JSON yedekten hariç) roman ve öykü modu (`storyKey`) için ayrı, katı spoiler korumalı (`endPos <= readLen`) özet ve recap önbelleği eklendi. İstek ön eki kararlı sırada (`system → sabit eski özet bloğu → son tam metin → geçmiş → soru`) tutulur; özet üretimi yalnız açık kullanıcı aksiyonuyla veya bağlam sınırına yaklaşıldığında onay (`confirm`) ile tetiklenir. E-Ink uyumlu `#askRecapCard` kartı son okunan bölüm/yüzdeyi ve tek dokunuşla `"Buraya kadar özetle"` düğmesini sunar.
+  - **API'siz "Kişiler / sözlük" paneli (`#askCastBtn` / `#askCast`):** Önceden önbelleklenmiş `varak.askWho.<id>` verisini mevcut `n` spoiler süzgeciyle (geriye dönünce gizlenir) yeniden kullanarak ek API çağrısı yapmadan kişi adları, takma adlar (`nick: true` için gizli), karşılama/ipucu ve hızlı `"Kim?"` / `"Sohbet et"` eylemlerini gösterir; öykü modunda gizlidir.
+  - **Opsiyonel kullanım özeti (Gemini + DeepSeek):** `parseUsage` Gemini `usageMetadata` (`thoughtsTokenCount` dahil) ve DeepSeek `usage` alanlarını ortak biçimde toplar; oturum ve kitap bazlı (`varak.askUsage.<id>`) soru/token özetleri varsayılan kapalı (`askShowUsage: false`) ayarla `#mAskSet` ve `#askUsageBar`'da `(tahmini)` etiketiyle, sabit fiyat yazmadan gösterilir.

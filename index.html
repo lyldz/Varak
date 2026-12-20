@@ -136,9 +136,9 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
         <div class="orbHubTop">
           <div>
             <h1>Orbit Merkezi</h1>
-            <p>Kütüphanen, senkron cihazların ve sunucu araçların.</p>
+            <p>Kütüphanen, eşitleme ve sunucu araçların tek yerde.</p>
           </div>
-          <span id="orbHubBadge" class="orbHubBadge">● 0/3 Bağlı</span>
+          <span id="orbHubBadge" class="orbHubBadge">● 0/4 Bağlı</span>
         </div>
         <div class="orbHubGrid">
           <button type="button" class="orbHubCard" data-osub="orbit">
@@ -148,7 +148,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
               </div>
               <span id="orbStOrbit" class="orbCardPill"><i></i><b>Kapalı</b></span>
             </div>
-            <div class="orbHubMeta"><strong>BookOrbit</strong><small>Kütüphane & İndirme</small></div>
+            <div class="orbHubMeta"><strong>BookOrbit</strong><small>Kütüphane & indirme</small></div>
           </button>
 
           <button type="button" class="orbHubCard" data-osub="sync">
@@ -158,7 +158,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
               </div>
               <span id="orbStSync" class="orbCardPill"><i></i><b>Kapalı</b></span>
             </div>
-            <div class="orbHubMeta"><strong>CrossPoint Sync</strong><small>Cihazlar & İlerleme</small></div>
+            <div class="orbHubMeta"><strong>CrossPoint Sync</strong><small>Cihazlar & ilerleme</small></div>
           </button>
 
           <button type="button" class="orbHubCard" data-osub="pdf">
@@ -168,29 +168,27 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
               </div>
               <span id="orbStPdf" class="orbCardPill"><i></i><b>Kapalı</b></span>
             </div>
-            <div class="orbHubMeta"><strong>PDF Çevirici</strong><small>PDF → EPUB Dönüştür</small></div>
+            <div class="orbHubMeta"><strong>PDF Çevirici</strong><small>PDF → EPUB dönüştür</small></div>
           </button>
 
-          <button type="button" class="orbHubCard" data-osub="backup">
+          <button type="button" class="orbHubCard" id="orbAskCard">
             <div class="orbHubCardTop">
-              <div class="orbHubIc orbIcBackup">
-                <svg viewBox="0 0 48 48" fill="none"><path d="M15 32h18a7 7 0 0 0 1.4-13.8A10 10 0 0 0 15.2 16 6.5 6.5 0 0 0 15 32Z" fill="white" fill-opacity=".92"/><path d="M24 20v11m0-11-3.5 3.5M24 20l3.5 3.5" stroke="#5c4b3b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </div>
-              <span id="orbStBackup" class="orbCardPill on"><i></i><b>Hazır</b></span>
-            </div>
-            <div class="orbHubMeta"><strong>Yedek & Ayar</strong><small>Sunucu · JSON Yedek</small></div>
-          </button>
-
-          <button type="button" class="orbHubCard orbHubWide" id="orbAskCard">
-            <div class="orbHubWideL">
               <div class="orbHubIc orbIcAsk">
                 <svg viewBox="-5 -4.2 34 34" fill="white"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg>
               </div>
-              <div class="orbHubMeta"><strong>Varak'a sor</strong><small>Kitaba soru sor · Anahtar ve ayarlar</small></div>
+              <span id="orbStAsk" class="orbCardPill"><i></i><b>Kapalı</b></span>
             </div>
-            <span id="orbStAsk" class="orbCardPill"><i></i><b>Kapalı</b></span>
+            <div class="orbHubMeta"><strong>Varak'a sor</strong><small>Kitaba soru sor</small></div>
           </button>
         </div>
+        <div class="orbSecLabel orbToolsLabel">Araçlar</div>
+        <button type="button" class="orbHubCard orbHubTool" data-osub="backup">
+          <div class="orbHubIc orbIcBackup">
+            <svg viewBox="0 0 48 48" fill="none"><path d="M15 32h18a7 7 0 0 0 1.4-13.8A10 10 0 0 0 15.2 16 6.5 6.5 0 0 0 15 32Z" fill="white" fill-opacity=".92"/><path d="M24 20v11m0-11-3.5 3.5M24 20l3.5 3.5" stroke="#5c4b3b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="orbHubMeta"><strong>Yedek & Ayarlar</strong><small>JSON yedek · sunucu bağlantıları · güncelleme</small></div>
+          <span class="orbHubToolChev" data-ic="chev"></span>
+        </button>
       </div>
 
       <!-- Alt Menü Detay Görünümü -->

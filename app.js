@@ -4110,7 +4110,7 @@ function renderAaItems(items, container, p) {
     } else {
       container.append(lab); addDesc();
       if (it.k === 'font') {
-        const rLab = document.createElement('div'); rLab.className = 'fontRecLab'; rLab.textContent = '⭐ Okuma İçin Önerilenler';
+        const rLab = document.createElement('div'); rLab.className = 'fontRecLab'; rLab.innerHTML = ic('star') + '<span>Okuma İçin Önerilenler</span>';
         const rGrid = document.createElement('div'); rGrid.className = 'fontRecGrid';
         for (const [val, name, sub] of FONT_REC) {
           const b = document.createElement('button'); b.type = 'button';
@@ -4746,18 +4746,19 @@ $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srv
 
 let orbitSub = null;
 const ORB_SUB_META = {
-  orbit: { title: 'BookOrbit', sub: 'OPDS Kütüphane & İndirme', cls: 'orbIcOrbit', act: '⚙ Ayar', onAct: () => openConnModal() },
-  sync: { title: 'CrossPoint Sync', sub: 'Eşitleme & Bağlı Cihazlar', cls: 'orbIcSync', act: '⚙ Ayar', onAct: () => openConnModal() },
-  pdf: { title: 'PDF Çevirici', sub: 'PDF / CBZ → Temiz EPUB', cls: 'orbIcPdf', act: '⚙ Ayar', onAct: () => openConnModal() },
-  backup: { title: 'Yedek & Ayarlar', sub: 'JSON Yedekleme · Sunucular', cls: 'orbIcBackup', act: '↻ Test', onAct: () => testOrbitServices() }
+  orbit: { title: 'BookOrbit', sub: 'OPDS kütüphane & indirme', cls: 'orbIcOrbit', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal() },
+  sync: { title: 'CrossPoint Sync', sub: 'Eşitleme & bağlı cihazlar', cls: 'orbIcSync', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal() },
+  pdf: { title: 'PDF Çevirici', sub: 'PDF / CBZ → temiz EPUB', cls: 'orbIcPdf', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal() },
+  backup: { title: 'Yedek & Ayarlar', sub: 'Yedekleme · bağlantılar', cls: 'orbIcBackup', act: 'Test', icon: 'sync', onAct: () => testOrbitServices() }
 };
 function renderOrbitStatus() {
   const opdsOk = !!conn.opds, syncOk = syncOn(), pdfOk = !!conn.pdfSvc;
-  const cnt = (opdsOk ? 1 : 0) + (syncOk ? 1 : 0) + (pdfOk ? 1 : 0);
+  const askOk = !!(conn.geminiKey || (conn.askUrl && conn.askCode));
+  const cnt = (opdsOk ? 1 : 0) + (syncOk ? 1 : 0) + (pdfOk ? 1 : 0) + (askOk ? 1 : 0);
   const badge = $('#orbHubBadge');
   if (badge) {
-    badge.textContent = `● ${cnt}/3 Bağlı`;
-    badge.classList.toggle('all', cnt === 3);
+    badge.textContent = `● ${cnt}/4 Bağlı`;
+    badge.classList.toggle('all', cnt === 4);
   }
   const setPill = (id, ok, onTxt, offTxt = 'Kapalı') => {
     const el = $(id); if (!el) return;
@@ -4767,7 +4768,7 @@ function renderOrbitStatus() {
   setPill('#orbStOrbit', opdsOk, 'Bağlı');
   setPill('#orbStSync', syncOk, 'Aktif');
   setPill('#orbStPdf', pdfOk, 'Hazır');
-  setPill('#orbStAsk', !!(conn.geminiKey || (conn.askUrl && conn.askCode)), 'Bağlı');
+  setPill('#orbStAsk', askOk, 'Bağlı');
   if (orbitSub === 'sync') renderOrbitSubSync();
   if (orbitSub === 'pdf') renderOrbitSubPdf();
   if (orbitSub === 'backup') renderOrbitSubBackup();
@@ -4783,37 +4784,42 @@ function renderOrbitSubSync() {
   box.innerHTML = `
     <div class="orbPanelCard orbSyncHero">
       <div>
-        <div class="orbHeroSt"><i class="${on ? 'on' : ''}"></i><b>${on ? 'Senkron Bağlı' : 'Senkron Kapalı'}</b></div>
-        <small>${on ? (lastAt ? 'Son eşitleme: ' + rel(lastAt) : 'Henüz elle eşitlenmedi') : 'Bağlantı ayarlarından sunucu bilgilerini gir'} · ${autoOn ? 'Otomatik açık' : 'Otomatik kapalı'}</small>
+        <div class="orbHeroSt"><i class="${on ? 'on' : ''}"></i><b>${on ? 'Senkron bağlı' : 'Senkron kapalı'}</b></div>
+        <small>${on ? (lastAt ? 'Son eşitleme: ' + rel(lastAt) : 'Henüz elle eşitlenmedi') : 'Başlamak için KOSync sunucu bilgilerini gir.'}</small>
       </div>
-      <button type="button" id="orbDoSync" class="orbPrimaryBtn">${on ? '↻ Eşitle' : 'Bağlan'}</button>
+      <button type="button" id="orbDoSync" class="orbPrimaryBtn">${on ? ic('sync') + '<span>Eşitle</span>' : 'Bağlan'}</button>
     </div>
-    <div class="orbPanelCard">
-      <div class="orbSecLabel">Bağlı Cihazlar & Sunucu</div>
-      <div class="orbDevRow">
-        <div class="orbDevL"><span class="orbDevIc" style="background:#e6f4f1;color:#1f7a6e">📱</span><div><b>${devName}</b><small>Kimlik: ${shortId}</small></div></div>
+    <div class="orbListCard">
+      <div class="orbLrow orbLrowHead"><span class="orbSecLabel">Bağlı cihazlar &amp; sunucu</span></div>
+      <div class="orbLrow">
+        <div class="orbLrowL"><span class="icTile green">${ic('phone')}</span><div class="txt"><b>${devName}</b><small>Kimlik: ${shortId}</small></div></div>
         <span class="orbMiniTag ${on ? 'on' : ''}">${on ? 'Aktif' : 'Yerel'}</span>
       </div>
-      <div class="orbDevRow">
-        <div class="orbDevL"><span class="orbDevIc" style="background:#f3ede3;color:#6f5c43">📖</span><div><b>CrossPoint / KOSync</b><small>${host}${conn.syncUser ? ' · ' + conn.syncUser : ''}</small></div></div>
-        <span class="orbMiniTag">${on ? 'Bağlı' : 'Yok'}</span>
+      <div class="orbLrow">
+        <div class="orbLrowL"><span class="icTile">${ic('book')}</span><div class="txt"><b>CrossPoint / KOSync</b><small>${host}${conn.syncUser ? ' · ' + conn.syncUser : ''}</small></div></div>
+        <span class="orbMiniTag ${on ? 'on' : ''}">${on ? 'Bağlı' : 'Yok'}</span>
       </div>
     </div>
-    <div class="orbSyncGrid">
-      <div class="orbSyncChip"><span>🔖 İlerleme</span><b>${on ? '✓' : '—'}</b></div>
-      <div class="orbSyncChip"><span>🖍 Not & Vurgu</span><b>${on ? '✓' : '—'}</b></div>
-      <div class="orbSyncChip"><span>📌 Yer İşareti</span><b>${on ? '✓' : '—'}</b></div>
-      <div class="orbSyncChip"><span>⏱ Oturumlar</span><b>${on ? '✓' : '—'}</b></div>
+    <div class="orbGroupLabel">Eşitlenenler</div>
+    <div class="orbListCard">
+      <div class="orbLrow"><div class="orbLrowL"><span class="orbNumTile">${ic('check')}</span><b>İlerleme</b></div><span class="orbMiniTag ${on ? 'on' : ''}">${on ? 'Aktif' : 'Kapalı'}</span></div>
+      <div class="orbLrow"><div class="orbLrowL"><span class="orbNumTile">${ic('highlight')}</span><b>Not &amp; vurgu</b></div><span class="orbMiniTag ${on ? 'on' : ''}">${on ? 'Aktif' : 'Kapalı'}</span></div>
+      <div class="orbLrow"><div class="orbLrowL"><span class="orbNumTile">${ic('bookmark')}</span><b>Yer işareti</b></div><span class="orbMiniTag ${on ? 'on' : ''}">${on ? 'Aktif' : 'Kapalı'}</span></div>
+      <div class="orbLrow"><div class="orbLrowL"><span class="orbNumTile">${ic('clock')}</span><b>Oturumlar</b></div><span class="orbMiniTag ${on ? 'on' : ''}">${on ? 'Aktif' : 'Kapalı'}</span></div>
     </div>
-    <div class="orbPanelCard orbRowBtn" id="orbSyncAutoRow">
-      <div><b>Otomatik Senkronizasyon</b><small>Sayfa çevirdikçe ve uygulamaya dönünce otomatik eşitle</small></div>
-      <span class="orbMiniTag ${autoOn ? 'on' : ''}">${autoOn ? 'Açık' : 'Kapalı'}</span>
+    <div class="orbListCard">
+      <div class="orbLrow orbLrowSwitch" id="orbSyncAutoRow" role="switch" aria-checked="${autoOn}" tabindex="0">
+        <div class="txt"><b>Otomatik Senkronizasyon</b><small>Sayfa çevirdikçe ve uygulamaya dönünce eşitler</small></div>
+        <span class="orbSw ${autoOn ? 'on' : ''}" aria-hidden="true"></span>
+      </div>
     </div>`;
   $('#orbDoSync').onclick = () => { if (on) syncNow(); else openConnModal(); };
-  $('#orbSyncAutoRow').onclick = () => {
-    gp.autoSync = !autoOn; saveP(); renderOrbitSubSync();
-    toast(gp.autoSync ? 'Otomatik senkron açıldı' : 'Otomatik senkron kapatıldı');
+  const toggleAuto = () => {
+    setPref('autoSync', !autoOn); renderOrbitSubSync();
+    toast(P().autoSync ? 'Otomatik senkron açıldı' : 'Otomatik senkron kapatıldı');
   };
+  $('#orbSyncAutoRow').onclick = toggleAuto;
+  $('#orbSyncAutoRow').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleAuto(); } };
 }
 function renderOrbitSubPdf() {
   const box = $('#orbSubPdf'); if (!box) return;
@@ -4827,14 +4833,14 @@ function renderOrbitSubPdf() {
       <small>Sunucuda temiz EPUB'a dönüştürülüp doğrudan kitaplığına eklenir.</small>
       <button type="button" id="orbPdfGo" class="orbPrimaryBtn">${ok ? 'Dosya Seç ve Çevir' : 'Sunucu Adresi Gir'}</button>
     </div>
-    <div class="orbSecLabel" style="margin:12px 2px 6px">Hızlı Dönüşüm Profili</div>
+    <div class="orbGroupLabel">Hızlı dönüşüm profili</div>
     <div class="orbCatGrid">
-      <button type="button" class="orbCatCard" data-pt="epub"><span class="orbCatIc" style="background:#f5e5dd;color:#9b4a33">📱</span><div class="orbCatTxt"><b>Varak (EPUB)</b><small>Akışkan telefon metni</small></div></button>
-      <button type="button" class="orbCatCard" data-pt="xtch"><span class="orbCatIc" style="background:#e8f0f6;color:#2b5876">📖</span><div class="orbCatTxt"><b>E-Mürekkep</b><small>Yüksek kontrast XTCH</small></div></button>
+      <button type="button" class="orbCatCard" data-pt="epub"><span class="icTile">${ic('phone')}</span><div class="orbCatTxt"><b>Varak (EPUB)</b><small>Akışkan EPUB</small></div></button>
+      <button type="button" class="orbCatCard" data-pt="xtch"><span class="icTile blue">${ic('book')}</span><div class="orbCatTxt"><b>E-Mürekkep</b><small>Yüksek kontrast XTCH</small></div></button>
     </div>
     <div class="orbPanelCard orbRowBtn" id="orbPdfSrvRow" style="margin-top:10px">
       <div><b>Çevirici Sunucu</b><small>${host}</small></div>
-      <span class="orbMiniTag ${ok ? 'on' : ''}">${ok ? '● Hazır' : 'Kapalı'}</span>
+      <span class="orbMiniTag ${ok ? 'on' : ''}">${ok ? 'Hazır' : 'Kapalı'}</span>
     </div>`;
   $('#orbPdfGo').onclick = () => { if (ok) openPdfModal(); else openConnModal(); };
   $('#orbPdfSrvRow').onclick = openConnModal;
@@ -4853,42 +4859,45 @@ function renderOrbitSubBackup(testNote = '') {
   const cnt = (conn.opds ? 1 : 0) + (syncOn() ? 1 : 0) + (conn.pdfSvc ? 1 : 0);
   const updNotifOn = window.VarakNative && window.VarakNative.getUpdateNotifEnabled ? !!window.VarakNative.getUpdateNotifEnabled() : (localStorage.getItem('varak.updNotif') !== '0');
   const hasPerm = window.VarakNative && window.VarakNative.hasNotificationPermission ? !!window.VarakNative.hasNotificationPermission() : (typeof Notification !== 'undefined' && Notification.permission === 'granted');
-  const notifSub = !updNotifOn ? 'Kapalı — yeni sürüm bildirimi gelmez' : (hasPerm ? 'Açık — yeni sürüm çıktığında bildirim gelir' : 'İzin gerekli — dokunup bildirim izni ver');
+  const notifSub = !updNotifOn ? 'Kapalı — yeni sürüm bildirimi gelmez' : (hasPerm ? 'Yeni sürüm çıkınca bildirim gelir' : 'İzin gerekli — dokunup bildirim izni ver');
   box.innerHTML = `
-    <div class="orbActionList">
-      <button type="button" class="orbActRow" id="orbBkExp">
-        <span class="orbCatIc" style="background:#f0e2d8;color:#9b4a33"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
-        <div class="orbCatTxt"><b>Tam Yedek Al (JSON)</b><small>Ayarlar, notlar, vurgular ve istatistikler</small></div>
-        <span class="orbActGo">İndir</span>
+    <div class="orbGroupLabel orbGroupLabelFirst">Yedekleme</div>
+    <div class="orbListCard">
+      <button type="button" class="orbLrow" id="orbBkExp">
+        <div class="orbLrowL"><span class="icTile">${ic('download')}</span><div class="txt"><b>Tam Yedek Al</b><small>Ayarlar, notlar, vurgular ve istatistikler</small></div></div>
+        <span class="orbLinkTxt">İndir</span>
       </button>
-      <button type="button" class="orbActRow" id="orbBkImp">
-        <span class="orbCatIc" style="background:#e6f2ec;color:#276749"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
-        <div class="orbCatTxt"><b>Yedekten Geri Yükle</b><small>Daha önce alınmış JSON dosyasını seç</small></div>
-        <span class="orbActGo">Yükle</span>
+      <button type="button" class="orbLrow" id="orbBkImp">
+        <div class="orbLrowL"><span class="icTile green">${ic('upload')}</span><div class="txt"><b>Yedekten Geri Yükle</b><small>Daha önce alınmış JSON dosyasını seç</small></div></div>
+        <span class="orbLinkTxt">Yükle</span>
       </button>
-      <button type="button" class="orbActRow" id="orbBkConn">
-        <span class="orbCatIc" style="background:#e8f0f6;color:#2b5876"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg></span>
-        <div class="orbCatTxt"><b>Sunucu Bağlantıları</b><small>BookOrbit · CrossPoint · PDF adresleri</small></div>
-        <span class="orbActGo">Düzenle →</span>
+    </div>
+    <div class="orbGroupLabel">Bağlantılar</div>
+    <div class="orbListCard">
+      <button type="button" class="orbLrow" id="orbBkConn">
+        <div class="orbLrowL"><span class="icTile blue">${ic('gear')}</span><div class="txt"><b>Sunucu Bağlantıları</b><small>BookOrbit · CrossPoint · PDF adresleri</small></div></div>
+        <span class="orbRowAct"><span class="orbLinkTxt">Düzenle</span>${ic('chev')}</span>
       </button>
-      <button type="button" class="orbActRow" id="orbBkNotif">
-        <span class="orbCatIc" style="background:#f6ebe2;color:#b44d2b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
-        <div class="orbCatTxt"><b>Güncelleme Bildirimleri</b><small>${notifSub}</small></div>
-        <span class="orbMiniTag ${updNotifOn && hasPerm ? 'on' : ''}">${!updNotifOn ? 'Kapalı' : (hasPerm ? 'Açık' : 'İzin Ver')}</span>
+    </div>
+    <div class="orbGroupLabel">Uygulama</div>
+    <div class="orbListCard">
+      <button type="button" class="orbLrow" id="orbBkNotif">
+        <div class="orbLrowL"><span class="icTile">${ic('bell')}</span><div class="txt"><b>Güncelleme Bildirimleri</b><small>${notifSub}</small></div></div>
+        <span class="orbMiniTag ${updNotifOn && hasPerm ? 'on' : (!updNotifOn ? '' : 'warn')}">${!updNotifOn ? 'Kapalı' : (hasPerm ? 'Açık' : 'İzin Ver')}</span>
       </button>
-      <button type="button" class="orbActRow" id="orbBkUpd">
-        <span class="orbCatIc" style="background:#efe8f5;color:#5b3d82"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></span>
-        <div class="orbCatTxt"><b>Sürüm Kontrolü</b><small>Mevcut sürüm: v${APP_VERSION}</small></div>
-        <span class="orbActGo">Kontrol Et</span>
+      <button type="button" class="orbLrow" id="orbBkUpd">
+        <div class="orbLrowL"><span class="icTile violet">${ic('sync')}</span><div class="txt"><b>Sürüm Kontrolü</b><small>Mevcut sürüm: v${APP_VERSION}</small></div></div>
+        <span class="orbLinkTxt">Kontrol Et</span>
       </button>
-      <div class="orbPanelCard orbRowBtn" id="orbBkTest">
-        <div><b>Servis Durumu</b><small>${testNote || `BookOrbit ${conn.opds ? '✓' : '—'} · Sync ${syncOn() ? '✓' : '—'} · PDF ${conn.pdfSvc ? '✓' : '—'}`}</small></div>
+      <div class="orbLrow orbLrowClick" id="orbBkTest" role="button" tabindex="0">
+        <div class="orbLrowL"><span class="icTile neutral">${ic('cloud')}</span><div class="txt"><b>Servis Durumu</b><small>${testNote || `BookOrbit ${conn.opds ? '✓' : '—'} · Sync ${syncOn() ? '✓' : '—'} · PDF ${conn.pdfSvc ? '✓' : '—'}`}</small></div></div>
         <span class="orbMiniTag ${cnt === 3 ? 'on' : ''}">${cnt}/3 Aktif</span>
       </div>
     </div>`;
   $('#orbBkExp').onclick = () => { if ($('#btnBackup')) $('#btnBackup').click(); else openModal('#mBackup'); };
   $('#orbBkImp').onclick = () => { if ($('#btnRestore')) $('#btnRestore').click(); else openModal('#mBackup'); };
   $('#orbBkConn').onclick = openConnModal;
+  $('#orbBkTest').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); testOrbitServices(); } };
   $('#orbBkNotif').onclick = async () => {
     if (window.VarakNative && window.VarakNative.requestNotificationPermission && !hasPerm && updNotifOn) {
       window.VarakNative.requestNotificationPermission();
@@ -4937,7 +4946,7 @@ function openOrbitSub(id) {
   if ($('#orbSubTitle')) $('#orbSubTitle').textContent = meta.title;
   if ($('#orbSubSub')) $('#orbSubSub').textContent = meta.sub;
   const act = $('#orbSubAct');
-  if (act) { act.textContent = meta.act; act.onclick = meta.onAct; }
+  if (act) { act.innerHTML = `${ic(meta.icon)}<span>${meta.act}</span>`; act.onclick = meta.onAct; }
   $$('.orbSubPanel').forEach(p => { p.hidden = true; });
   const panel = $('#orbSub' + id[0].toUpperCase() + id.slice(1));
   if (panel) panel.hidden = false;

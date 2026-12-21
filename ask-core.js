@@ -774,6 +774,114 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return `Şu kısmı açıklar mısın: “${t.slice(0, 400)}”`;
   }
 
+  /* ---------- "Nerede kalmıştım?" kısa önizleme ----------
+     Eski uzun/maddeli özetlerin tamamını saklar; gösterim için cümle sınırından ilk iki cümleyi seçer. */
+  const RECAP_ABBREV = new Set(['dr', 'prof', 'doç', 'mr', 'mrs', 'ms', 'st', 'no', 'vb', 'vs', 'vd', 'bkz', 'sf', 'sy', 'sn', 'm', 'mö', 'ms', 'yy', 'haz', 'şub', 'nis', 'eyl', 'eki', 'kas', 'ara', 'oca']);
+  function splitSentences(text) {
+    const s = String(text || '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/^\s*(?:[-*•]|\d+[.)]|#+)\s+/gm, '')
+      .replace(/\u00AD/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!s) return [];
+    const out = [];
+    let start = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch !== '.' && ch !== '!' && ch !== '?' && ch !== '…') continue;
+      let j = i + 1;
+      while (j < s.length && /["'”’)\]]/.test(s[j])) j++;
+      const next = s[j];
+      if (next && !/\s/.test(next)) continue;
+      let k = j;
+      while (k < s.length && /\s/.test(s[k])) k++;
+      const after = s[k];
+      const token = (s.slice(start, i).match(/[\p{L}\p{N}]+$/u) || [''])[0].toLocaleLowerCase('tr');
+      // Bilinen kısaltmalar, sayılar ve tek büyük harf + nokta cümle sonu sayılmaz.
+      if (ch === '.' && (RECAP_ABBREV.has(token) || /^\d+$/.test(token) || /(?:^|\s)[A-ZÇĞİÖŞÜ]$/.test(s.slice(start, i)))) continue;
+      // Nokta sonrası küçük harf başlıyorsa (bilinmeyen kısaltma) cümle sonu sayma.
+      if (ch === '.' && after && /[a-zçğıöşü]/.test(after)) continue;
+      const sentence = s.slice(start, j).trim();
+      if (sentence) out.push(sentence);
+      start = k;
+      i = k - 1;
+    }
+    const tail = s.slice(start).trim();
+    if (tail) out.push(tail);
+    return out;
+  }
+  function shortRecapPreview(text, { maxSentences = 2, maxChars = 320 } = {}) {
+    const sentences = splitSentences(text);
+    if (!sentences.length) return '';
+    let out = sentences.slice(0, Math.max(1, maxSentences)).join(' ');
+    if (out.length > maxChars) {
+      const cut = out.slice(0, Math.max(1, maxChars - 1));
+      const at = cut.lastIndexOf(' ');
+      out = (at > 40 ? cut.slice(0, at) : cut).trimEnd() + '…';
+    } else if (sentences.length > maxSentences) {
+      out += '…';
+    }
+    return out;
+  }
+  const fullRecapText = text => String(text || '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\s+/g, ' ').trim();
+
+  /* ---------- Okunmuş bölüm listesi ve bölüm metni ----------
+     read: { idx, end } (okunan son dosya ve karakter konumu); yalnız okunan sınıra kadarki başlıkları döndürür. */
+  function chapterList(sections, read, opts = {}) {
+    const { story = false, storyFrom = null, atChapterEnd = false } = opts || {};
+    const arr = Array.isArray(sections) ? sections : [];
+    const ridx = Math.max(0, Math.min(Math.max(0, arr.length - 1), Number(read && read.idx) || 0));
+    const rend = Math.max(0, Number(read && read.end) || 0);
+    const marks = [], seen = new Set();
+    const add = (sec, offset, label) => {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      const o = Math.max(0, Math.round(Number(offset) || 0));
+      const key = s + ':' + o;
+      if (seen.has(key)) return;
+      seen.add(key);
+      marks.push({ sec: s, offset: o, label: String(label || '').replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim() });
+    };
+    if (story && storyFrom) add(storyFrom.sec, storyFrom.offset, storyFrom.label);
+    for (let i = 0; i <= ridx; i++) {
+      const d = arr[i];
+      if (!d) continue;
+      for (const m of d.marks || []) {
+        if (story && storyFrom) {
+          if (i < storyFrom.sec) continue;
+          if (i === storyFrom.sec && m.offset < storyFrom.offset - 2) continue;
+        }
+        if (i === ridx && m.offset > rend + 2) continue;
+        add(i, m.offset, m.label);
+      }
+    }
+    if (!marks.length) add(ridx, 0, '');
+    marks.sort((a, b) => a.sec - b.sec || a.offset - b.offset);
+    return marks.map((m, i) => {
+      const last = i === marks.length - 1;
+      return {
+        key: `${m.sec}:${m.offset}`,
+        label: m.label || (i === 0 ? 'Başlangıç' : `Bölüm ${i + 1}`),
+        sec: m.sec,
+        offset: m.offset,
+        partial: last && !atChapterEnd,
+      };
+    });
+  }
+  function chapterText(sections, from, to) {
+    const arr = Array.isArray(sections) ? sections : [];
+    const a = from || { sec: 0, offset: 0 }, b = to || from || { sec: 0, offset: 0 };
+    if (a.sec > b.sec || (a.sec === b.sec && a.offset >= b.offset)) return '';
+    const out = [];
+    for (let i = a.sec; i <= b.sec && i < arr.length; i++) {
+      const txt = String((arr[i] && arr[i].text) || '');
+      const start = i === a.sec ? a.offset : 0;
+      const end = i === b.sec ? b.offset : txt.length;
+      if (end > start) out.push(txt.slice(start, end));
+    }
+    return out.join('\n\n').trim();
+  }
+
   const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function mdLite(s) {
@@ -984,11 +1092,13 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
   const SUMMARY_HEADROOM_RATIO = 0.85;
   const MAX_SUMMARY_CHUNKS = 50;
   const MAX_SUMMARY_TEXT = 4000;
+  const MAX_CHAPTER_RECAPS = 200;
 
   const summaryHeadText = 'ÖNCEKİ BÖLÜM ÖZETLERİ (okunan yere kadar):\n';
   const storySummaryHeadText = 'ÖYKÜ ÖZETİ (önceki kısımlar, okunan yere kadar):\n';
   const recentHeadText = 'DEVAM EDEN TAM METİN (okurun okuduğu yere kadar):\n';
   const storyRecentHeadText = 'ÖYKÜNÜN DEVAM EDEN TAM METNİ (okurun okuduğu yere kadar):\n';
+  const chapterHeadText = 'BÖLÜM METNİ (yalnız okunan kısım):\n';
 
   const SYSTEM_SUMMARY = `Bir okura, kitabın yalnız verilen kısmını özetleyen yardımcısın.
 - Sana verilen metin okurun okuduğu yere kadardır; bunun dışından ya da kitabın ilerisinden hiçbir bilgi katma, tahmin yürütme, ima etme.
@@ -1037,12 +1147,47 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     };
   }
 
-  const emptySummaryStore = () => ({ v: SUMMARY_VERSION, novel: [], stories: {}, recaps: {} });
+  const emptySummaryStore = () => ({ v: SUMMARY_VERSION, novel: [], stories: {}, recaps: {}, chapterRecaps: {} });
 
   function summaryScopeKey({ story = false, storyKey = '' } = {}) {
     if (!story) return 'novel';
     const sk = String(storyKey || '').trim();
     return sk ? 'story|' + sk : '';
+  }
+
+  function sanitizeChapterRecapEntry(raw, fallbackKey = '') {
+    if (!raw || typeof raw !== 'object') return null;
+    const key = cleanName(raw.key || fallbackKey).slice(0, 80);
+    const endPos = nonNegInt(raw.endPos);
+    const text = clipSavedText(raw.text, MAX_SUMMARY_TEXT);
+    if (!key || !endPos || !text) return null;
+    const label = cleanName(raw.label || raw.chapter || '').slice(0, 120);
+    const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
+      ? Math.floor(raw.updatedAt) : 0;
+    return {
+      key,
+      ...(label ? { label } : {}),
+      endPos,
+      text,
+      ...(updatedAt ? { updatedAt } : {}),
+    };
+  }
+
+  function sanitizeChapterRecaps(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const [scopeRaw, map] of Object.entries(raw)) {
+      const scope = String(scopeRaw || '').trim();
+      if (!scope || !map || typeof map !== 'object') continue;
+      const entries = {};
+      const keys = Object.keys(map).slice(-MAX_CHAPTER_RECAPS);
+      for (const k of keys) {
+        const item = sanitizeChapterRecapEntry(map[k], k);
+        if (item) entries[item.key] = item;
+      }
+      if (Object.keys(entries).length) out[scope] = entries;
+    }
+    return out;
   }
 
   function sanitizeSummaryStore(raw) {
@@ -1071,7 +1216,7 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
         if (rec) recaps[key] = rec;
       }
     }
-    return { v: SUMMARY_VERSION, novel, stories, recaps };
+    return { v: SUMMARY_VERSION, novel, stories, recaps, chapterRecaps: sanitizeChapterRecaps(raw.chapterRecaps) };
   }
 
   function getScopedSummaries(store, { story = false, storyKey = '' } = {}) {
@@ -1133,6 +1278,35 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     const rec = sanitizeRecapEntry({ endPos, chapter, text, updatedAt });
     if (!scope || !rec) return clean;
     clean.recaps[scope] = rec;
+    return clean;
+  }
+
+  /* Bölüm başına kullanıcıya gösterilen özetler: aynı kapsam (roman/öykü) içinde bölüm anahtarıyla saklanır.
+     Görünürlük sınırı katıdır: endPos > readLen ise geri dönülmüş demektir, hiç gösterilmez. */
+  const normalizeChapterKey = key => cleanName(key || '').slice(0, 80);
+  function getChapterRecapForPosition(store, { story = false, storyKey = '', chapterKey = '', readLen = 0 } = {}) {
+    const clean = sanitizeSummaryStore(store);
+    const lim = nonNegInt(readLen);
+    if (lim === null || lim <= 0) return null;
+    const scope = summaryScopeKey({ story, storyKey });
+    const key = normalizeChapterKey(chapterKey);
+    if (!scope || !key) return null;
+    const bucket = clean.chapterRecaps[scope];
+    const rec = bucket && bucket[key];
+    if (!rec || rec.endPos > lim) return null;
+    return { ...rec, stale: lim - rec.endPos > 3000 };
+  }
+  function saveChapterRecapEntry(store, { story = false, storyKey = '', key = '', label = '', endPos, text = '', updatedAt = Date.now() } = {}) {
+    const clean = sanitizeSummaryStore(store);
+    const scope = summaryScopeKey({ story, storyKey });
+    const item = sanitizeChapterRecapEntry({ key, label, endPos, text, updatedAt }, key);
+    if (!scope || !item) return clean;
+    const bucket = { ...(clean.chapterRecaps[scope] || {}) };
+    delete bucket[item.key]; // yenilenen kayıt sona alınsın ki sınır dolunca eski kalanlar önce düşsün
+    bucket[item.key] = item;
+    const keys = Object.keys(bucket);
+    for (const old of keys.slice(0, Math.max(0, keys.length - MAX_CHAPTER_RECAPS))) delete bucket[old];
+    clean.chapterRecaps[scope] = bucket;
     return clean;
   }
 
@@ -1210,17 +1384,22 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     const prov = normalizeProvider(provider);
     const sys = story ? SYSTEM_SUMMARY_STORY : SYSTEM_SUMMARY;
     const isChunk = mode === 'chunk';
-    const content = !isChunk && Array.isArray(summaries) && summaries.length
-      ? composeBookPrefix({ bookText: text, summaries, provider: prov, story: !!story }).prefix
-      : (story ? storyHeadText : headText) + clipBook(text, prov);
+    const isChapter = mode === 'chapter';
+    const content = isChapter
+      ? chapterHeadText + clipBook(text, prov)
+      : (!isChunk && Array.isArray(summaries) && summaries.length
+        ? composeBookPrefix({ bookText: text, summaries, provider: prov, story: !!story }).prefix
+        : (story ? storyHeadText : headText) + clipBook(text, prov));
     const where = cleanName(chapter || '');
     const prompt = isChunk
       ? (story
         ? 'Yukarıdaki öykü parçasını ilerideki sorulara kaynak olacak biçimde kısa, somut maddelerle (4-6 madde) özetle.'
         : 'Yukarıdaki kitap parçasını ilerideki sorulara kaynak olacak biçimde kısa, somut maddelerle (5-7 madde; olaylar, önemli kişiler, açık kalan noktalar) özetle.')
-      : (story
-        ? `${where ? `"${where}" öyküsünde ` : 'Bu öyküde '}nerede kalmıştım? Buraya kadar olanları 4-5 kısa cümle ya da maddeyle hatırlat.`
-        : `${where ? `"${where}" bölümüne kadar ` : ''}nerede kalmıştım? Buraya kadar olan önemli olayları, kilit kişileri ve açık kalan merak noktalarını 4-6 kısa maddeyle hatırlat.`);
+      : isChapter
+        ? `${where ? `"${where}" bölümünde ` : 'Bu bölümde '}şu ana kadar okunan kısmı kısa, net maddelerle (4-6 madde; önemli olaylar, kişiler ve açık kalan noktalar) özetle. Yalnız bu bölümde okunan metne dayan; bölümün ilerisini anlatma.`
+        : (story
+          ? `${where ? `"${where}" öyküsünde ` : 'Bu öyküde '}nerede kalmıştım? Buraya kadar olanları iki kısa cümleyle, düz metin olarak hatırlat. Madde imi veya başlık kullanma.`
+          : `${where ? `"${where}" bölümüne kadar ` : ''}nerede kalmıştım? Buraya kadar olanları iki kısa cümleyle, düz metin olarak hatırlat. Madde imi veya başlık kullanma.`);
     const fullUser = content + '\n\n' + prompt;
     if (prov === 'deepseek') {
       const mdl = deepseekModel(base, model);
@@ -1404,5 +1583,5 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return parts.join(' · ') + ' (tahmini)';
   }
 
-  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
+  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
 });

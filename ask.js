@@ -1,4 +1,4 @@
-/* "Kitaba sor": okunan metni toplar, sohbet penceresini ve sayfa altı şeridini yönetir. */
+/* "Kitaba sor": okunan metni toplar, sade sohbet ekranını, Kişiler/Olaylar panellerini ve okuyucu yaprağını yönetir. */
 (() => {
   'use strict';
 
@@ -6,8 +6,8 @@
   const $ = s => document.querySelector(s);
   const host = () => window.VarakAskHost;
   const RECAP = 'Bu bölümde ne oldu?';
-  const PEOPLE = 'Bu bölümde kimler vardı?';
-  const SO_FAR = 'Buraya kadar neyi unutmamalıyım?';
+  const PEOPLE = 'Kimler vardı?';
+  const SO_FAR = 'Neyi unutmamalıyım?';
   const STORY_RECAP = 'Bu öyküde ne oldu?';
   const STORY_THEME = 'Ana tema / fikir ne?';
 
@@ -25,10 +25,19 @@
   let activeKey = '';        // sohbet geçmişinden seçilen açık threadKey (arşiv kişi veya öykü)
   let activeDisplayName = '';
   let activeNick = false;
-  let histOpen = false;      // kitap içi "Sohbetler" geçmiş & arama görünümü açık mı
+  let histOpen = false;      // sohbet geçmişi görünümü açık mı
   let histQuery = '';
-  let castOpen = false;      // API'siz "Kişiler / sözlük" paneli açık mı
+  let castOpen = false;      // Kişiler satırı açık mı (liste/arama yalnız o zaman görünür)
   let castQuery = '';
+  let eventsOpen = false;    // Olaylar satırı açık mı
+  let chaptersOpen = false;  // Olaylar içinde "Bölüm bölüm bak" açık mı
+  let openChapterKey = '';   // açık bölüm özeti (yalnız biri)
+  let chapterEnd = false;    // ekran bölüm sonunda mı (bölüm soruları boş durumda gösterilir)
+  let curChapters = [];      // son hesaplanan okunmuş bölüm listesi
+  let curCtx = null;         // son toplanan okuma bağlamı (bölüm özeti için)
+  let recapFullOpen = false; // eski uzun hatırlatmanın tamamı görünür mü
+  let recapNote = '';        // Olaylar/Nerede kalmıştım hata/durum notu
+  const chapterNotes = new Map(); // bölüm anahtarı → hata/durum notu
   const oneBig = C.queue();
   const nextWait = C.deck(C.WAITS);
   let declined = false;      // "Hayır, yalnız okuduğum yere kadar" dendi (sohbet açıkken geçerli)
@@ -39,17 +48,15 @@
   const casting = new Set();
   let curStoryKey = '';      // öykü modunda aktif öykünün anahtarı
   let curStoryLabel = '';    // öykü modunda aktif öykünün başlığı
-  let curChapter = '';       // özet kartı için aktif bölüm/öykü başlığı
-  let curPct = 0;            // özet kartı için okuma yüzdesi (0..1)
-  let recapExpanded = false; // kullanıcı sohbet varken özet kartını açtı mı
-  let recapNote = '';        // özet kartı hata/durum notu
-  const summarizing = new Set(); // kitap+kapsam başına tek özet isteği
+  let curChapter = '';       // aktif bölüm/öykü başlığı
+  let curPct = 0;            // okuma yüzdesi (0..1)
+  const summarizing = new Set(); // kitap+kapsam(+bölüm) başına tek özet isteği
   let chunkPlan = null;      // bağlam sınırı aşılınca önerilen özet planı
   let sessionUsage = C.emptyUsageLedger(); // oturum bazlı kullanım (Gemini + DeepSeek)
   let storyLoading = false;  // öykü modunda aktif öykü anahtarı henüz çözülmedi
   let openSeq = 0;           // art arda açılışlarda eski collect() sonucu yok sayılır
   let clipState = null;      // son hesaplanan kısaltma bilgisi
-  const clipDismissed = new Set(); // kitap+sağlayıcı başına bir kez kapatılan kısaltma notu
+  let clipError = '';        // bağlam özetleme hatası (tek yerde gösterilir)
 
   /* ---------- Kitap türü (Öykü / Roman) ---------- */
   function isStory(cur) {
@@ -66,16 +73,6 @@
     const from = ctx.from || { sec: ctx.idx, offset: 0, label: '' };
     const key = ctx.from ? (ctx.from.sec + ':' + ctx.from.offset) : ('sec:' + ctx.idx);
     return { from, key, label: from.label || ctx.chapter || '' };
-  }
-
-  function syncChips() {
-    const story = isStory(host().getCur());
-    $('#askRecap').textContent = story ? STORY_RECAP : RECAP;
-    $('#askPeople').textContent = story ? STORY_THEME : 'Kimler vardı?';
-    if ($('#askSoFar')) {
-      $('#askSoFar').textContent = 'Neyi unutmamalıyım?';
-      $('#askSoFar').hidden = story;
-    }
   }
 
   /* ---------- Metin ve konum ---------- */
@@ -243,23 +240,8 @@
   const pos = full => ({ chapter: full.chapter, s: full.idx, o: full.end, ...(full.story ? { story: true, storyKey: full.storyKey } : {}) });
 
   function renderWarn() {
-    const cfg = host().cfg();
-    const spoil = $('#askSpoil');
-    if (spoil) {
-      const metaTxt = C.metaLine(cfg);
-      spoil.textContent = metaTxt;
-      spoil.title = metaTxt;
-    }
-    const cur = host().getCur(), modeBtn = $('#askMode');
-    if (modeBtn) {
-      const story = isStory(cur);
-      modeBtn.textContent = story ? 'Öykü modu ⇄' : 'Roman modu ⇄';
-      modeBtn.title = story ? 'Roman moduna geç' : 'Öykü moduna geç';
-      modeBtn.setAttribute('aria-label', story ? 'Öykü modu açık, roman moduna geç' : 'Roman modu açık, öykü moduna geç');
-      modeBtn.disabled = !!busy;
-      modeBtn.hidden = !cur;
-    }
     const box = $('#askWarn'), info = warn;
+    if (!box) return;
     box.innerHTML = '';
     box.hidden = !info || !host().cfg().key;
     if (box.hidden) return;
@@ -346,37 +328,24 @@
     const box = $('#askClipNote');
     if (!box) return;
     const cfg = host().cfg(), cur = host().getCur();
-    const dismissKey = cur && clipState ? cur.id + '|' + clipState.provider : '';
-    const headroomHint = !!(chunkPlan && chunkPlan.needed && chunkPlan.canSummarize);
-    const txt = cfg.key && cur && !clipDismissed.has(dismissKey)
-      ? (clipState && clipState.clipped
-        ? C.clipNote(clipState.total, clipState.provider)
-        : headroomHint
-          ? 'Bağlam sınırına yaklaşılıyor; istersen baştaki bölümleri özetleyip önbelleğe alabilirsin.'
-          : '')
-      : '';
+    // Yalnız gerçekten metin kırpıldığında, tek ve kalıcı erişilebilir yerde göster.
+    const clipped = !!(cfg.key && cur && clipState && clipState.clipped);
     box.innerHTML = '';
-    box.hidden = histOpen || castOpen || !txt;
+    box.hidden = histOpen || !clipped;
     if (box.hidden) return;
-    const body = el('div');
-    body.append(el('span', '', txt));
-    if (chunkPlan && chunkPlan.canSummarize && (headroomHint || (clipState && clipState.clipped))) {
-      const acts = el('div', 'askClipActs');
+    const body = el('div', 'askClipBody');
+    body.append(el('span', '', C.clipNote(clipState.total, clipState.provider)));
+    if (chunkPlan && chunkPlan.canSummarize) {
       const scope = currentSummaryScope(cur);
       const flight = cur.id + '|chunk|' + C.summaryScopeKey(scope);
       const sumBtn = el('button', 'askClipBtn', summarizing.has(flight) ? 'Özetleniyor…' : 'Baştakileri özetle (1 istek)');
       sumBtn.type = 'button';
       sumBtn.disabled = !!busy || summarizing.has(flight);
       sumBtn.onclick = () => makeSummaryChunk();
-      acts.append(sumBtn);
-      body.append(acts);
+      body.append(sumBtn);
     }
     box.append(body);
-    const close = el('button', '', '×');
-    close.type = 'button';
-    close.setAttribute('aria-label', 'Notu kapat');
-    close.onclick = () => { clipDismissed.add(dismissKey); box.hidden = true; };
-    box.append(close);
+    if (clipError) box.append(el('small', 'askRecapNote', clipError));
   }
 
   // yanıt verilince bekleyen soru ya da kişi listesi kaldığı yerden sürer
@@ -391,6 +360,7 @@
     if (info.cast && !isStory(host().getCur())) makeCast();
     if (info.recap) makeRecap();
     if (info.chunk) makeSummaryChunk(true);
+    if (info.chapterKey) makeChapterSummaryByKey(info.chapterKey);
   }
 
   function confirmRead(info, ok) {
@@ -402,21 +372,12 @@
     }
   }
 
-  /* ---------- Bölüm sonu: hazır soru düğmeleri ---------- */
-  function setChips(on) {
-    if (on) syncChips();
-    const box = $('#askChips');
-    if (box.hidden === !on) return;
-    box.hidden = !on;
-    $('#askBar').classList.toggle('chips', on);
-    host().reshot();
-  }
-
+  /* ---------- Bölüm sonu: hazır sorular artık okuyucu şeridinde değil, Sor boş durumunda ---------- */
   async function checkChapterEnd(my) {
     try {
       const p = await position();
-      if (!p || my !== seq) return;
-      if (p.held) return setChips(false);
+      if (!p || my !== seq) return false;
+      if (p.held) { chapterEnd = false; return false; }
       const d = await sectionData(p.v, p.idx);
       const fv = p.v.fv;
       let j = p.idx + 1;
@@ -428,8 +389,9 @@
       }
       let hasTitle = d.marks.some(m => m.offset <= p.start + 2);
       for (let i = p.idx - 1; !hasTitle && i >= 0; i--) hasTitle = !!(tocByFile(p.v).get(i) || []).length;
-      if (my === seq) setChips(C.isChapterEnd({ start: p.start, end: p.end, len: d.text.length, marks: d.marks, next, hasTitle }));
-    } catch { setChips(false); }
+      if (my === seq) chapterEnd = C.isChapterEnd({ start: p.start, end: p.end, len: d.text.length, marks: d.marks, next, hasTitle });
+      return chapterEnd;
+    } catch { if (my === seq) chapterEnd = false; return false; }
   }
 
   function onRelocate() {
@@ -437,8 +399,7 @@
     clearTimeout(endT);
     const at = host().getCur(), view = host().getView(); // beklemeden: hızlı çevirmede ara sayfalar kaybolmasın
     if (at && view && view.cfi) inOrder(() => track(at, view.cfi));
-    if (!host().cfg().show) return;
-    setChips(false);
+    if (!host().cfg().show) { chapterEnd = false; return; }
     endT = setTimeout(() => checkChapterEnd(my), 350); // sayfa çevirme bittikten sonra
   }
 
@@ -467,15 +428,16 @@
     who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false;
     histOpen = false; histQuery = '';
     castOpen = false; castQuery = '';
+    eventsOpen = false; chaptersOpen = false; openChapterKey = ''; chapterEnd = false;
+    curChapters = []; curCtx = null; recapFullOpen = false;
+    chapterNotes.clear();
     readLen = 0; castNote = ''; curStoryKey = ''; curStoryLabel = ''; curChapter = ''; curPct = 0;
-    recapExpanded = false; recapNote = ''; chunkPlan = null;
-    storyLoading = false; clipState = null;
-    $('#askChips').hidden = true;
-    $('#askBar').classList.remove('chips');
+    recapNote = ''; chunkPlan = null;
+    storyLoading = false; clipState = null; clipError = '';
     if ($('#askMain')) $('#askMain').hidden = false;
     if ($('#askClipNote')) $('#askClipNote').hidden = true;
     if ($('#askRecapCard')) $('#askRecapCard').hidden = true;
-    if ($('#askUsageBar')) $('#askUsageBar').hidden = true;
+    if ($('#askHist')) $('#askHist').hidden = true;
     if ($('#askSearch')) $('#askSearch').value = '';
     if ($('#askCastSearch')) $('#askCastSearch').value = '';
   }
@@ -668,6 +630,11 @@
     activeNick = !!(p && p.nick);
     histOpen = false;
     castOpen = false;
+    eventsOpen = false;
+    chaptersOpen = false;
+    openChapterKey = '';
+    recapNote = '';
+    chapterNotes.clear();
     castNote = '';
     const rec = activeRecord();
     if (rec && name && rec.kind === 'char') { rec.displayName = name; rec.who = name; }
@@ -678,6 +645,11 @@
     if (!rec) return;
     histOpen = false;
     castOpen = false;
+    eventsOpen = false;
+    chaptersOpen = false;
+    openChapterKey = '';
+    recapNote = '';
+    chapterNotes.clear();
     if (rec.kind === 'story') {
       who = '';
       activeKey = rec.threadKey;
@@ -701,7 +673,7 @@
     const cfg = host().cfg(), cur = host().getCur();
     if (!cur || !cfg.key || casting.has(cur.id) || isStory(cur)) return;
     const here = () => host().getCur() && host().getCur().id === cur.id;
-    casting.add(cur.id); castNote = ''; renderWho(); renderCast();
+    casting.add(cur.id); castNote = ''; renderCast(); render();
     try {
       let ctx;
       const list = await oneBig(async () => {
@@ -716,75 +688,52 @@
       });
       if (!list) return render(); // önce onay: uyarı üstte
       try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: C.CAST_VERSION, n: ctx.text.length, list })); } catch {}
-      if (here()) readLen = ctx.text.length;
+      if (here()) { readLen = ctx.text.length; updateDerived(ctx); }
     } catch (e) {
       if (here()) castNote = e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Kişiler hazırlanamadı. Tekrar dene.';
     } finally {
       casting.delete(cur.id);
-      if (here()) { if (who && !person()) render(); else { renderWho(); renderCast(); } }
+      if (here()) render();
     }
   }
 
-  function renderWho() {
-    const box = $('#askWho'), cur = host().getCur(), story = isStory(cur);
-    if (story) who = '';
-    box.innerHTML = '';
-    box.hidden = histOpen || castOpen || !cur || !host().cfg().key || story;
-    const note = $('#askWhoNote');
-    note.textContent = '';
-    note.hidden = true;
-    if (box.hidden) return;
-    let selected = null;
-    const chip = (text, cls, fn) => {
-      const b = el('button', cls, text);
-      b.type = 'button'; b.onclick = fn;
-      if (String(cls || '').split(' ').includes('on')) selected = b;
-      box.append(b);
-    };
-    const c = castStore();
-    chip('Varak', who ? '' : 'on', () => pick(''));
-    const curP = person();
-    if (who && !curP && hasArchivedCharThread()) chip(activeDisplayName || who, 'on', () => {});
-    for (const p of c ? c.list : []) chip(p.name, who === p.name ? 'on' : '', () => pick(p.name));
-    if (casting.has(cur.id)) box.append(el('small', '', 'Kişiler hazırlanıyor…'));
-    else if (!c) chip('✦ Kitaptan biriyle konuş', 'askMore', makeCast);
-    else {
-      // boş çıktıysa biraz daha okununca yeniden denenebilir; her sayfada çağrı yok
-      if (!c.list.length) { note.textContent = 'Henüz öne çıkan kişi yok, biraz daha oku.'; note.hidden = false; }
-      if (readLen - c.n > (c.list.length ? 20000 : 5000)) chip('↻ Kişileri yenile', 'askMore', makeCast);
-    }
-    if (castNote) { note.textContent = castNote; note.hidden = false; }
-    if (selected && typeof selected.scrollIntoView === 'function') selected.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-  }
-
-  /* ---------- API'siz Kişiler / sözlük paneli ---------- */
+  /* ---------- API'siz Kişiler / sözlük paneli (tek kişi yüzeyi, kapalı satır) ---------- */
   function renderCast() {
     const cur = host().getCur(), story = isStory(cur), cfg = host().cfg();
     const btn = $('#askCastBtn'), panel = $('#askCast'), listBox = $('#askCastList');
+    const searchWrap = $('#askCastSearchWrap'), searchIn = $('#askCastSearch');
     if (story) castOpen = false;
-    const glossary = !cur || story ? { status: 'empty', entries: [], total: 0 } : C.getCastGlossary(rawCastStore(), readLen, castQuery);
+    const raw = rawCastStore();
+    const glossary = !cur || story ? { status: 'empty', entries: [], total: 0 } : C.getCastGlossary(raw, readLen, castQuery);
+    const cached = !!(raw && raw.v === C.CAST_VERSION && Array.isArray(raw.list));
     if (btn) {
       btn.hidden = !cur || story;
       btn.textContent = glossary.status === 'ready' && glossary.total ? `Kişiler (${glossary.total})` : 'Kişiler';
       btn.classList.toggle('on', castOpen);
+      btn.setAttribute('aria-expanded', castOpen ? 'true' : 'false');
       btn.setAttribute('aria-pressed', castOpen ? 'true' : 'false');
     }
     if (!panel || !listBox) return;
-    panel.hidden = !castOpen || story || !cur;
+    panel.hidden = !castOpen || story || !cur || histOpen || !!who;
     if (panel.hidden) return;
+    if (searchIn && searchIn.value !== castQuery) searchIn.value = castQuery;
+    const readyList = glossary.status === 'ready' && glossary.total > 0;
+    if (searchWrap) searchWrap.hidden = !readyList;
     listBox.innerHTML = '';
     if (glossary.status === 'ahead') {
       listBox.append(el('p', 'askHint', 'Daha önceki bir bölümdesin; ilerideki kişi listesi spoiler olmaması için gizlendi.'));
       return;
     }
     if (glossary.status === 'empty' || !glossary.total) {
-      listBox.append(el('p', 'askHint', 'Bu kitap için henüz kayıtlı kişi listesi yok.'));
+      listBox.append(el('p', 'askHint', cached ? 'Henüz öne çıkan kişi yok; biraz daha okuyup yeniden deneyebilirsin.' : 'Bu kitap için henüz kayıtlı kişi listesi yok.'));
       if (cfg.key) {
-        const mk = el('button', 'askRecapBtn', casting.has(cur.id) ? 'Kişiler hazırlanıyor…' : '✦ Kişileri çıkar');
+        const mk = el('button', 'askRecapBtn', casting.has(cur.id) ? 'Kişiler hazırlanıyor…' : (cached ? '↻ Kişileri yenile (1 istek)' : 'Kişileri çıkar (1 istek)'));
         mk.type = 'button';
         mk.disabled = casting.has(cur.id) || !!busy;
         mk.onclick = () => makeCast();
         listBox.append(mk);
+      } else {
+        listBox.append(el('p', 'askHint', 'Kişileri çıkarmak için Ayarlar’dan bağlanman gerekiyor.'));
       }
       if (castNote) listBox.append(el('p', 'askRecapNote', castNote));
       return;
@@ -802,10 +751,10 @@
       if (p.aliases.length) card.append(el('div', 'askCastAliases', 'Diğer adları: ' + p.aliases.join(', ')));
       if (p.hint) card.append(el('p', 'askCastGreet', p.hint));
       const acts = el('div', 'askCastActs');
-      const askBtn = el('button', 'askCastAsk', 'Kim?');
+      const askBtn = el('button', 'askCastAsk', 'Varak’a sor');
       askBtn.type = 'button';
       askBtn.disabled = !cfg.key || !!busy;
-      askBtn.setAttribute('aria-label', `${p.name} kim diye sor`);
+      askBtn.setAttribute('aria-label', `${p.name} kim diye Varak’a sor`);
       askBtn.onclick = () => {
         if (!cfg.key || busy) return;
         castOpen = false;
@@ -813,25 +762,62 @@
         render();
         send(p.askPrompt);
       };
-      const chatBtn = el('button', 'askCastChat', 'Sohbet et');
+      const chatBtn = el('button', 'askCastChat', `${p.name} ile konuş`);
       chatBtn.type = 'button';
-      chatBtn.setAttribute('aria-label', `${p.name} ile sohbet et`);
+      chatBtn.setAttribute('aria-label', `${p.name} ile karakter ağzından konuş`);
       chatBtn.onclick = () => pick(p.name);
       acts.append(askBtn, chatBtn);
       card.append(acts);
       listBox.append(card);
     }
+    if (cached && readLen - raw.n > (raw.list.length ? 20000 : 5000) && cfg.key) {
+      const refreshBtn = el('button', 'askRecapBtn muted askCastRefresh', casting.has(cur.id) ? 'Kişiler hazırlanıyor…' : '↻ Kişileri yenile (1 istek)');
+      refreshBtn.type = 'button';
+      refreshBtn.disabled = casting.has(cur.id) || !!busy;
+      refreshBtn.onclick = () => makeCast();
+      listBox.append(refreshBtn);
+    }
+    if (castNote) listBox.append(el('p', 'askRecapNote', castNote));
   }
 
-  /* ---------- "Nerede kalmıştım?" özet kartı ve bölüm özet önbelleği ---------- */
+  /* ---------- Olaylar: "Nerede kalmıştım?" hatırlatması ve bölüm bölüm özetler ---------- */
+  function summaryError(e, fallback) {
+    return e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.'
+      : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : fallback;
+  }
+
+  function chaptersFromCtx(ctx) {
+    if (!ctx || !Array.isArray(ctx.secs)) return [];
+    const list = C.chapterList(ctx.secs, { idx: ctx.idx, end: ctx.end }, {
+      story: !!ctx.story,
+      storyFrom: ctx.storyFrom || null,
+      atChapterEnd: chapterEnd,
+    });
+    return list.map((ch, i) => {
+      const next = list[i + 1];
+      return {
+        ...ch,
+        from: { sec: ch.sec, offset: ch.offset },
+        to: next ? { sec: next.sec, offset: next.offset } : { sec: ctx.idx, offset: ctx.end },
+      };
+    });
+  }
+
+  function updateDerived(ctx) {
+    curCtx = ctx || null;
+    curChapters = chaptersFromCtx(ctx);
+    if (openChapterKey && !curChapters.some(ch => ch.key === openChapterKey)) openChapterKey = '';
+  }
+
   async function makeRecap() {
     const cfg = host().cfg(), cur = host().getCur();
     if (!cur || !cfg.key || busy || isViewingOtherStory()) return;
     const here = () => host().getCur() && host().getCur().id === cur.id;
     const scopeKey = C.summaryScopeKey(currentSummaryScope(cur));
+    if (!scopeKey) return;
     const flight = cur.id + '|recap|' + scopeKey;
     if (summarizing.has(flight)) return;
-    summarizing.add(flight); recapNote = ''; recapExpanded = true; renderRecapCard();
+    summarizing.add(flight); recapNote = ''; renderRecapCard();
     try {
       let ctx = null;
       const summaryText = await oneBig(async () => {
@@ -870,16 +856,88 @@
         updatedAt: Date.now(),
       });
       saveSummaryStore(cur.id, updated);
-      if (here()) { readLen = ctx.text.length; curChapter = ctx.chapter || curChapter; }
+      if (here()) {
+        readLen = ctx.text.length;
+        curChapter = ctx.chapter || curChapter;
+        recapFullOpen = false;
+        updateDerived(ctx);
+      }
     } catch (e) {
-      if (here()) recapNote = e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Özet hazırlanamadı. Tekrar dene.';
+      if (here()) recapNote = summaryError(e, 'Özet hazırlanamadı. Tekrar dene.');
     } finally {
       summarizing.delete(flight);
-      if (here()) {
-        render();
-        if (recapExpanded && !histOpen && !castOpen && $('#askMain')) $('#askMain').scrollTop = 0;
-      }
+      if (here()) render();
     }
+  }
+
+  async function makeChapterSummary(ch) {
+    const cfg = host().cfg(), cur = host().getCur();
+    if (!cur || !cfg.key || busy || !ch || isViewingOtherStory()) return;
+    const scope = currentSummaryScope(cur);
+    const scopeKey = C.summaryScopeKey(scope);
+    if (!scopeKey) return;
+    const here = () => host().getCur() && host().getCur().id === cur.id;
+    const flight = cur.id + '|chapter|' + scopeKey + '|' + ch.key;
+    if (summarizing.has(flight)) return;
+    summarizing.add(flight); chapterNotes.delete(ch.key); renderRecapCard();
+    try {
+      let ctx = null, meta = null;
+      const summaryText = await oneBig(async () => {
+        if (!here()) throw new Error('Kitap kapandı.');
+        const full = await collect();
+        if (!full || !full.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
+        if (full.story) { curStoryKey = full.storyKey; curStoryLabel = full.chapter || ''; }
+        const g = await guard(full);
+        if (g.ask) { warn = { ...pos(full), chapterKey: ch.key }; return null; }
+        ctx = g.ctx;
+        if (!ctx.text) throw new Error(ctx.story ? NO_STORY_PLACE : NOPLACE);
+        const chapters = chaptersFromCtx(ctx);
+        meta = chapters.find(x => x.key === ch.key) || null;
+        if (!meta) throw new Error('Bu bölüm henüz okunmamış.');
+        const chapterText = C.chapterText(ctx.secs, meta.from, meta.to);
+        if (!chapterText.trim()) throw new Error('Bu bölümde henüz okunmuş metin yok.');
+        return C.summarize({
+          fetch: window.fetch.bind(window),
+          provider: cfg.provider,
+          key: cfg.key,
+          base: cfg.base,
+          model: cfg.model,
+          text: chapterText,
+          story: !!ctx.story,
+          chapter: meta.label,
+          mode: 'chapter',
+          signal: AbortSignal.timeout(90000),
+          onUsage: u => recordUsage(cur.id, u, cfg.provider),
+        });
+      });
+      if (!summaryText || !ctx || !meta) return render();
+      const updated = C.saveChapterRecapEntry(summaryStore(cur.id), {
+        ...scope,
+        key: meta.key,
+        label: meta.label,
+        endPos: ctx.text.length,
+        text: summaryText,
+        updatedAt: Date.now(),
+      });
+      saveSummaryStore(cur.id, updated);
+      if (here()) {
+        readLen = ctx.text.length;
+        curChapter = meta.label || curChapter;
+        updateDerived(ctx);
+        openChapterKey = meta.key;
+        chaptersOpen = true;
+      }
+    } catch (e) {
+      if (here()) chapterNotes.set(ch.key, summaryError(e, 'Bölüm özeti hazırlanamadı. Tekrar dene.'));
+    } finally {
+      summarizing.delete(flight);
+      if (here()) render();
+    }
+  }
+
+  function makeChapterSummaryByKey(key) {
+    const ch = curChapters.find(x => x.key === key) || { key, label: curChapter || 'Bölüm' };
+    return makeChapterSummary(ch);
   }
 
   async function makeSummaryChunk(skipConfirm = false) {
@@ -888,9 +946,10 @@
     if (!skipConfirm && !window.confirm('Baştaki bölümler özetlenip önbelleğe alınacak (1 ek istek). Sonraki sorularda kitabın başı korunur.\n\nDevam edilsin mi?')) return;
     const here = () => host().getCur() && host().getCur().id === cur.id;
     const scopeKey = C.summaryScopeKey(currentSummaryScope(cur));
+    if (!scopeKey) return;
     const flight = cur.id + '|chunk|' + scopeKey;
     if (summarizing.has(flight)) return;
-    summarizing.add(flight); recapNote = ''; renderClipNote(); renderRecapCard();
+    summarizing.add(flight); clipError = ''; renderClipNote();
     try {
       let ctx = null, plan = null, rangeLabel = '';
       const chunkText = await oneBig(async () => {
@@ -931,12 +990,13 @@
       saveSummaryStore(cur.id, updated);
       if (here()) {
         readLen = ctx.text.length;
+        updateDerived(ctx);
         const nextSums = C.selectSummariesForPosition(C.getScopedSummaries(updated, scope), ctx.text.length);
         clipState = C.clipInfo(ctx.text, cfg.provider, nextSums);
         chunkPlan = C.planNextSummaryChunk({ text: ctx.text, summaries: nextSums, provider: cfg.provider });
       }
     } catch (e) {
-      if (here()) recapNote = e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Bölüm özeti hazırlanamadı. Tekrar dene.';
+      if (here()) clipError = summaryError(e, 'Bağlam özeti hazırlanamadı. Tekrar dene.');
     } finally {
       summarizing.delete(flight);
       if (here()) render();
@@ -944,111 +1004,141 @@
   }
 
   function renderRecapCard() {
-    const card = $('#askRecapCard');
-    if (!card) return;
+    const events = $('#askEvents'), card = $('#askRecapCard');
     const cur = host().getCur(), cfg = host().cfg(), story = isStory(cur);
+    const shadow = $('#askChapters'), chaptersBtn = $('#askChaptersBtn');
+    const visible = !!cur && eventsOpen && !histOpen && !who && !isViewingOtherStory() && !(storyLoading && storyPending());
+    if (events) events.hidden = !visible;
+    if (!visible) {
+      if (card) { card.innerHTML = ''; card.hidden = true; }
+      if (chaptersBtn) { chaptersBtn.hidden = true; chaptersBtn.setAttribute('aria-expanded', 'false'); }
+      if (shadow) { shadow.hidden = true; shadow.innerHTML = ''; }
+      return;
+    }
+    if (chaptersBtn) {
+      chaptersBtn.hidden = false;
+      chaptersBtn.setAttribute('aria-expanded', chaptersOpen ? 'true' : 'false');
+      chaptersBtn.classList.toggle('on', chaptersOpen);
+    }
+    if (!card) return;
+    card.hidden = false;
     const scope = currentSummaryScope(cur);
     const store = cur ? summaryStore(cur.id) : C.emptySummaryStore();
     const cachedRecap = cur && readLen && (!scope.story || scope.storyKey)
       ? C.getRecapForPosition(store, { ...scope, readLen })
       : null;
-    const cachedChunks = cur && readLen ? activeSummariesFor(cur, readLen) : [];
-    const hide = histOpen || castOpen || !cur || !!who || isViewingOtherStory() || (storyLoading && storyPending()) || (!cfg.key && !cachedRecap);
-    card.innerHTML = '';
-    card.hidden = hide;
-    if (hide) return;
-    const hasTurns = shown().length > 0;
-    const compact = hasTurns && !recapExpanded;
-    card.classList.toggle('compact', compact);
     const pctTxt = Number.isFinite(curPct) && curPct > 0 ? `%${Math.round(curPct * 100)}` : '';
     const chapRaw = String(curChapter || (story ? curStoryLabel : '') || '').trim();
     const chapTxt = /^\d+\.?$/.test(chapRaw) ? `${parseInt(chapRaw, 10)}. bölüm` : chapRaw;
     const metaParts = [chapTxt, pctTxt].filter(Boolean);
-    if (cachedChunks.length) metaParts.push(`${cachedChunks.length} özet önbellekte`);
     const scopeKey = C.summaryScopeKey(scope);
     const flight = cur.id + '|recap|' + scopeKey;
     const running = summarizing.has(flight);
-    const chunkFlight = cur.id + '|chunk|' + scopeKey;
-    const chunkRunning = summarizing.has(chunkFlight);
-    const showChunkBtn = !!(cfg.key && chunkPlan && chunkPlan.canSummarize && (chunkPlan.needed || (clipState && clipState.clipped)));
 
+    card.innerHTML = '';
     const head = el('div', 'askRecapHead');
     const title = el('div', 'askRecapTitle');
     title.append(el('b', '', 'Nerede kalmıştım?'));
-    title.append(el('small', '', metaParts.length ? metaParts.join(' · ') : 'Yalnız okuduğun yere kadar'));
+    if (metaParts.length) title.append(el('small', '', metaParts.join(' · ')));
     head.append(title);
-
-    const acts = el('div', 'askRecapActs');
-    const appendChunkBtn = () => {
-      if (!showChunkBtn) return;
-      const chunkBtn = el('button', 'askRecapBtn muted', chunkRunning ? 'Özetleniyor…' : 'Baştakileri özetle (1 istek)');
-      chunkBtn.type = 'button';
-      chunkBtn.disabled = !!busy || chunkRunning;
-      chunkBtn.onclick = () => makeSummaryChunk();
-      acts.append(chunkBtn);
-    };
-    if (compact) {
-      if (cachedRecap) {
-        const showBtn = el('button', 'askRecapBtn muted', 'Göster');
-        showBtn.type = 'button';
-        showBtn.onclick = () => { recapExpanded = true; renderRecapCard(); };
-        acts.append(showBtn);
-      }
-      if (cfg.key) {
-        const goBtn = el('button', 'askRecapBtn', running ? 'Özetleniyor…' : (cachedRecap ? 'Özeti güncelle' : 'Buraya kadar özetle'));
-        goBtn.type = 'button';
-        goBtn.disabled = running || !!busy;
-        goBtn.onclick = () => makeRecap();
-        acts.append(goBtn);
-      }
-      appendChunkBtn();
-    } else {
-      if (cfg.key) {
-        const label = running ? 'Özetleniyor…' : (cachedRecap ? (cachedRecap.stale ? 'Özeti güncelle' : 'Yeniden özetle') : 'Buraya kadar özetle');
-        const goBtn = el('button', 'askRecapBtn', label);
-        goBtn.type = 'button';
-        goBtn.disabled = running || !!busy;
-        goBtn.onclick = () => makeRecap();
-        acts.append(goBtn);
-      }
-      appendChunkBtn();
-      if (hasTurns) {
-        const hideBtn = el('button', 'askRecapBtn muted', 'Gizle');
-        hideBtn.type = 'button';
-        hideBtn.onclick = () => { recapExpanded = false; renderRecapCard(); };
-        acts.append(hideBtn);
-      }
-    }
-    head.append(acts);
     card.append(head);
 
-    if (!compact && cachedRecap) {
+    if (cachedRecap) {
+      const preview = C.shortRecapPreview(cachedRecap.text);
+      const full = C.fullRecapText(cachedRecap.text);
       const body = el('div', 'askRecapBody');
-      body.innerHTML = C.mdLite(cachedRecap.text);
+      body.textContent = recapFullOpen ? full : preview;
       card.append(body);
-      if (cachedRecap.stale) card.append(el('small', 'askRecapNote', 'Bu özet daha önceki bir konumdan; istersen güncelleyebilirsin.'));
+      if (full && preview !== full) {
+        const more = el('button', 'askRecapMore', recapFullOpen ? 'Kısa göster' : 'Tamamını gör');
+        more.type = 'button';
+        more.onclick = () => { recapFullOpen = !recapFullOpen; renderRecapCard(); };
+        card.append(more);
+      }
+      if (cachedRecap.stale) card.append(el('small', 'askRecapNote', 'Okuduğun yer ilerledi; istersen özeti güncelleyebilirsin.'));
+      if (cfg.key) {
+        const upd = el('button', 'askRecapBtn', running ? 'Özetleniyor…' : 'Özeti güncelle (1 istek)');
+        upd.type = 'button';
+        upd.disabled = running || !!busy;
+        upd.onclick = () => makeRecap();
+        card.append(upd);
+      }
+    } else {
+      card.append(el('p', 'askHint', cfg.key ? 'Burada henüz kayıtlı bir hatırlatma yok.' : 'Hatırlatma oluşturmak için Ayarlar’dan bağlanman gerekiyor.'));
+      if (cfg.key) {
+        const go = el('button', 'askRecapBtn', running ? 'Özetleniyor…' : 'Hatırlatma oluştur (1 istek)');
+        go.type = 'button';
+        go.disabled = running || !!busy;
+        go.onclick = () => makeRecap();
+        card.append(go);
+      }
     }
-    if (!compact && recapNote) card.append(el('small', 'askRecapNote', recapNote));
+    if (recapNote) card.append(el('small', 'askRecapNote', recapNote));
+
+    if (shadow) renderChapters();
   }
 
-  /* ---------- Opsiyonel kullanım özet satırı ---------- */
-  function renderUsageBar() {
-    const bar = $('#askUsageBar');
-    if (!bar) return;
-    const cfg = host().cfg(), cur = host().getCur();
-    if (!cfg.showUsage || histOpen || castOpen || !cur) {
-      bar.hidden = true;
-      bar.textContent = '';
+  function renderChapters() {
+    const box = $('#askChapters');
+    if (!box) return;
+    const cur = host().getCur(), cfg = host().cfg();
+    box.hidden = !chaptersOpen || !eventsOpen || !!who || histOpen;
+    box.innerHTML = '';
+    if (box.hidden) return;
+    if (!cur || isViewingOtherStory() || (storyLoading && storyPending())) return;
+    if (!curChapters.length) {
+      box.append(el('p', 'askHint', 'Henüz okunmuş bölüm yok.'));
       return;
     }
-    const sesTxt = C.formatUsageSummary(sessionUsage, { compact: true });
-    const bookTxt = C.formatUsageSummary(bookUsageStore(cur.id), { compact: true });
-    const parts = [];
-    if (sesTxt) parts.push('Oturum: ' + sesTxt);
-    if (bookTxt) parts.push('Kitap: ' + bookTxt);
-    bar.textContent = parts.length ? parts.join(' · ') : 'Kullanım özeti (tahmini): henüz soru yok.';
-    bar.hidden = false;
+    const scope = currentSummaryScope(cur);
+    const store = cur ? summaryStore(cur.id) : C.emptySummaryStore();
+    const scopeKey = C.summaryScopeKey(scope);
+    for (const ch of curChapters) {
+      const item = el('div', 'askChapterItem' + (openChapterKey === ch.key ? ' on' : ''));
+      const head = el('button', 'askChapterHead');
+      head.type = 'button';
+      head.setAttribute('aria-expanded', openChapterKey === ch.key ? 'true' : 'false');
+      head.append(el('span', 'askChapterTitle', ch.label));
+      if (ch.partial) head.append(el('small', 'askChapterPart', 'şu ana kadar'));
+      head.onclick = () => { openChapterKey = openChapterKey === ch.key ? '' : ch.key; renderChapters(); };
+      item.append(head);
+      if (openChapterKey === ch.key) {
+        const detail = el('div', 'askChapterDetail');
+        const saved = C.getChapterRecapForPosition(store, { ...scope, chapterKey: ch.key, readLen });
+        const flight = cur.id + '|chapter|' + scopeKey + '|' + ch.key;
+        const running = summarizing.has(flight);
+        if (saved) {
+          const body = el('div', 'askChapterBody');
+          body.innerHTML = C.mdLite(saved.text);
+          detail.append(body);
+          if (saved.stale) detail.append(el('small', 'askRecapNote', 'Okuduğun yer ilerledi; istersen özeti güncelleyebilirsin.'));
+          if (cfg.key) {
+            const upd = el('button', 'askRecapBtn', running ? 'Özetleniyor…' : 'Özeti güncelle (1 istek)');
+            upd.type = 'button';
+            upd.disabled = running || !!busy;
+            upd.onclick = () => makeChapterSummary(ch);
+            detail.append(upd);
+          }
+        } else {
+          detail.append(el('p', 'askHint', cfg.key ? 'Bu bölüm için kayıtlı özet yok.' : 'Bölüm özeti için Ayarlar’dan bağlanman gerekiyor.'));
+          if (cfg.key) {
+            const go = el('button', 'askRecapBtn', running ? 'Özetleniyor…' : 'Özet oluştur (1 istek)');
+            go.type = 'button';
+            go.disabled = running || !!busy;
+            go.onclick = () => makeChapterSummary(ch);
+            detail.append(go);
+          }
+        }
+        const note = chapterNotes.get(ch.key);
+        if (note) detail.append(el('small', 'askRecapNote', note));
+        item.append(detail);
+      }
+      box.append(item);
+    }
   }
+
+  /* ---------- Kullanım bilgisi artık ana sohbette değil, Ayarlar'da gösterilir ---------- */
+  function renderUsageBar() {}
 
   async function saveTurn(t, btn) {
     const h = host(), cur = h.getCur();
@@ -1094,13 +1184,26 @@
     catch { return ''; }
   }
 
+  // Geçmişte yalnız aktif kapsamın sohbetleri görünür: roman/kişi sohbetleri veya yalnız aktif öykü.
+  // Başka öykülerin önizlemeleri (henüz okunmamış olabilir) listeye sızmaz.
+  function histRecords(cur, story) {
+    if (!cur) return [];
+    const rows = bookThreads(cur.id);
+    if (story) {
+      if (!curStoryKey) return [];
+      return rows.filter(rec => rec && rec.kind === 'story' && rec.storyKey === curStoryKey);
+    }
+    return rows.filter(rec => rec && rec.kind !== 'story');
+  }
+
   function renderHist() {
     const cur = host().getCur(), story = isStory(cur);
     const btn = $('#askHistBtn'), panel = $('#askHist'), listBox = $('#askHistList');
-    const allInMode = cur ? C.searchThreads(bookThreads(cur.id), '', { story, readLen, activeStoryKey: curStoryKey }) : [];
+    const records = histRecords(cur, story);
+    const allInMode = records.length ? C.searchThreads(records, '', { story, readLen, activeStoryKey: curStoryKey }) : [];
     if (btn) {
-      btn.hidden = !cur;
-      btn.textContent = allInMode.length ? `Sohbetler (${allInMode.length})` : 'Sohbetler';
+      btn.hidden = !cur || histOpen;
+      btn.textContent = allInMode.length ? `Geçmiş (${allInMode.length})` : 'Geçmiş';
       btn.classList.toggle('on', histOpen);
       btn.setAttribute('aria-pressed', histOpen ? 'true' : 'false');
     }
@@ -1108,9 +1211,9 @@
     panel.hidden = !histOpen;
     if (!histOpen || !cur) return;
     listBox.innerHTML = '';
-    const hits = C.searchThreads(bookThreads(cur.id), histQuery, { story, readLen, activeStoryKey: curStoryKey });
+    const hits = records.length ? C.searchThreads(records, histQuery, { story, readLen, activeStoryKey: curStoryKey }) : [];
     if (!hits.length) {
-      listBox.append(el('p', 'askHint', histQuery.trim() ? 'Eşleşen sohbet bulunamadı.' : 'Bu kitapta henüz kayıtlı sohbet yok.'));
+      listBox.append(el('p', 'askHint', histQuery.trim() ? 'Eşleşen sohbet bulunamadı.' : (story ? 'Bu öyküde henüz kayıtlı sohbet yok.' : 'Bu kitapta henüz kayıtlı sohbet yok.')));
       return;
     }
     const curId = threadKey();
@@ -1154,30 +1257,66 @@
     return e;
   };
 
+  function scopeLine(cur, story) {
+    const c = String(curChapter || (story ? curStoryLabel : '') || '').trim();
+    const chap = /^\d+\.?$/.test(c) ? `${parseInt(c, 10)}. bölüm` : c;
+    const base = story ? 'Yalnız bu öyküde okuduğun yere kadar' : 'Yalnız okuduğun yere kadar';
+    return chap ? `${chap} · ${base}` : base;
+  }
+
+  function updateSubLine() {
+    const sub = $('#askSub');
+    if (sub) sub.textContent = scopeLine(host().getCur(), isStory(host().getCur()));
+  }
+
   function render() {
     const cur = host().getCur(), story = isStory(cur);
     if (story) { who = ''; castOpen = false; }
     else if (who && readLen && !person() && !hasArchivedCharThread()) {
       who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false;
     }
-    const panelOpen = histOpen || castOpen;
-    const main = $('#askMain');
+    const panelOpen = histOpen;
+    const main = $('#askMain'), hist = $('#askHist');
     const box = $('#askThread'), cfg = host().cfg(), key = cfg.key;
     const rec = activeRecord();
     const otherStory = isViewingOtherStory();
     const p = story ? null : person();
-    $('#askName').textContent = histOpen
-      ? 'Sohbetler'
-      : castOpen
-        ? 'Kişiler'
-        : otherStory && rec
-          ? rec.displayName
-          : p
-            ? p.name
-            : (who ? (activeDisplayName || (rec && rec.displayName) || who) : "Varak'a sor");
+    const title = histOpen
+      ? 'Sohbet geçmişi'
+      : otherStory && rec
+        ? rec.displayName
+        : p
+          ? p.name
+          : (who ? (activeDisplayName || (rec && rec.displayName) || who) : "Varak'a sor");
+    const nameEl = $('#askName');
+    if (nameEl) nameEl.textContent = title;
+    const backBtn = $('#askHistBack');
+    if (backBtn) backBtn.hidden = !histOpen;
+    const histBtn = $('#askHistBtn');
+    if (histBtn) histBtn.hidden = histOpen || !cur;
+    const setBtn = $('#askSettingsBtn');
+    if (setBtn) setBtn.hidden = false;
+
+    const personBar = $('#askPersonBar');
+    const showPerson = !panelOpen && !!who;
+    if (personBar) personBar.hidden = !showPerson;
+    if (showPerson) {
+      const pn = $('#askPersonNote');
+      if (pn) pn.textContent = (p ? p.name : (activeDisplayName || who)) + ' rolünde';
+    }
+    const tools = $('#askTools');
+    if (tools) tools.hidden = panelOpen || !!who || otherStory || !cur;
+    const eventsBtn = $('#askEventsBtn');
+    if (eventsBtn) {
+      eventsBtn.hidden = !cur || panelOpen || !!who || otherStory;
+      eventsBtn.classList.toggle('on', eventsOpen);
+      eventsBtn.setAttribute('aria-expanded', eventsOpen ? 'true' : 'false');
+    }
+
     if (main) main.hidden = panelOpen;
-    box.hidden = panelOpen;
-    if (!panelOpen) {
+    if (hist) hist.hidden = !histOpen;
+    if (box) box.hidden = panelOpen;
+    if (!panelOpen && box) {
       box.innerHTML = '';
       if (otherStory && rec) {
         const ro = el('div', 'askReadOnly');
@@ -1213,7 +1352,8 @@
           const a = el('div', 'askA');
           a.innerHTML = C.mdLite(t.a);
           const foot = el('div', 'askAFoot');
-          const uTxt = C.formatTurnUsage ? (cfg.showUsage ? C.formatTurnUsage(t, { allProviders: true }) : C.formatTurnUsage(t)) : '';
+          // Token bilgisi ana yüzeyi doldurmaz: yalnız kullanım özeti ayarı açıksa ve sağlayıcı döndürdüyse.
+          const uTxt = cfg.showUsage && C.formatTurnUsage ? C.formatTurnUsage(t, { allProviders: true }) : '';
           if (uTxt) foot.append(el('small', 'askUsage', uTxt));
           const saveBtn = el('button', 'askSaveBtn' + (t.savedId ? ' saved' : ''), t.savedId ? 'Kaydedildi ✓' : 'Kaydet');
           saveBtn.type = 'button';
@@ -1259,18 +1399,20 @@
     }
     const visible = shown();
     $('#askForm').hidden = panelOpen || !key || otherStory;
-    $('#askClear').hidden = panelOpen || !visible.length;
-    $('#askGo').textContent = busy ? 'Durdur' : 'Sor';
-    $('#askGo').disabled = !busy && storyLoading && storyPending();
+    if ($('#askClear')) $('#askClear').hidden = true;
+    const go = $('#askGo');
+    if (go) {
+      go.textContent = busy ? 'Durdur' : 'Sor';
+      go.disabled = !busy && storyLoading && storyPending();
+    }
+    updateSubLine();
     renderWarn();
     renderClipNote();
     renderOffline();
-    renderWho();
-    renderRecapCard();
     renderSugs();
-    renderUsageBar();
     renderHist();
     renderCast();
+    renderRecapCard();
     if (!panelOpen) showLastQuestion(box); // en son: öbür parçalar yerini aldıktan sonra
   }
 
@@ -1288,14 +1430,21 @@
 
   function renderSugs() {
     const box = $('#askSugs');
+    if (!box) return;
     box.innerHTML = '';
-    box.hidden = histOpen || castOpen || isViewingOtherStory() || !host().cfg().key || !!shown().length || (storyLoading && storyPending()); // yalnız boş sohbette, en fazla 3 düğme
+    box.hidden = histOpen || isViewingOtherStory() || !host().cfg().key || !!shown().length || (storyLoading && storyPending()); // yalnız boş sohbette, en fazla 3 düğme
     if (box.hidden) return;
     const story = isStory(host().getCur()), p = story ? null : person();
-    const defaults = story ? [STORY_RECAP, STORY_THEME] : (offer ? [RECAP, PEOPLE] : [RECAP, PEOPLE, SO_FAR]);
-    for (const q of p ? p.qs.slice(0, 3) : sugs.length ? sugs.slice(0, 3) : defaults) {
+    const defaults = story ? [STORY_RECAP, STORY_THEME] : [RECAP, PEOPLE, SO_FAR];
+    const questions = p ? p.qs.slice(0, 3) : sugs.length ? sugs.slice(0, 3) : defaults;
+    const label = p ? 'Hazır sorular' : sugs.length ? (story ? 'Bu öyküye özel sorular' : 'Bu bölüme özel sorular') : (story ? 'Bu öykü hakkında' : 'Bölüm soruları');
+    box.append(el('small', 'askSugsLabel', label));
+    const idFor = q => q === RECAP || q === STORY_RECAP ? 'askRecap' : q === PEOPLE || q === STORY_THEME ? 'askPeople' : q === SO_FAR ? 'askSoFar' : '';
+    for (const q of questions) {
       const b = el('button', '', q);
       b.type = 'button';
+      const id = (!p && !sugs.length) ? idFor(q) : '';
+      if (id) b.id = id;
       b.onclick = () => send(q);
       box.append(b);
     }
@@ -1351,6 +1500,7 @@
       const { ask, ctx } = await guard(full);
       if (ctl.signal.aborted) throw new DOMException('', 'AbortError');
       readLen = ctx.text.length; // bu soru hep görünür kalsın
+      updateDerived(ctx);
       if (ask) { turn.ask = true; warn = pos(full); return; }
       if (!ctx.text) throw new Error(ctx.story ? NO_STORY_PLACE : NOPLACE);
       const sumScope = ctx.story ? { story: true, storyKey: ctx.storyKey } : { story: false, storyKey: '' };
@@ -1393,20 +1543,22 @@
     const myOpen = ++openSeq;
     const storyMode = isStory(cur);
     sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0; declined = false; warn = null;
-    curStoryKey = ''; curStoryLabel = ''; curChapter = ''; recapExpanded = false; recapNote = ''; chunkPlan = null;
+    who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false; // açılış her zaman Varak sohbeti
+    curStoryKey = ''; curStoryLabel = ''; curChapter = ''; curChapters = []; curCtx = null;
+    recapFullOpen = false; recapNote = ''; chapterNotes.clear(); chunkPlan = null; clipError = '';
+    chapterEnd = false;
+    histOpen = false; histQuery = '';
+    castOpen = false; castQuery = '';
+    eventsOpen = false; chaptersOpen = false; openChapterKey = '';
+    if ($('#askSearch')) $('#askSearch').value = '';
+    if ($('#askCastSearch')) $('#askCastSearch').value = '';
     const h = host();
     const loc = typeof h.getLocation === 'function' ? h.getLocation() : null;
     const v = typeof h.getView === 'function' ? h.getView() : null;
     curPct = typeof (loc && loc.pct) === 'number' ? loc.pct : (typeof (v && v.pct) === 'number' ? v.pct : (cur.pct || 0));
-    histOpen = false; histQuery = '';
-    castOpen = false; castQuery = '';
-    if ($('#askSearch')) $('#askSearch').value = '';
-    if ($('#askCastSearch')) $('#askCastSearch').value = '';
     storyLoading = storyMode && !!host().cfg().key;
     clipState = null;
-    if (question || storyMode) { who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false; } // hazır soru, "kim?" ve öykü modu hep Varak'a
-    $('#askSub').textContent = 'Yalnız okuduğun yere kadar';
-    syncChips();
+    if ($('#askSub')) $('#askSub').textContent = scopeLine(cur, storyMode);
     host().openModal('#mAsk');
     const loadP = ensureLoaded(cur.id);
     render();
@@ -1418,6 +1570,8 @@
         if (myOpen === openSeq && host().getCur() && host().getCur().id === cur.id) {
           readLen = gNoKey.ctx.text.length;
           curChapter = gNoKey.ctx.chapter || '';
+          await checkChapterEnd(seq);
+          updateDerived(gNoKey.ctx);
           render();
         }
       }
@@ -1433,7 +1587,7 @@
     await refresh(ctx);
   }
 
-  // başlık altı, görünen geçmiş ve bölüm soruları: yalnız okunduğu bilinen yere göre
+  // başlık altı, görünen geçmiş, Olaylar ve bölüm soruları: yalnız okunduğu bilinen yere göre
   async function refresh(pending) {
     const cur = host().getCur();
     const myOpen = openSeq;
@@ -1454,48 +1608,36 @@
     const sums = activeSummariesFor(cur, readLen, c.story ? c.storyKey : '');
     clipState = C.clipInfo(c.text, cfg.provider, sums);
     chunkPlan = C.planNextSummaryChunk({ text: c.text, summaries: sums, provider: cfg.provider });
-    warn = g.ask ? { ...pos(full), cast: warn && warn.cast, recap: warn && warn.recap, chunk: warn && warn.chunk } : null; // sormadan, ekran açılır açılmaz görünür
+    await checkChapterEnd(seq);
+    if (myOpen !== openSeq || !host().getCur() || host().getCur().id !== cur.id) return;
+    updateDerived(c);
+    warn = g.ask ? {
+      ...pos(full),
+      cast: warn && warn.cast, recap: warn && warn.recap, chunk: warn && warn.chunk, chapterKey: warn && warn.chapterKey,
+    } : null; // sormadan, ekran açılır açılmaz görünür
     if (c.story) { who = ''; }
     else if (who && !person() && !hasArchivedCharThread()) {
       who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false; // geriye dönüldü: o kişi henüz tanınmıyor olabilir
     }
     render();
-    // gönderilen metnin büyüklüğü görünsün: eksik gidip gitmediği telefonda anlaşılır
-    const words = (c.text.match(/\S+/g) || []).length;
-    $('#askSub').textContent = words ? C.subLine(c.chapter, words, clipState) : 'Yalnız okuduğun yere kadar';
     if (c.idx === full.idx && c.end === full.end) loadSugs(c, cur.id); // ileri atlamada bölüm sorusu yok
   }
 
-  $('#askClear').onclick = () => {
-    const cur = host().getCur();
-    if (!cur || !shown().length) return;
-    if (!window.confirm('Bu sohbeti temizlemek istiyor musun?')) return;
-    if (busy) { busy.abort(); busy = null; }
-    const id = threadKey();
-    threads.delete(id);
-    const h = host();
-    if (h && typeof h.deleteAskThread === 'function') Promise.resolve(h.deleteAskThread(id)).catch(() => {});
-    if (who && !person()) { who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false; }
-    else if (isViewingOtherStory()) { activeKey = ''; activeDisplayName = ''; }
-    render();
-  };
-  /* Sohbet yazısının boyu: kullanıcı seçer, saklanır */
+  /* Sohbet yazısının boyu: kullanıcı seçer, saklanır (kontroller Ayarlar'da) */
   const SIZES = [15, 16, 17, 19, 21, 24];
   let size = SIZES.indexOf(+localStorage.getItem('varak.askSize'));
   if (size < 0) size = 2;
   function setSize(step) {
     size = Math.max(0, Math.min(SIZES.length - 1, size + step));
-    $('#mAsk').style.setProperty('--askfs', SIZES[size] + 'px');
-    $('#askSmall').disabled = size === 0;
-    $('#askBig').disabled = size === SIZES.length - 1;
-    $('#sAskSize').textContent = SIZES[size];
+    if ($('#mAsk')) $('#mAsk').style.setProperty('--askfs', SIZES[size] + 'px');
+    if ($('#askSmall')) $('#askSmall').disabled = size === 0;
+    if ($('#askBig')) $('#askBig').disabled = size === SIZES.length - 1;
+    if ($('#sAskSize')) $('#sAskSize').textContent = SIZES[size];
     if (step) { try { localStorage.setItem('varak.askSize', SIZES[size]); } catch {} }
   }
   setSize(0);
-  $('#askSmall').onclick = () => setSize(-1);
-  $('#askBig').onclick = () => setSize(1);
-  $('#sAskSmall').onclick = () => setSize(-1);
-  $('#sAskBig').onclick = () => setSize(1);
+  if ($('#sAskSmall')) $('#sAskSmall').onclick = () => setSize(-1);
+  if ($('#sAskBig')) $('#sAskBig').onclick = () => setSize(1);
   function clearAskCaches() {
     try {
       const del = [];
@@ -1507,7 +1649,7 @@
     } catch {}
     sessionUsage = C.emptyUsageLedger();
   }
-  $('#sAskClearAll').onclick = () => {
+  if ($('#sAskClearAll')) $('#sAskClearAll').onclick = () => {
     if (!window.confirm('Tüm sohbet geçmişi ile hazır soru, özet ve kişi önbellekleri temizlensin mi?\n\nOkuma/spoiler yer işaretlerin korunur.')) return;
     if (busy) { busy.abort(); busy = null; }
     threads.clear();
@@ -1515,7 +1657,9 @@
     sugs = []; sugNote = ''; offer = null; who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false; castNote = '';
     histOpen = false; histQuery = '';
     castOpen = false; castQuery = '';
-    recapExpanded = false; recapNote = ''; chunkPlan = null;
+    eventsOpen = false; chaptersOpen = false; openChapterKey = ''; recapFullOpen = false;
+    chapterNotes.clear();
+    recapNote = ''; chunkPlan = null; clipError = ''; curChapters = []; curCtx = null; chapterEnd = false;
     if ($('#askSearch')) $('#askSearch').value = '';
     if ($('#askCastSearch')) $('#askCastSearch').value = '';
     const h = host();
@@ -1529,51 +1673,32 @@
   const scrollTarget = $('#askMain') || $('#askThread');
   if (window.ResizeObserver && scrollTarget) new ResizeObserver(([e]) => {
     const box = $('#askThread'), h = e.contentRect.height, pad = box && box.querySelector('.askPad');
-    if (!histOpen && !castOpen && box && h > boxH + 40) { if (pad) pad.remove(); showLastQuestion(box); }
+    if (!histOpen && box && h > boxH + 40) { if (pad) pad.remove(); showLastQuestion(box); }
     boxH = h;
   }).observe(scrollTarget);
-  $('#askBtn').onclick = () => open();
-  $('#footAsk').onclick = () => open();
-  if ($('#askSpoil')) $('#askSpoil').onclick = () => {
+  if ($('#askBtn')) $('#askBtn').onclick = () => open();
+  if ($('#footAsk')) $('#footAsk').onclick = () => open();
+  document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg', document.hidden));
+  if ($('#askSettingsBtn')) $('#askSettingsBtn').onclick = () => {
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     host().openSettings();
-  };
-  document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg', document.hidden)); // arka planda logo atmasın
-  $('#askMode').onclick = () => {
-    const cur = host().getCur();
-    if (!cur || busy) return;
-    const next = isStory(cur) ? 'novel' : 'story';
-    try { localStorage.setItem('varak.askMode.' + cur.id, next); } catch {}
-    who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false;
-    histOpen = false; histQuery = '';
-    castOpen = false; castQuery = '';
-    recapExpanded = false; recapNote = ''; chunkPlan = null;
-    if ($('#askSearch')) $('#askSearch').value = '';
-    if ($('#askCastSearch')) $('#askCastSearch').value = '';
-    sugs = []; sugNote = ''; offer = null; warn = null; declined = false;
-    curStoryKey = ''; curStoryLabel = ''; curChapter = '';
-    storyLoading = next === 'story' && !!host().cfg().key;
-    clipState = null;
-    syncChips();
-    render();
-    refresh();
-    clearTimeout(endT);
-    checkChapterEnd(++seq);
   };
   if ($('#askHistBtn')) $('#askHistBtn').onclick = () => {
     const cur = host().getCur();
     if (!cur) return;
     histOpen = !histOpen;
-    if (histOpen) { castOpen = false; ensureLoaded(cur.id); }
+    if (histOpen) { ensureLoaded(cur.id); focusSearch('#askSearch'); }
     render();
-    if (histOpen && $('#askSearch') && typeof $('#askSearch').focus === 'function') {
-      try { $('#askSearch').focus(); } catch {}
-    }
   };
   if ($('#askHistBack')) $('#askHistBack').onclick = () => {
     histOpen = false;
     render();
   };
+  function focusSearch(sel) {
+    const inp = $(sel);
+    if (!inp || typeof inp.focus !== 'function') return;
+    try { inp.focus(); } catch {}
+  }
   if ($('#askSearch')) $('#askSearch').oninput = e => {
     histQuery = (e && e.target ? e.target.value : $('#askSearch').value) || '';
     renderHist();
@@ -1582,23 +1707,26 @@
     const cur = host().getCur();
     if (!cur || isStory(cur)) return;
     castOpen = !castOpen;
-    if (castOpen) histOpen = false;
+    if (castOpen) { eventsOpen = false; chaptersOpen = false; openChapterKey = ''; }
     render();
-    if (castOpen && $('#askCastSearch') && typeof $('#askCastSearch').focus === 'function') {
-      try { $('#askCastSearch').focus(); } catch {}
-    }
-  };
-  if ($('#askCastBack')) $('#askCastBack').onclick = () => {
-    castOpen = false;
-    render();
+    if (castOpen) focusSearch('#askCastSearch');
   };
   if ($('#askCastSearch')) $('#askCastSearch').oninput = e => {
     castQuery = (e && e.target ? e.target.value : $('#askCastSearch').value) || '';
     renderCast();
   };
-  $('#askRecap').onclick = () => open(isStory(host().getCur()) ? STORY_RECAP : RECAP);
-  $('#askPeople').onclick = () => open(isStory(host().getCur()) ? STORY_THEME : PEOPLE);
-  if ($('#askSoFar')) $('#askSoFar').onclick = () => open(SO_FAR);
+  if ($('#askEventsBtn')) $('#askEventsBtn').onclick = () => {
+    if (!host().getCur()) return;
+    eventsOpen = !eventsOpen;
+    if (eventsOpen) { castOpen = false; chaptersOpen = false; openChapterKey = ''; }
+    render();
+  };
+  if ($('#askChaptersBtn')) $('#askChaptersBtn').onclick = () => {
+    chaptersOpen = !chaptersOpen;
+    if (!chaptersOpen) openChapterKey = '';
+    renderRecapCard(); // yerel: sıfır sağlayıcı isteği
+  };
+  if ($('#askBackVarak')) $('#askBackVarak').onclick = () => pick('');
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('online', renderOffline);
     window.addEventListener('offline', renderOffline);
@@ -1611,10 +1739,40 @@
     $('#askIn').blur();
     send(q);
   };
-  $('#btnAskSel').onclick = () => {
+  if ($('#btnAskSel')) $('#btnAskSel').onclick = () => {
     const q = C.selQuestion(host().takeSelection(), { story: isStory(host().getCur()) });
     if (q) open(q);
   };
+
+  /* Kitap türü (roman/öykü) Ayarlar'dan yönetilir; ana sohbet yüzeyini doldurmaz. */
+  function getMode() {
+    const cur = host().getCur();
+    return cur && isStory(cur) ? 'story' : 'novel';
+  }
+  function setMode(mode) {
+    const cur = host().getCur();
+    if (!cur) return;
+    const next = mode === 'story' ? 'story' : 'novel';
+    try { localStorage.setItem('varak.askMode.' + cur.id, next); } catch {}
+    who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false;
+    histOpen = false; histQuery = '';
+    castOpen = false; castQuery = '';
+    eventsOpen = false; chaptersOpen = false; openChapterKey = ''; recapFullOpen = false;
+    recapNote = ''; chapterNotes.clear(); chunkPlan = null; clipError = '';
+    if ($('#askSearch')) $('#askSearch').value = '';
+    if ($('#askCastSearch')) $('#askCastSearch').value = '';
+    sugs = []; sugNote = ''; offer = null; warn = null; declined = false;
+    curStoryKey = ''; curStoryLabel = ''; curChapter = ''; curChapters = []; curCtx = null;
+    storyLoading = next === 'story' && !!host().cfg().key;
+    clipState = null;
+    const askModal = $('#mAsk');
+    if (askModal && !askModal.hidden) {
+      render();
+      refresh();
+      clearTimeout(endT);
+      checkChapterEnd(++seq);
+    }
+  }
 
   /* Tek dokunuşluk bağlantı (yalnız Android): onay sorulur, kod güvenli depoya yazılır. */
   window.varakAskLink = link => {
@@ -1625,5 +1783,5 @@
     host().toast("Varak'a sor hazır");
   };
 
-  window.VarakAsk = { open, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage };
+  window.VarakAsk = { open, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage, getMode, setMode };
 })();

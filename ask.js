@@ -5,6 +5,20 @@
   const C = window.VarakAskCore;
   const $ = s => document.querySelector(s);
   const host = () => window.VarakAskHost;
+  // Android WebView'de gizli/geçici sistem çubukları env(safe-area-inset-*) içine yansımaz;
+  // yerel sabit gezinme çubuğu ve çentik payını yaprak konumuna ekle (okuma düzenine dokunmadan).
+  const syncNativeSafeArea = () => {
+    try {
+      const n = window.VarakNative;
+      if (!n || typeof n.getSafeAreaInsets !== 'function' || !document.documentElement) return;
+      const si = JSON.parse(n.getSafeAreaInsets() || '{}');
+      const root = document.documentElement.style;
+      if (Number.isFinite(si.bottom)) root.setProperty('--native-safe-bottom', Math.max(0, si.bottom) + 'px');
+      if (Number.isFinite(si.right)) root.setProperty('--native-safe-right', Math.max(0, si.right) + 'px');
+    } catch {}
+  };
+  syncNativeSafeArea();
+  if (typeof window.addEventListener === 'function') window.addEventListener('resize', syncNativeSafeArea);
   const RECAP = 'Bu bölümde ne oldu?';
   const PEOPLE = 'Kimler vardı?';
   const SO_FAR = 'Neyi unutmamalıyım?';
@@ -1538,6 +1552,7 @@
   }
 
   async function open(question) {
+    syncNativeSafeArea();
     const cur = host().getCur();
     if (!cur || !host().getFv()) return host().toast('Önce bir kitap aç');
     const myOpen = ++openSeq;

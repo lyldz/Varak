@@ -309,7 +309,7 @@ test('cevap üslubu: emin ve doğrudan; spoiler ve kitap dışı bilgi yasağı 
   assert.ok(!s.includes('çıkarım olduğunu belli ederek'));
 });
 
-test('okuyucu yaprağı yalnız logo: 18px görsel, 44px hedef, aynı çizim; krom görünürken alt çubuktaki yere geçer', () => {
+test('okuyucu yaprağı yalnız logo: 18px görsel, 48px hedef, aynı çizim; krom görünürken alt çubuktaki yere geçer', () => {
   const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
   const html = read('index.html'), css = read('style.css');
   const btn = html.match(/<button[^>]*id="askBtn"[^>]*>([\s\S]*?)<\/button>/);
@@ -318,8 +318,8 @@ test('okuyucu yaprağı yalnız logo: 18px görsel, 44px hedef, aynı çizim; kr
   const icon = read('android/app/src/main/res/drawable/ic_stat_varak.xml');
   for (const [, d] of icon.matchAll(/pathData="([^"]+)"/g)) assert.ok(btn[1].includes(d));
   const fab = css.slice(css.indexOf('#askBtn.askFab{'), css.indexOf('}', css.indexOf('#askBtn.askFab{')) + 1);
-  assert.match(fab, /width:44px/); assert.match(fab, /height:44px/);
-  assert.match(fab, /env\(safe-area-inset-right/); assert.match(fab, /env\(safe-area-inset-bottom/);
+  assert.match(fab, /width:48px/); assert.match(fab, /height:48px/);
+  assert.match(fab, /max\(env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\) \+ 16px/); assert.match(fab, /max\(env\(safe-area-inset-bottom,0px\),var\(--native-safe-bottom,0px\)\) \+ 24px/);
   assert.match(css, /#askBtn\.askFab svg\{width:18px;height:18px/);
   assert.ok(css.includes('body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #askBtn{display:none}'));
   const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
@@ -2198,7 +2198,7 @@ test('CSS sözleşmesi: tek kaydırma #askMain, sabit form, taşmayan dar kartla
   const form = rule('#askForm');
   assert.match(form, /flex:none/);
   assert.match(rule('#askSugs'), /flex:none/);
-  assert.match(rule('#askBtn.askFab'), /width:44px/);
+  assert.match(rule('#askBtn.askFab'), /width:48px/);
   assert.ok(cssSrc.includes('#askBtn.askFab svg{width:18px;height:18px'));
   assert.ok(askSrc.includes("const scrollTarget = $('#askMain') || $('#askThread')"));
   assert.ok(askSrc.includes('body[data-theme=eink] #askBtn') || cssSrc.includes('body[data-theme=eink] #askBtn.askFab'));

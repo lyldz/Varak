@@ -247,7 +247,7 @@ const seedCast = (store, list, n = 1000, bookId = 'book-1') => {
 
 /* ================= Statik sözleşmeler ================= */
 
-test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/44px ve rezervsiz', () => {
+test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/48px güvenli kenarda ve rezervsiz', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
@@ -260,10 +260,16 @@ test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/44p
   const icon = fs.readFileSync(path.join(ROOT, 'android/app/src/main/res/drawable/ic_stat_varak.xml'), 'utf8');
   for (const [, d] of icon.matchAll(/pathData="([^"]+)"/g)) assert.ok(btn[1].includes(d));
   const fab = css.slice(css.indexOf('#askBtn.askFab{'), css.indexOf('}', css.indexOf('#askBtn.askFab{')) + 1);
-  assert.match(fab, /width:44px/); assert.match(fab, /height:44px/);
-  assert.match(fab, /right:calc\(env\(safe-area-inset-right,0px\) \+ 16px\)/);
-  assert.match(fab, /bottom:calc\(env\(safe-area-inset-bottom,0px\) \+ 22px\)/);
-  assert.match(fab, /padding:0 2px 2px 0/); // 18px görsel, 44px kutunun içinde sağ/alt kenara en yakın konumda
+  assert.match(fab, /width:48px/); assert.match(fab, /height:48px/);
+  assert.match(fab, /right:calc\(max\(env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\) \+ 16px\)/);
+  assert.match(fab, /bottom:calc\(max\(env\(safe-area-inset-bottom,0px\),var\(--native-safe-bottom,0px\)\) \+ 24px\)/);
+  assert.match(fab, /padding:0 2px 2px 0/); // 18px görsel, 48px kutunun içinde sağ/alt kenara en yakın konumda
+  assert.match(fab, /touch-action:manipulation/);
+  const askJs = fs.readFileSync(path.join(ROOT, 'ask.js'), 'utf8');
+  assert.ok(askJs.includes("n.getSafeAreaInsets") && askJs.includes('--native-safe-bottom') && askJs.includes('--native-safe-right'));
+  const mainJava = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/io/github/lyldz/varak/MainActivity.java'), 'utf8');
+  assert.ok(mainJava.includes('getSafeAreaInsets') && mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())'));
+  assert.ok(mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())'));
   assert.match(fab, /display:flex;align-items:flex-end;justify-content:flex-end/);
   assert.match(css, /#askBtn\.askFab svg\{width:18px;height:18px/);
   const askCss = css.slice(css.indexOf('/* Varak\'a sor — okuyucu yaprağı'));

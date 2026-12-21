@@ -309,7 +309,7 @@ test('cevap üslubu: emin ve doğrudan; spoiler ve kitap dışı bilgi yasağı 
   assert.ok(!s.includes('çıkarım olduğunu belli ederek'));
 });
 
-test('okuyucu yaprağı yalnız logo: 18px görsel, 48px hedef, aynı çizim; krom görünürken alt çubuktaki yere geçer', () => {
+test('okuyucu yaprağı yalnız logo: 18px görsel, 48px hedef, yüzeyli ve metne binmez; krom görünürken alt çubuktaki yere geçer', () => {
   const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
   const html = read('index.html'), css = read('style.css');
   const btn = html.match(/<button[^>]*id="askBtn"[^>]*>([\s\S]*?)<\/button>/);
@@ -320,7 +320,10 @@ test('okuyucu yaprağı yalnız logo: 18px görsel, 48px hedef, aynı çizim; kr
   const fab = css.slice(css.indexOf('#askBtn.askFab{'), css.indexOf('}', css.indexOf('#askBtn.askFab{')) + 1);
   assert.match(fab, /width:48px/); assert.match(fab, /height:48px/);
   assert.match(fab, /max\(env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\) \+ 16px/); assert.match(fab, /max\(env\(safe-area-inset-bottom,0px\),var\(--native-safe-bottom,0px\)\) \+ 24px/);
-  assert.match(css, /#askBtn\.askFab svg\{width:18px;height:18px/);
+  assert.match(fab, /display:grid;place-items:center/); assert.match(fab, /opacity:\.94/);
+  assert.match(css, /#askBtn\.askFab::before\{[^}]*width:40px;height:40px[^}]*background:var\(--card\)/);
+  assert.match(css, /#askBtn\.askFab svg\{position:relative;z-index:1;width:18px;height:18px/);
+  assert.ok(css.includes('body.hasBook.askOn #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}'));
   assert.ok(css.includes('body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #askBtn{display:none}'));
   const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
   assert.ok(foot.indexOf('footTitle') < foot.indexOf('id="footAsk"') && foot.indexOf('id="footAsk"') < foot.indexOf('footPage'));
@@ -334,7 +337,7 @@ test('okuma alanı tam ekran: 38px alt şerit/rezerv yok; E-Ink ve azaltılmış
   assert.ok(!html.includes('id="askBar"') && !html.includes('id="askChips"'));
   assert.ok(!css.includes('calc(max(20px,var(--pb)) + 38px)'));
   assert.ok(!css.includes('+ 38px'));
-  assert.ok(css.includes('body.hasBook.askOn #reader{padding-bottom:max(24px,var(--pb))}'));
+  assert.ok(css.includes('body.hasBook.askOn #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}'));
   assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab'));
   assert.ok(css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
   assert.ok(css.includes('@media (prefers-reduced-motion:reduce)') && css.includes('animation:none!important'));
@@ -2199,7 +2202,7 @@ test('CSS sözleşmesi: tek kaydırma #askMain, sabit form, taşmayan dar kartla
   assert.match(form, /flex:none/);
   assert.match(rule('#askSugs'), /flex:none/);
   assert.match(rule('#askBtn.askFab'), /width:48px/);
-  assert.ok(cssSrc.includes('#askBtn.askFab svg{width:18px;height:18px'));
+  assert.ok(cssSrc.includes('#askBtn.askFab svg{position:relative;z-index:1;width:18px;height:18px'));
   assert.ok(askSrc.includes("const scrollTarget = $('#askMain') || $('#askThread')"));
   assert.ok(askSrc.includes('body[data-theme=eink] #askBtn') || cssSrc.includes('body[data-theme=eink] #askBtn.askFab'));
 });

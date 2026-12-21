@@ -5,8 +5,8 @@
   const C = window.VarakAskCore;
   const $ = s => document.querySelector(s);
   const host = () => window.VarakAskHost;
-  // Android WebView'de gizli/geçici sistem çubukları env(safe-area-inset-*) içine yansımaz;
-  // yerel sabit gezinme çubuğu ve çentik payını yaprak konumuna ekle (okuma düzenine dokunmadan).
+  // Android WebView'de env(safe-area-inset-*) gezinme çubuğu görünürlüğünü yansıtmaz;
+  // görünür gezinme çubuğu + çentik payını yerelden alıp CSS değişkenlerine yaz.
   const syncNativeSafeArea = () => {
     try {
       const n = window.VarakNative;
@@ -1798,5 +1798,5 @@
     host().toast("Varak'a sor hazır");
   };
 
-  window.VarakAsk = { open, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage, getMode, setMode };
+  window.VarakAsk = { open, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage, getMode, setMode, syncSafeArea: syncNativeSafeArea };
 })();

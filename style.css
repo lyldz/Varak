@@ -1323,7 +1323,7 @@ body[data-theme=eink] #pageDogEar,html.bw #pageDogEar{animation:none;filter:none
 /* Varak'a sor — okuyucu yaprağı sağ altta; alt şerit yok. 44px hedef köşede, 18px görsel yalnız küçük kenar paysız metne girmez. */
 body.hasBook.askOn #reader{padding-bottom:max(24px,var(--pb))}
 body.hasBook.askOn.fullRead #reader{padding-bottom:max(24px,var(--pb))}
-#askBtn.askFab{position:fixed;right:calc(env(safe-area-inset-right,0px) + 4px);bottom:calc(env(safe-area-inset-bottom,0px) + 0px);z-index:14;width:44px;height:44px;padding:0 2px 2px 0;border:0;border-radius:0;background:none;color:var(--mute);display:flex;align-items:flex-end;justify-content:flex-end;opacity:.6;pointer-events:auto;transition:opacity var(--dur-1) var(--ease-out)}
+#askBtn.askFab{position:fixed;right:calc(env(safe-area-inset-right,0px) + 16px);bottom:calc(env(safe-area-inset-bottom,0px) + 22px);z-index:14;width:44px;height:44px;padding:0 2px 2px 0;border:0;border-radius:0;background:none;color:var(--mute);display:flex;align-items:flex-end;justify-content:flex-end;opacity:.6;pointer-events:auto;transition:opacity var(--dur-1) var(--ease-out)}
 #askBtn.askFab svg{width:18px;height:18px;fill:currentColor;display:block}
 #askBtn.askFab:active{opacity:1}
 body:not(.hasBook) #askBtn,body:not(.askOn) #askBtn{display:none}

@@ -261,7 +261,10 @@ test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/44p
   for (const [, d] of icon.matchAll(/pathData="([^"]+)"/g)) assert.ok(btn[1].includes(d));
   const fab = css.slice(css.indexOf('#askBtn.askFab{'), css.indexOf('}', css.indexOf('#askBtn.askFab{')) + 1);
   assert.match(fab, /width:44px/); assert.match(fab, /height:44px/);
-  assert.match(fab, /env\(safe-area-inset-right/); assert.match(fab, /env\(safe-area-inset-bottom/);
+  assert.match(fab, /right:calc\(env\(safe-area-inset-right,0px\) \+ 16px\)/);
+  assert.match(fab, /bottom:calc\(env\(safe-area-inset-bottom,0px\) \+ 22px\)/);
+  assert.match(fab, /padding:0 2px 2px 0/); // 18px görsel, 44px kutunun içinde sağ/alt kenara en yakın konumda
+  assert.match(fab, /display:flex;align-items:flex-end;justify-content:flex-end/);
   assert.match(css, /#askBtn\.askFab svg\{width:18px;height:18px/);
   const askCss = css.slice(css.indexOf('/* Varak\'a sor — okuyucu yaprağı'));
   assert.ok(!/\+ 38px/.test(askCss), '38px alt şerit/rezerv kalmamalı');

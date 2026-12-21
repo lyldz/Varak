@@ -33,9 +33,9 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
   <button type="button" id="btnUpdBadge" class="updTopBadge" aria-label="Yeni güncelleme mevcut" hidden><i class="updTopDot"></i><span>Güncelle</span></button>
   <button type="button" id="homeMeta" aria-label="Okuma takvimi"></button>
   <button id="btnStats" class="ib" aria-label="İstatistikler" data-ic="chart"></button>
-  <button id="btnAa" class="ib aa" aria-label="Okuma ayarları">Aa</button>
-  <button id="btnMark" class="ib" aria-label="Yer işareti" data-ic="bookmark"></button>
-  <button id="btnMore" class="ib" aria-label="Menü" data-ic="more"></button>
+  <button id="btnAa" class="ib aa" aria-label="Okuma ayarları" aria-controls="mAa" aria-expanded="false">Aa</button>
+  <button id="btnMark" class="ib" aria-label="Yer işareti" aria-pressed="false" data-ic="bookmark"></button>
+  <button id="btnMore" class="ib" aria-label="Kitap menüsü" data-ic="more"></button>
 </header>
 
 <main id="reader">
@@ -277,60 +277,104 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
 </aside>
 
 <!-- "…" menüsü (Modern Bottom Sheet) -->
-<section id="mMore" class="modal sheet" hidden>
-  <div class="card moreSheet">
-    <div class="aaGrab"></div>
-    <div class="moreHero">
-      <div id="moreCov" class="moreCov" data-book-only></div>
-      <div class="moreHeroMeta">
-        <h2 id="moreTitle">Seçenekler</h2>
-        <div id="moreBookStat" class="moreSub" data-book-only></div>
-        <div id="moreBookPace" class="moreSub" data-book-only hidden></div>
-        <div class="moreProg" data-book-only><i id="moreProgFill"></i></div>
+<section id="mMore" class="modal sheet" role="dialog" aria-modal="true" aria-label="Menü" hidden>
+  <div class="card bookMenuSheet">
+    <div class="bmHomeOnly" data-home-only>
+      <div class="aaGrab"></div>
+      <div class="mHead"><h2 id="moreTitle">Seçenekler</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+      <div class="moreBody">
+        <div class="moreHomeList">
+          <button type="button" data-act="stats"><span data-ic="chart"></span>İstatistikler</button>
+          <button type="button" data-act="conn"><span data-ic="cloud"></span>Bağlantı ayarları</button>
+          <button type="button" data-act="backup"><span data-ic="file"></span>Yedekle / Geri yükle</button>
+          <button type="button" data-act="install"><span data-ic="phone"></span>Ana Ekrana Ekle</button>
+        </div>
       </div>
-      <button class="ib mClose" aria-label="Kapat" data-ic="close"></button>
     </div>
-    <div class="moreBody">
-      <div class="moreQuick" data-book-only>
-        <button type="button" data-act="toc"><span data-ic="list"></span><b>Bölümler</b></button>
-        <button type="button" data-act="marks"><span data-ic="bookmark"></span><b>Notlar</b></button>
-        <button type="button" data-act="search"><span data-ic="search"></span><b>Ara</b></button>
+    <div class="bmBook" data-book-only>
+      <div class="aaGrab" aria-hidden="true"></div>
+      <header class="bmBookHead">
+        <div id="moreCov" class="bmCover" aria-hidden="true"></div>
+        <div class="bmBookMeta">
+          <h2 id="moreBookTitle"></h2>
+          <p id="moreBookAuthor" class="bmAuthor"></p>
+        </div>
+        <button type="button" class="ib mClose bmClose" aria-label="Kapat" data-ic="close"></button>
+      </header>
+      <section class="bmEta" aria-label="Okuma ilerlemesi ve bitiş tahmini">
+        <div class="bmRing" id="moreRing" role="img" aria-label="Okuma yüzdesi"><span id="moreRingPct">%0</span></div>
+        <div class="bmEtaTxt">
+          <span class="bmEtaLabel" id="moreEtaLabel">Kalan okuma süresi</span>
+          <strong class="bmEtaTime" id="moreEtaTime">—</strong>
+          <span class="bmEtaDate" id="moreEtaDate"></span>
+        </div>
+      </section>
+      <div class="bmActions2">
+        <button type="button" data-act="toc">Bölümler</button>
+        <button type="button" data-act="search">Kitapta ara</button>
       </div>
-      <div class="moreGrid2" data-book-only>
-        <button type="button" data-act="meta"><span data-ic="file"></span><span>Künye & Seri</span></button>
-        <button type="button" id="moreDoneBtn" class="moreDone" data-act="done"><span data-ic="bookmark"></span><span>Bitirildi Yap</span></button>
-        <button type="button" data-act="sync"><span data-ic="sync"></span><span>Senkronla</span></button>
-        <button type="button" data-act="orbit"><span data-ic="upload"></span><span>Orbit'e Gönder</span></button>
+      <button type="button" class="bmNotes" data-act="saved"><span>Notlar ve Kaydedilenler</span><span class="bmChev" aria-hidden="true">›</span></button>
+      <div class="bmActions2">
+        <button type="button" data-act="meta">Künye ve Seri</button>
+        <button type="button" id="moreDoneBtn" class="bmDone" data-act="done">Bitirildi yap</button>
       </div>
-      <div class="moreDangerRow" data-book-only>
-        <button type="button" data-act="syncReset"><span data-ic="sync"></span>Sync kaydını sıfırla</button>
-        <button type="button" class="danger" data-act="remove"><span data-ic="trash"></span>Kitabı kaldır</button>
+      <details class="bmDetails">
+        <summary>Diğer işlemler</summary>
+        <section class="bmGroup">
+          <h3>Senkronizasyon</h3>
+          <button class="bmItem" type="button" data-act="sync">Şimdi senkronla</button>
+          <button class="bmItem danger" type="button" data-act="syncReset">Senkronizasyon kaydını sıfırla</button>
+        </section>
+        <section class="bmGroup">
+          <h3>Kitap yönetimi</h3>
+          <button class="bmItem" type="button" data-act="orbit">Orbit'e gönder</button>
+          <button class="bmItem danger" type="button" data-act="remove">Kitabı kaldır</button>
+        </section>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- Notlar ve Kaydedilenler (tam boy ortak görünüm) -->
+<section id="mSaved" class="modal sheet savedModal" role="dialog" aria-modal="true" aria-labelledby="savedTitle" hidden>
+  <div class="card savedCard">
+    <div class="savedHead">
+      <div class="savedHeadTop">
+        <button id="savedBack" class="savedBack" type="button"><span aria-hidden="true">‹</span> <span id="savedBackTxt">Kitap menüsü</span></button>
+        <button id="savedExportMd" class="savedMdBtn" type="button">Markdown paylaş</button>
       </div>
-      <div class="moreHomeList" data-home-only>
-        <button type="button" data-act="stats"><span data-ic="chart"></span>İstatistikler</button>
-        <button type="button" data-act="conn"><span data-ic="cloud"></span>Bağlantı ayarları</button>
-        <button type="button" data-act="backup"><span data-ic="file"></span>Yedekle / Geri yükle</button>
-        <button type="button" data-act="install"><span data-ic="phone"></span>Ana Ekrana Ekle</button>
+      <h2 id="savedTitle">Notlar ve Kaydedilenler</h2>
+      <p class="savedBook" id="savedBookTitle"></p>
+      <div class="savedTabs" role="tablist" aria-label="Kayıt türü">
+        <button id="savedTabReading" type="button" role="tab" aria-controls="savedReading" aria-selected="true">Okuma notları</button>
+        <button id="savedTabAnswers" type="button" role="tab" aria-controls="savedAnswers" aria-selected="false">Sor cevapları</button>
       </div>
+    </div>
+    <div class="savedBody">
+      <div id="savedReading" role="tabpanel" aria-labelledby="savedTabReading"></div>
+      <div id="savedAnswers" role="tabpanel" aria-labelledby="savedTabAnswers" hidden></div>
     </div>
   </div>
 </section>
 
 <!-- Okuma ayarları -->
-<section id="mAa" class="modal sheet" hidden>
-  <div class="card tall">
-    <div class="aaGrab"></div>
-    <div class="mHead"><h2>Okuma ayarları</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
-    <nav class="seg tabs" id="aaTabs">
-      <button data-t="font" class="on">Metin</button>
-      <button data-t="layout">Düzen</button>
-      <button data-t="view">Tema</button>
-      <button data-t="sys">Sistem</button>
-    </nav>
-    <div class="mBody" id="aaBody"></div>
-    <div class="mFoot">
-      <label class="aaBookToggle"><input type="checkbox" id="perBook"><span class="orbSw" aria-hidden="true"></span><span>Bu kitap için özel</span></label>
-      <button id="aaReset" class="outline">Sıfırla</button>
+<section id="mAa" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="aaTitle" hidden>
+  <div class="card tall aaCard">
+    <div class="aaReaderHint" id="aaBookHint" aria-hidden="true"></div>
+    <div class="aaSheet">
+      <div class="aaGrab"></div>
+      <div class="mHead"><h2 id="aaTitle">Okuma ayarları</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+      <nav class="seg tabs aaTabs" id="aaTabs" role="tablist" aria-label="Okuma ayarları sekmeleri">
+        <button type="button" role="tab" aria-selected="true" data-t="font" class="on">Metin</button>
+        <button type="button" role="tab" aria-selected="false" data-t="layout">Düzen</button>
+        <button type="button" role="tab" aria-selected="false" data-t="view">Tema</button>
+        <button type="button" role="tab" aria-selected="false" data-t="sys">Sistem</button>
+      </nav>
+      <div class="mBody" id="aaBody"></div>
+      <div class="mFoot">
+        <label class="aaBookToggle"><input type="checkbox" id="perBook"><span class="orbSw" aria-hidden="true"></span><span>Bu kitap için özel</span></label>
+        <button id="aaReset" class="outline">Sıfırla</button>
+      </div>
     </div>
   </div>
 </section>
@@ -593,6 +637,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
     <div class="mHead askHead">
       <button type="button" id="askHistBack" class="ib askBack" aria-label="Konuşmaya dön" data-ic="back" hidden></button>
       <div class="askTitle"><h2 id="askName">Varak'a sor</h2></div>
+      <button type="button" id="askSavedBtn" class="askLinkBtn" aria-label="Notlar ve Kaydedilenler">Notlar</button>
       <button type="button" id="askHistBtn" class="askLinkBtn" aria-label="Sohbet geçmişi">Geçmiş</button>
       <button type="button" id="askSettingsBtn" class="askLinkBtn" aria-label="Varak'a sor ayarları">Ayarlar</button>
       <button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button>

@@ -3514,13 +3514,15 @@ $('#noteSave').onclick = async () => {
       fv.removeAnnotation(s.cfi);
       paint(s.cfi, s.color, s);
     }
-    if (!$('#tabSaved').hidden) renderSaved();
+    await refreshSaved();
     toast('Kaydedildi');
   }
-  noteCtx = null; closeModals();
+  noteCtx = null;
+  if (savedViewOpen()) hideModal($('#mNote')); else closeModals();
 };
 async function refreshSaved() {
   if (!$('#tabSaved').hidden) await renderSaved();
+  if (savedViewOpen()) await renderSavedView();
   const l = fv && cur && fv.currentLocation();
   if (l && l.start) setPageMarked((await marksOnPage(l)).length > 0);
 }
@@ -3548,7 +3550,8 @@ async function removeSaved(s) {
 $('#noteDel').onclick = async () => {
   if (!noteCtx || noteCtx.onNewSave) return;
   const s = noteCtx.item;
-  noteCtx = null; closeModals();
+  noteCtx = null;
+  if (savedViewOpen()) hideModal($('#mNote')); else closeModals();
   await removeSaved(s);
 };
 
@@ -3620,12 +3623,146 @@ function drawSaved(box, all, titles) {
   }
 }
 
+/* ---------- Notlar ve Kaydedilenler: tam boy ortak görünüm ---------- */
+let savedOrigin = 'menu';
+let savedTab = 'reading';
+function savedViewOpen() { const m = $('#mSaved'); return !!(m && !m.hidden); }
+function setSavedTab(tab) {
+  savedTab = tab === 'answers' ? 'answers' : 'reading';
+  const rTab = $('#savedTabReading'), aTab = $('#savedTabAnswers');
+  for (const [btn, on] of [[rTab, savedTab === 'reading'], [aTab, savedTab === 'answers']]) {
+    if (!btn) continue;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
+  }
+  if ($('#savedReading')) $('#savedReading').hidden = savedTab !== 'reading';
+  if ($('#savedAnswers')) $('#savedAnswers').hidden = savedTab !== 'answers';
+}
+function openSavedView(origin = 'menu', tab) {
+  if (!cur) return;
+  savedOrigin = origin === 'ask' ? 'ask' : 'menu';
+  savedTab = tab || (savedOrigin === 'ask' ? 'answers' : 'reading');
+  closeModals();
+  const backTxt = $('#savedBackTxt'); if (backTxt) backTxt.textContent = savedOrigin === 'ask' ? "Varak'a Sor" : 'Kitap menüsü';
+  const bookEl = $('#savedBookTitle'); if (bookEl) bookEl.textContent = cur.title || '';
+  openModal('#mSaved');
+  setSavedTab(savedTab);
+  renderSavedView();
+}
+function closeSavedView() {
+  closeModals();
+  if (savedOrigin === 'ask') openModal('#mAsk');
+  else openMoreMenu();
+}
+function savedChapterLabel(s) {
+  let c = s && s.chapter ? String(s.chapter).trim() : '';
+  if (!c && cur && s && s.bookId === cur.id && Number.isFinite(s.pct)) {
+    try { c = chapterAtPct(s.pct); } catch {}
+  }
+  if (/^\d+\.?$/.test(c)) c = parseInt(c, 10) + '. bölüm';
+  return c;
+}
+function savedTypeLabel(s) {
+  return s.type === 'ask' ? "Varak'a Sor" : s.type === 'mark' ? 'Yer işareti' : 'Vurgu';
+}
+function savedEntryLabel(s) {
+  return [savedChapterLabel(s), savedTypeLabel(s)].filter(Boolean).join(' · ');
+}
+function buildSavedEntry(s, titles = {}) {
+  const isMark = s.type === 'mark', isAsk = s.type === 'ask';
+  const el = document.createElement('article');
+  el.className = 'savedEntry' + (isMark ? ' mark' : isAsk ? ' askSaved' : '');
+  el.dataset.fk = 'saved:' + s.id;
+  el.tabIndex = 0;
+  const lab = document.createElement('small'); lab.className = 'savedEntryLabel';
+  lab.textContent = savedEntryLabel(s);
+  el.append(lab);
+  const q = document.createElement('p'); q.className = 'savedEntryText';
+  q.textContent = s.text || (isAsk ? "Varak'a sor notu" : 'Yer işareti');
+  if (!isMark && !isAsk && s.color) q.style.borderLeftColor = s.color;
+  el.append(q);
+  if (s.note) {
+    const nt = document.createElement('div'); nt.className = 'savedEntryNote hlNote';
+    if (isAsk) { const tag = document.createElement('small'); tag.textContent = 'Cevap'; nt.append(tag); }
+    const body = document.createElement('span'); body.textContent = s.note; nt.append(body);
+    el.append(nt);
+  }
+  const meta = document.createElement('div'); meta.className = 'savedEntryMeta';
+  const ts = s.date || s.createdAt || Date.now();
+  const pct = Number.isFinite(s.pct) ? '%' + Math.round(s.pct * 100) : '';
+  const info = document.createElement('span');
+  info.textContent = [cur ? '' : (titles[s.bookId] || ''), pct, new Date(ts).toLocaleDateString('tr-TR')].filter(Boolean).join(' · ');
+  meta.append(info);
+  const acts = document.createElement('span'); acts.className = 'savedEntryActs';
+  if (!isMark) {
+    const ed = document.createElement('button'); ed.type = 'button'; ed.className = 'savedEntryAct';
+    ed.textContent = isAsk ? (s.note ? 'cevabı düzenle' : 'cevap ekle') : (s.note ? 'notu düzenle' : 'not ekle');
+    ed.onclick = e => { e.preventDefault(); e.stopPropagation(); openNoteModal(s); };
+    acts.append(ed);
+  }
+  const del = document.createElement('button'); del.type = 'button'; del.className = 'savedEntryAct danger';
+  del.textContent = 'sil';
+  del.onclick = e => { e.preventDefault(); e.stopPropagation(); removeSaved(s); };
+  acts.append(del); meta.append(acts);
+  el.append(meta);
+  const go = async () => {
+    closeModals();
+    if (!cur || cur.id !== s.bookId) await openBook(s.bookId);
+    if (!fv) return;
+    if (s.cfi && s.cfi.startsWith('epubcfi(')) fv.goTo(s.cfi);
+    else if (typeof s.pct === 'number') fv.goToFraction(s.pct);
+    else if (typeof s.spine === 'number') fv.goTo(s.spine);
+  };
+  el.onclick = go;
+  el.onkeydown = e => { if (e.target !== el) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+  return el;
+}
+async function renderSavedView() {
+  if (!cur) return;
+  const bookId = cur.id;
+  const books = await allBooks();
+  const titles = Object.fromEntries(books.map(b => [b.id, b.title]));
+  const all = (await allSaved()).filter(s => s.bookId === bookId).sort((a, b) => (b.date || b.createdAt || 0) - (a.date || a.createdAt || 0));
+  if (!cur || cur.id !== bookId) return;
+  const reading = all.filter(s => s.type !== 'ask');
+  const answers = all.filter(s => s.type === 'ask');
+  const rBox = $('#savedReading'), aBox = $('#savedAnswers');
+  if (rBox) {
+    rBox.innerHTML = '';
+    if (!reading.length) {
+      const p = document.createElement('p'); p.className = 'savedEmpty';
+      p.textContent = 'Henüz vurgu, not veya yer işareti yok. Metin seçip vurgula ya da üstteki yer imi simgesine dokun.';
+      rBox.append(p);
+    } else for (const s of reading) rBox.append(buildSavedEntry(s, titles));
+  }
+  if (aBox) {
+    aBox.innerHTML = '';
+    if (!answers.length) {
+      const p = document.createElement('p'); p.className = 'savedEmpty';
+      p.textContent = "Henüz kaydedilmiş Sor cevabı yok. Varak'a Sor'da bir cevabı Kaydet'e bas.";
+      aBox.append(p);
+    } else for (const s of answers) aBox.append(buildSavedEntry(s, titles));
+  }
+  setSavedTab(savedTab);
+}
+$('#savedBack').onclick = closeSavedView;
+$('#savedTabReading').onclick = () => setSavedTab('reading');
+$('#savedTabAnswers').onclick = () => setSavedTab('answers');
+if ($('#askSavedBtn')) $('#askSavedBtn').onclick = () => { if (cur) openSavedView('ask', 'answers'); };
+
 /* ---------- Modallar & Yedekleme ---------- */
 const openModal = id => { Mo.show($(id)); syncVol(); };
 // Kapanmakta olan pencere kapalı sayılır; çıkış animasyonu bitince hidden olur
 const anyModalOpen = () => $$('.modal').some(Mo.isOpen);
-const hideModal = m => { if (!m) return; Mo.hide(m); if (m.id === 'mServer') clearSrvBlobs(); if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180); syncVol(); };
-const closeModals = () => { const hadAsk = askPanelOpen(); $$('.modal').forEach(m => Mo.hide(m)); clearSrvBlobs(); if (hadAsk) setTimeout(() => reflow(60, true), 180); syncVol(); };
+const syncAaBtn = () => {
+  const b = $('#btnAa'); if (!b) return;
+  const open = Mo.isOpen($('#mAa'));
+  b.classList.toggle('on', open);
+  b.setAttribute('aria-expanded', String(open));
+};
+const hideModal = m => { if (!m) return; Mo.hide(m); if (m.id === 'mServer') clearSrvBlobs(); if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180); if (m.id === 'mAa') syncAaBtn(); syncVol(); };
+const closeModals = () => { const hadAsk = askPanelOpen(); $$('.modal').forEach(m => Mo.hide(m)); clearSrvBlobs(); if (hadAsk) setTimeout(() => reflow(60, true), 180); syncAaBtn(); syncVol(); };
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) hideModal(m); }));
 $$('.mClose').forEach(b => (b.onclick = () => hideModal(b.closest('.modal'))));
 if ($('#mImg')) $('#mImg').onclick = () => { Mo.hide($('#mImg')); syncVol(); };
@@ -3633,6 +3770,8 @@ let lastBackAt = 0;
 window.varakBack = () => {
   if (Mo.isOpen($('#mImg'))) { Mo.hide($('#mImg')); syncVol(); return '1'; }
   if ($('#selBar') && !$('#selBar').hidden) { $('#selBar').hidden = true; pendingSel = null; return '1'; }
+  if (Mo.isOpen($('#mNote'))) { hideModal($('#mNote')); return '1'; }
+  if (Mo.isOpen($('#mSaved'))) { closeSavedView(); return '1'; }
   if (anyModalOpen()) { closeModals(); return '1'; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return '1'; }
   if (cur) { closeBook(); localStorage.removeItem('varak.last'); return '1'; }
@@ -3658,49 +3797,115 @@ if ($('#homeMeta')) $('#homeMeta').onclick = () => {
   if ($('#home')) $('#home').scrollTo({ top: 0, behavior: 'smooth' });
 };
 $('#barMid').onclick = () => { if (cur) openDrawer('toc'); };
-$('#btnMore').onclick = () => {
-  $('#moreTitle').textContent = cur ? cur.title : 'Seçenekler';
-  const inst = $('#mMore [data-act="install"]');
-  if (inst) inst.hidden = !!window.VarakNative;
-  if (cur) {
-    const covEl = $('#moreCov');
-    if (covEl) {
-      const u = coverCache.get(cur.id) || (cur.cover ? (() => { const o = URL.createObjectURL(cur.cover); coverCache.set(cur.id, o); return o; })() : '');
-      covEl.style.backgroundImage = u ? `url(${u})` : '';
-      covEl.style.backgroundColor = u ? '' : (cur.spineColor || 'var(--accent)');
+function fmtEtaFullDate(date, now = new Date()) {
+  if (!(date instanceof Date) || isNaN(date)) return '';
+  try {
+    return date.toLocaleDateString('tr-TR', {
+      day: 'numeric', month: 'long',
+      year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+    });
+  } catch { return ''; }
+}
+async function paintMoreEta(book) {
+  if (!cur || !book || cur.id !== book.id) return;
+  const done = isBookDone(book);
+  const pct = done ? 100 : Math.max(0, Math.min(100, Math.round(viewPct() * 100)));
+  const ring = $('#moreRing');
+  if (ring) {
+    ring.style.setProperty('--p', String(pct));
+    ring.setAttribute('aria-label', `Yüzde ${pct} okundu`);
+  }
+  const pctEl = $('#moreRingPct'); if (pctEl) pctEl.textContent = '%' + pct;
+  const label = $('#moreEtaLabel'), timeEl = $('#moreEtaTime'), dateEl = $('#moreEtaDate');
+  if (done) {
+    if (label) label.textContent = 'Okuma tamamlandı';
+    if (timeEl) timeEl.textContent = 'Bitti ✓';
+    if (dateEl) {
+      const fin = book.finishedAt ? new Date(book.finishedAt) : null;
+      dateEl.textContent = fin && !isNaN(fin) ? 'Bitirildi · ' + fmtEtaFullDate(fin) : (book.readSec ? `Toplam ${fmtDur(book.readSec)}` : '');
     }
-    const pctNum = Math.round(viewPct() * 100);
-    if ($('#moreProgFill')) Mo.bar($('#moreProgFill'), isBookDone(cur) ? 100 : pctNum);
-    if ($('#moreBookStat')) {
-      const spent = fmtDur(cur.readSec || 0);
-      const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
-      const remPages = cur.pages ? Math.max(0, Math.round(cur.pages * (1 - viewPct()))) : 0;
-      const pm = window.Pace ? Pace.remainingMin(cur) : null;
-      const remMin = pm != null ? (pm > 0 ? Math.max(1, Math.round(pm)) : 0) : (remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0);
-      const remStr = remMin ? (remMin < 60 ? `~${remMin} dk kaldı` : `~${Math.floor(remMin / 60)} sa ${remMin % 60} dk kaldı`) : '';
-      $('#moreBookStat').textContent = [spent, '%' + pctNum, remStr].filter(Boolean).join(' · ');
-    }
-    const bp = $('#moreBookPace');
-    if (bp) {
-      bp.hidden = true;
-      if (window.Pace) statSummary().then(S => { if (!cur) return; const t = Pace.summaryText(cur, S.map, isBookDone(cur)); bp.textContent = t; bp.hidden = !t; }).catch(() => {});
-    }
-    if ($('#moreDoneBtn')) {
-      const done = isBookDone(cur);
-      $('#moreDoneBtn').classList.toggle('isDone', done);
-      $('#moreDoneBtn').innerHTML = `<span data-ic="bookmark">${ic('bookmark')}</span><span>${done ? 'Bitirildi ✓' : 'Bitirildi Yap'}</span>`;
+    return;
+  }
+  const minPerPage = (book.readSec >= 120 && book.readPages >= 5) ? Math.min(3, Math.max(0.25, (book.readSec / 60) / book.readPages)) : 0.7;
+  const remPages = book.pages ? Math.max(0, Math.round(book.pages * (1 - viewPct()))) : 0;
+  const pMin = window.Pace ? Pace.remainingMin(book) : null;
+  const estMin = pMin != null ? Math.round(pMin) : (remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0);
+  const now = new Date();
+  let etaDate = null;
+  if (estMin > 0) {
+    const dailyFallback = gp.dailyGoalMin || 0;
+    if (dailyFallback >= 5) {
+      const days = Math.max(1, Math.ceil(estMin / dailyFallback));
+      etaDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
     }
   }
+  if (label) label.textContent = 'Kalan okuma süresi';
+  if (timeEl) timeEl.textContent = estMin > 0 ? (window.VarakPace ? VarakPace.fmtMinutes(estMin) : fmtDur(estMin * 60)) : '—';
+  if (dateEl) dateEl.textContent = etaDate ? 'Tahmini bitiş · ' + fmtEtaFullDate(etaDate, now) : (estMin > 0 ? 'Tahmini bitiş · henüz yeterli veri yok' : 'Tahmini bitiş · —');
+  try {
+    const S = await statSummary();
+    if (!cur || cur.id !== book.id || isBookDone(book)) return;
+    const current = new Date();
+    if (window.Pace && window.VarakPace) {
+      const e = Pace.bookEta(book, S.map, current);
+      if (e) {
+        if (e.minutes > 0 && timeEl) timeEl.textContent = VarakPace.fmtMinutes(e.minutes);
+        if (e.date) etaDate = e.date;
+        else if (e.minutes > 0) {
+          const daily = VarakPace.avgDailyMin(S.map, current);
+          if (daily >= 5) {
+            const days = Math.max(1, Math.ceil(e.minutes / daily));
+            etaDate = new Date(current.getFullYear(), current.getMonth(), current.getDate() + days);
+          }
+        }
+      }
+    } else if (estMin > 0 && window.VarakPace) {
+      const daily = VarakPace.avgDailyMin(S.map, current);
+      if (daily >= 5) {
+        const days = Math.max(1, Math.ceil(estMin / daily));
+        etaDate = new Date(current.getFullYear(), current.getMonth(), current.getDate() + days);
+      }
+    }
+    if (dateEl) dateEl.textContent = etaDate ? 'Tahmini bitiş · ' + fmtEtaFullDate(etaDate, current) : (estMin > 0 ? 'Tahmini bitiş · henüz yeterli veri yok' : 'Tahmini bitiş · —');
+  } catch {}
+}
+function openMoreMenu() {
+  if (!cur) {
+    const t = $('#moreTitle'); if (t) t.textContent = 'Seçenekler';
+    const inst = $('#mMore [data-act="install"]');
+    if (inst) inst.hidden = !!window.VarakNative;
+    openModal('#mMore');
+    return;
+  }
+  const titleEl = $('#moreBookTitle'); if (titleEl) titleEl.textContent = cur.title || 'Kitap';
+  const authorEl = $('#moreBookAuthor'); if (authorEl) authorEl.textContent = cur.author || '';
+  const covEl = $('#moreCov');
+  if (covEl) {
+    const u = coverCache.get(cur.id) || (cur.cover ? (() => { const o = URL.createObjectURL(cur.cover); coverCache.set(cur.id, o); return o; })() : '');
+    covEl.style.backgroundImage = u ? `url(${u})` : '';
+    covEl.style.backgroundColor = u ? '' : (cur.spineColor || 'var(--accent)');
+  }
+  const done = isBookDone(cur);
+  const doneBtn = $('#moreDoneBtn');
+  if (doneBtn) {
+    doneBtn.classList.toggle('isDone', done);
+    doneBtn.textContent = done ? 'Bitirildi ✓' : 'Bitirildi yap';
+  }
+  const det = $('#mMore details.bmDetails');
+  if (det) { det.open = false; det.classList.remove('show'); }
+  paintMoreEta(cur);
   openModal('#mMore');
-};
+}
+$('#btnMore').onclick = openMoreMenu;
 $('#mMore').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
-  const a = b.dataset.act; closeModals();
+  const a = b.dataset.act;
+  if (a === 'saved' || a === 'marks') { openSavedView('menu', 'reading'); return; }
+  closeModals();
   if (a === 'home') { closeBook(); localStorage.removeItem('varak.last'); }
   if (a === 'stats') showStats();
   if (a === 'conn') openConnModal();
   if (a === 'toc') openDrawer('toc');
-  if (a === 'marks') openDrawer('saved');
   if (a === 'search') { if (!cur) { toast('Önce bir kitap aç'); return; } openModal('#mSearch'); setTimeout(() => $('#qIn').focus(), 50); }
   if (a === 'meta') { if (cur) openMetaModal(); else toast('Açık kitap yok'); }
   if (a === 'focus') { if (!cur) return; setFocus(true); toast('Tam ekran odak modu: çıkmak için ortaya dokun', 3000); }
@@ -3846,13 +4051,10 @@ async function doSearch(q) {
 }
 
 /* ---------- Okuma ayarları paneli ---------- */
-const FONT_REC = [
-  ['literata', 'Literata', 'Google Books'],
-  ['charis-sil', 'Charis SIL', 'E-Kâğıt roman'],
-  ['charter', 'Charter', 'Apple / Kobo'],
-  ['source-serif', 'Source Serif 4', 'Dengeli kitap'],
-  ['lora', 'Lora', 'Sıcak edebiyat'],
-  ['lexend', 'Lexend', 'Hızlı & rahat'],
+const FONT_QUICK = [
+  ['literata', 'Literata'],
+  ['charis-sil', 'Charis SIL'],
+  ['charter', 'Charter'],
 ];
 const FONT_GROUPS = () => [
   ['Okuma İçin Önerilenler', [
@@ -3887,9 +4089,11 @@ const FONT_GROUPS = () => [
   ...(customFonts.length ? [['Özel Fontlarım', customFonts.map(f => ['custom:' + f.id, f.name])]] : []),
 ];
 const FONT_OPTS = () => FONT_GROUPS().flatMap(([, items]) => items);
-const px = v => nf(v, v % 1 ? 1 : 0) + ' piksel';
-const em = v => nf(v, 2) + ' em';
+const numFmt = (v, d = 2) => Number(v).toLocaleString('tr-TR', { maximumFractionDigits: d });
+const px = v => numFmt(v, 1) + ' px';
+const em = v => numFmt(v, 2) + ' em';
 const THEME_SWATCHES = [
+  ['auto', 'Otomatik', 'linear-gradient(135deg,#f7f4ed 50%,#1c1b19 50%)', '#2b2a27'],
   ['cream', 'Krem', '#f7f4ed', '#2b2a27'],
   ['eink', 'E-Kâğıt', 'linear-gradient(145deg,#ecebe6,#dfded7)', '#1a1a18'],
   ['white', 'Beyaz', '#ffffff', '#2b2a27'],
@@ -3900,34 +4104,46 @@ const THEME_SWATCHES = [
   ['navy', 'Lacivert', '#131b2b', '#d6e0ee'],
   ['forest', 'Orman', '#16221c', '#d7e3d8'],
   ['black', 'Siyah', '#000000', '#cbc7bc'],
-  ['auto', 'Otomatik', 'linear-gradient(135deg,#f7f4ed 50%,#1c1b19 50%)', '#2b2a27'],
 ].filter(([val]) => EINK_THEME_ENABLED || val !== 'eink');
+const VIEW_OPTS = [['paged', 'Sayfalı', '▯'], ['spread', 'Çift sayfa', '◫'], ['scroll', 'Kaydırmalı', '↕']];
 const SCHEMA = {
   font: p => [
     { t: 'preview' },
-    { k: 'font', t: 'select', lab: 'Yazı tipi', opts: FONT_OPTS() },
-    { k: 'size', t: 'range', lab: 'Yazı boyutu', min: 12, max: 48, step: 0.5, fmt: px },
-    { k: 'weight', t: 'range', lab: 'Kalınlık', min: 300, max: 800, step: 100, fmt: v => v },
-    { k: 'legibleText', t: 'check', lab: 'Okunur yazıyı otomatik düzelt', desc: 'Çok ince veya küçük yazıları düzeltir' },
-    { t: 'adv', lab: 'Gelişmiş tipografi', items: [
+    { t: 'group', lab: 'Yazı tipi', items: [
+      { k: 'font', t: 'font' },
+    ]},
+    { t: 'group', lab: 'Yazı boyutu ve kalınlık', items: [
+      { k: 'size', t: 'range', lab: 'Yazı boyutu', min: 12, max: 48, step: 0.5, fmt: px },
+      { k: 'weight', t: 'range', lab: 'Kalınlık', min: 300, max: 800, step: 100, fmt: v => v },
+      { k: 'legibleText', t: 'check', lab: 'Okunur yazıyı otomatik düzelt', desc: 'Çok ince veya küçük yazıları düzeltir' },
+    ]},
+    { t: 'adv', lab: 'Gelişmiş tipografi', desc: 'Kerning, ligatürler, harf ve kelime aralığı.', items: [
       { k: 'kerning', t: 'seg', lab: 'Kerning', opts: [['auto', 'Otomatik'], ['normal', 'Açık'], ['none', 'Kapalı']] },
       { k: 'ligatures', t: 'seg', lab: 'Ligatürler', opts: [['standard', 'Standart'], ['none', 'Yok'], ['all', 'Tümü']] },
       { k: 'letter', t: 'range', lab: 'Harf aralığı', min: -0.05, max: 0.2, step: 0.01, fmt: em },
       { k: 'word', t: 'range', lab: 'Kelime aralığı', min: -0.2, max: 0.6, step: 0.02, fmt: em },
     ]},
-    { t: 'fontimport' },
+    { t: 'adv', lab: 'Özel yazı tipi ekle', items: [
+      { t: 'fontimport' },
+    ]},
   ],
   layout: p => [
-    { k: 'view', t: 'seg', lab: 'Okuma görünümü', opts: [['paged', 'Sayfalı'], ['spread', 'Çift sayfa'], ['scroll', 'Kaydırmalı']] },
-    { k: 'fx', t: 'seg', lab: 'Sayfa çevirme efekti', opts: [['slide', 'Kaydır'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap'], ['book2', 'Kitap 2'], ['book3', 'Kitap 3D']] : [])], show: p.view !== 'scroll' },
-    { k: 'align', t: 'seg', lab: 'Hizalama', opts: [['start', 'Sola'], ['justify', 'Yasla'], ['center', 'Ortala']] },
-    { k: 'line', t: 'range', lab: 'Satır aralığı', min: 1, max: 2.2, step: 0.05, fmt: v => nf(v, 2) },
-    { k: 'para', t: 'range', lab: 'Paragraf aralığı', min: 0, max: 150, step: 5, fmt: v => '%' + v },
-    { k: 'indent', t: 'range', lab: 'İlk satır girintisi', min: 0, max: 3, step: 0.1, fmt: em },
-    { k: 'marginL', t: 'range', lab: 'Yatay kenar boşluğu', min: 0, max: 100, step: 2, fmt: px },
-    { k: 'marginV', t: 'range', lab: 'Dikey kenar boşluğu', min: 0, max: 80, step: 2, fmt: v => v ? px(v) : 'Otomatik' },
-    { k: 'hyphens', t: 'seg', lab: 'Heceleme / Tireleme', opts: [['auto', 'Otomatik'], ['manual', 'Yumuşak'], ['none', 'Yok']] },
-    { t: 'adv', lab: 'Gelişmiş düzen', items: [
+    { k: 'view', t: 'layout', lab: 'Okuma görünümü', items: VIEW_OPTS },
+    { t: 'group', lab: 'Sayfa çevirme efektleri', show: p.view !== 'scroll', items: [
+      { k: 'fx', t: 'seg', opts: [['slide', 'Kaydır'], ['fade', 'Solma'], ['none', 'Yok'], ...(book3dSupported() ? [['book', 'Kitap'], ['book2', 'Kitap 2'], ['book3', 'Kitap 3D']] : [])] },
+    ]},
+    { t: 'group', lab: 'Metin yerleşimi', items: [
+      { k: 'align', t: 'seg', cols: 3, opts: [['start', 'Sola'], ['justify', 'Yasla'], ['center', 'Ortala']] },
+      { k: 'line', t: 'range', lab: 'Satır aralığı', min: 1, max: 2.2, step: 0.05, fmt: v => numFmt(v, 2) },
+    ]},
+    { t: 'adv', lab: 'Kenar boşlukları ve paragraf', items: [
+      { k: 'para', t: 'range', lab: 'Paragraf aralığı', min: 0, max: 150, step: 5, fmt: v => '%' + v },
+      { k: 'indent', t: 'range', lab: 'İlk satır girintisi', min: 0, max: 3, step: 0.1, fmt: em },
+      { k: 'marginL', t: 'range', lab: 'Yatay kenar boşluğu', min: 0, max: 100, step: 2, fmt: px },
+      { k: 'marginV', t: 'range', lab: 'Dikey kenar boşluğu', min: 0, max: 80, step: 2, fmt: v => v ? px(v) : 'Otomatik' },
+    ]},
+    { t: 'adv', lab: 'Gelişmiş düzen', desc: 'Heceleme, metin yönü, sayfa çevirme yönü ve yayıncı stilleri.', items: [
+      { k: 'hyphens', t: 'seg', lab: 'Heceleme / Tireleme', opts: [['auto', 'Otomatik'], ['manual', 'Yumuşak'], ['none', 'Yok']] },
       { k: 'maxw', t: 'range', lab: 'Maksimum metin genişliği', min: 400, max: 1200, step: 10, fmt: px },
       { k: 'overlap', t: 'range', lab: 'Kaydırma örtüşmesi', min: 0, max: 160, step: 4, fmt: px, show: p.view === 'scroll' },
       { k: 'lang', t: 'seg', lab: 'Tireleme dili', opts: [['book', 'Kitap'], ['tr', 'Türkçe'], ['en', 'English']] },
@@ -3937,14 +4153,17 @@ const SCHEMA = {
     ]},
   ],
   view: p => [
-    { k: 'theme', t: 'swatches', lab: 'Sayfa teması' },
-    { t: 'group', lab: 'Doku & efekt', items: [
+    { t: 'themePreview' },
+    { t: 'group', lab: 'Sayfa teması', items: [
+      { k: 'theme', t: 'themes' },
+    ]},
+    { t: 'adv', lab: 'Doku ve efekt', items: [
       { k: 'paperTex', t: 'selectRow', lab: 'Kâğıt dokusu', opts: [['none', 'Yok'], ['felt', 'Keçe'], ['laid', 'Çizgili'], ['fiber', 'Elyaf'], ['grain', 'Tane'], ['dusk', 'Akşam']] },
       { k: 'inkTex', t: 'selectRow', lab: 'Mürekkep dokusu', opts: [['none', 'Yok'], ['press', 'Matbaa'], ['carbon', 'Karbon'], ['aged', 'Eskimiş']] },
       { k: 'inkStrength', t: 'range', lab: 'Mürekkep yoğunluğu', show: p.inkTex !== 'none', min: 20, max: 100, step: 10, fmt: v => '%' + v },
-      { k: 'nightImg', t: 'selectRow', lab: 'Gece modundaki görseller', opts: [['original', 'Orijinal'], ['dim', 'Karart'], ['invert', 'Ters çevir']] },
+      { k: 'nightImg', t: 'selectRow', lab: 'Gece görselleri', opts: [['original', 'Orijinal'], ['dim', 'Karart'], ['invert', 'Ters çevir']] },
     ]},
-    { t: 'group', lab: 'Görünüm', items: [
+    { t: 'adv', lab: 'Görünüm ve okuma kontrolleri', desc: 'Üst ve alt çubuklar, kalan süre, sayfa çevirme ve vurgu ayarları.', items: [
       { k: 'bw', t: 'check', lab: 'Siyah-beyaz mod', desc: 'Tüm ekranı gri tonlara çevirir' },
       { k: 'bwAutoOnOpen', t: 'check', lab: 'Açılışta siyah-beyaz modu aç', desc: 'Her açılışta etkinleştirir' },
       { k: 'fullRead', t: 'check', lab: 'Tam ekran okuma', desc: 'Üst ve alt çubuklar dokununca görünür' },
@@ -3955,7 +4174,7 @@ const SCHEMA = {
       { k: 'zone', t: 'seg', lab: 'Kenar dokunma bölgesi genişliği', show: p.edgeTap, opts: [[20, 'Dar'], [28, 'Orta'], [38, 'Geniş']] },
       { k: 'swipe', t: 'check', lab: 'Sayfayı çevirmek için sağa/sola kaydır' },
       { k: 'textSel', t: 'check', lab: 'Metin seçimi (Vurgu / Not)' },
-      { k: 'hlColor', t: 'seg', lab: 'Varsayılan vurgu rengi', opts: [['#e0b84a', 'Sarı'], ['#6bb577', 'Yeşil'], ['#639cd9', 'Mavi'], ['#d9789b', 'Pembe']] },
+      { k: 'hlColor', t: 'seg', lab: 'Varsayılan vurgu rengi', cols: 4, opts: [['#e0b84a', 'Sarı'], ['#6bb577', 'Yeşil'], ['#639cd9', 'Mavi'], ['#d9789b', 'Pembe']] },
       { k: 'volKeys', t: 'seg', lab: 'Ses tuşlarıyla sayfa çevir', show: !!window.VarakNative, opts: [['off', 'Kapalı'], ['down', 'Kısma = ileri'], ['up', 'Açma = ileri']] },
     ]},
   ],
@@ -3964,33 +4183,35 @@ const SCHEMA = {
       { k: 'wakeLock', t: 'check', lab: 'Okurken ekranı açık tut', desc: 'Ekran kendiliğinden kapanmaz' },
       { k: 'footnotePopup', t: 'check', lab: 'Dipnotları açılır pencerede göster' },
       { k: 'keyNav', t: 'check', lab: 'Klavye kısayolları', desc: 'Ok tuşları, Boşluk, PageUp/PageDown' },
-      { k: 'autoSync', t: 'check', lab: 'Otomatik senkronizasyon', desc: 'Sayfa çevirdikçe KOSync ile eşitler' },
+    ]},
+    { t: 'group', lab: 'Senkronizasyon · KOSync', items: [
+      { k: 'autoSync', t: 'check', lab: 'Otomatik senkronizasyon', desc: 'Okuma konumunu eşitler' },
       { k: 'syncDebounceMs', t: 'range', lab: 'Senkron gecikmesi', show: p.autoSync, min: 1000, max: 30000, step: 1000, fmt: v => (v / 1000) + ' sn' },
-      { k: 'readingReminderOn', t: 'check', lab: 'Okuma hatırlatıcısı', desc: 'Seçilen gün ve saatte bildirim gösterir', show: !!window.VarakNative },
+    ]},
+    { t: 'group', lab: 'Bildirimler', show: !!window.VarakNative, items: [
+      { k: 'readingReminderOn', t: 'check', lab: 'Okuma hatırlatıcısı', desc: "Android'de seçilen gün ve saatte", show: !!window.VarakNative },
       { k: 'readingReminderTime', t: 'time', lab: 'Hatırlatma saati', show: !!window.VarakNative && p.readingReminderOn },
       { k: 'readingReminderDays', t: 'days', lab: 'Hatırlatma günleri', show: !!window.VarakNative && p.readingReminderOn },
     ]},
-    { t: 'group', lab: 'Görünüm & başlangıç', items: [
+    { t: 'adv', lab: 'Görünüm ve başlangıç', desc: 'İçe aktarma, Orbit ve bildirim süresi seçenekleri.', items: [
       { k: 'showHomeStats', t: 'check', lab: 'Ana ekranda istatistik kartlarını göster' },
       { k: 'autoResume', t: 'check', lab: 'Açılışta son kitabı otomatik aç' },
       { k: 'autoOpenImport', t: 'check', lab: 'Tek kitap eklenince otomatik aç' },
-      { k: 'pdfSendOrbit', t: 'check', lab: 'PDF dönüşümünü Orbit\'e de gönder' },
+      { k: 'pdfSendOrbit', t: 'check', lab: "PDF dönüşümünü Orbit'e de gönder" },
       { k: 'curlDurationMs', t: 'range', lab: 'Sayfa kıvrım animasyon süresi', min: 150, max: 1200, step: 30, fmt: v => v + ' ms' },
       { k: 'toastMs', t: 'range', lab: 'Bilgi bildirimi süresi', min: 1000, max: 8000, step: 200, fmt: v => nf(v / 1000, 1) + ' sn' },
     ]},
-    { t: 'group', lab: 'Kitaplık & istatistik', items: [
+    { t: 'adv', lab: 'Kitaplık ve istatistik', desc: 'Varsayılan sıralama, kitaplık görünümü ve günlük okuma hedefi.', items: [
       { k: 'homeSort', t: 'select', lab: 'Varsayılan kitaplık sıralaması', opts: [['recent', 'Son okunan'], ['added', 'Yeni eklenen'], ['title', 'Başlık'], ['author', 'Yazar'], ['progress', 'İlerleme (%)'], ['series', 'Seri sırası'], ['readTime', 'Okuma süresi'], ['pages', 'Sayfa sayısı']] },
-      { k: 'homeSortDir', t: 'seg', lab: 'Varsayılan sıralama yönü', opts: [['desc', 'Azalan ↓'], ['asc', 'Artan ↑']] },
+      { k: 'homeSortDir', t: 'seg', lab: 'Varsayılan sıralama yönü', cols: 2, opts: [['desc', 'Azalan ↓'], ['asc', 'Artan ↑']] },
       { k: 'homeView', t: 'seg', lab: 'Ana ekran kitap görünümü', opts: [['spine', 'Raflar'], ['cover', 'Kapaklar'], ['collections', 'Koleksiyonlar']] },
       { k: 'dailyGoalMin', t: 'range', lab: 'Günlük okuma hedefi', min: 5, max: 240, step: 5, fmt: v => v + ' dk' },
     ]},
-    { t: 'adv', lab: 'Gelişmiş davranış süreleri', items: [
+    { t: 'adv', lab: 'Gelişmiş sistem ayarları', desc: 'Davranış süreleri ve istatistik eşikleri.', items: [
       { k: 'metaSaveDelayMs', t: 'range', lab: 'Konum kaydı gecikmesi', desc: 'Sayfa değiştikten sonra okuma konumunun yerel kayda yazılma gecikmesi.', min: 200, max: 5000, step: 100, fmt: v => v + ' ms' },
       { k: 'statsFlushSec', t: 'range', lab: 'İstatistik kayıt aralığı', desc: 'Okuma süresinin ne sıklıkla kalıcı depoya yazılacağı. Sonraki turdan itibaren geçerli.', min: 10, max: 300, step: 10, fmt: v => v + ' sn' },
       { k: 'jumpBannerMs', t: 'range', lab: '"Geri dön" bandı süresi', desc: 'Atlama sonrası çıkan geri dönüş bandının ekranda kalma süresi.', min: 3000, max: 30000, step: 1000, fmt: v => (v / 1000) + ' sn' },
       { k: 'longPressMs', t: 'range', lab: 'Uzun basma süresi', desc: 'Kitaba veya başlığa uzun basarak menü açmak için gereken süre.', min: 300, max: 1200, step: 50, fmt: v => v + ' ms' },
-    ]},
-    { t: 'adv', lab: 'İstatistik eşikleri', items: [
       { k: 'idleTimeoutSec', t: 'range', lab: 'Boşta bekleme sınırı', desc: 'Bu süre boyunca etkileşim olmazsa okuma sayacı duraklatılır.', min: 30, max: 600, step: 15, fmt: v => v + ' sn' },
       { k: 'streakMinSec', t: 'range', lab: 'Seri için günlük minimum süre', desc: 'Bir günün okuma serisine sayılması için gereken en az süre.', min: 30, max: 3600, step: 30, fmt: v => fmtDur(v) },
       { k: 'donePct', t: 'range', lab: 'Bitirilen kitap eşiği', desc: 'Bu yüzdeye ulaşan kitaplar "Bitirildi" olarak sayılır.', min: 80, max: 100, step: 1, fmt: v => '%' + v },
@@ -4003,7 +4224,7 @@ function defName(it) {
   const d = DEF[it.k];
   if (it.t === 'check') return d ? 'Açık' : 'Kapalı';
   if (it.t === 'range') return it.fmt(d);
-  if (it.t === 'swatches') { const s = THEME_SWATCHES.find(x => x[0] === d); return s ? s[1] : String(d); }
+  if (it.t === 'themes' || it.t === 'swatches') { const s = THEME_SWATCHES.find(x => x[0] === d); return s ? s[1] : String(d); }
   const o = (it.opts || []).find(x => String(x[0]) === String(d)); return o ? o[1] : String(d);
 }
 function defTag(it, p) {
@@ -4036,52 +4257,173 @@ function changeAaSize(delta) {
   const v = document.querySelector('#aaBody .v[data-v="size"]');
   if (v) v.textContent = px(next);
 }
+function previewThemeColors(p) {
+  const th = resolvedTheme(p.theme);
+  const sw = THEME_SWATCHES.find(x => x[0] === th);
+  const live = themeColors();
+  const bg = th === 'eink' ? '#e8e7e2' : (sw ? sw[2] : live.bg);
+  const fg = sw ? sw[3] : live.fg;
+  return { bg, fg };
+}
+function elapsedPaperStyle(el, p, bgOverride) {
+  const bg = bgOverride || themeColors().bg;
+  if (!window.VarakPaperInk) return;
+  const ps = window.VarakPaperInk.buildPaperStyle({
+    kind: p.paperTex || 'none',
+    dark: isDarkTheme(resolvedTheme(p.theme)),
+    bg,
+    bw: !!gp.bw,
+  });
+  el.style.backgroundImage = ps.active ? ps.backgroundImage : '';
+  el.style.backgroundSize = ps.active ? ps.backgroundSize : '';
+  el.style.backgroundRepeat = ps.active ? ps.backgroundRepeat : '';
+}
+function renderAaPreviewCard(container) {
+  const p = P();
+  const d = document.createElement('div'); d.className = 'preview aaPreview'; d.id = 'aaPrev';
+  const txt = document.createElement('div'); txt.className = 'pvText'; txt.id = 'aaPrevText';
+  txt.textContent = 'Akşam ışığı taş duvarlara vurdu. Meydan yavaşça sessizleşti.';
+  const row = document.createElement('div'); row.className = 'pvRow';
+  const meta = document.createElement('span'); meta.className = 'pvMeta'; meta.id = 'aaPrevMeta';
+  const stepper = document.createElement('div'); stepper.className = 'stepper';
+  stepper.setAttribute('aria-label', 'Yazı boyutu');
+  const minus = document.createElement('button'); minus.type = 'button'; minus.textContent = 'A−'; minus.setAttribute('aria-label', 'Yazıyı küçült'); minus.onclick = () => changeAaSize(-0.5);
+  const val = document.createElement('output'); val.id = 'aaPrevSize'; val.className = 'pvSize';
+  const plus = document.createElement('button'); plus.type = 'button'; plus.textContent = 'A+'; plus.setAttribute('aria-label', 'Yazıyı büyüt'); plus.onclick = () => changeAaSize(0.5);
+  stepper.append(minus, val, plus); row.append(meta, stepper); d.append(txt, row);
+  container.append(d); paintPreview();
+}
+function renderAaThemePreview(container) {
+  const d = document.createElement('div'); d.className = 'reading-preview aaThemePreview'; d.id = 'aaThemePrev';
+  const small = document.createElement('small'); small.textContent = 'Sayfa önizlemesi';
+  const txt = document.createElement('p'); txt.id = 'aaThemePrevText'; txt.textContent = 'Akşam ışığı sayfanın kenarına vurdu.';
+  d.append(small, txt); container.append(d); paintThemePreview();
+}
+function renderAaLayout(container, it, p) {
+  const sec = document.createElement('section'); sec.className = 'aaGroupCard';
+  const h = document.createElement('h3'); h.className = 'aaGroupTitle'; h.textContent = it.lab; sec.append(h);
+  const grid = document.createElement('div'); grid.className = 'aaLayoutGrid';
+  for (const [val, name, glyph] of it.items) {
+    const b = document.createElement('button'); b.type = 'button';
+    const on = String(p[it.k]) === String(val);
+    b.className = 'aaLayoutBtn' + (on ? ' on' : ''); b.setAttribute('aria-pressed', String(on));
+    const icEl = document.createElement('b'); icEl.textContent = glyph;
+    const nm = document.createElement('span'); nm.textContent = name;
+    b.append(icEl, nm); b.onclick = () => setPref(it.k, val); grid.append(b);
+  }
+  const mode = Math.max(0, it.items.findIndex(x => String(x[0]) === String(p[it.k])));
+  const mini = document.createElement('div'); mini.className = 'aaMiniPage'; mini.dataset.mode = String(mode); mini.setAttribute('aria-hidden', 'true');
+  for (let k = 0; k < 2; k++) {
+    const pg = document.createElement('div');
+    for (let j = 0; j < 4; j++) pg.append(document.createElement('i'));
+    mini.append(pg);
+  }
+  sec.append(grid, mini); container.append(sec);
+}
+function renderAaFont(container, it, p) {
+  const quick = FONT_QUICK.map(([v, n]) => [v, n]);
+  if (String(p.font) && !quick.some(([v]) => v === String(p.font))) quick.push([p.font, fontDisplayName(p.font)]);
+  const grid = document.createElement('div'); grid.className = 'aaFontGrid';
+  for (const [val, name] of quick) {
+    const b = document.createElement('button'); b.type = 'button';
+    const on = String(p.font) === String(val);
+    b.className = 'aaFontCard' + (on ? ' on' : ''); b.setAttribute('aria-pressed', String(on));
+    const aa = document.createElement('b'); aa.textContent = 'Aa';
+    aa.style.fontFamily = fontStack({ font: val }) || FONT_BASE['system-serif'];
+    const nm = document.createElement('span'); nm.textContent = name;
+    b.append(aa, nm); b.onclick = () => setPref('font', val); grid.append(b);
+  }
+  container.append(grid);
+  const s = document.createElement('select');
+  let found = false;
+  for (const [grpName, grpOpts] of FONT_GROUPS()) {
+    const og = document.createElement('optgroup'); og.label = grpName;
+    for (const [val, name] of grpOpts) {
+      const o = document.createElement('option'); o.value = val;
+      o.textContent = name + (String(DEF.font) === String(val) ? ' (varsayılan)' : '');
+      if (String(val) === String(p.font)) found = true;
+      og.append(o);
+    }
+    s.append(og);
+  }
+  if (!found && p.font && FONT_BASE[p.font]) {
+    const o = document.createElement('option'); o.value = p.font; o.textContent = p.font; s.append(o);
+  }
+  s.value = p.font; if (s.value !== String(p.font)) s.value = 'literata';
+  s.onchange = () => setPref('font', s.value);
+  s.setAttribute('aria-label', 'Tüm yazı tipleri');
+  const row = document.createElement('div'); row.className = 'fontAllRow';
+  const lbl = document.createElement('span'); lbl.className = 'fontAllLab'; lbl.textContent = 'Tüm yazı tipleri';
+  row.append(lbl, s);
+  if (String(p.font).startsWith('custom:')) {
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'outline fontDel'; del.innerHTML = ic('trash'); del.setAttribute('aria-label', 'Yazı tipini sil');
+    del.onclick = async () => {
+      const fid = p.font.slice(7);
+      await DB.del('fonts', fid);
+      await loadCustomFonts();
+      setPref('font', 'literata');
+      renderAa();
+      toast('Yazı tipi silindi');
+    };
+    row.append(del);
+  }
+  container.append(row);
+}
+function renderAaThemes(container, it, p) {
+  const grid = document.createElement('div'); grid.className = 'aaThemeGrid';
+  const list = [...THEME_SWATCHES].sort((a, b) => (a[0] === 'auto' ? -1 : 0) - (b[0] === 'auto' ? -1 : 0));
+  for (const [val, name, bg, fg] of list) {
+    const b = document.createElement('button'); b.type = 'button';
+    const on = String(p[it.k]) === String(val);
+    b.className = 'aaThemeBtn' + (val === 'auto' ? ' auto-theme' : '') + (on ? ' on' : '');
+    b.setAttribute('aria-pressed', String(on));
+    const aa = document.createElement('b'); aa.className = 'aaThemeAa'; aa.textContent = 'Aa';
+    if (val === 'auto') { aa.style.background = 'linear-gradient(135deg,#f7f4ed 50%,#1c1b19 50%)'; aa.style.color = '#a77654'; }
+    else { aa.style.background = bg; aa.style.color = fg; }
+    const nm = document.createElement('span'); nm.textContent = name;
+    b.append(aa, nm); b.onclick = () => setPref(it.k, val); grid.append(b);
+  }
+  container.append(grid);
+}
 function renderAaItems(items, container, p, opts = {}) {
   for (const it of items) {
     if (it.show === false) continue;
-    if (it.t === 'preview') {
-      const d = document.createElement('div'); d.className = 'preview aaPreview'; d.id = 'aaPrev';
-      const txt = document.createElement('div'); txt.className = 'pvText'; txt.id = 'aaPrevText'; txt.textContent = 'Hızlı kahverengi tilki tembel köpeğin üzerinden atlar.';
-      const row = document.createElement('div'); row.className = 'pvRow';
-      const meta = document.createElement('span'); meta.className = 'pvMeta'; meta.id = 'aaPrevMeta';
-      const stepper = document.createElement('div'); stepper.className = 'stepper';
-      const minus = document.createElement('button'); minus.type = 'button'; minus.textContent = 'A−'; minus.setAttribute('aria-label', 'Yazıyı küçült'); minus.onclick = () => changeAaSize(-1);
-      const val = document.createElement('b'); val.id = 'aaPrevSize';
-      const plus = document.createElement('button'); plus.type = 'button'; plus.textContent = 'A+'; plus.setAttribute('aria-label', 'Yazıyı büyüt'); plus.onclick = () => changeAaSize(1);
-      stepper.append(minus, val, plus); row.append(meta, stepper); d.append(txt, row);
-      container.append(d); paintPreview(); continue;
-    }
+    if (it.t === 'preview') { renderAaPreviewCard(container); continue; }
+    if (it.t === 'themePreview') { renderAaThemePreview(container); continue; }
+    if (it.t === 'layout') { renderAaLayout(container, it, p); continue; }
+    if (it.t === 'themes') { renderAaThemes(container, it, p); continue; }
+    if (it.t === 'font') { renderAaFont(container, it, p); continue; }
     if (it.t === 'fontimport') {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'aaAdvRow';
-      b.innerHTML = '<span>Özel yazı tipi ekle</span>' + ic('chev');
-      b.onclick = () => $('#fontFile').click(); container.append(b);
-      continue;
+      const wrap = document.createElement('div'); wrap.className = 'aaFontImport';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'outline aaFontImportBtn';
+      b.innerHTML = ic('plus') + '<span>Yazı tipi dosyası seç</span>';
+      b.onclick = () => $('#fontFile').click();
+      const hint = document.createElement('small'); hint.textContent = '.ttf, .otf, .woff veya .woff2';
+      wrap.append(b, hint); container.append(wrap); continue;
     }
     if (it.t === 'group') {
-      const lab = document.createElement('div'); lab.className = 'aaGroupLabel'; lab.textContent = it.lab; container.append(lab);
-      const card = document.createElement('div'); card.className = 'aaListCard'; container.append(card);
+      const sec = document.createElement('section'); sec.className = 'aaGroupCard';
+      if (it.lab) { const h = document.createElement('h3'); h.className = 'aaGroupTitle'; h.textContent = it.lab; sec.append(h); }
       for (const sub of it.items) {
         if (sub.show === false) continue;
-        if (sub.t === 'check' || sub.t === 'selectRow') renderAaItems([sub], card, p, { inCard: true });
-        else {
-          const block = document.createElement('div'); block.className = 'aaCardBlock';
-          renderAaItems([sub], block, p, { inCard: true });
-          card.append(block);
-        }
+        renderAaItems([sub], sec, p, { inGroup: true });
       }
-      continue;
+      container.append(sec); continue;
     }
     if (it.t === 'adv') {
-      const det = document.createElement('details'); det.className = 'adv';
+      const det = document.createElement('details'); det.className = 'adv aaFold aaGroupCard';
       const sum = document.createElement('summary'); sum.textContent = it.lab;
       const body = document.createElement('div'); body.className = 'advBody';
       const inner = document.createElement('div'); inner.className = 'advInner';
+      if (it.desc) { const d = document.createElement('p'); d.className = 'aaFoldDesc'; d.textContent = it.desc; inner.append(d); }
       body.append(inner); det.append(sum, body);
-      det.open = openAdv.has(it.lab); // ayar değişince panel yeniden kurulur; açık bölüm açık kalsın
+      det.open = openAdv.has(it.lab);
+      if (det.open) det.classList.add('show');
+      renderAaItems(it.items, inner, p, { inFold: true });
       Mo.accordion(det, sum, open => { if (open) openAdv.add(it.lab); else openAdv.delete(it.lab); });
-      renderAaItems(it.items, inner, p); container.append(det); continue;
+      container.append(det); continue;
     }
-    if (it.t === 'selectRow') {
+    if (it.t === 'selectRow' || it.t === 'select') {
       const row = document.createElement('div'); row.className = 'aaSelectRow';
       const id = 'aaSel_' + it.k;
       const lb = document.createElement('label'); lb.textContent = it.lab; lb.htmlFor = id;
@@ -4090,9 +4432,7 @@ function renderAaItems(items, container, p, opts = {}) {
       sel.value = String(p[it.k]); if (sel.value !== String(p[it.k])) sel.value = String(it.opts[0][0]);
       sel.onchange = () => setPref(it.k, sel.value);
       row.append(lb, sel);
-      if (opts.inCard) container.append(row);
-      else { const card = document.createElement('div'); card.className = 'aaListCard'; card.append(row); container.append(card); }
-      continue;
+      container.append(row); continue;
     }
     if (it.t === 'check') {
       const checkPrefs = ['bw', 'bwAutoOnOpen'].includes(it.k) ? gp : p;
@@ -4107,142 +4447,101 @@ function renderAaItems(items, container, p, opts = {}) {
       i.onchange = () => setPref(it.k, i.checked);
       ctl.append(i, sw);
       l.append(tw, ctl);
-      if (opts.inCard) container.append(l);
-      else { const card = document.createElement('div'); card.className = 'aaListCard'; card.append(l); container.append(card); }
-      continue;
+      container.append(l); continue;
     }
     if (it.t === 'time') {
-      const lab = document.createElement('div'); lab.className = 'fl-lab'; lab.textContent = it.lab; container.append(lab);
+      const row = document.createElement('label'); row.className = 'aaSelectRow aaTimeRow';
+      const lb = document.createElement('span'); lb.textContent = it.lab;
       const input = document.createElement('input'); input.type = 'time'; input.value = p[it.k];
-      input.onchange = () => setPref(it.k, input.value); container.append(input); continue;
+      input.onchange = () => setPref(it.k, input.value);
+      row.append(lb, input); container.append(row); continue;
     }
     if (it.t === 'days') {
-      const lab = document.createElement('div'); lab.className = 'fl-lab'; lab.textContent = it.lab; container.append(lab);
-      const row = document.createElement('div'); row.className = 'optsSeg';
-      for (const [day, name] of [[1,'Pzt'],[2,'Sal'],[3,'Çar'],[4,'Per'],[5,'Cum'],[6,'Cmt'],[7,'Paz']]) {
+      const wrap = document.createElement('div'); wrap.className = 'aaDaysWrap';
+      const lab = document.createElement('div'); lab.className = 'fl-lab'; lab.textContent = it.lab; wrap.append(lab);
+      const row = document.createElement('div'); row.className = 'aaDays';
+      for (const [day, name] of [[1, 'Pzt'], [2, 'Sal'], [3, 'Çar'], [4, 'Per'], [5, 'Cum'], [6, 'Cmt'], [7, 'Paz']]) {
         const b = document.createElement('button'); b.type = 'button'; b.textContent = name;
-        b.classList.toggle('on', p[it.k].includes(day));
-        b.onclick = () => { const days = p[it.k].includes(day) ? p[it.k].filter(x => x !== day) : [...p[it.k], day].sort((a,b) => a-b); setPref(it.k, days); };
+        const on = p[it.k].includes(day);
+        b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+        b.onclick = () => { const days = p[it.k].includes(day) ? p[it.k].filter(x => x !== day) : [...p[it.k], day].sort((a, b) => a - b); setPref(it.k, days); };
         row.append(b);
       }
-      container.append(row); continue;
+      wrap.append(row); container.append(wrap); continue;
     }
-    const lab = document.createElement('div'); lab.className = 'fl-lab'; lab.textContent = it.lab;
-    { const dt = defTag(it, p); if (dt) lab.append(dt); }
-    const addDesc = () => { if (it.desc) { const dd = document.createElement('div'); dd.className = 'opt-desc'; dd.textContent = it.desc; container.append(dd); } };
     if (it.t === 'range') {
-      const v = document.createElement('span'); v.className = 'v'; v.dataset.v = it.k; v.textContent = it.fmt(p[it.k]); lab.append(v); container.append(lab); addDesc();
+      const lab = document.createElement('label'); lab.className = 'aaRange';
+      const head = document.createElement('span'); head.className = 'aaRangeHead';
+      const nm = document.createElement('span'); nm.className = 'aaRangeName'; nm.textContent = it.lab;
+      const v = document.createElement('output'); v.className = 'v'; v.dataset.v = it.k; v.textContent = it.fmt(p[it.k]);
+      head.append(nm); const dt = defTag(it, p); if (dt) head.append(dt); head.append(v);
       const r = document.createElement('input'); r.type = 'range'; r.dataset.k = it.k; r.min = it.min; r.max = it.max; r.step = it.step; r.value = p[it.k];
+      r.setAttribute('aria-label', it.lab);
       r.oninput = () => { const n = +r.value; v.textContent = it.fmt(n); setPref(it.k, n, true); };
-      container.append(r);
-    } else if (it.t === 'swatches') {
-      container.append(lab); addDesc();
-      const sw = document.createElement('div'); sw.className = 'swatches';
-      for (const [val, name, bg, fg] of THEME_SWATCHES) {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'swatch' + (p[it.k] === val ? ' on' : '');
-        const dot = document.createElement('span'); dot.className = 'page'; dot.style.background = bg; dot.style.color = fg; dot.textContent = 'Aa';
-        const sp = document.createElement('span'); sp.textContent = name;
-        b.append(dot, sp); b.onclick = () => setPref(it.k, val); sw.append(b);
-      }
-      container.append(sw);
-    } else if (it.t === 'seg') {
-      container.append(lab); addDesc();
-      const sg = document.createElement('div'); sg.className = 'optsSeg' + (it.cols === 3 ? ' optsSegGrid3' : '');
+      lab.append(head, r); container.append(lab);
+      if (it.desc) { const dd = document.createElement('div'); dd.className = 'opt-desc'; dd.textContent = it.desc; container.append(dd); }
+      continue;
+    }
+    if (it.t === 'seg') {
+      if (it.lab) { const lab = document.createElement('div'); lab.className = 'fl-lab'; lab.textContent = it.lab; const dt = defTag(it, p); if (dt) lab.append(dt); container.append(lab); }
+      const sg = document.createElement('div'); sg.className = 'aaChoices'; if (it.cols) sg.dataset.cols = String(it.cols);
       for (const [val, name] of it.opts) {
         const b = document.createElement('button'); b.type = 'button'; b.textContent = name;
-        b.className = String(p[it.k]) === String(val) ? 'on' : '';
-        b.onclick = () => { for (const x of sg.querySelectorAll('button')) x.classList.toggle('on', x === b); setPref(it.k, val); };
+        const on = String(p[it.k]) === String(val);
+        b.className = on ? 'on' : ''; b.setAttribute('aria-pressed', String(on));
+        b.onclick = () => setPref(it.k, val);
         sg.append(b);
       }
       container.append(sg);
-      Mo.segment(sg, 'aa:' + it.k);
-    } else {
-      container.append(lab); addDesc();
-      if (it.k === 'font') {
-        const badge = document.createElement('span'); badge.className = 'fontRecBadge';
-        badge.innerHTML = ic('star') + '<span>Önerilen</span>'; lab.append(badge);
-        const strip = document.createElement('div'); strip.className = 'fontStrip';
-        for (const [val, name] of FONT_REC) {
-          const b = document.createElement('button'); b.type = 'button';
-          b.className = 'fontChip' + (String(p.font) === String(val) ? ' on' : '');
-          const aa = document.createElement('div'); aa.className = 'fcAa'; aa.textContent = 'Aa';
-          if (FONT_BASE[val]) aa.style.fontFamily = FONT_BASE[val];
-          const nm = document.createElement('div'); nm.className = 'fcNm'; nm.textContent = name;
-          b.append(aa, nm); b.onclick = () => setPref('font', val); strip.append(b);
-        }
-        container.append(strip);
-      }
-      const s = document.createElement('select');
-      if (it.k === 'font') {
-        let found = false;
-        for (const [grpName, grpOpts] of FONT_GROUPS()) {
-          const og = document.createElement('optgroup'); og.label = grpName;
-          for (const [val, name] of grpOpts) {
-            const o = document.createElement('option'); o.value = val;
-            o.textContent = name + (String(DEF[it.k]) === String(val) ? ' (varsayılan)' : '');
-            if (String(val) === String(p[it.k])) found = true;
-            og.append(o);
-          }
-          s.append(og);
-        }
-        if (!found && p.font && FONT_BASE[p.font]) {
-          const o = document.createElement('option'); o.value = p.font; o.textContent = p.font; s.append(o);
-        }
-      } else {
-        for (const [val, name] of it.opts) { const o = document.createElement('option'); o.value = val; o.textContent = name + (String(DEF[it.k]) === String(val) ? ' (varsayılan)' : ''); s.append(o); }
-      }
-      s.value = p[it.k]; if (s.value !== String(p[it.k])) s.value = it.opts[0][0];
-      s.onchange = () => setPref(it.k, s.value);
-      if (it.k === 'font') {
-        s.setAttribute('aria-label', 'Tüm yazı tipleri');
-        const row = document.createElement('div'); row.className = 'fontAllRow';
-        const lbl = document.createElement('span'); lbl.className = 'fontAllLab'; lbl.textContent = 'Tüm yazı tipleri';
-        row.append(lbl, s);
-        if (String(p.font).startsWith('custom:')) {
-          const del = document.createElement('button'); del.className = 'outline fontDel'; del.innerHTML = ic('trash'); del.setAttribute('aria-label', 'Yazı tipini sil');
-          del.onclick = async () => {
-            const fid = p.font.slice(7);
-            await DB.del('fonts', fid);
-            await loadCustomFonts();
-            setPref('font', 'literata');
-            renderAa();
-            toast('Yazı tipi silindi');
-          };
-          row.append(del);
-        }
-        container.append(row);
-      } else container.append(s);
+      if (it.desc) { const dd = document.createElement('div'); dd.className = 'opt-desc'; dd.textContent = it.desc; container.append(dd); }
+      continue;
     }
   }
 }
 function renderAa() {
   const p = P(), box = $('#aaBody'), top = box.scrollTop; box.innerHTML = '';
-  $$('#aaTabs button').forEach(b => b.classList.toggle('on', b.dataset.t === aaTab));
+  const hint = $('#aaBookHint'); if (hint) hint.textContent = cur ? (cur.title || '') : '';
+  $$('#aaTabs button').forEach(b => {
+    const on = b.dataset.t === aaTab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
   $('#perBook').checked = !!(cur && cur.prefs); $('#perBook').disabled = !cur;
   renderAaItems(SCHEMA[aaTab](p), box, p);
   box.scrollTop = top;
+  paintPreview();
+}
+function paintThemePreview() {
+  const d = $('#aaThemePrev'); if (!d) return;
+  const p = P(), st = fontStack(p), { bg, fg } = previewThemeColors(p);
+  d.style.background = bg; d.style.color = fg;
+  elapsedPaperStyle(d, p, bg);
+  const txt = $('#aaThemePrevText');
+  if (txt) {
+    txt.style.fontFamily = st || FONT_BASE['system-serif'];
+    txt.style.fontWeight = p.weight;
+    txt.style.lineHeight = p.line;
+    txt.style.fontSize = Math.min(26, Math.max(19, p.size)) + 'px';
+  }
 }
 function paintPreview() {
-  const d = $('#aaPrev'); if (!d) return; const p = P(), st = fontStack(p);
-  const { bg, fg } = themeColors();
-  d.style.background = bg; d.style.color = fg;
-  if (window.VarakPaperInk) {
-    const ps = window.VarakPaperInk.buildPaperStyle({
-      kind: p.paperTex || 'none',
-      dark: isDarkTheme(resolvedTheme(p.theme)),
-      bg,
-      bw: !!gp.bw,
-    });
-    d.style.backgroundImage = ps.active ? ps.backgroundImage : '';
-    d.style.backgroundSize = ps.active ? ps.backgroundSize : '';
-    d.style.backgroundRepeat = ps.active ? ps.backgroundRepeat : '';
+  const p = P();
+  const d = $('#aaPrev');
+  if (d) {
+    const st = fontStack(p), { bg, fg } = previewThemeColors(p);
+    d.style.background = bg; d.style.color = fg;
+    elapsedPaperStyle(d, p, bg);
+    const txt = $('#aaPrevText') || d;
+    txt.style.fontFamily = st || FONT_BASE['system-serif'];
+    txt.style.fontWeight = p.weight;
+    txt.style.lineHeight = p.line;
+    txt.style.fontSize = p.size + 'px';
+    txt.style.textAlign = p.align === 'justify' ? 'justify' : (p.align === 'center' ? 'center' : 'left');
+    const sizeTxt = numFmt(p.size, 1);
+    const sizeEl = $('#aaPrevSize'); if (sizeEl) sizeEl.textContent = sizeTxt;
+    const meta = $('#aaPrevMeta'); if (meta) meta.textContent = fontDisplayName(p.font);
   }
-  const txt = $('#aaPrevText') || d;
-  txt.style.fontFamily = st || FONT_BASE['system-serif']; txt.style.fontWeight = p.weight;
-  txt.style.lineHeight = p.line; txt.style.fontSize = Math.min(28, p.size * 1.1) + 'px';
-  const sizeTxt = nf(p.size, p.size % 1 ? 1 : 0);
-  const sizeEl = $('#aaPrevSize'); if (sizeEl) sizeEl.textContent = sizeTxt;
-  const meta = $('#aaPrevMeta'); if (meta) meta.textContent = fontDisplayName(p.font) + ' · ' + sizeTxt + ' px';
+  paintThemePreview();
 }
 const REBUILD = new Set(['view', 'pageDir']);
 const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning',
@@ -4294,7 +4593,7 @@ async function rebuild() {
   restyleAll();
 }
 $$('#aaTabs button').forEach(b => (b.onclick = () => { aaTab = b.dataset.t; renderAa(); $('#aaBody').scrollTop = 0; }));
-$('#btnAa').onclick = () => { openAdv.clear(); renderAa(); openModal('#mAa'); };
+$('#btnAa').onclick = () => { openAdv.clear(); renderAa(); openModal('#mAa'); syncAaBtn(); };
 $('#perBook').onchange = e => {
   if (!cur) return;
   const wasView = P().view, wasDir = P().pageDir;
@@ -4462,6 +4761,7 @@ async function syncAnnotationsPull() {
       }
     }
     if (changed && !$('#tabSaved').hidden) renderSaved();
+    if (changed) { const sv = $('#mSaved'); if (sv && !sv.hidden) renderSavedView(); }
     if (bookmarksChanged && cur && cur.id === bookId && fv) await renderScrubMarks();
   } catch {}
 }
@@ -5296,7 +5596,7 @@ function setAppBrightness(v) {
   }
 }
 
-if ($('#btnExportMd')) $('#btnExportMd').onclick = async () => {
+async function exportSavedMarkdown() {
   const books = Object.fromEntries((await allBooks()).map(b => [b.id, b]));
   const items = (await allSaved()).filter(s => !cur || s.bookId === cur.id).sort((a, b) => (a.pct || 0) - (b.pct || 0));
   if (!items.length) { toast('Dışa aktarılacak not veya vurgu yok'); return; }
@@ -5326,7 +5626,8 @@ if ($('#btnExportMd')) $('#btnExportMd').onclick = async () => {
   }
   const md = lines.join('\n');
   exportTextFile(`${title.replace(/[\\/:*?"<>|]/g, '_')}-notlar.md`, 'text/markdown', md, 'Markdown indirildi');
-};
+}
+for (const sel of ['#btnExportMd', '#savedExportMd']) { const b = $(sel); if (b) b.onclick = () => exportSavedMarkdown(); }
 
 let metaPendingCover = null, metaPendingSeriesBooks = null, metaPendingPages = 0, metaTarget = null;
 async function renderMetaPreview() {
@@ -5534,7 +5835,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.02';
+const APP_VERSION = '104.03';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -5728,6 +6029,7 @@ window.VarakAskHost = {
     const rec = { ...item, id: (item && item.id) || uid() };
     await DB.put('saved', rec);
     if (!$('#tabSaved').hidden) renderSaved();
+    if (savedViewOpen()) renderSavedView();
     return rec;
   },
   noteSection: () => (jump ? noteSec : -1), // yalnız atlama beklerken (dipnota bakılıyor)

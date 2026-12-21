@@ -1,7 +1,9 @@
 {
-  "version": "104.02",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.02.apk",
+  "version": "104.03",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.03.apk",
   "notes": [
-    "Alt araç çubuğu açıkken okuma alanının altındaki fazla boşluk kaldırıldı. Serbest yaprak düğmesi görünürken metinle düğme arasında yer ayrılmaya devam ediyor."
+    "Kitap menüsü yenilendi. Okuma yüzdesi, kalan süre ve tahmini bitiş tarihi tek kartta; eşitleme işlemleri kendi grubunda.",
+    "Notlar ve Kaydedilenler artık ayrı ekranda. Okuma notları ve kaydedilen Sor cevapları iki sekmede, hem kitap menüsünden hem Varak’a Sor’dan ulaşılabilir.",
+    "Üst çubuk ve Okuma ayarlarının Metin, Düzen, Tema ve Sistem sekmeleri daha geniş kontroller ve canlı önizlemelerle düzenlendi."
   ]
 }

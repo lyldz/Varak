@@ -1320,9 +1320,9 @@ body[data-theme=eink] #pageDogEar,html.bw #pageDogEar{animation:none;filter:none
   body:not([data-theme=eink]) :is(button,.book,.cont,.tile,.hFootCard,.shelf-b,.addOpt,.orbHubCard,.orbCatCard,.orbActRow,.colItem):active{scale:.97}
 }
 
-/* Varak'a sor — okuyucu yaprağı sağ altta; alt şerit yok. 48px hedef güvenli kenardan 16px sağ / 24px alt içeride; 18px görsel, 40px tema uyumlu yüzey içinde. Metnin altına güvenli kenardan itibaren 80px yerel boşluk bırakılır (yüzeyin üstünde 8px ek pay). */
-body.hasBook.askOn #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}
-body.hasBook.askOn.fullRead #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}
+/* Varak'a sor — okuyucu yaprağı sağ altta; alt şerit yok. 48px hedef güvenli kenardan 16px sağ / 24px alt içeride; 18px görsel, 40px tema uyumlu yüzey içinde. Metnin altına güvenli kenardan itibaren 80px yerel boşluk yalnız serbest yaprak görünürken (krom gizli/tam ekran/odak) bırakılır (48px dokunma alanının üstünde 8px, 40px görünür dairenin üstünde 12px ek pay); alt çubuk görünürken okuyucu normal alt boşluğunu korur. */
+body.hasBook.askOn.chromeOff #reader,body.hasBook.askOn.noBot #reader,body.hasBook.askOn.focus #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}
+body.hasBook.askOn.fullRead.chromeOff #reader,body.hasBook.askOn.fullRead.noBot #reader,body.hasBook.askOn.fullRead.focus #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}
 #askBtn.askFab{position:fixed;right:calc(max(env(safe-area-inset-right,0px),var(--native-safe-right,0px)) + 16px);bottom:calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 24px);z-index:14;width:48px;height:48px;padding:0;border:0;border-radius:0;background:none;color:var(--fg);display:grid;place-items:center;opacity:.94;pointer-events:auto;touch-action:manipulation;transition:opacity var(--dur-1) var(--ease-out)}
 #askBtn.askFab::before{content:'';position:absolute;width:40px;height:40px;border-radius:50%;background:var(--card);border:1px solid color-mix(in srgb,var(--fg) 20%,transparent);box-shadow:0 2px 8px rgba(0,0,0,.16);pointer-events:none}
 #askBtn.askFab:focus-visible{outline:none}

@@ -323,7 +323,8 @@ test('okuyucu yaprağı yalnız logo: 18px görsel, 48px hedef, yüzeyli ve metn
   assert.match(fab, /display:grid;place-items:center/); assert.match(fab, /opacity:\.94/);
   assert.match(css, /#askBtn\.askFab::before\{[^}]*width:40px;height:40px[^}]*background:var\(--card\)/);
   assert.match(css, /#askBtn\.askFab svg\{position:relative;z-index:1;width:18px;height:18px/);
-  assert.ok(css.includes('body.hasBook.askOn #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}'));
+  assert.ok(css.includes('body.hasBook.askOn.chromeOff #reader,body.hasBook.askOn.noBot #reader,body.hasBook.askOn.focus #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}'));
+  assert.ok(!css.includes('body.hasBook.askOn #reader{'));
   assert.ok(css.includes('body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #askBtn{display:none}'));
   const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
   assert.ok(foot.indexOf('footTitle') < foot.indexOf('id="footAsk"') && foot.indexOf('id="footAsk"') < foot.indexOf('footPage'));
@@ -337,7 +338,8 @@ test('okuma alanı tam ekran: 38px alt şerit/rezerv yok; E-Ink ve azaltılmış
   assert.ok(!html.includes('id="askBar"') && !html.includes('id="askChips"'));
   assert.ok(!css.includes('calc(max(20px,var(--pb)) + 38px)'));
   assert.ok(!css.includes('+ 38px'));
-  assert.ok(css.includes('body.hasBook.askOn #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}'));
+  assert.ok(css.includes('body.hasBook.askOn.chromeOff #reader,body.hasBook.askOn.noBot #reader,body.hasBook.askOn.focus #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}'));
+  assert.ok(!css.includes('body.hasBook.askOn #reader{'));
   assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab'));
   assert.ok(css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
   assert.ok(css.includes('@media (prefers-reduced-motion:reduce)') && css.includes('animation:none!important'));

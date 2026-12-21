@@ -288,10 +288,14 @@ test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/48p
   assert.ok(!/\+ 38px/.test(askCss), '38px alt şerit/rezerv kalmamalı');
   assert.ok(!css.includes('calc(max(20px,var(--pb)) + 38px)'));
   assert.ok(!askCss.includes('#askBar') && !askCss.includes('#askChips'));
-  const reserveRule = 'body.hasBook.askOn #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}';
-  const reserveFullRule = 'body.hasBook.askOn.fullRead #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}';
-  assert.ok(css.includes(reserveRule));
-  assert.ok(css.includes(reserveFullRule));
+  const reserveValue = 'padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}';
+  const reserveStates = ['chromeOff', 'noBot', 'focus'];
+  const reserveRule = reserveStates.map(st => `body.hasBook.askOn.${st} #reader`).join(',') + '{' + reserveValue;
+  const reserveFullRule = reserveStates.map(st => `body.hasBook.askOn.fullRead.${st} #reader`).join(',') + '{' + reserveValue;
+  assert.ok(css.includes(reserveRule), '80px alt boşluk yalnız serbest yaprak görünür durumlarda uygulanmalı');
+  assert.ok(css.includes(reserveFullRule), 'tam ekran okumada da 80px rezerv yalnız yaprak görünür durumlarda kalmalı');
+  assert.ok(!css.includes('body.hasBook.askOn #reader{'), 'alt çubuk görünürken #reader koşulsuz 80px alt boşluk almamalı');
+  assert.ok(!css.includes('body.hasBook.askOn.fullRead #reader{'), 'tam ekran okuma koşulsuz 80px alt boşluk almamalı');
   assert.ok(css.includes('body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #askBtn{display:none}'), 'krom görünürken yaprak kendi menüsüyle çakışmamalı');
   assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab'));
   assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab::before{background:var(--bg);border:1.5px solid var(--fg);box-shadow:none}'));

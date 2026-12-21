@@ -1,9 +1,9 @@
 {
-  "version": "104.03",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.03.apk",
+  "version": "104.04",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.04.apk",
   "notes": [
-    "Kitap menüsü yenilendi. Okuma yüzdesi, kalan süre ve tahmini bitiş tarihi tek kartta; eşitleme işlemleri kendi grubunda.",
-    "Notlar ve Kaydedilenler artık ayrı ekranda. Okuma notları ve kaydedilen Sor cevapları iki sekmede, hem kitap menüsünden hem Varak’a Sor’dan ulaşılabilir.",
-    "Üst çubuk ve Okuma ayarlarının Metin, Düzen, Tema ve Sistem sekmeleri daha geniş kontroller ve canlı önizlemelerle düzenlendi."
+    "Ana sayfa iki raflı bir kitaplığa dönüştü. Raftaki kitaba dokun, öne gelsin; düğmeye ya da kapağa dokun, okumaya başla.",
+    "Sırtların rengi kapaktan, kalınlığı sayfa sayısından geliyor. Bakır ayraç, kitapta ne kadar ilerlediğini gösteriyor.",
+    "Haftalık okuman küçük kitap istifleriyle görünüyor. Son eklenenler ve serinin sıradaki kitabı da ana sayfada."
   ]
 }

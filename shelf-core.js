@@ -200,11 +200,84 @@
     return grouped;
   }
 
+  const lastTouch = b => b.last || b.added || 0;
+
+  /**
+   * Ana sayfa kitaplığı: öndeki kitap, üst raf (okunanlar) ve alt raf (sıradakiler, sonra bitenler).
+   * Üst raf dolmazsa sıradakilerle tamamlanır; sığmayan okunanlar alt rafın başına geçer.
+   */
+  function homeShelves(books, opts = {}) {
+    const isDone = typeof opts.isDone === 'function' ? opts.isDone : b => !!(b && b.done);
+    const topCap = opts.top ?? 6, bottomCap = opts.bottom ?? 10;
+    const recent = (Array.isArray(books) ? books : []).slice().sort((a, b) => lastTouch(b) - lastTouch(a));
+    const front = recent.find(b => b.last && !isDone(b)) || recent.find(b => !isDone(b)) || recent[0] || null;
+    const rest = recent.filter(b => b !== front);
+    const reading = rest.filter(b => !isDone(b) && (b.last || b.pct > 0));
+    const unread = rest.filter(b => !isDone(b) && !(b.last || b.pct > 0));
+    const queue = [...reading, ...unread, ...rest.filter(isDone)];
+    return { front, top: queue.slice(0, topCap), bottom: queue.slice(topCap, topCap + bottomCap) };
+  }
+
+  /** Dokunulan kitaplar sırayla öne geçer; öndeki, gelenin raftaki yerini alır. */
+  function swapToFront(shelves, ids) {
+    const out = { front: shelves.front, top: shelves.top.slice(), bottom: shelves.bottom.slice() };
+    for (const id of ids) {
+      for (const row of [out.top, out.bottom]) {
+        const i = row.findIndex(b => b.id === id);
+        if (i < 0) continue;
+        [out.front, row[i]] = [row[i], out.front];
+        break;
+      }
+    }
+    return out;
+  }
+
+  /** Bir kitabı bitirilmiş serilerde, okunmamış ilk devam kitabı (son okunan seri önce). */
+  function nextInSeries(books, opts = {}) {
+    const isDone = typeof opts.isDone === 'function' ? opts.isDone : b => !!(b && b.done);
+    const groups = new Map();
+    for (const b of (Array.isArray(books) ? books : [])) {
+      const k = normTr(b.series), n = parseFloat(b.seriesIndex);
+      if (!k || !Number.isFinite(n)) continue;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push({ b, n });
+    }
+    const out = [];
+    for (const list of groups.values()) {
+      const done = list.filter(x => isDone(x.b));
+      if (!done.length) continue;
+      const max = Math.max(...done.map(x => x.n));
+      const next = list.filter(x => x.n > max && !isDone(x.b)).sort((a, c) => a.n - c.n)[0];
+      if (next && !(next.b.pct > 0)) out.push({ b: next.b, t: Math.max(...done.map(x => lastTouch(x.b))) });
+    }
+    return out.sort((a, c) => c.t - a.t).slice(0, opts.limit ?? 3).map(x => x.b);
+  }
+
+  /** Günlük süreleri kitap istifine çevirir; birim, en uzun gün `max` kitabı aşmayacak biçimde büyür. */
+  function weekStacks(secs, max = 7) {
+    const top = Math.max(0, ...secs) / 60;
+    const unit = [3, 5, 10, 15, 20, 30, 45, 60, 90, 120].find(u => top / u <= max) || Math.ceil(top / max);
+    return { unit, counts: secs.map(s => s > 0 ? Math.min(max, Math.ceil(s / 60 / unit)) : 0) };
+  }
+
+  /** Sırtın değişmeyen görünümü: kalınlık sayfa sayısından, boy (0–1) ve desen kimlikten gelir. */
+  function spineLook(b) {
+    let h = 7;
+    for (const c of String(b.id || b.title || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const pages = b.pages > 0 ? b.pages : 200 + h % 260;
+    return { width: Math.max(27, Math.min(48, 20 + pages * 0.036)), tall: (h >>> 5) % 101 / 100, kind: (h >>> 3) % 4 };
+  }
+
   return {
     defaultSortDir,
     collectShelfFacets,
     filterShelfBooks,
     sortShelfBooks,
     groupSpineBooks,
+    homeShelves,
+    swapToFront,
+    nextInSeries,
+    weekStacks,
+    spineLook,
   };
 });

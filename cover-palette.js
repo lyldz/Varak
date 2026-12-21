@@ -63,6 +63,33 @@
     return hslToHex(h, ns, nl);
   }
 
+  function luminance(hex) {
+    const [r, g, b] = hexToRgb(hex).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const contrastRatio = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+  // Sırt yazısı ve bandı: kapağın ikinci renklerinden, zeminde okunana dek açılmış ya da koyulmuş ton
+  function spineInk(bg, palette) {
+    const light = luminance(bg) < 0.2;
+    for (const hex of (palette || []).slice(1)) {
+      const [h, s] = rgbToHsl(...hexToRgb(hex));
+      for (let l = light ? 0.72 : 0.28; light ? l <= 0.9 : l >= 0.1; l += light ? 0.06 : -0.06) {
+        const c = hslToHex(h, Math.min(s, 0.7), l);
+        if (contrastRatio(c, bg) >= 5.5) return c;
+      }
+    }
+    return contrastRatio('#1b1916', bg) > contrastRatio('#f7f4ed', bg) ? '#1b1916' : '#f7f4ed';
+  }
+
+  // Beyaz yazının okunacağı kadar koyulaştırılmış kapak rengi (düğme zemini)
+  function deepTone(hex) {
+    const [h, s, l0] = rgbToHsl(...hexToRgb(hex));
+    let l = Math.min(l0, 0.42), c = hslToHex(h, Math.min(s, 0.6), l);
+    while (contrastRatio(c, '#ffffff') < 6 && l > 0.05) c = hslToHex(h, Math.min(s, 0.6), l -= 0.03);
+    return l < 0.16 ? hslToHex(h, Math.min(s, 0.2), 0.22) : c;
+  }
+
   async function extractCoverPalette(blob) {
     if (!blob) return [];
     const url = URL.createObjectURL(blob);
@@ -107,6 +134,6 @@
   }
 
   window.VarakCoverPalette = Object.freeze({
-    hue, contrastColor, hslToHex, paletteFromBase, contrastAccent, extractCoverPalette, extractCoverColor,
+    hue, contrastColor, hslToHex, paletteFromBase, contrastAccent, contrastRatio, spineInk, deepTone, extractCoverPalette, extractCoverColor,
   });
 })();

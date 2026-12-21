@@ -169,3 +169,77 @@ test('groupSpineBooks groups series only for series/recent sorts and preserves e
     assert.deepEqual(groupSpineBooks(list, s).map(b => b.id), ['2', '1', '3'], s);
   }
 });
+
+/* ---------- Ana sayfa kitaplığı ---------- */
+const { homeShelves, swapToFront, nextInSeries, weekStacks, spineLook } = require('../shelf-core.js');
+const ids = l => l.map(b => b.id);
+const HB = [
+  { id: 'okunan', last: 900, pct: 0.4, added: 1 },
+  { id: 'okunan2', last: 800, pct: 0.1, added: 2 },
+  { id: 'biten', last: 950, pct: 1, added: 3 },
+  { id: 'yeni', last: 0, pct: 0, added: 700 },
+  { id: 'eski', last: 0, pct: 0, added: 100 },
+];
+
+test('homeShelves: öne son okunan bitmemiş kitap gelir, bitenler sona kalır', () => {
+  const s = homeShelves(HB, { isDone, top: 2, bottom: 5 });
+  assert.equal(s.front.id, 'okunan');
+  assert.deepEqual(ids(s.top), ['okunan2', 'yeni']);
+  assert.deepEqual(ids(s.bottom), ['eski', 'biten']);
+});
+
+test('homeShelves: kapasite aşılmaz; boş ve tek kitaplık kitaplık çalışır', () => {
+  const s = homeShelves(HB, { isDone, top: 1, bottom: 1 });
+  assert.equal(s.top.length + s.bottom.length, 2);
+  assert.equal(homeShelves([], { isDone }).front, null);
+  const one = homeShelves([{ id: 'x', pct: 1, last: 5 }], { isDone });
+  assert.equal(one.front.id, 'x');
+  assert.deepEqual([one.top, one.bottom], [[], []]);
+});
+
+test('swapToFront: öndeki, seçilenin yerine geçer; hiçbir kitap kaybolmaz', () => {
+  const s = homeShelves(HB, { isDone, top: 2, bottom: 5 });
+  const a = swapToFront(s, ['eski']);
+  assert.equal(a.front.id, 'eski');
+  assert.deepEqual(ids(a.bottom), ['okunan', 'biten']);
+  const b = swapToFront(s, ['eski', 'yeni', 'silinmis']);
+  assert.equal(b.front.id, 'yeni');
+  assert.deepEqual(ids(b.top), ['okunan2', 'eski']);
+  assert.deepEqual(ids(s.bottom), ['eski', 'biten']);
+});
+
+test('nextInSeries: bitirilen serinin sıradaki okunmamış kitabı', () => {
+  const S = (id, series, seriesIndex, pct, last = 0) => ({ id, series, seriesIndex, pct, last });
+  const list = [
+    S('h1', 'Hizmetçi', '1', 1, 50), S('h3', 'hizmetçi', '3', 0), S('h25', 'Hizmetçi', '2.5', 0),
+    S('d1', 'Dune', 1, 1, 90), S('d2', 'Dune', 2, 0.3, 95), S('d3', 'Dune', 3, 0),
+    S('v1', 'Vakıf', 1, 0), S('x', '', '', 1),
+  ];
+  assert.deepEqual(ids(nextInSeries(list, { isDone })), ['h25']);
+});
+
+test('weekStacks: az okunan gün görünür, yoğun gün taşmaz', () => {
+  assert.deepEqual(weekStacks([0, 30, 14 * 60]), { unit: 3, counts: [0, 1, 5] });
+  const big = weekStacks([4 * 3600, 600, 0]);
+  assert.ok(Math.max(...big.counts) <= 7);
+  assert.equal(big.counts[2], 0);
+  assert.deepEqual(weekStacks([0, 0]).counts, [0, 0]);
+});
+
+test('spineLook: kalın kitap daha geniş, görünüm kararlı', () => {
+  assert.ok(spineLook({ id: 'a', pages: 900 }).width > spineLook({ id: 'a', pages: 200 }).width);
+  assert.deepEqual(spineLook({ id: 'a' }), spineLook({ id: 'a' }));
+});
+
+test('spineInk: her zeminde okunur (4,5:1)', () => {
+  const vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
+  const ctx = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'cover-palette.js'), 'utf8'), ctx);
+  const { spineInk, contrastRatio } = ctx.window.VarakCoverPalette;
+  for (const bg of ['#000000', '#1d4f7c', '#8a5a2b', '#c4636a', '#d0a03c', '#d9d6cf', '#ffffff']) {
+    for (const pal of [[], [bg, '#ff0000', '#00ff88'], [bg, '#777777', '#777777']]) {
+      const c = spineInk(bg, pal);
+      assert.ok(contrastRatio(c, bg) >= 4.4, `${bg} ${c} ${contrastRatio(c, bg)}`);
+    }
+  }
+});

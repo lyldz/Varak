@@ -1,6 +1,6 @@
 importScripts('sw-guard-core.js');
 
-const CACHE = 'varak-v104-03';
+const CACHE = 'varak-v104-04';
 const SHELL = [
   './', 'index.html', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
   'shelf-core.js', 'toc-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'ask-core.js',

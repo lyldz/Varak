@@ -1,9 +1,7 @@
 {
-  "version": "104.01",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.01.apk",
+  "version": "104.02",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.02.apk",
   "notes": [
-    "Tam ekran okurken sağ alttaki yaprak düğmesi artık tema uyumlu küçük bir yüzeyle belirgin görünüyor; son metin satırlarının üstüne binmiyor",
-    "Yaprak 18 px simge ve 48 px dokunma alanıyla korunuyor; Android gezinme çubuğu göründüğünde güvenli alanın içine kayıyor, gizliyken metne ek yük bindirmiyor",
-    "Tek dokunuşla Varak'a sor açılır; okuma çubukları açıldığında alt çubuktaki yaprak girişi, sayfa çevirme, temalar, E-Ink ve seçili metinden Sor korunur"
+    "Alt araç çubuğu açıkken okuma alanının altındaki fazla boşluk kaldırıldı. Serbest yaprak düğmesi görünürken metinle düğme arasında yer ayrılmaya devam ediyor."
   ]
 }

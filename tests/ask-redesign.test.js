@@ -247,7 +247,7 @@ const seedCast = (store, list, n = 1000, bookId = 'book-1') => {
 
 /* ================= Statik sözleşmeler ================= */
 
-test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/48px güvenli kenarda ve rezervsiz', () => {
+test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/48px güvenli kenarda, yüzeyli ve metne binmeyen boşlukta', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
@@ -263,24 +263,46 @@ test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/48p
   assert.match(fab, /width:48px/); assert.match(fab, /height:48px/);
   assert.match(fab, /right:calc\(max\(env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\) \+ 16px\)/);
   assert.match(fab, /bottom:calc\(max\(env\(safe-area-inset-bottom,0px\),var\(--native-safe-bottom,0px\)\) \+ 24px\)/);
-  assert.match(fab, /padding:0 2px 2px 0/); // 18px görsel, 48px kutunun içinde sağ/alt kenara en yakın konumda
+  assert.match(fab, /padding:0;/);
+  assert.match(fab, /border-radius:0/);
+  assert.match(fab, /opacity:\.94/);
+  assert.match(fab, /display:grid;place-items:center/);
   assert.match(fab, /touch-action:manipulation/);
+  const fabBefore = css.slice(css.indexOf('#askBtn.askFab::before{'), css.indexOf('}', css.indexOf('#askBtn.askFab::before{')) + 1);
+  assert.match(fabBefore, /width:40px;height:40px/);
+  assert.match(fabBefore, /background:var\(--card\)/);
+  assert.match(fabBefore, /border:1px solid color-mix\(in srgb,var\(--fg\) 20%,transparent\)/);
+  assert.match(fabBefore, /box-shadow:0 2px 8px rgba\(0,0,0,\.16\)/);
+  assert.match(fabBefore, /pointer-events:none/);
   const askJs = fs.readFileSync(path.join(ROOT, 'ask.js'), 'utf8');
   assert.ok(askJs.includes("n.getSafeAreaInsets") && askJs.includes('--native-safe-bottom') && askJs.includes('--native-safe-right'));
+  assert.ok(askJs.includes('syncSafeArea: syncNativeSafeArea'));
   const mainJava = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/io/github/lyldz/varak/MainActivity.java'), 'utf8');
-  assert.ok(mainJava.includes('getSafeAreaInsets') && mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())'));
+  assert.ok(mainJava.includes('getSafeAreaInsets') && mainJava.includes('getInsets(WindowInsetsCompat.Type.navigationBars())'));
+  assert.ok(!mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())'), 'gizli gezinme çubuğu yaprağı sürekli metnin üstüne itmemeli');
   assert.ok(mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())'));
-  assert.match(fab, /display:flex;align-items:flex-end;justify-content:flex-end/);
-  assert.match(css, /#askBtn\.askFab svg\{width:18px;height:18px/);
+  assert.ok(mainJava.includes('window.VarakAsk&&window.VarakAsk.syncSafeArea&&window.VarakAsk.syncSafeArea()'));
+  assert.ok(mainJava.includes('imeWasVisible') && mainJava.includes('hideSystemBars()'));
+  assert.match(css, /#askBtn\.askFab svg\{position:relative;z-index:1;width:18px;height:18px/);
   const askCss = css.slice(css.indexOf('/* Varak\'a sor — okuyucu yaprağı'));
   assert.ok(!/\+ 38px/.test(askCss), '38px alt şerit/rezerv kalmamalı');
   assert.ok(!css.includes('calc(max(20px,var(--pb)) + 38px)'));
   assert.ok(!askCss.includes('#askBar') && !askCss.includes('#askChips'));
-  assert.ok(css.includes('body.hasBook.askOn #reader{padding-bottom:max(24px,var(--pb))}'));
+  const reserveRule = 'body.hasBook.askOn #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}';
+  const reserveFullRule = 'body.hasBook.askOn.fullRead #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}';
+  assert.ok(css.includes(reserveRule));
+  assert.ok(css.includes(reserveFullRule));
   assert.ok(css.includes('body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #askBtn{display:none}'), 'krom görünürken yaprak kendi menüsüyle çakışmamalı');
   assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab'));
+  assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab::before{background:var(--bg);border:1.5px solid var(--fg);box-shadow:none}'));
   assert.ok(css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
   assert.ok(css.includes('prefers-reduced-motion:reduce') && css.includes('animation:none!important'));
+  // Yerleşim hesabı: her iki Android gezinme çubuğu durumunda da metin yüzeyin en az 8px üstünde kalır.
+  for (const nav of [0, 47.29]) {
+    const leafTop = nav + 24 + 48;
+    const textBottom = nav + 80;
+    assert.strictEqual(+(textBottom - leafTop).toFixed(2), 8, `nav=${nav}: metin/leaf arası 8px olmalı`);
+  }
   const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
   assert.ok(foot.indexOf('footTitle') < foot.indexOf('id="footAsk"') && foot.indexOf('id="footAsk"') < foot.indexOf('footPage'));
   assert.ok(html.includes('id="selBar"') && html.includes('id="btnAskSel"') && html.includes('✦ Sor'));

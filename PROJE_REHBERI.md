@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-21 • **Aktif Sürüm:** `v104.00` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-21 • **Aktif Sürüm:** `v104.01` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -207,3 +207,7 @@
 ### v104.00 — Sade Varak'a Sor ekranı, Olaylar özetleri ve Android güvenli kenar yaprağı (PR #83)
 - `index.html`, `style.css`, `ask.js`, `ask-core.js`, `app.js`, `sw.js`, `MainActivity.java`, `tests/ask-redesign.test.js`, `tests/ask.test.js`: Okuyucu girişi sağ altta 18 px görsel / 48×48 px dokunma hedefiyle güvenli sağ kenardan 16 px, alt kenardan 24 px içeri alındı; Android `getInsetsIgnoringVisibility(navigationBars/displayCutout)` payı `--native-safe-bottom/right` ile CSS'e taşındı. Sürekli alt şerit, bölüm sonu çipleri ve 38 px okuma rezervi kaldırıldı; `#reader` 24 px alt payı ve sayfa hareketleri korundu.
 - Sor ekranı başlık, kısa kapsam satırı, kapalı Kişiler/Olaylar satırları ve sabit giriş kutusuna sadeleştirildi; yatay karakter şeridi, A−/A+, spoiler/model satırı, Roman/Öykü düğmesi ve token satırı ana yüzeyden kaldırıldı; kitap türü Ayarlar'a, sohbet geçmişi başlıktaki Geçmiş alt sayfasına taşındı. Olaylar'da yerel iki cümlelik özet önizlemesi, açık eylemle tek uçuşlu hatırlatma/bölüm özeti, yalnız okunmuş bölüm listesi ve `endPos <= readLen` spoiler süzgeci eklendi; panelleri açmak 0 sağlayıcı isteği yapar. Kişiler tek yüzeyde `Varak'a sor` / `X ile konuş` olarak ayrıldı, karakter sohbetine `← Varak'a dön` eklendi. `#askMain` tek kaydırma kabı, X/geri sonrası aynı okuma konumu ve IDB v4 / eski v1 özet uyumu korundu.
+
+### v104.01 — Okuyucu yaprağı görünürlüğü ve metne binmeyen güvenli yerleşim (PR #84)
+- `style.css`, `ask.js`, `MainActivity.java`, `tests/ask-redesign.test.js`, `tests/ask.test.js`: Tam ekran okuyucuda sağ alttaki 18 px yaprak simgesi 48×48 px dokunma hedefi içinde 40 px tema uyumlu yuvarlak yüzeyle (var(--card), ince çerçeve, yumuşak gölge; E-Ink'te gölgesiz ve fg çerçeveli) belirgin hale getirildi. `#reader` alt boşluğu güvenli kenardan itibaren 80 px'e çıkarılarak son metin satırının yaprağın altına girmesi engellendi; kalıcı alt şerit eklenmedi.
+- Android `getSafeAreaInsets()` artık yalnız görünür gezinme çubuğu payını (`getInsets(navigationBars)`) ve çentiği veriyor; tam ekranda gizli çubuk yaprağı metnin üstüne itmiyor. IME kapanınca sistem çubukları yeniden gizleniyor; inset değişiminde `VarakAsk.syncSafeArea()` CSS değişkenlerini güncelliyor. Alt araç çubuğu açıkken `#footAsk` girişi, sayfa hareketleri, temalar, E-Ink ve seçili metinden `✦ Sor` korunur.

@@ -1320,20 +1320,24 @@ body[data-theme=eink] #pageDogEar,html.bw #pageDogEar{animation:none;filter:none
   body:not([data-theme=eink]) :is(button,.book,.cont,.tile,.hFootCard,.shelf-b,.addOpt,.orbHubCard,.orbCatCard,.orbActRow,.colItem):active{scale:.97}
 }
 
-/* Varak'a sor — okuyucu yaprağı sağ altta; alt şerit yok. 48px hedef güvenli kenardan 16px sağ / 24px alt içeride, 18px görsel sağ-altta. */
-body.hasBook.askOn #reader{padding-bottom:max(24px,var(--pb))}
-body.hasBook.askOn.fullRead #reader{padding-bottom:max(24px,var(--pb))}
-#askBtn.askFab{position:fixed;right:calc(max(env(safe-area-inset-right,0px),var(--native-safe-right,0px)) + 16px);bottom:calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 24px);z-index:14;width:48px;height:48px;padding:0 2px 2px 0;border:0;border-radius:0;background:none;color:var(--mute);display:flex;align-items:flex-end;justify-content:flex-end;opacity:.6;pointer-events:auto;touch-action:manipulation;transition:opacity var(--dur-1) var(--ease-out)}
-#askBtn.askFab svg{width:18px;height:18px;fill:currentColor;display:block}
+/* Varak'a sor — okuyucu yaprağı sağ altta; alt şerit yok. 48px hedef güvenli kenardan 16px sağ / 24px alt içeride; 18px görsel, 40px tema uyumlu yüzey içinde. Metnin altına güvenli kenardan itibaren 80px yerel boşluk bırakılır (yüzeyin üstünde 8px ek pay). */
+body.hasBook.askOn #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}
+body.hasBook.askOn.fullRead #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}
+#askBtn.askFab{position:fixed;right:calc(max(env(safe-area-inset-right,0px),var(--native-safe-right,0px)) + 16px);bottom:calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 24px);z-index:14;width:48px;height:48px;padding:0;border:0;border-radius:0;background:none;color:var(--fg);display:grid;place-items:center;opacity:.94;pointer-events:auto;touch-action:manipulation;transition:opacity var(--dur-1) var(--ease-out)}
+#askBtn.askFab::before{content:'';position:absolute;width:40px;height:40px;border-radius:50%;background:var(--card);border:1px solid color-mix(in srgb,var(--fg) 20%,transparent);box-shadow:0 2px 8px rgba(0,0,0,.16);pointer-events:none}
+#askBtn.askFab:focus-visible{outline:none}
+#askBtn.askFab svg{position:relative;z-index:1;width:18px;height:18px;fill:currentColor;display:block}
 #askBtn.askFab:active{opacity:1}
+#askBtn.askFab:focus-visible::before{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentSoft)}
 body:not(.hasBook) #askBtn,body:not(.askOn) #askBtn{display:none}
 /* Okuyucunun kendi alt çubuğu görünürken yaprak çubuğun içindeki yerine geçer; kendi menüleriyle çakışmaz. */
 body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #askBtn{display:none}
 @media (prefers-reduced-motion:no-preference){
   body.hasBook.askOn #askBtn.askFab{animation:askLeafIn 180ms ease-out both}
 }
-@keyframes askLeafIn{from{opacity:0}to{opacity:.6}}
-body[data-theme=eink] #askBtn.askFab{opacity:.75;animation:none!important;transition:none!important}
+@keyframes askLeafIn{from{opacity:0}to{opacity:.94}}
+body[data-theme=eink] #askBtn.askFab{opacity:1;animation:none!important;transition:none!important}
+body[data-theme=eink] #askBtn.askFab::before{background:var(--bg);border:1.5px solid var(--fg);box-shadow:none}
 body.askOn #foot{height:calc(var(--sab) + 44px);padding-top:0;padding-bottom:var(--sab);gap:8px}
 #footAsk{flex:none;width:44px;height:44px;padding:0;border:0;background:none;color:var(--mute);display:grid;place-items:center}
 #footAsk svg{width:18px;height:18px;fill:currentColor;opacity:.75;display:block}

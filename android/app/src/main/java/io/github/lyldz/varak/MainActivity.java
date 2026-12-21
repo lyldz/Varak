@@ -67,9 +67,10 @@ import java.net.URL;
 public class MainActivity extends BridgeActivity {
     // 0 = kapalı, 1 = ses kısma ileri, 2 = ses açma ileri
     private volatile int volMode = 0;
-    // WebView'e CSS px cinsinden iletilen sabit sistem çubuğu/çentik güvenli payı (yaprak konumu için).
+    // WebView'e CSS px cinsinden iletilen görünür gezinme çubuğu + çentik güvenli payı (yaprak konumu için).
     private volatile float nativeSafeBottom = 0f;
     private volatile float nativeSafeRight = 0f;
+    private boolean imeWasVisible = false;
     private volatile String pendingFileJson = null;
     private volatile String pendingAction = null;
     private static final int REQ_POST_NOTIF = 7001;
@@ -444,11 +445,28 @@ public class MainActivity extends BridgeActivity {
         ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
             v.setPadding(0, 0, 0, ime.bottom);
-            Insets nav = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars());
+            if (ime.bottom > 0) {
+                imeWasVisible = true;
+            } else if (imeWasVisible) {
+                imeWasVisible = false;
+                hideSystemBars();
+            }
+            // Yalnız görünür gezinme çubuğu payı; gizli tam ekran okumada yaprak metnin üstüne itilmesin.
+            Insets nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
             Insets cut = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout());
             float d = getResources().getDisplayMetrics().density;
-            nativeSafeBottom = Math.max(nav.bottom, cut.bottom) / d;
-            nativeSafeRight = Math.max(nav.right, cut.right) / d;
+            float safeBottom = Math.max(nav.bottom, cut.bottom) / d;
+            float safeRight = Math.max(nav.right, cut.right) / d;
+            if (Math.abs(safeBottom - nativeSafeBottom) > 0.01f || Math.abs(safeRight - nativeSafeRight) > 0.01f) {
+                nativeSafeBottom = safeBottom;
+                nativeSafeRight = safeRight;
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().post(() -> {
+                        if (getBridge() != null && getBridge().getWebView() != null)
+                            getBridge().getWebView().evaluateJavascript("window.VarakAsk&&window.VarakAsk.syncSafeArea&&window.VarakAsk.syncSafeArea()", null);
+                    });
+                }
+            }
             return insets;
         });
         getBridge().getWebView().addJavascriptInterface(new Native(), "VarakNative");

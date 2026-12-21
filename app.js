@@ -6,7 +6,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) 
 const nf = (v, d = 0) => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mo = window.VarakMotion;
 const FileImport = window.VarakFileImport;
-const { hue, contrastColor, hslToHex, paletteFromBase, contrastAccent, extractCoverPalette, extractCoverColor } = window.VarakCoverPalette;
+const { hue, contrastColor, hslToHex, contrastAccent, deepTone, spineInk, extractCoverPalette, extractCoverColor } = window.VarakCoverPalette;
 let toastT;
 function toast(msg, ms, opts) {
   const dur = ms || (typeof P === 'function' ? P().toastMs : 2400) || 2400;
@@ -237,7 +237,6 @@ const resolvedTheme = t => {
 sysDarkMQ.addEventListener('change', () => { if (P().theme === 'auto') { applyLayout(); restyleAll(); repaintHighlights(); paintPreview(); } });
 
 const themeColors = () => { const cs = getComputedStyle(document.body); return { bg: cs.getPropertyValue('--bg').trim(), fg: cs.getPropertyValue('--fg').trim() }; };
-let activeHomePalette = null;
 function applyLayout() {
   const p = P(), b = document.body, root = document.documentElement.style;
   b.dataset.theme = resolvedTheme(p.theme);
@@ -259,9 +258,6 @@ function applyLayout() {
     });
   }
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(b).getPropertyValue('--chrome').trim() || bg;
-  if (activeHomePalette && activeHomePalette.length && typeof contrastAccent === 'function') {
-    root.setProperty('--home-accent', contrastAccent(activeHomePalette[0], isDarkTheme(b.dataset.theme)));
-  }
 }
 
 const ALIGN = { start: 'start', justify: 'justify', center: 'center' };
@@ -2109,7 +2105,238 @@ function updateHomeMeta() {
   el.children[0].textContent = dateStr;
   el.setAttribute('aria-label', 'Okuma takvimi');
 }
+const greeting = (h = new Date().getHours()) => h < 5 ? 'İyi geceler' : h < 11 ? 'Günaydın' : h < 18 ? 'İyi günler' : h < 22 ? 'İyi akşamlar' : 'İyi geceler';
+const syncBrandText = () => { const t = $('#homeBrandTxt'); if (t) t.textContent = homePane === 'home' ? greeting() : 'Varak'; };
+const fmtDurShort = sec => {
+  const s = Math.max(0, Math.round(sec || 0));
+  if (s < 60) return s ? '<1 dk' : '0 dk';
+  const mins = Math.round(s / 60);
+  if (mins < 60) return `${mins} dk`;
+  const h = Math.floor(mins / 60), rm = mins % 60;
+  return rm ? `${h} sa ${rm} dk` : `${h} sa`;
+};
+const coverUrl = b => {
+  if (!b.cover) return '';
+  let u = coverCache.get(b.id);
+  if (!u) { u = URL.createObjectURL(b.cover); coverCache.set(b.id, u); }
+  return u;
+};
+
+/* Ana sayfa kitaplığı: iki raf, öndeki kitap bize bakar */
+let homePicks = [], homePickBase = '', homeCaseSig = '', homeCaseRO = null;
+const homeColors = b => {
+  const bg = b.spineColor || SPINE_PALETTE[spineHash(b.id || b.title) % SPINE_PALETTE.length][0];
+  return { bg, ink: spineInk(bg, b.coverPalette) };
+};
+// Dokunma + uzun basma: uzun basış ve sağ tık kitap menüsünü açar
+function bindBookPress(el, b, tap) {
+  let t = null, fired = false;
+  el.addEventListener('touchstart', () => { fired = false; t = setTimeout(() => { fired = true; openBookAct(b); }, gp.longPressMs); }, { passive: true });
+  for (const ev of ['touchmove', 'touchend', 'touchcancel']) el.addEventListener(ev, () => clearTimeout(t), { passive: true });
+  el.oncontextmenu = e => { e.preventDefault(); if (!fired) { clearTimeout(t); fired = true; openBookAct(b); setTimeout(() => { fired = false; }, 400); } };
+  el.onclick = () => { if (fired) { fired = false; return; } tap(); };
+}
+function buildHomeCase() {
+  const w = document.createElement('div'); w.className = 'hWrap';
+  w.innerHTML = `<div class="hCase"><div class="hShelf hTop"></div><div class="hPlank"></div><div class="hShelf hLow"></div><div class="hPlank"></div></div>
+    <div class="hNow"><h2></h2><p class="hMeta"><span></span><b></b><span></span></p>
+    <div class="hAct"><button type="button" class="hCta"><i></i><span></span></button><button type="button" class="hMore" aria-label="Kitap menüsü">${ic('more')}</button></div></div>`;
+  homeCaseSig = '';
+  // Okuyucu açıkken ana sayfa ölçülemez; görünür olunca ve ekran dönünce yeniden dizilir
+  if (homeCaseRO) homeCaseRO.disconnect();
+  if (typeof ResizeObserver === 'function') { homeCaseRO = new ResizeObserver(() => drawHomeCase()); homeCaseRO.observe(w.querySelector('.hCase')); }
+  return w;
+}
+function homeSpine(b, width, low, lean) {
+  const { bg, ink } = homeColors(b), look = VarakShelfCore.spineLook(b), el = document.createElement('button');
+  const pct = isBookDone(b) ? 0 : (b.pct || 0);
+  el.type = 'button'; el.className = `hSp k${look.kind}` + (pct > 0 ? ' mark' : '') + (lean ? ' lean' : '');
+  el.style.cssText = `width:${width.toFixed(1)}px;height:${Math.round((low ? 128 : 154) + look.tall * 30)}px;--sp:${bg};--ink:${ink}`;
+  el.innerHTML = '<i class="hBand"></i><span class="hTx"><b></b><small></small></span>';
+  el.querySelector('b').textContent = b.title; el.querySelector('small').textContent = b.author || '';
+  if (pct > 0) { const r = document.createElement('i'); r.className = 'hRib'; r.style.height = Math.max(10, pct * 90) + '%'; el.append(r); }
+  el.setAttribute('aria-label', [b.title, b.author, isBookDone(b) ? 'bitti' : pct > 0 ? `yüzde ${Math.round(pct * 100)}` : ''].filter(Boolean).join(', '));
+  el.dataset.id = b.id;
+  bindBookPress(el, b, () => pickHomeBook(b.id));
+  return el;
+}
+// Ad önce tek satırda küçülür, sonra iki satıra iner, en son kısalır; yazar ancak yer kalırsa görünür
+function fitSpine(el) {
+  const tx = el.querySelector('.hTx'), t = tx.querySelector('b'), a = tx.querySelector('small');
+  const H = tx.clientHeight, W = tx.clientWidth;
+  if (!H) return;
+  if (!a.textContent || t.offsetHeight + a.offsetHeight + 8 > H) a.remove();
+  let z = 13.5;
+  const size = v => { z = v; t.style.fontSize = v + 'px'; };
+  while (t.offsetHeight > H && z > 11) size(z - .5);
+  if (t.offsetHeight <= H) return;
+  tx.classList.add('two'); size(12);
+  const over = () => t.offsetWidth > W || t.scrollHeight > t.clientHeight + 1;
+  while (over() && z > 9.5) size(z - .5);
+  const words = t.textContent.split(/\s+/);
+  while (over() && words.length > 1) { words.pop(); t.textContent = words.join(' ').replace(/[\s:;,.–-]+$/, '') + '…'; }
+}
+function drawHomeCase(force) {
+  const wrap = $('#hCont .hWrap');
+  const W = wrap ? wrap.querySelector('.hCase').clientWidth - 24 : 0;
+  if (W <= 0 || !homeBooks.length) return;
+  const base = VarakShelfCore.homeShelves(homeBooks, { isDone: isBookDone, top: Math.max(3, Math.floor((W - 150) / 36)), bottom: Math.max(6, Math.floor(W / 36)) });
+  if (homePickBase !== base.front.id) { homePickBase = base.front.id; homePicks = []; }
+  const L = VarakShelfCore.swapToFront(base, homePicks), m = L.front;
+  const sig = JSON.stringify([W, [m, ...L.top, null, ...L.bottom].map(b => b && [b.id, b.title, b.author, b.pct, isBookDone(b), b.spineColor, b.coverPalette, b.pages, b.readSec, b.cover ? b.cover.size : 0])]);
+  if (sig === homeCaseSig && !force) return;
+  homeCaseSig = sig;
+  const top = wrap.querySelector('.hTop'), low = wrap.querySelector('.hLow');
+  const { bg } = homeColors(m), done = isBookDone(m), pct = done ? 100 : Math.round((m.pct || 0) * 100);
+  const fr = document.createElement('button'); fr.type = 'button'; fr.className = 'hFront';
+  fr.setAttribute('aria-label', `${m.title}, kitabı aç`);
+  fr.innerHTML = '<span class="hBox"><i class="hSide"></i></span>';
+  fr.querySelector('.hSide').style.cssText = `width:${Math.round(VarakShelfCore.spineLook(m).width)}px;background:${bg}`;
+  fr.firstChild.append(coverEl(m));
+  fr.dataset.id = m.id;
+  bindBookPress(fr, m, () => openBook(m.id));
+  const row = (list, avail, isLow) => {
+    const gaps = list.length * 1.5 + (isLow ? 0 : 20), raw = list.map(b => VarakShelfCore.spineLook(b).width);
+    // Az kitap varsa sırtlar şişmez, raf boş kalır
+    const k = Math.min(1.2, (avail - gaps) / raw.reduce((x, y) => x + y, 0));
+    return list.map((b, i) => homeSpine(b, raw[i] * k, isLow, !isLow && i === list.length - 1 && i > 0));
+  };
+  top.replaceChildren(fr, ...row(L.top, W - 150, false));
+  low.replaceChildren(...row(L.bottom, W, true));
+  low.hidden = !L.bottom.length; low.nextElementSibling.hidden = low.hidden;
+  for (const el of wrap.querySelectorAll('.hSp')) fitSpine(el);
+
+  const now = wrap.querySelector('.hNow'), meta = now.querySelector('.hMeta').children;
+  now.querySelector('h2').textContent = m.title;
+  meta[0].textContent = m.author ? m.author + ' · ' : '';
+  meta[1].textContent = done ? 'Bitti ✓' : pct ? '%' + pct : m.last ? 'Yeni başlandı' : 'Başlanmadı';
+  const minPerPage = (m.readSec >= 120 && m.readPages >= 5) ? Math.min(3, Math.max(0.25, (m.readSec / 60) / m.readPages)) : 0.7;
+  const remPages = !done && m.pages ? Math.max(0, Math.round(m.pages * (1 - (m.pct || 0)))) : 0;
+  meta[2].textContent = remPages ? `~${fmtDurShort(Math.max(1, Math.round(remPages * minPerPage)) * 60)}${pct ? ' kaldı' : ''}` : '';
+  if (meta[2].textContent) meta[1].append(' · ');
+  const cta = now.querySelector('.hCta');
+  cta.style.setProperty('--cta', deepTone(bg));
+  cta.lastChild.textContent = done ? 'Tekrar oku' : m.last || pct ? 'Okumaya devam et' : 'Okumaya başla';
+  Mo.bar(cta.firstChild, done ? 0 : pct);
+  cta.onclick = () => openBook(m.id);
+  now.querySelector('.hMore').onclick = () => openBookAct(m);
+  fillHomePalettes([m, ...L.top, ...L.bottom]);
+}
+// Rengi henüz çıkarılmamış kapaklar: sırayla işlenir, bitince raf bir kez yenilenir
+const homePalTried = new Set();
+async function fillHomePalettes(list) {
+  const todo = list.filter(b => b.cover && !(b.coverPalette && b.coverPalette.length >= 3) && !homePalTried.has(b.id));
+  if (!todo.length) return;
+  todo.forEach(b => homePalTried.add(b.id));
+  for (const b of todo) {
+    const pal = await extractCoverPalette(b.cover);
+    if (!pal.length) continue;
+    const cp = { coverPalette: pal, spineColor: pal[0] };
+    Object.assign(b, cp);
+    const live = homeBooks.find(x => x.id === b.id);
+    if (live) Object.assign(live, cp);
+    try { const fresh = await DB.get('books', b.id); if (fresh) await DB.put('books', Object.assign(fresh, cp)); } catch {}
+  }
+  drawHomeCase();
+}
+function pickHomeBook(id) {
+  const cs = $('#hCont .hCase'), old = cs.querySelector('.hFront');
+  const at = new Map([...cs.querySelectorAll('.hSp')].map(e => [e.dataset.id, e.getBoundingClientRect()]));
+  const from = at.get(id), oldId = old.dataset.id, oldR = old.getBoundingClientRect();
+  homePicks.push(id);
+  drawHomeCase();
+  const fr = cs.querySelector('.hFront');
+  fr.focus({ preventScroll: true });
+  if (!Mo.on() || !from || fr.dataset.id !== id) return;
+  const ease = 'cubic-bezier(.2,.8,.2,1)';
+  for (const e of cs.querySelectorAll('.hSp')) {
+    const back = e.dataset.id === oldId, a = back ? oldR : at.get(e.dataset.id), b = e.getBoundingClientRect();
+    if (!a) continue;
+    const dx = a.left - b.left, dy = a.bottom - b.bottom;
+    if (!back && Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    if (back) e.style.zIndex = 3;
+    const an = e.animate([{ transform: `translate(${dx}px,${dy}px)`, opacity: back ? .2 : 1 }, { transform: 'none', opacity: 1 }], { duration: 460, easing: ease });
+    if (back) an.onfinish = () => { e.style.zIndex = ''; };
+  }
+  const n = fr.getBoundingClientRect(), dx = from.left - n.left, dy = from.bottom - n.bottom;
+  fr.animate([
+    { transform: `translate(${dx}px,${dy}px) scale(${from.height / n.height})` },
+    { transform: `translate(${dx * .6}px,${dy - 26}px)`, offset: .4 },
+    { transform: 'none' },
+  ], { duration: 620, easing: 'cubic-bezier(.3,.7,.2,1)' });
+  fr.firstChild.animate([{ transform: 'rotateY(84deg)' }, { transform: 'rotateY(66deg)', offset: .35 }, { transform: 'rotateY(17deg)' }], { duration: 620, easing: 'ease-out' });
+}
+function drawHomeWeek(S) {
+  const show = gp.showHomeStats !== false && S;
+  Mo.patch($('#hStats'), show ? [{
+    key: 'week', sig: '1',
+    make: () => {
+      const c = document.createElement('button'); c.type = 'button'; c.className = 'hWeek';
+      c.innerHTML = '<span class="hDays"></span><span class="hNums"><span><b></b><small>bugün</small></span><span><b></b><small>son 7 gün</small></span><span><b></b><small>seri</small></span></span>';
+      c.onclick = () => switchHomePane('stats');
+      return c;
+    },
+    update: c => {
+      const st = VarakShelfCore.weekStacks(S.days.map(d => d.sec)), tones = homeBooks.slice(0, 6).map(b => homeColors(b).bg);
+      c.querySelector('.hDays').replaceChildren(...S.days.map((d, i) => {
+        const col = document.createElement('span'); if (d.today) col.className = 'today';
+        for (let n = 0; n < st.counts[i]; n++) {
+          const k = document.createElement('i'); k.style.width = 15 + (i * 3 + n * 5) % 5 + 'px';
+          if (!d.today) {
+            const tone = tones[(i + n * 2) % tones.length];
+            k.style.setProperty('--lt', contrastAccent(tone, false)); k.style.setProperty('--dk', contrastAccent(tone, true));
+          }
+          col.append(k);
+        }
+        if (!st.counts[i]) col.append(document.createElement('em'));
+        const l = document.createElement('small'); l.textContent = ['Pz', 'Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct'][new Date(d.k + 'T12:00').getDay()]; col.append(l);
+        return col;
+      }));
+      const goal = getDailyGoalMin(), [t, w, r] = c.querySelectorAll('.hNums b');
+      Mo.count(t, `${Math.floor((S.today || 0) / 60)} / ${goal} dk`, 'home:goal');
+      Mo.count(w, fmtDurShort(S.week), 'home:week');
+      Mo.count(r, S.streak + ' gün', 'home:streak');
+      c.setAttribute('aria-label', `İstatistikler. Bugün ${t.textContent}, son 7 gün ${fmtDurShort(S.week)}, seri ${S.streak} gün. Her küçük kitap ${st.unit} dakika.`);
+    },
+  }] : []);
+}
+function drawHomeRows() {
+  const added = [...homeBooks].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 12);
+  const next = VarakShelfCore.nextInSeries(homeBooks, { isDone: isBookDone });
+  const head = (title, more) => {
+    const h = document.createElement('div'); h.className = 'hSecT';
+    h.innerHTML = '<h3></h3><i></i>'; h.firstChild.textContent = title;
+    if (more) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Tümü ›'; b.setAttribute('aria-label', 'Tüm kitaplığı aç'); b.onclick = () => switchHomePane('lib'); h.append(b); }
+    return h;
+  };
+  const isNew = b => !b.last && !(b.pct > 0) && !isBookDone(b) && Date.now() - (b.added || 0) < 14 * 864e5;
+  const specs = [
+    { key: 'addH', sig: '1', make: () => head('Son eklenenler', true) },
+    { key: 'addR', sig: '1', make: () => { const d = document.createElement('div'); d.className = 'hRow'; return d; }, children: added.map(b => ({
+      key: 'add:' + b.id, sig: bookSig(b) + isNew(b),
+      make: () => {
+        const e = document.createElement('button'); e.type = 'button'; e.className = 'hCov'; e.append(coverEl(b)); e.setAttribute('aria-label', [b.title, b.author].filter(Boolean).join(', '));
+        if (isNew(b)) { const n = document.createElement('span'); n.className = 'hNew'; n.textContent = 'Yeni'; e.append(n); }
+        bindBookPress(e, b, () => openBook(b.id));
+        return e;
+      },
+    })) },
+  ];
+  if (next.length) specs.push({ key: 'nextH', sig: '1', make: () => head('Serinin sıradaki kitabı') }, ...next.map(b => ({
+    key: 'next:' + b.id, sig: bookSig(b),
+    make: () => {
+      const e = document.createElement('button'); e.type = 'button'; e.className = 'hNext';
+      e.innerHTML = '<span class="hNextTx"><b></b><small></small><small></small></span>'; e.prepend(coverEl(b));
+      const [t, a, s] = e.lastChild.children;
+      t.textContent = b.title; a.textContent = b.author || ''; s.textContent = `${b.series} · ${String(b.seriesIndex).replace('.', ',')}. kitap`;
+      bindBookPress(e, b, () => openBook(b.id));
+      return e;
+    },
+  })));
+  Mo.patch($('#hRows'), specs);
+}
 async function renderHome() {
+  syncBrandText();
   homeBooks = await allBooks();
   let S = null;
   try { S = await statSummary(); } catch {}
@@ -2117,9 +2344,7 @@ async function renderHome() {
   const cont = $('#hCont');
   if (!homeBooks.length) {
     $('#hShelf').replaceChildren();
-    $('#hStats').replaceChildren();
-    if ($('#hQuickShelf')) $('#hQuickShelf').replaceChildren();
-    if ($('#hQuickHead')) $('#hQuickHead').hidden = true;
+    $('#hStats').replaceChildren(); $('#hRows').replaceChildren();
     Mo.patch(cont, [{ key: 'empty', sig: '1', make: () => {
       const d = document.createElement('div'); d.className = 'homeEmpty';
       d.innerHTML = `<img src="icon.svg" alt="" width="56" height="56" class="emptyLogo"><b>Kitaplığın henüz boş</b><p>EPUB dosyasını sürükleyip bırak, PDF çevir ya da cihazından hemen bir kitap ekle.</p><button type="button" id="emptyAddBtn" class="emptyAddBtn">+ EPUB / PDF Ekle</button>`;
@@ -2127,134 +2352,16 @@ async function renderHome() {
       return d;
     } }]);
     $('#hShelfHead').hidden = true; $('#hFilter').hidden = true; $('#hTabs').hidden = true;
-    if ($('#hFoot')) $('#hFoot').hidden = true;
     return;
   }
   $('#hShelfHead').hidden = false;
   $('#hTabs').hidden = false;
   $('#hFilter').hidden = homeBooks.length < 4;
-  const recent = [...homeBooks].sort((a, b) => (b.last || b.added) - (a.last || a.added));
-  const m = recent.find(b => b.last && !isBookDone(b)) || recent.find(b => !isBookDone(b)) || recent[0];
-  const mDone = isBookDone(m);
-  const applyHomeTint = pal => {
-    const root = document.documentElement.style;
-    if (pal && pal.length) {
-      const [c1, c2, c3] = pal.length >= 3 ? pal : paletteFromBase(pal[0]);
-      activeHomePalette = [c1, c2, c3];
-      const dark = isDarkTheme(resolvedTheme(P().theme));
-      root.setProperty('--home-tint', c1);
-      root.setProperty('--home-tint-2', c2);
-      root.setProperty('--home-tint-3', c3);
-      root.setProperty('--home-accent', contrastAccent(c1, dark));
-      document.body.classList.add('hasHomeTint');
-    } else {
-      activeHomePalette = null;
-      root.removeProperty('--home-tint');
-      root.removeProperty('--home-tint-2');
-      root.removeProperty('--home-tint-3');
-      root.removeProperty('--home-accent');
-      document.body.classList.remove('hasHomeTint');
-    }
-  };
-  if (m.coverPalette && m.coverPalette.length >= 3) applyHomeTint(m.coverPalette);
-  else if (m.cover) {
-    if (m.spineColor) applyHomeTint(paletteFromBase(m.spineColor));
-    extractCoverPalette(m.cover).then(pal => {
-      if (!pal || !pal.length) return;
-      m.coverPalette = pal; m.spineColor = pal[0]; DB.put('books', m).catch(() => {});
-      applyHomeTint(pal);
-    }).catch(() => {});
-  } else {
-    const base = m.spineColor || hslToHex(hue(m.title), 0.46, 0.40);
-    applyHomeTint(paletteFromBase(base));
-  }
-  const fmtDurShort = sec => {
-    const s = Math.max(0, Math.round(sec || 0));
-    if (s < 60) return s ? '<1 dk' : '0 dk';
-    const mins = Math.round(s / 60);
-    if (mins < 60) return `${mins} dk`;
-    const h = Math.floor(mins / 60), rm = mins % 60;
-    return rm ? `${h}s ${rm}d` : `${h} sa`;
-  };
-  const mPct = mDone ? 100 : Math.round((m.pct || 0) * 100);
-  const minPerPage = (m.readSec >= 120 && m.readPages >= 5) ? Math.min(3, Math.max(0.25, (m.readSec / 60) / m.readPages)) : 0.7;
-  const remPages = m.pages ? Math.max(0, Math.round(m.pages * (1 - (m.pct || 0)))) : 0;
-  const remMin = remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0;
-  const remStr = remMin ? (remMin < 60 ? `~${remMin} dk` : `~${Math.floor(remMin / 60)}s ${remMin % 60}d`) : '';
-  const contStat = [mDone ? 'Bitti ✓' : ('%' + mPct), mDone ? (m.pages ? m.pages + ' syf' : '') : (remStr || (m.readSec ? fmtDurShort(m.readSec) : (m.pages ? m.pages + ' syf' : '')))].filter(Boolean).join(' · ');
-  Mo.patch(cont, [{
-    key: 'cont:' + m.id,
-    sig: JSON.stringify([m.title, m.author, mDone, mPct, contStat, m.spineColor, m.cover ? m.cover.size : 0]),
-    make: () => {
-      const c = document.createElement('div'); c.className = 'cont';
-      const cBlur = document.createElement('div'); cBlur.className = 'contBlur';
-      const mCovUrl = coverCache.get(m.id) || (m.cover ? (() => { const u = URL.createObjectURL(m.cover); coverCache.set(m.id, u); return u; })() : '');
-      if (mCovUrl) cBlur.style.backgroundImage = `url(${mCovUrl})`;
-      else if (m.spineColor) cBlur.style.background = m.spineColor;
-      const cm = document.createElement('div'); cm.className = 'cm';
-      cm.innerHTML = `<div class="lab">${mDone ? 'Son bitirilen' : 'Okumaya devam et'}</div><div class="ct"></div><div class="ca"></div><div class="pb"><i></i></div><div class="cs"><span></span><span></span></div><span class="contCta">${mDone ? 'Tekrar oku →' : 'Okumaya devam et →'}</span>`;
-      cm.children[1].textContent = m.title; cm.children[2].textContent = m.author;
-      Mo.bar(cm.children[3].firstChild, mPct, 'cont:' + m.id);
-      cm.children[4].children[0].textContent = contStat;
-      c.append(cBlur, coverEl(m), cm); c.onclick = () => openBook(m.id);
-      return c;
-    },
-    update: c => { c.querySelector('.cs').children[1].textContent = rel(m.last); },
-  }]);
-  const statTiles = [];
-  if (gp.showHomeStats !== false && S) {
-    const goalMin = getDailyGoalMin();
-    const ratio = Math.min(1, (S.today || 0) / (goalMin * 60));
-    const circ = 2 * Math.PI * 11;
-    const tileSpec = (key, v, l, goal) => ({
-      key, sig: '1',
-      make: () => {
-        const t = document.createElement('div'); t.className = 'tile' + (goal ? ' goalTile' : '');
-        t.innerHTML = '<b></b><span></span>' + (goal ? `<svg class="goalRing" viewBox="0 0 28 28"><circle class="grBg" cx="14" cy="14" r="11"/><circle class="grFg" cx="14" cy="14" r="11" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - ratio)).toFixed(1)}"/></svg>` : '');
-        t.onclick = () => switchHomePane('stats');
-        return t;
-      },
-      update: t => {
-        Mo.count(t.querySelector('b'), v, 'home:' + key);
-        t.querySelector('span').textContent = l;
-        if (goal) t.querySelector('.grFg').setAttribute('stroke-dashoffset', (circ * (1 - ratio)).toFixed(1));
-      },
-    });
-    statTiles.push(tileSpec('goal', fmtDurShort(S.today), `/ ${goalMin} dk`, true), tileSpec('streak', S.streak + ' gün', 'Seri'), tileSpec('week', fmtDurShort(S.week), 'Son 7 gün'));
-    $('#hStats').className = 'tiles';
-  }
-  Mo.patch($('#hStats'), statTiles);
+  Mo.patch(cont, [{ key: 'hCase', sig: '1', make: buildHomeCase }]);
+  drawHomeCase();
+  drawHomeWeek(S);
+  drawHomeRows();
   syncSortControls();
-  // Ana sayfa hızlı ahşap raf önizlemesi (yalnızca aktif/sıradaki en son 6 kitap)
-  const qShelf = $('#hQuickShelf'), qHead = $('#hQuickHead');
-  if (qShelf && qHead) {
-    const qActive = recent.filter(b => !isBookDone(b));
-    const qItems = (qActive.length ? qActive : recent).slice(0, 6);
-    qHead.hidden = !qItems.length;
-    drawBooks(qShelf, qItems.length ? [rackSpec('q', 0, qItems, true)] : []);
-  }
-  const foot = $('#hFoot');
-  if (foot) {
-    const card = (key, cls, label, onclick, update) => ({
-      key, sig: '1',
-      make: () => { const d = document.createElement('div'); d.className = cls; d.innerHTML = '<small></small><b></b>'; d.firstChild.textContent = label; return d; },
-      update: d => { d.onclick = onclick; update(d.querySelector('b')); },
-    });
-    const totalSpec = card('total', 'hFootCard', 'Toplam Okuma', () => switchHomePane('stats'), b => {
-      if (!b.firstChild) b.append('', document.createElement('span'));
-      Mo.count(b.firstChild, fmtDurShort(S ? S.total : 0) + ' ', 'home:total');
-      b.lastChild.textContent = `· ${homeBooks.length} kitap`;
-    });
-    const lastDone = homeBooks
-      .filter(b => isBookDone(b))
-      .sort((a, b) => (b.finishedAt || b.last || b.added || 0) - (a.finishedAt || a.last || a.added || 0))[0];
-    const readingCnt = homeBooks.filter(b => !isBookDone(b) && (b.pct || 0) > 0).length;
-    const doneSpec = lastDone
-      ? card('lastDone', 'hFootCard isDone', 'Son Bitirilen', () => openBookAct(lastDone), b => { b.textContent = `✓ ${lastDone.title}`; })
-      : card('status', 'hFootCard', 'Kitaplık Durumu', () => switchHomePane('lib'), b => { b.textContent = readingCnt ? `${readingCnt} kitap okunuyor` : `${homeBooks.length} kitap hazır`; });
-    Mo.patch(foot, [totalSpec, doneSpec]);
-    foot.hidden = false;
-  }
   renderShelf();
 }
 let homeView = gp.homeView;
@@ -2418,6 +2525,7 @@ if ($('#baDel')) $('#baDel').onclick = () => { const b = bookActTarget; closeMod
 function switchHomePane(p) {
   homePane = p;
   document.body.dataset.pane = p;
+  syncBrandText();
   $$('.hPane').forEach(el => { el.hidden = el.id !== 'pane' + p[0].toUpperCase() + p.slice(1); });
   $$('#bnav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   $('#home').scrollTop = 0;
@@ -2426,7 +2534,6 @@ function switchHomePane(p) {
   if (p === 'orbit') orbitTabEnsure();
 }
 $$('#bnav button').forEach(b => (b.onclick = () => switchHomePane(b.dataset.p)));
-if ($('#hGoLib')) $('#hGoLib').onclick = () => switchHomePane('lib');
 if ($('#homeBrand')) {
   let hbT = null, hbLp = false;
   $('#homeBrand').addEventListener('touchstart', () => { hbLp = false; hbT = setTimeout(() => { hbLp = true; openDrawer('books'); }, gp.longPressMs); }, { passive: true });
@@ -2534,8 +2641,8 @@ $$('#hViewSeg button').forEach(btn => {
 function spineHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0; return Math.abs(h); }
 const bookSig = b => JSON.stringify([b.title, b.author, b.series, b.seriesIndex, Math.round((b.pct || 0) * 100), isBookDone(b), isBookTranslated(b), b.originLang, b.originTitle, b.readSec ? fmtDur(b.readSec) : '', b.pages, b.spineColor, b.cover ? b.cover.size : 0]);
 // Düğüm yeniden kullanılır; olaylar her zaman güncel kitabı el._book'tan okur
-const spineSpec = (b, compact) => ({ key: (compact ? 'q:' : 's:') + b.id, sig: bookSig(b), make: () => buildSpine(b, compact), update: el => { el._book = b; } });
-const rackSpec = (prefix, i, chunk, compact) => ({
+const spineSpec = b => ({ key: 's:' + b.id, sig: bookSig(b), make: () => buildSpine(b), update: el => { el._book = b; } });
+const rackSpec = (prefix, i, chunk) => ({
   key: `${prefix}:rack${i}`, sig: 'rack',
   make: () => {
     const rack = document.createElement('div'); rack.className = 'rack';
@@ -2545,9 +2652,9 @@ const rackSpec = (prefix, i, chunk, compact) => ({
     return rack;
   },
   into: el => el.firstChild,
-  children: chunk.map(b => spineSpec(b, compact)),
+  children: chunk.map(spineSpec),
 });
-function buildSpine(b, compact) {
+function buildSpine(b) {
   const h = spineHash(b.id || b.title);
   const [fbBg, fbFg] = SPINE_PALETTE[h % SPINE_PALETTE.length];
   const bgc = b.spineColor || fbBg;
@@ -2555,7 +2662,7 @@ function buildSpine(b, compact) {
   const pg = b.pages || (200 + (h % 180));
   const bw = Math.round(Math.max(32, Math.min(78, 26 + pg * 0.085)));
   const hh = b.series ? spineHash(b.series.toLocaleLowerCase('tr')) : h;
-  const bh = compact ? (142 + (hh % 28)) : (182 + (hh % 40));
+  const bh = 182 + (hh % 40);
   const done = isBookDone(b);
   const sp = document.createElement('div');
   sp.className = 'spine' + (done ? ' done' : '');
@@ -2583,7 +2690,7 @@ function buildSpine(b, compact) {
   sp.append(txt);
   if (done || b.pct > 0) {
     const pb = document.createElement('div'); pb.className = 'sp-p'; pb.innerHTML = '<i></i>';
-    Mo.bar(pb.firstChild, done ? 100 : Math.round(b.pct * 100), 'sp:' + (compact ? 'q:' : '') + b.id);
+    Mo.bar(pb.firstChild, done ? 100 : Math.round(b.pct * 100), 'sp:' + b.id);
     sp.append(pb);
   }
   let lpT = null, lpFired = false;
@@ -5835,7 +5942,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.03';
+const APP_VERSION = '104.04';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

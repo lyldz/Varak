@@ -67,6 +67,9 @@ import java.net.URL;
 public class MainActivity extends BridgeActivity {
     // 0 = kapalı, 1 = ses kısma ileri, 2 = ses açma ileri
     private volatile int volMode = 0;
+    // WebView'e CSS px cinsinden iletilen sabit sistem çubuğu/çentik güvenli payı (yaprak konumu için).
+    private volatile float nativeSafeBottom = 0f;
+    private volatile float nativeSafeRight = 0f;
     private volatile String pendingFileJson = null;
     private volatile String pendingAction = null;
     private static final int REQ_POST_NOTIF = 7001;
@@ -97,6 +100,10 @@ public class MainActivity extends BridgeActivity {
 
     private class Native {
         @JavascriptInterface public void setVolKeys(String m) { volMode = "down".equals(m) ? 1 : ("up".equals(m) ? 2 : 0); }
+
+        @JavascriptInterface public String getSafeAreaInsets() {
+            return String.format(java.util.Locale.US, "{\"bottom\":%.2f,\"right\":%.2f}", nativeSafeBottom, nativeSafeRight);
+        }
 
         @JavascriptInterface public void setBrightness(float val) {
             runOnUiThread(() -> {
@@ -437,6 +444,11 @@ public class MainActivity extends BridgeActivity {
         ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
             v.setPadding(0, 0, 0, ime.bottom);
+            Insets nav = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars());
+            Insets cut = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout());
+            float d = getResources().getDisplayMetrics().density;
+            nativeSafeBottom = Math.max(nav.bottom, cut.bottom) / d;
+            nativeSafeRight = Math.max(nav.right, cut.right) / d;
             return insets;
         });
         getBridge().getWebView().addJavascriptInterface(new Native(), "VarakNative");

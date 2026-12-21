@@ -244,7 +244,7 @@ function applyLayout() {
   b.dataset.paperTex = p.paperTex || 'none';
   b.classList.toggle('noTop', !p.showTop); b.classList.toggle('noBot', !p.showBot);
   b.classList.toggle('fullRead', !!p.fullRead);
-  b.classList.toggle('askOn', !conn.askOff); // "Kitaba sor" şeridine yer ayır
+  b.classList.toggle('askOn', !conn.askOff); // okuyucu yaprağı / alt çubuk simgesi görünürlüğü
   document.documentElement.classList.toggle('bw', !!gp.bw); // siyah-beyaz okuma modu (tema ayarı)
   root.setProperty('--pl', p.marginL + 'px'); root.setProperty('--pr', p.marginL + 'px');
   root.setProperty('--pt', (p.marginV || 0) + 'px'); root.setProperty('--pb', (p.marginV || 0) + 'px');
@@ -335,11 +335,16 @@ function pinReader() {
   r.setProperty('--rw', document.documentElement.clientWidth + 'px');
 }
 let reflowT, lastW = 0, lastH = 0, lastResizeAt = 0;
+function askPanelOpen() {
+  const m = $('#mAsk') || (typeof document !== 'undefined' ? document.getElementById('mAsk') : null);
+  return !!(m && !m.hidden);
+}
 function reflow(delay = 140, force = false) {
   clearTimeout(reflowT);
   reflowT = setTimeout(() => {
     if (!fv || !cur) return;
     if (!force && document.visibilityState !== 'visible') return;
+    if (!force && askPanelOpen()) return; // Sor açıkken klavye açılışı arkadaki okuma düzenini oynatmasın
     pinReader();
     const b = $('#viewer').getBoundingClientRect();
     const w = Math.round(b.width), h = Math.round(b.height);
@@ -351,6 +356,7 @@ window.addEventListener('resize', () => {
   lastResizeAt = Date.now();
   b3.dirty++; b3.img = null;
   if (!fv || !cur) return;
+  if (askPanelOpen()) return;
   const flip = (window.innerWidth > window.innerHeight) !== (lastW > lastH);
   reflow(flip ? 350 : 900);
 });
@@ -3618,8 +3624,8 @@ function drawSaved(box, all, titles) {
 const openModal = id => { Mo.show($(id)); syncVol(); };
 // Kapanmakta olan pencere kapalı sayılır; çıkış animasyonu bitince hidden olur
 const anyModalOpen = () => $$('.modal').some(Mo.isOpen);
-const hideModal = m => { if (!m) return; Mo.hide(m); if (m.id === 'mServer') clearSrvBlobs(); syncVol(); };
-const closeModals = () => { $$('.modal').forEach(m => Mo.hide(m)); clearSrvBlobs(); syncVol(); };
+const hideModal = m => { if (!m) return; Mo.hide(m); if (m.id === 'mServer') clearSrvBlobs(); if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180); syncVol(); };
+const closeModals = () => { const hadAsk = askPanelOpen(); $$('.modal').forEach(m => Mo.hide(m)); clearSrvBlobs(); if (hadAsk) setTimeout(() => reflow(60, true), 180); syncVol(); };
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) hideModal(m); }));
 $$('.mClose').forEach(b => (b.onclick = () => hideModal(b.closest('.modal'))));
 if ($('#mImg')) $('#mImg').onclick = () => { Mo.hide($('#mImg')); syncVol(); };
@@ -4662,6 +4668,12 @@ function openAskSettings() {
   for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || '';
   if ($('#sAskProvider')) $('#sAskProvider').value = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
   askProxyRow(conn.askThink || '');
+  const bookRow = $('#sAskBookRow'), bookLbl = $('#sAskBookLbl');
+  if (bookRow && bookLbl) {
+    const hasBookMode = !!(cur && window.VarakAsk && typeof window.VarakAsk.getMode === 'function');
+    bookRow.hidden = !hasBookMode; bookLbl.hidden = !hasBookMode;
+    if (hasBookMode && $('#sAskBookMode')) $('#sAskBookMode').value = window.VarakAsk.getMode();
+  }
   renderAskUsageSettings();
   openModal('#mAskSet');
 }
@@ -4696,6 +4708,7 @@ $('#orbAskCard').onclick = openAskSettings;
 $('#sAskSave').onclick = () => {
   const was = !!conn.askOff;
   const unlinked = !!(askUnlinkPending && conn.askUrl);
+  const bookMode = cur && $('#sAskBookMode') && $('#sAskBookRow') && !$('#sAskBookRow').hidden ? $('#sAskBookMode').value : '';
   if (askUnlinkPending) { conn.askUrl = ''; conn.askCode = ''; askUnlinkPending = false; }
   for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim();
   conn.askProvider = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
@@ -4705,6 +4718,7 @@ $('#sAskSave').onclick = () => {
   conn.askOff = !$('#sAskShow').checked;
   conn.askNoWarn = !$('#sAskWarn').checked;
   if ($('#sAskShowUsage')) conn.askShowUsage = !!$('#sAskShowUsage').checked;
+  if (bookMode && window.VarakAsk && typeof window.VarakAsk.setMode === 'function') window.VarakAsk.setMode(bookMode);
   saveConn(); renderOrbitStatus(); closeModals(); toast(unlinked ? 'Sunucu bağlantısı kaldırıldı' : 'Kaydedildi');
   if (was !== !!conn.askOff) { applyLayout(); if (cur) reflow(0, true); }
 };
@@ -5520,7 +5534,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '103.11';
+const APP_VERSION = '104.00';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

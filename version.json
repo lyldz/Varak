@@ -1,8 +1,11 @@
 {
-  "version": "103.11",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v103.11.apk",
+  "version": "104.00",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.00.apk",
   "notes": [
-    "Varak'a Sor orta alanı tek bir dikey kaydırma düzenine alındı; mobil ekranlarda \"Nerede kalmıştım?\" kartı, sohbet ve hazır soru düğmelerinin sıkışıp kesilmesi kalıcı olarak giderildi",
-    "\"Nerede kalmıştım?\" özet metni iç içe kaydırma olmadan tam okunur; klavye açılış-kapanış kaydırması ve Sohbetler/Kişiler panelleri sorunsuz çalışır"
+    "Varak'a Sor ekranı sadeleştirildi: başlık, kısa kapsam satırı, kapalı Kişiler/Olaylar satırları ve sabit soru kutusu; yatay karakter şeridi, üstteki yazı boyutu/model/token kontrolleri kaldırıldı",
+    "Olaylar içinde \"Nerede kalmıştım?\" yalnız kayıtlı özet varsa iki cümlelik önizlemeyle gösterilir; \"Bölüm bölüm bak\" yalnız okunmuş bölümlerin özetlerini açar, kayıtlı özetler çevrimdışı da görünür",
+    "Okuma ekranındaki yaprak düğmesi 18 px görsel ve 48 px dokunma alanıyla sağ altta güvenli kenarın içine alındı; sürekli alt şerit ve ek okuma boşluğu kaldırıldı",
+    "Kişiler tek panelde toplandı; \"Varak'a sor\" ile \"X ile konuş\" ayrıldı, karakter sohbetinden \"← Varak'a dön\" ile çıkılır; kitap türü Roman/Öykü ayarına taşındı",
+    "Sohbet geçmişi, kayıtlı cevaplar, Gemini/DeepSeek bağlantıları ve eski özetler korunur; öykü modunda Kişiler gizlenir, ileri bölüm/ileri metin spoiler koruması sürer"
   ]
 }

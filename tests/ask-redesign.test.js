@@ -1,0 +1,840 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const A = require('../ask-core.js');
+const ROOT = path.join(__dirname, '..');
+
+/* ================= Saf mantık: kısa önizleme, bölümler, kapsam ================= */
+
+test('kısa hatırlatma önizlemesi: cümle sınırı, iki cümle, kısaltma ve eski veri korunur', () => {
+  const full = 'Vittoria ve Langdon Roma’ya ulaştı. Çalınan karşımadde kutusunun geri sayımı sürüyor. Üçüncü cümle görünmemeli.';
+  const prev = A.shortRecapPreview(full);
+  assert.strictEqual(prev, 'Vittoria ve Langdon Roma’ya ulaştı. Çalınan karşımadde kutusunun geri sayımı sürüyor.…');
+  assert.ok(!prev.includes('Üçüncü cümle'));
+  assert.strictEqual(A.shortRecapPreview('- Olay bir oldu.\n- Olay iki oldu.\n- Olay üç oldu.'), 'Olay bir oldu. Olay iki oldu.…');
+  assert.strictEqual(A.shortRecapPreview('Dr. Ali eve geldi. Kapı açıktı. Üçüncü.'), 'Dr. Ali eve geldi. Kapı açıktı.…');
+  assert.strictEqual(A.shortRecapPreview(''), '');
+  assert.ok(A.fullRecapText('**Bir** oldu.\nİki oldu.').includes('İki oldu.'));
+
+  // Eski uzun kayıt saklanır; yeni kayıt eski metni bozmaz.
+  let store = A.emptySummaryStore();
+  store = A.saveRecapEntry(store, { story: false, endPos: 100, chapter: 'Birinci', text: full });
+  const kept = A.getRecapForPosition(store, { readLen: 100 });
+  assert.strictEqual(kept.text, full);
+  assert.strictEqual(A.shortRecapPreview(kept.text).split('.').filter(Boolean).length >= 2, true);
+});
+
+test('okunmuş bölüm listesi ve bölüm metni: ileri bölüm ve ileri metin sızmaz; öykü kapsamı ayrı', () => {
+  const secs = [
+    { text: 'A'.repeat(100), marks: [{ offset: 0, label: 'Birinci Bölüm' }] },
+    { text: 'B'.repeat(100) + 'GELECEK' + 'C'.repeat(100), marks: [{ offset: 0, label: 'İkinci Bölüm' }, { offset: 80, label: 'Üçüncü Bölüm' }] },
+  ];
+  const read1 = A.chapterList(secs, { idx: 0, end: 60 }, { atChapterEnd: false });
+  assert.deepStrictEqual(read1.map(c => c.label), ['Birinci Bölüm']);
+  assert.strictEqual(read1[0].partial, true);
+
+  const read2 = A.chapterList(secs, { idx: 1, end: 60 }, { atChapterEnd: false });
+  assert.deepStrictEqual(read2.map(c => c.label), ['Birinci Bölüm', 'İkinci Bölüm']);
+  assert.strictEqual(read2[1].partial, true);
+  assert.ok(!read2.some(c => c.label === 'Üçüncü Bölüm'), 'okunmamış bölüm başlığı görünmemeli');
+  const text = A.chapterText(secs, { sec: 1, offset: 0 }, { sec: 1, offset: 60 });
+  assert.ok(text.startsWith('BBBB'));
+  assert.ok(!text.includes('GELECEK'));
+
+  // Öykü modu: yalnız bu öykünün başlangıcından sonraki bölümler
+  const story = A.chapterList(secs, { idx: 1, end: 60 }, { story: true, storyFrom: { sec: 1, offset: 0, label: 'İkinci Bölüm' }, atChapterEnd: false });
+  assert.deepStrictEqual(story.map(c => c.label), ['İkinci Bölüm']);
+  assert.strictEqual(story[0].key, '1:0');
+
+  // Bölüm özeti kapsamı ve geriye dönünce gizleme
+  let store = A.saveRecapEntry(A.emptySummaryStore(), { story: false, endPos: 50, chapter: 'Eski', text: 'Eski hatırlatma.' });
+  store = A.saveChapterRecapEntry(store, { story: false, key: '1:0', label: 'İkinci Bölüm', endPos: 200, text: 'İkinci özeti.' });
+  store = A.saveChapterRecapEntry(store, { story: true, storyKey: '1:0', key: '1:0', label: 'İkinci Bölüm', endPos: 200, text: 'Öykü özeti.' });
+  assert.strictEqual(A.getChapterRecapForPosition(store, { chapterKey: '1:0', readLen: 199 }), null);
+  assert.strictEqual(A.getChapterRecapForPosition(store, { chapterKey: '1:0', readLen: 200 }).text, 'İkinci özeti.');
+  assert.strictEqual(A.getChapterRecapForPosition(store, { story: true, storyKey: '1:0', chapterKey: '1:0', readLen: 200 }).text, 'Öykü özeti.');
+  assert.strictEqual(A.getChapterRecapForPosition(store, { story: true, storyKey: '2:0', chapterKey: '1:0', readLen: 200 }), null);
+  assert.strictEqual(A.getRecapForPosition(store, { readLen: 50 }).text, 'Eski hatırlatma.', 'eski hatırlatma korunmalı');
+  // v1 eski biçim (chapterRecaps alanı yok) okunmaya devam eder
+  assert.strictEqual(A.sanitizeSummaryStore({ v: 1, novel: [], recaps: { novel: { endPos: 10, text: 'Eski.' } } }).recaps.novel.text, 'Eski.');
+});
+
+test('özet istekleri: hatırlatma iki cümle ister; bölüm özeti yalnız bölüm metnini kullanır', () => {
+  const recap = A.buildSummaryRequest({ provider: 'gemini', key: 'k', text: 'Tam metin.', chapter: 'Birinci', mode: 'recap' });
+  const recapPrompt = recap.body.contents[0].parts[0].text;
+  assert.match(recapPrompt, /iki kısa cümle/);
+  assert.ok(!/4-6 kısa madde/.test(recapPrompt));
+  const chapter = A.buildSummaryRequest({ provider: 'deepseek', key: 'k', text: 'Yalnız bölüm.', chapter: 'İkinci', mode: 'chapter' });
+  assert.ok(chapter.body.messages[1].content.startsWith('BÖLÜM METNİ'));
+  assert.ok(chapter.body.messages[1].content.includes('Yalnız bölüm.'));
+  assert.ok(!chapter.body.messages[1].content.includes('GELECEK'));
+  assert.match(chapter.body.messages[1].content, /bölümünde.*şu ana kadar okunan kısmı/i);
+});
+
+/* ================= UI kum havuzu ================= */
+
+const okJson = text => ({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 } });
+const dsJson = (text, extra = {}) => ({
+  choices: [{ index: 0, message: { role: 'assistant', content: text, ...(extra.reasoning ? { reasoning_content: extra.reasoning } : {}) }, finish_reason: extra.finish || 'stop' }],
+  usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
+});
+
+function makeEl(tag, id = '') {
+  const node = {
+    tagName: String(tag || 'div').toUpperCase(), id, className: '', hidden: false, disabled: false, title: '', value: '', _text: '', children: [], attributes: {},
+    style: { setProperty(k, v) { this[k] = v; } },
+    classList: {
+      _s: new Set(),
+      add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, contains(c) { return this._s.has(c); },
+      toggle(c, on) { if (on === undefined) { if (this._s.has(c)) this._s.delete(c); else this._s.add(c); } else if (on) this._s.add(c); else this._s.delete(c); },
+    },
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    getAttribute(k) { return this.attributes[k] ?? null; },
+    get textContent() { return this.children.length ? this.children.map(c => c.textContent).join(' ') : (this._html ? this._html.replace(/<[^>]+>/g, ' ') : this._text); },
+    set textContent(v) { this._text = String(v ?? ''); this._html = ''; this.children = []; },
+    get innerHTML() { return this._html || ''; },
+    set innerHTML(v) { this._html = String(v ?? ''); this.children = []; this._text = ''; },
+    get lastElementChild() { return this.children[this.children.length - 1] || null; },
+    append(...nodes) { this.children.push(...nodes); },
+    cloneNode() { return makeEl(this.tagName); },
+    querySelectorAll(sel) { return sel === '.askQ' ? this.children.filter(c => c.className === 'askQ') : []; },
+    querySelector(sel) { return sel === '.askPad' ? this.children.find(c => c.className === 'askPad') || null : null; },
+    remove() {},
+    getBoundingClientRect() { return this._rect || { top: 0, bottom: 20 }; },
+    clientHeight: 400, scrollTop: 0, blur() {}, focus() {},
+    scrollIntoView(opts) { this.scrolledIntoView = opts; },
+  };
+  return node;
+}
+
+function findButtons(root, pred, out = []) {
+  if (!root) return out;
+  if (root.tagName === 'BUTTON' && pred(root)) out.push(root);
+  for (const c of root.children || []) findButtons(c, pred, out);
+  return out;
+}
+function findAll(root, pred, out = []) {
+  if (!root) return out;
+  if (pred(root)) out.push(root);
+  for (const c of root.children || []) findAll(c, pred, out);
+  return out;
+}
+const findBtn = (root, text) => findButtons(root, b => b.textContent.includes(text))[0] || null;
+
+function mountAsk(opts = {}) {
+  const sections = (opts.sections || [{
+    text: 'Birinci bölüm metni. ' + 'Kelime '.repeat(300),
+    marks: [{ offset: 0, label: 'Birinci Bölüm' }],
+  }]).map(s => ({ text: s.text, marks: (s.marks || []).map(m => ({ ...m })) }));
+  const curBook = Object.assign({ id: 'book-1', title: 'Deneme Kitabı', author: 'Test', cfi: 'cfi-0-0', pct: 0.1 }, opts.book || {});
+  const state = { idx: opts.idx ?? 0, end: opts.end ?? sections[opts.idx ?? 0].text.length };
+  const cfgState = Object.assign({ provider: 'gemini', key: 'sahte-key', base: '', model: '', think: '', show: true, warn: false, showUsage: false }, opts.cfg || {});
+  const lsMap = new Map(Object.entries(opts.store || {}));
+  const threads = (opts.threads || []).map(t => JSON.parse(JSON.stringify(t)));
+  const calls = [];
+  let confirmAnswer = opts.confirm !== undefined ? opts.confirm : true;
+  const confirmCalls = [];
+  let modalOpen = 0, settingsOpened = 0, closeModalsCalls = 0;
+  let toastMsgs = [];
+  let readOnlyMutations = 0;
+
+  const ids = [
+    'mAsk', 'askName', 'askSub', 'askHistBack', 'askHistBtn', 'askSettingsBtn', 'askWarn', 'askClipNote', 'askPersonBar',
+    'askBackVarak', 'askPersonNote', 'askMain', 'askTools', 'askCastBtn', 'askCast', 'askCastSearchWrap', 'askCastSearch',
+    'askCastList', 'askEventsBtn', 'askEvents', 'askRecapCard', 'askChaptersBtn', 'askChapters', 'askThread', 'askSugs',
+    'askHist', 'askSearch', 'askHistList', 'askOffline', 'askForm', 'askIn', 'askGo', 'askBtn', 'footAsk', 'btnAskSel',
+    'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll',
+  ];
+  const els = new Map(ids.map(id => [id, makeEl('div', id)]));
+  for (const id of ['mAsk', 'askHistBack', 'askWarn', 'askClipNote', 'askPersonBar', 'askCast', 'askCastSearchWrap', 'askEvents', 'askChapters', 'askChaptersBtn', 'askHist', 'askOffline']) els.get(id).hidden = true;
+  const svg = makeEl('svg');
+
+  const toc = [], tocMap = new Map();
+  sections.forEach((sec, si) => (sec.marks || []).forEach(m => {
+    const href = `s${si}.xhtml#${m.label}`;
+    toc.push({ href, label: m.label });
+    tocMap.set(href, { index: si, label: m.label });
+  }));
+  const cfiFor = () => `cfi:${state.idx}:${state.end}`;
+  const fv = {
+    resolveHref: href => { const e = tocMap.get(href); return e ? { index: e.index, anchor: () => e.label } : null; },
+    sectionLinear: () => true,
+    sectionCount: () => sections.length,
+    currentLocation: () => ({ start: { cfi: cfiFor() } }),
+    cfiSectionIndex: cfi => { const m = /^cfi:(\d+):/.exec(String(cfi || '')); return m ? +m[1] : 0; },
+    askSection: async i => {
+      const sec = sections[i] || { text: '', marks: [] };
+      return {
+        text: sec.text,
+        offsetOfAnchor: anchorFn => {
+          const label = typeof anchorFn === 'function' ? anchorFn() : anchorFn;
+          const m = (sec.marks || []).find(x => x.label === label);
+          return m ? m.offset : 0;
+        },
+        offsetOfCfi: (_cfi, isEnd) => (isEnd ? state.end : 0),
+      };
+    },
+  };
+  const ls = {
+    get length() { return lsMap.size; },
+    key: i => [...lsMap.keys()][i] ?? null,
+    getItem: k => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: k => lsMap.delete(k),
+  };
+  const listeners = {};
+  const nav = { onLine: opts.online !== false };
+  const sandbox = {
+    window: null, navigator: nav, localStorage: ls,
+    AbortController, AbortSignal, DOMException, setTimeout, clearTimeout, Promise,
+    confirm: msg => { confirmCalls.push(String(msg)); return confirmAnswer; },
+    addEventListener: (ev, fn) => { listeners[ev] = fn; },
+    document: {
+      hidden: false, activeElement: { blur() {} }, body: makeEl('body'),
+      querySelector: sel => (sel === '#askBtn svg' ? svg : sel.startsWith('#') ? els.get(sel.slice(1)) || null : null),
+      createElement: tag => makeEl(tag), addEventListener() {},
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.VarakAskCore = A;
+  sandbox.fetch = async (url, init = {}) => {
+    const isDs = /api\.deepseek\.com|\/v1\/chat\/completions/.test(String(url)) || cfgState.provider === 'deepseek';
+    const body = init.body ? JSON.parse(init.body) : {};
+    const call = { url: String(url), method: init.method, headers: init.headers || {}, body, isDeepSeek: isDs, text: isDs ? (body.messages || []).map(m => m.content).join('\n') : (body.contents || []).flatMap(c => (c.parts || []).map(p => p.text || '')).join('\n') };
+    calls.push(call);
+    if (typeof opts.fetchHandler === 'function') return opts.fetchHandler(call, calls.length, init);
+    if (isDs) return { ok: true, status: 200, json: async () => dsJson('DeepSeek yanıtı.') };
+    return { ok: true, status: 200, json: async () => okJson('Gemini yanıtı.') };
+  };
+  sandbox.VarakAskHost = {
+    getCur: () => curBook,
+    getFv: () => fv,
+    getView: () => ({ cfi: cfiFor(), pct: opts.pct ?? 0.1 }),
+    getLocation: () => ({ cfi: cfiFor(), pct: opts.pct ?? 0.1, spine: state.idx }),
+    getToc: () => toc.slice(),
+    noteSection: () => -1,
+    cfg: () => ({ ...cfgState }),
+    loadAskThreads: async bookId => threads.filter(t => t.bookId === bookId).map(t => JSON.parse(JSON.stringify(t))),
+    saveAskThread: async rec => { const i = threads.findIndex(t => t.id === rec.id); if (i >= 0) threads[i] = JSON.parse(JSON.stringify(rec)); else threads.push(JSON.parse(JSON.stringify(rec))); return true; },
+    deleteAskThread: async id => { const i = threads.findIndex(t => t.id === id); if (i >= 0) threads.splice(i, 1); return true; },
+    clearAskThreads: async () => { threads.length = 0; return true; },
+    saveAskNote: async item => ({ ...item }),
+    openModal: sel => { if (sel === '#mAsk') { modalOpen++; els.get('mAsk').hidden = false; } },
+    openSettings: () => { settingsOpened++; els.get('mAsk').hidden = true; },
+    reshot() {}, toast: m => { toastMsgs.push(String(m)); }, takeSelection: () => '',
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'ask.js'), 'utf8'), sandbox);
+
+  return {
+    sandbox, els, calls, sections, curBook, state, cfgState, lsMap, threads, confirmCalls, toastMsgs,
+    get confirmAnswer() { return confirmAnswer; }, set confirmAnswer(v) { confirmAnswer = v; },
+    get modalOpen() { return modalOpen; }, get settingsOpened() { return settingsOpened; },
+    get closeModalsCalls() { return closeModalsCalls; }, get readOnlyMutations() { return readOnlyMutations; },
+    listeners, nav,
+  };
+}
+
+async function flush(n = 12) { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); }
+const seedRecap = (store, text, endPos, extra = {}) => {
+  store['varak.askSum.' + (extra.bookId || 'book-1')] = JSON.stringify({ v: 1, novel: [], stories: {}, recaps: { novel: { endPos, chapter: 'Birinci Bölüm', text, updatedAt: Date.now() } }, chapterRecaps: {} });
+};
+const seedCast = (store, list, n = 1000, bookId = 'book-1') => {
+  store['varak.askWho.' + bookId] = JSON.stringify({ v: A.CAST_VERSION, n, list });
+};
+
+/* ================= Statik sözleşmeler ================= */
+
+test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/48px güvenli kenarda ve rezervsiz', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  for (const gone of ['id="askBar"', 'id="askChips"', 'id="askWho"', 'id="askWhoNote"', 'id="askSpoil"', 'id="askMode"', 'id="askUsageBar"', 'id="askSmall"', 'id="askBig"', 'id="askClear"']) {
+    assert.ok(!html.includes(gone), gone + ' ana yüzeyden kaldırılmalı');
+  }
+  assert.ok(html.includes('id="askBtn"') && html.includes('aria-label="Varak\'a sor"'));
+  const btn = html.match(/<button[^>]*id="askBtn"[^>]*>([\s\S]*?)<\/button>/);
+  assert.ok(btn && btn[1].replace(/<[^>]+>/g, '').trim() === '', 'yaprak yazısız olmalı');
+  const icon = fs.readFileSync(path.join(ROOT, 'android/app/src/main/res/drawable/ic_stat_varak.xml'), 'utf8');
+  for (const [, d] of icon.matchAll(/pathData="([^"]+)"/g)) assert.ok(btn[1].includes(d));
+  const fab = css.slice(css.indexOf('#askBtn.askFab{'), css.indexOf('}', css.indexOf('#askBtn.askFab{')) + 1);
+  assert.match(fab, /width:48px/); assert.match(fab, /height:48px/);
+  assert.match(fab, /right:calc\(max\(env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\) \+ 16px\)/);
+  assert.match(fab, /bottom:calc\(max\(env\(safe-area-inset-bottom,0px\),var\(--native-safe-bottom,0px\)\) \+ 24px\)/);
+  assert.match(fab, /padding:0 2px 2px 0/); // 18px görsel, 48px kutunun içinde sağ/alt kenara en yakın konumda
+  assert.match(fab, /touch-action:manipulation/);
+  const askJs = fs.readFileSync(path.join(ROOT, 'ask.js'), 'utf8');
+  assert.ok(askJs.includes("n.getSafeAreaInsets") && askJs.includes('--native-safe-bottom') && askJs.includes('--native-safe-right'));
+  const mainJava = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/io/github/lyldz/varak/MainActivity.java'), 'utf8');
+  assert.ok(mainJava.includes('getSafeAreaInsets') && mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())'));
+  assert.ok(mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())'));
+  assert.match(fab, /display:flex;align-items:flex-end;justify-content:flex-end/);
+  assert.match(css, /#askBtn\.askFab svg\{width:18px;height:18px/);
+  const askCss = css.slice(css.indexOf('/* Varak\'a sor — okuyucu yaprağı'));
+  assert.ok(!/\+ 38px/.test(askCss), '38px alt şerit/rezerv kalmamalı');
+  assert.ok(!css.includes('calc(max(20px,var(--pb)) + 38px)'));
+  assert.ok(!askCss.includes('#askBar') && !askCss.includes('#askChips'));
+  assert.ok(css.includes('body.hasBook.askOn #reader{padding-bottom:max(24px,var(--pb))}'));
+  assert.ok(css.includes('body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #askBtn{display:none}'), 'krom görünürken yaprak kendi menüsüyle çakışmamalı');
+  assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab'));
+  assert.ok(css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
+  assert.ok(css.includes('prefers-reduced-motion:reduce') && css.includes('animation:none!important'));
+  const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
+  assert.ok(foot.indexOf('footTitle') < foot.indexOf('id="footAsk"') && foot.indexOf('id="footAsk"') < foot.indexOf('footPage'));
+  assert.ok(html.includes('id="selBar"') && html.includes('id="btnAskSel"') && html.includes('✦ Sor'));
+  // Ana yüzeyde model/roman-öykü/yazı boyutu/token yok; ayarlarda kitap türü var
+  assert.ok(!html.slice(html.indexOf('id="mAsk"'), html.indexOf('id="dropZone"')).includes('sAskBookMode'));
+  assert.ok(html.includes('id="sAskBookMode"') && html.includes('value="novel"') && html.includes('value="story"'));
+  assert.ok(app.includes('window.VarakAsk.getMode()') && app.includes('window.VarakAsk.setMode(bookMode)'));
+  // Android geri: açık modal önce kapanır, kitap kapanmaz
+  const back = app.slice(app.indexOf('window.varakBack ='), app.indexOf('window.varakBack =') + 500);
+  assert.ok(back.indexOf('anyModalOpen()') < back.indexOf('closeBook()'));
+  assert.ok(!app.includes('openBook') || true);
+  // Tek kaydırma kabı ve dar düzen
+  assert.ok(html.includes('<div id="askMain" class="askScroll">'));
+  assert.ok(html.includes('id="askTools"') && html.indexOf('id="askTools"') > html.indexOf('id="askMain"'));
+  assert.ok(html.includes('id="askHistBack"') && html.indexOf('id="askHistBack"') < html.indexOf('id="askMain"'));
+  assert.ok(html.includes('id="askForm"') && html.indexOf('id="askForm"') > html.indexOf('id="askMain"'));
+});
+
+test('kitap türü ayarı ve getMode/setMode: ana yüzeye düğme koymadan roman/öykü değişir', async () => {
+  const m = mountAsk({ book: { genres: ['Roman'] } });
+  assert.strictEqual(m.sandbox.VarakAsk.getMode(), 'novel');
+  m.sandbox.VarakAsk.setMode('story');
+  assert.strictEqual(m.lsMap.get('varak.askMode.book-1'), 'story');
+  assert.strictEqual(m.sandbox.VarakAsk.getMode(), 'story');
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.calls.length, 0);
+  assert.strictEqual(m.els.get('askCastBtn').hidden, true, 'öykü modunda Kişiler satırı gizli');
+  const sugs = m.els.get('askSugs').children.filter(c => c.tagName === 'BUTTON' && !c.className.includes('askOffer')).map(c => c.textContent);
+  assert.deepStrictEqual(sugs, ['Bu öyküde ne oldu?', 'Ana tema / fikir ne?']);
+});
+
+/* ================= Varsayılan ekran ve sıfır istek ================= */
+
+test('açılışta sıfır sağlayıcı isteği: Kişiler/Olaylar kapalı, metin yalnız dokununca gelir, bölüm soruları Sor içinde', async () => {
+  const m = mountAsk({ sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: 'Birinci Bölüm' }] }], end: 6000 });
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.calls.length, 0, 'açılışta API isteği olmamalı');
+  assert.strictEqual(m.els.get('askName').textContent, "Varak'a sor");
+  assert.strictEqual(m.els.get('askSub').textContent, 'Birinci Bölüm · Yalnız okuduğun yere kadar');
+  assert.strictEqual(m.els.get('askCast').hidden, true);
+  assert.strictEqual(m.els.get('askEvents').hidden, true);
+  assert.strictEqual(m.els.get('askChapters').hidden, true);
+  assert.strictEqual(m.els.get('askRecapCard').innerHTML, '', 'Olaylar açılmadan hatırlatma metni DOM’a yazılmamalı');
+  assert.strictEqual(m.els.get('askCastBtn').getAttribute('aria-expanded'), 'false');
+  assert.strictEqual(m.els.get('askEventsBtn').getAttribute('aria-expanded'), 'false');
+  // Bölüm soruları (eski okuyucu çipleri) Sor boş durumunda
+  const labels = m.els.get('askSugs').children.filter(c => c.className === 'askSugsLabel').map(c => c.textContent);
+  assert.ok(labels.includes('Bölüm soruları'));
+  const btns = m.els.get('askSugs').children.filter(c => c.tagName === 'BUTTON' && !c.className.includes('askOffer'));
+  assert.deepStrictEqual(btns.map(b => b.textContent), ['Bu bölümde ne oldu?', 'Kimler vardı?', 'Neyi unutmamalıyım?']);
+  assert.deepStrictEqual(btns.map(b => b.id), ['askRecap', 'askPeople', 'askSoFar']);
+
+  // Olaylar'a dokun: zero API, kapalı bölüm listesi, kayıtlı hatırlatma yok
+  m.els.get('askEventsBtn').onclick();
+  assert.strictEqual(m.calls.length, 0);
+  assert.strictEqual(m.els.get('askEvents').hidden, false);
+  assert.ok(m.els.get('askRecapCard').textContent.includes('Nerede kalmıştım?'));
+  assert.ok(findBtn(m.els.get('askRecapCard'), 'Hatırlatma oluştur (1 istek)'));
+  assert.strictEqual(m.els.get('askChaptersBtn').hidden, false);
+  assert.strictEqual(m.els.get('askChapters').hidden, true, 'Bölüm bölüm bak başlangıçta kapalı');
+  assert.strictEqual(m.els.get('askChapters').innerHTML, '');
+  assert.strictEqual(m.calls.length, 0);
+
+  // Bölüm bölüm bak'a dokun: zero API, yalnız okunmuş bölüm listesi
+  m.els.get('askChaptersBtn').onclick();
+  assert.strictEqual(m.calls.length, 0);
+  assert.strictEqual(m.els.get('askChapters').hidden, false);
+  const chBtns = findButtons(m.els.get('askChapters'), b => b.className === 'askChapterHead');
+  assert.strictEqual(chBtns.length, 1);
+  chBtns[0].onclick();
+  assert.strictEqual(m.calls.length, 0, 'bölüm açmak istek yapmamalı');
+  assert.ok(findBtn(m.els.get('askChapters'), 'Özet oluştur (1 istek)'));
+});
+
+/* ================= Olaylar: hatırlatma ve bölüm özetleri ================= */
+
+test('Olaylar: eski uzun kayıtlı hatırlatma yerel iki cümle önizlenir; Tamamını gör ve güncelleme tek istek', async () => {
+  const store = {};
+  const long = 'Vittoria ve Langdon Roma’ya ulaştı. Çalınan karşımadde kutusunun geri sayımı sürüyor. Üçüncü cümle saklanır.';
+  seedRecap(store, long, 5000);
+  let release;
+  const m = mountAsk({
+    store, sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: 'Birinci Bölüm' }] }], end: 6000,
+    fetchHandler: async () => {
+      await new Promise(r => { release = r; });
+      return { ok: true, status: 200, json: async () => okJson('Yeni iki cümle. İkinci cümle.') };
+    },
+  });
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.calls.length, 0);
+  m.els.get('askEventsBtn').onclick();
+  assert.strictEqual(m.calls.length, 0, 'Olaylar’a dokunmak sıfır istek');
+  const card = m.els.get('askRecapCard');
+  assert.ok(card.textContent.includes('Vittoria ve Langdon Roma’ya ulaştı. Çalınan karşımadde kutusunun geri sayımı sürüyor.…'));
+  assert.ok(!card.textContent.includes('Üçüncü cümle saklanır.'), 'uzun eski özet kısa önizlenmeli');
+  const more = findBtn(card, 'Tamamını gör');
+  assert.ok(more);
+  more.onclick();
+  assert.strictEqual(m.calls.length, 0, 'Tamamını gör yerel olmalı');
+  assert.ok(m.els.get('askRecapCard').textContent.includes('Üçüncü cümle saklanır.'));
+
+  const upd = findBtn(m.els.get('askRecapCard'), 'Özeti güncelle (1 istek)');
+  assert.ok(upd && !upd.disabled);
+  upd.onclick();
+  await flush(3);
+  assert.strictEqual(m.calls.length, 1, 'açık eylem tek istek başlatmalı');
+  const running = findBtn(m.els.get('askRecapCard'), 'Özetleniyor');
+  assert.ok(running && running.disabled, 'sürerken düğme kilitlenmeli');
+  // Aynı işlem sürerken ikinci tıklama (eski düğme üzerinden bile) ikinci istek üretmez
+  upd.onclick();
+  await flush(3);
+  assert.strictEqual(m.calls.length, 1, 'aynı özet sürerken tekrar istek yok');
+  assert.ok(m.calls[0].text.includes('iki kısa cümle'));
+  release();
+  await flush(12);
+  assert.strictEqual(m.calls.length, 1);
+  const saved = JSON.parse(m.lsMap.get('varak.askSum.book-1'));
+  assert.strictEqual(saved.recaps.novel.text, 'Yeni iki cümle. İkinci cümle.');
+  assert.ok(m.els.get('askRecapCard').textContent.includes('Yeni iki cümle. İkinci cümle.'));
+});
+
+test('Olaylar: hatırlatma yokken oluşturma açık eylemle tek istek; hata kayıtlı metni korur ve yeniden dener', async () => {
+  const store = {};
+  seedRecap(store, 'Eski kayıtlı metin. İkinci cümle. Üçüncü.', 5000);
+  let mode = 'fail';
+  const m = mountAsk({
+    store, sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: 'Birinci Bölüm' }] }], end: 6000,
+    fetchHandler: async () => {
+      if (mode === 'fail') return { ok: false, status: 503, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => okJson('Taze özet.') };
+    },
+  });
+  await m.sandbox.VarakAsk.open();
+  m.els.get('askEventsBtn').onclick();
+  const upd = findBtn(m.els.get('askRecapCard'), 'Özeti güncelle (1 istek)');
+  upd.onclick();
+  await flush(12);
+  assert.strictEqual(m.calls.length, 1);
+  assert.ok(m.els.get('askRecapCard').textContent.includes('Eski kayıtlı metin.'), 'hata kayıtlı metni silmemeli');
+  assert.ok(!m.els.get('askRecapCard').textContent.includes('Taze özet.'));
+  const retry = findBtn(m.els.get('askRecapCard'), 'Özeti güncelle (1 istek)');
+  assert.ok(retry && !retry.disabled, 'yeniden deneme açık eylem olmalı');
+  assert.strictEqual(m.calls.length, 1, 'otomatik yeniden deneme yok');
+  mode = 'ok';
+  retry.onclick();
+  await flush(12);
+  assert.strictEqual(m.calls.length, 2);
+  assert.ok(m.els.get('askRecapCard').textContent.includes('Taze özet.'));
+
+  // Kayıtlı özet yoksa: önce buton görünür, tıklanınca tek istek
+  const m2 = mountAsk({
+    sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: 'Birinci Bölüm' }] }], end: 6000,
+    fetchHandler: async () => ({ ok: true, status: 200, json: async () => okJson('İki kısa cümle. İkincisi.') }),
+  });
+  await m2.sandbox.VarakAsk.open();
+  m2.els.get('askEventsBtn').onclick();
+  assert.strictEqual(m2.calls.length, 0, 'hatırlatma yokken açmak istek yapmaz');
+  const make = findBtn(m2.els.get('askRecapCard'), 'Hatırlatma oluştur (1 istek)');
+  assert.ok(make);
+  make.onclick();
+  await flush(12);
+  assert.strictEqual(m2.calls.length, 1);
+  assert.ok(m2.els.get('askRecapCard').textContent.includes('İki kısa cümle. İkincisi.'));
+});
+
+test('Bölüm bölüm bak: okunmuş bölümler, ileri metin gönderilmez, önbellekten sıfır istek, geriye dönünce gizlenir', async () => {
+  const secs = [
+    { text: 'Birinci bölüm. ' + 'A'.repeat(4000), marks: [{ offset: 0, label: 'Birinci Bölüm' }] },
+    { text: 'İkinci bölüm başı. ' + 'B'.repeat(6000) + 'GELECEK_METIN ' + 'C'.repeat(3500), marks: [{ offset: 0, label: 'İkinci Bölüm' }] },
+    { text: 'Üçüncü bölüm. ' + 'D'.repeat(4000), marks: [{ offset: 0, label: 'Üçüncü Bölüm' }] },
+  ];
+  const m = mountAsk({
+    sections: secs, idx: 1, end: 5000,
+    fetchHandler: async call => {
+      assert.ok(call.text.startsWith('BÖLÜM METNİ'));
+      assert.ok(call.text.includes('İkinci bölüm başı.'));
+      assert.ok(!call.text.includes('GELECEK_METIN'), 'kısmen okunan bölümde ileri metin gönderilmemeli');
+      assert.ok(!call.text.includes('Üçüncü bölüm.'), 'sonraki bölüm gönderilmemeli');
+      return { ok: true, status: 200, json: async () => okJson('- İkinci bölüm özeti.') };
+    },
+  });
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.calls.length, 0);
+  m.els.get('askEventsBtn').onclick();
+  m.els.get('askChaptersBtn').onclick();
+  assert.strictEqual(m.calls.length, 0);
+  const heads = () => findButtons(m.els.get('askChapters'), b => b.className === 'askChapterHead');
+  assert.deepStrictEqual(heads().map(b => b.textContent), ['Birinci Bölüm', 'İkinci Bölüm şu ana kadar']);
+  assert.ok(!m.els.get('askChapters').textContent.includes('Üçüncü Bölüm'));
+  heads()[1].onclick();
+  assert.strictEqual(m.calls.length, 0, 'bölümü açmak istek yapmaz');
+  const make = findBtn(m.els.get('askChapters'), 'Özet oluştur (1 istek)');
+  assert.ok(make);
+  make.onclick();
+  await flush(12);
+  assert.strictEqual(m.calls.length, 1, 'özet oluştur tek istek');
+  const saved = JSON.parse(m.lsMap.get('varak.askSum.book-1'));
+  assert.ok(saved.chapterRecaps.novel['1:0'].text.includes('İkinci bölüm özeti.'));
+  assert.ok(m.els.get('askChapters').textContent.includes('İkinci bölüm özeti.'));
+
+  // Yeniden açıp aynı bölümü göstermek sıfır istek
+  await m.sandbox.VarakAsk.open();
+  const afterReopenCalls = m.calls.length;
+  m.els.get('askEventsBtn').onclick();
+  m.els.get('askChaptersBtn').onclick();
+  heads()[1].onclick();
+  assert.strictEqual(m.calls.length, afterReopenCalls, 'kayıtlı bölüm özeti önbellekten sıfır istekle gelmeli');
+  assert.ok(m.els.get('askChapters').textContent.includes('İkinci bölüm özeti.'));
+
+  // Geriye dönünce o bölümün ileri özeti görünmez, ileri geçmiş önizlemesi de sızmaz
+  m.threads.push({ id: 'book-1|varak', bookId: 'book-1', threadKey: 'varak', kind: 'varak', displayName: 'Varak', updatedAt: 10, turns: [
+    { q: 'İleri soru?', a: 'GELECEK_CEVAP', n: 6200, provider: 'gemini', at: 10 },
+  ] });
+  m.state.idx = 1; m.state.end = 1500;
+  await m.sandbox.VarakAsk.open();
+  m.els.get('askEventsBtn').onclick();
+  m.els.get('askChaptersBtn').onclick();
+  findButtons(m.els.get('askChapters'), b => b.className === 'askChapterHead')[1].onclick();
+  assert.ok(!m.els.get('askChapters').textContent.includes('İkinci bölüm özeti.'), 'geriye dönünce ileri bölüm özeti gizlenmeli');
+  assert.ok(findBtn(m.els.get('askChapters'), 'Özet oluştur (1 istek)'));
+  m.els.get('askHistBtn').onclick();
+  assert.ok(!m.els.get('askHist').textContent.includes('GELECEK_CEVAP'), 'geçmiş önizlemesi ileri turu sızdırmamalı');
+  assert.ok(!m.els.get('askHistList').textContent.includes('İleri soru?'));
+});
+
+test('Bölüm özeti: tek uçuş, hata kayıtlı özeti korur; başka kitap/öykü kapsamına karışmaz', async () => {
+  const secs = [{ text: 'Birinci bölüm metni. ' + 'A'.repeat(3000), marks: [{ offset: 0, label: 'Birinci Bölüm' }] }];
+  let release;
+  let fail = false;
+  const m = mountAsk({
+    sections: secs, idx: 0, end: secs[0].text.length,
+    fetchHandler: async () => {
+      if (fail) return { ok: false, status: 503, json: async () => ({}) };
+      await new Promise(r => { release = r; });
+      return { ok: true, status: 200, json: async () => okJson('Bölüm özeti.') };
+    },
+  });
+  await m.sandbox.VarakAsk.open();
+  m.els.get('askEventsBtn').onclick();
+  m.els.get('askChaptersBtn').onclick();
+  findButtons(m.els.get('askChapters'), b => b.className === 'askChapterHead')[0].onclick();
+  const go = findBtn(m.els.get('askChapters'), 'Özet oluştur (1 istek)');
+  go.onclick();
+  await flush(3);
+  assert.strictEqual(m.calls.length, 1);
+  go.onclick();
+  await flush(3);
+  assert.strictEqual(m.calls.length, 1, 'aynı bölüm özeti sürerken ikinci istek yok');
+  release();
+  await flush(12);
+  assert.ok(m.els.get('askChapters').textContent.includes('Bölüm özeti.'));
+  // Güncelleme hatası: kayıtlı metin kalır, ret açık eylem
+  fail = true;
+  const upd = findBtn(m.els.get('askChapters'), 'Özeti güncelle (1 istek)');
+  upd.onclick();
+  await flush(12);
+  assert.strictEqual(m.calls.length, 2);
+  assert.ok(m.els.get('askChapters').textContent.includes('Bölüm özeti.'), 'hata önbellekteki metni korumalı');
+  assert.ok(findBtn(m.els.get('askChapters'), 'Özeti güncelle (1 istek)'));
+
+  // Öykü modunda ayrı kapsam
+  const mStory = mountAsk({
+    book: { id: 'book-story', genres: ['Öykü'] },
+    sections: [{ text: 'Öykü metni. ' + 'S'.repeat(3000), marks: [{ offset: 0, label: 'Öykü A' }] }],
+    end: 1000,
+    fetchHandler: async () => ({ ok: true, status: 200, json: async () => okJson('Öykü bölüm özeti.') }),
+  });
+  await mStory.sandbox.VarakAsk.open();
+  mStory.els.get('askEventsBtn').onclick();
+  mStory.els.get('askChaptersBtn').onclick();
+  findButtons(mStory.els.get('askChapters'), b => b.className === 'askChapterHead')[0].onclick();
+  findBtn(mStory.els.get('askChapters'), 'Özet oluştur (1 istek)').onclick();
+  await flush(12);
+  assert.strictEqual(mStory.calls.length, 1);
+  const sstore = JSON.parse(mStory.lsMap.get('varak.askSum.book-story'));
+  assert.ok(sstore.chapterRecaps['story|0:0']['0:0'].text.includes('Öykü bölüm özeti.'));
+  assert.ok(!sstore.chapterRecaps.novel || !Object.keys(sstore.chapterRecaps.novel).length, 'öykü özeti roman kapsamına yazılmamalı');
+});
+
+/* ================= Bağlam özeti tek kopya ================= */
+
+test('Baştakileri özetle yalnız gerçek kırpılmada tek yerde; özet kartında kopyası yok', async () => {
+  const secs = [{ text: 'Uzun metin. ' + 'M'.repeat(210000), marks: [{ offset: 0, label: '12' }] }];
+  const m = mountAsk({ cfg: { provider: 'deepseek' }, sections: secs, end: secs[0].text.length });
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.calls.length, 0);
+  assert.strictEqual(m.els.get('askClipNote').hidden, false);
+  const clipBtns = findButtons(m.els.get('askClipNote'), b => b.textContent.includes('Baştakileri özetle'));
+  assert.strictEqual(clipBtns.length, 1);
+  assert.strictEqual(clipBtns[0].textContent, 'Baştakileri özetle (1 istek)');
+  // Olaylar açıkken bile ikinci kopya yok
+  m.els.get('askEventsBtn').onclick();
+  assert.strictEqual(m.calls.length, 0);
+  const allChunkBtns = [...m.els.values()].flatMap(root => findButtons(root, b => b.textContent.includes('Baştakileri özetle')));
+  assert.strictEqual(allChunkBtns.length, 1, 'tek işlem tek yerde kalmalı');
+  assert.strictEqual(findButtons(m.els.get('askRecapCard'), b => b.textContent.includes('Baştakileri özetle')).length, 0);
+  // Açık eylemle tek istek
+  clipBtns[0].onclick();
+  await flush(15);
+  assert.strictEqual(m.calls.length, 1);
+  assert.strictEqual(m.calls[0].isDeepSeek, true);
+  // Kısa metinde uyarı/buton yok
+  const m2 = mountAsk({ cfg: { provider: 'deepseek' }, sections: [{ text: 'Kısa metin.', marks: [{ offset: 0, label: '1' }] }] });
+  await m2.sandbox.VarakAsk.open();
+  assert.strictEqual(m2.els.get('askClipNote').hidden, true);
+  assert.strictEqual(findButtons(m2.els.get('mAsk'), b => b.textContent.includes('Baştakileri özetle')).length, 0);
+});
+
+/* ================= Kişiler ve karakter sohbeti ================= */
+
+test('Kişiler tek yüzey: kapalı açılır, arama; Varak’a sorma ile karakter sohbeti ayrı; açık dönüş', async () => {
+  const store = {};
+  seedCast(store, [
+    { name: 'Maximilian Kohler', aliases: ['Bay Kohler'], greet: 'CERN direktörüyüm.', qs: ['Ne oldu?'] },
+    { name: 'Vittoria Vetra', aliases: [], greet: 'Fizikçiyim.', qs: ['Antimadde nedir?'] },
+  ], 1000);
+  const m = mountAsk({
+    store, sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: '1' }] }], end: 6000,
+    fetchHandler: async call => ({ ok: true, status: 200, json: async () => okJson('Varak cevabı.') }),
+  });
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.calls.length, 0);
+  assert.strictEqual(m.els.get('askCast').hidden, true);
+  assert.strictEqual(m.els.get('askCastBtn').textContent, 'Kişiler (2)');
+  m.els.get('askCastBtn').onclick();
+  assert.strictEqual(m.els.get('askCast').hidden, false);
+  assert.strictEqual(m.calls.length, 0, 'listeyi açmak sıfır istek');
+  const cards = m.els.get('askCastList').children.filter(c => c.className === 'askCastItem');
+  assert.strictEqual(cards.length, 2);
+  assert.ok(cards[0].textContent.includes('Varak’a sor') && cards[0].textContent.includes('Maximilian Kohler ile konuş'));
+  // Arama sıfır istek
+  m.els.get('askCastSearch').value = 'vittoria';
+  m.els.get('askCastSearch').oninput({ target: { value: 'vittoria' } });
+  assert.strictEqual(m.els.get('askCastList').children.filter(c => c.className === 'askCastItem').length, 1);
+  assert.strictEqual(m.calls.length, 0);
+  // Varak'a sor: rol yok, tek istek
+  const askVarak = findBtn(m.els.get('askCastList'), 'Varak’a sor');
+  askVarak.onclick();
+  await flush(12);
+  assert.strictEqual(m.calls.length, 1);
+  assert.ok(m.calls[0].text.includes('“Vittoria Vetra” kim?'));
+  assert.ok(!m.calls[0].text.includes('ROL:'));
+  assert.strictEqual(m.els.get('askCast').hidden, true);
+
+  // Karakter sohbeti: açık rol çubuğu ve dönüş; sıfır yeni istek
+  await m.sandbox.VarakAsk.open();
+  m.els.get('askCastBtn').onclick();
+  m.els.get('askCastSearch').value = '';
+  m.els.get('askCastSearch').oninput({ target: { value: '' } });
+  const chatBtn = findBtn(m.els.get('askCastList'), 'Maximilian Kohler ile konuş');
+  chatBtn.onclick();
+  assert.strictEqual(m.els.get('askName').textContent, 'Maximilian Kohler');
+  assert.strictEqual(m.els.get('askPersonBar').hidden, false);
+  assert.ok(m.els.get('askBackVarak'));
+  assert.ok(m.els.get('askPersonNote').textContent.includes('rolünde'));
+  assert.strictEqual(m.els.get('askTools').hidden, true, 'karakter sohbetinde Kişiler/Olaylar satırları gizli');
+  assert.ok(m.els.get('askThread').textContent.includes('CERN direktörüyüm.'));
+  const charQs = m.els.get('askSugs').children.filter(c => c.tagName === 'BUTTON').map(c => c.textContent);
+  assert.deepStrictEqual(charQs, ['Ne oldu?']);
+  assert.strictEqual(m.calls.length, 1, 'kişiye geçmek yeni istek yapmamalı');
+  m.els.get('askBackVarak').onclick();
+  assert.strictEqual(m.els.get('askName').textContent, "Varak'a sor");
+  assert.strictEqual(m.els.get('askPersonBar').hidden, true);
+  assert.strictEqual(m.els.get('askTools').hidden, false);
+  // Yeni açılış daima Varak'a döner
+  m.els.get('askCastBtn').onclick();
+  findBtn(m.els.get('askCastList'), 'Maximilian Kohler ile konuş').onclick();
+  assert.strictEqual(m.els.get('askName').textContent, 'Maximilian Kohler');
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.els.get('askName').textContent, "Varak'a sor");
+  assert.strictEqual(m.els.get('askPersonBar').hidden, true);
+});
+
+test('Kişiler: önbellek yokken yalnız açık eylemle tek istek; ileri kişi listesi ve öykü modu sınırı', async () => {
+  const m = mountAsk({
+    sections: [{ text: ('Ali "Ben geldim." dedi. Ali eve girdi. ').repeat(12) + 'K'.repeat(6000), marks: [{ offset: 0, label: '1' }] }],
+    fetchHandler: async () => ({ ok: true, status: 200, json: async () => ({
+      ...okJson(JSON.stringify({ list: [{ name: 'Ali', aliases: [], lead: true, greet: 'Ben Ali.', questions: ['Neredesin?'] }] })),
+    }) }),
+  });
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.calls.length, 0);
+  m.els.get('askCastBtn').onclick();
+  assert.strictEqual(m.calls.length, 0, 'Kişiler’i açmak istek yapmaz');
+  const make = findBtn(m.els.get('askCastList'), 'Kişileri çıkar (1 istek)');
+  assert.ok(make);
+  make.onclick();
+  await flush(12);
+  assert.strictEqual(m.calls.length, 1);
+  assert.ok(m.els.get('askCastList').textContent.includes('Ali'));
+  assert.ok(m.els.get('askCastList').textContent.includes('Ali ile konuş'));
+
+  // İleri liste spoiler: önbellek okunan yerin ilerisindeyse gösterilmez
+  const store = {};
+  seedCast(store, [{ name: 'Gelecek Kişi', aliases: [], greet: 'İleride.', qs: ['?'] }], 50000);
+  const m2 = mountAsk({ store, sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: '1' }] }], end: 5000 });
+  await m2.sandbox.VarakAsk.open();
+  m2.els.get('askCastBtn').onclick();
+  assert.ok(m2.els.get('askCastList').textContent.includes('spoiler olmaması için gizlendi'));
+  assert.ok(!m2.els.get('askCastList').textContent.includes('Gelecek Kişi'));
+  assert.strictEqual(m2.calls.length, 0);
+
+  // Öykü modu: Kişiler satırı/paneli yok
+  const ms = mountAsk({ book: { genres: ['Öykü'] }, sections: [{ text: 'Öykü. ' + 'K'.repeat(3000), marks: [{ offset: 0, label: 'Öykü A' }] }] });
+  await ms.sandbox.VarakAsk.open();
+  assert.strictEqual(ms.els.get('askCastBtn').hidden, true);
+  assert.strictEqual(ms.els.get('askCast').hidden, true);
+  ms.els.get('askCastBtn').onclick();
+  assert.strictEqual(ms.els.get('askCast').hidden, true);
+});
+
+/* ================= Geçmiş ve gezinme ================= */
+
+test('Geçmiş ikincil kontrolde: arama, spoiler süzgeci, öykü yalıtımı, kişi sohbetine dönüş; sıfır istek', async () => {
+  const threads = [
+    { id: 'book-1|varak', bookId: 'book-1', threadKey: 'varak', kind: 'varak', displayName: 'Varak', updatedAt: 20, turns: [
+      { q: 'Antimadde nedir?', a: 'CERN’de üretilir.', n: 5000, provider: 'gemini', at: 20 },
+      { q: 'İleri soru?', a: 'GELECEK_CEVAP', n: 12000, provider: 'gemini', at: 21 },
+    ] },
+    { id: 'book-1|char|kohler', bookId: 'book-1', threadKey: 'char|kohler', kind: 'char', who: 'Kohler', displayName: 'Kohler', updatedAt: 10, turns: [
+      { q: 'Neden beni çağırdın?', a: 'Bir dosttum.', n: 5000, provider: 'gemini', at: 10 },
+    ] },
+    { id: 'book-1|story|0:0', bookId: 'book-1', threadKey: 'story|0:0', kind: 'story', storyKey: '0:0', displayName: 'Öykü A', updatedAt: 30, turns: [
+      { q: 'Öykü sorusu?', a: 'Öykü cevabı.', n: 5000, provider: 'gemini', at: 30 },
+    ] },
+  ];
+  const m = mountAsk({
+    threads, sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: '1' }] }], end: 5000,
+  });
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.calls.length, 0);
+  assert.strictEqual(m.els.get('askHistBtn').textContent, 'Geçmiş (2)');
+  m.els.get('askHistBtn').onclick();
+  assert.strictEqual(m.calls.length, 0, 'geçmişi açmak sıfır istek');
+  assert.strictEqual(m.els.get('askHist').hidden, false);
+  assert.strictEqual(m.els.get('askMain').hidden, true);
+  assert.strictEqual(m.els.get('askName').textContent, 'Sohbet geçmişi');
+  assert.strictEqual(m.els.get('askHistBack').hidden, false);
+  // Geriye dönmüş okumada ileri tur ne listede ne aramada
+  assert.ok(!m.els.get('askHistList').textContent.includes('GELECEK_CEVAP'));
+  m.els.get('askSearch').value = 'GELECEK';
+  m.els.get('askSearch').oninput({ target: { value: 'GELECEK' } });
+  assert.strictEqual(m.els.get('askHistList').children.filter(c => c.className === 'askHistItem').length, 0);
+  assert.ok(m.els.get('askHistList').textContent.includes('Eşleşen sohbet bulunamadı'));
+  m.els.get('askSearch').value = 'kohler';
+  m.els.get('askSearch').oninput({ target: { value: 'kohler' } });
+  const rows = m.els.get('askHistList').children;
+  assert.strictEqual(rows.length, 1);
+  assert.ok(rows[0].textContent.includes('Kohler'));
+  rows[0].children[0].onclick();
+  assert.strictEqual(m.els.get('askHist').hidden, true);
+  assert.strictEqual(m.els.get('askName').textContent, 'Kohler');
+  assert.strictEqual(m.els.get('askPersonBar').hidden, false);
+  assert.strictEqual(m.els.get('askMain').hidden, false);
+  assert.ok(m.els.get('askThread').textContent.includes('Neden beni çağırdın?'));
+  assert.strictEqual(m.calls.length, 0);
+  // Varak'a dön
+  m.els.get('askBackVarak').onclick();
+  assert.strictEqual(m.els.get('askName').textContent, "Varak'a sor");
+  // Geçmişten geri
+  m.els.get('askHistBtn').onclick();
+  m.els.get('askHistBack').onclick();
+  assert.strictEqual(m.els.get('askHist').hidden, true);
+  assert.strictEqual(m.els.get('askMain').hidden, false);
+  assert.strictEqual(m.els.get('askName').textContent, "Varak'a sor");
+  assert.strictEqual(m.els.get('askHistBtn').textContent, 'Geçmiş (2)');
+  assert.strictEqual(m.calls.length, 0);
+
+  // Öykü modu: yalnız aktif öykünün geçmişi; başka öykünün önizlemesi sızmaz
+  const ms = mountAsk({
+    book: { id: 'book-s', genres: ['Öykü'] },
+    sections: [{ text: 'Öykü A metni. ' + 'K'.repeat(4000), marks: [{ offset: 0, label: 'Öykü A' }] }],
+    end: 4000,
+    threads: [
+      { id: 'book-s|story|0:0', bookId: 'book-s', threadKey: 'story|0:0', kind: 'story', storyKey: '0:0', displayName: 'Öykü A', updatedAt: 20, turns: [{ q: 'A sorusu?', a: 'A cevabı.', n: 1000, provider: 'gemini', at: 20 }] },
+      { id: 'book-s|story|1:0', bookId: 'book-s', threadKey: 'story|1:0', kind: 'story', storyKey: '1:0', displayName: 'Öykü B', updatedAt: 30, turns: [{ q: 'B sırrı?', a: 'BAŞKA_ÖYKÜ_SIRRI', n: 1000, provider: 'gemini', at: 30 }] },
+    ],
+  });
+  await ms.sandbox.VarakAsk.open();
+  await flush(4);
+  assert.strictEqual(ms.els.get('askHistBtn').textContent, 'Geçmiş (1)');
+  ms.els.get('askHistBtn').onclick();
+  assert.ok(ms.els.get('askHistList').textContent.includes('Öykü A'));
+  assert.ok(!ms.els.get('askHistList').textContent.includes('Öykü B'));
+  assert.ok(!ms.els.get('askHistList').textContent.includes('BAŞKA_ÖYKÜ_SIRRI'));
+  assert.strictEqual(ms.calls.length, 0);
+});
+
+/* ================= Sağlayıcı akışları (Gemini / DeepSeek) ================= */
+
+test('Gemini ve DeepSeek özet akışları: doğrudan/sunucu başlıkları, sıfır açılış, tek açık istek', async () => {
+  const mk = provider => mountAsk({
+    cfg: { provider, base: provider === 'deepseek' ? 'https://proxy.example/varak' : '', key: provider === 'deepseek' ? 'ds-sahte' : 'gm-sahte' },
+    sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: '1' }] }], end: 6000,
+    fetchHandler: async call => ({ ok: true, status: 200, json: async () => call.isDeepSeek ? dsJson('DS özeti.') : okJson('GM özeti.') }),
+  });
+  for (const prov of ['gemini', 'deepseek']) {
+    const m = mk(prov);
+    await m.sandbox.VarakAsk.open();
+    assert.strictEqual(m.calls.length, 0);
+    m.els.get('askEventsBtn').onclick();
+    findBtn(m.els.get('askRecapCard'), 'Hatırlatma oluştur (1 istek)').onclick();
+    await flush(12);
+    assert.strictEqual(m.calls.length, 1);
+    const call = m.calls[0];
+    if (prov === 'gemini') {
+      assert.match(call.url, /generativelanguage\.googleapis\.com\/v1beta\/models\//);
+      assert.strictEqual(call.headers['x-goog-api-key'], 'gm-sahte');
+      assert.ok(!call.url.includes('gm-sahte') && !JSON.stringify(call.body).includes('gm-sahte'));
+      assert.ok(call.body.contents);
+    } else {
+      assert.strictEqual(call.url, 'https://proxy.example/varak/v1/chat/completions');
+      assert.strictEqual(call.headers.Authorization, 'Bearer ds-sahte');
+      assert.ok(!call.url.includes('ds-sahte') && !JSON.stringify(call.body).includes('ds-sahte'));
+      assert.ok(call.body.messages && call.body.messages[0].role === 'system');
+    }
+    const store = JSON.parse(m.lsMap.get('varak.askSum.book-1'));
+    assert.ok(store.recaps.novel.text.includes(prov === 'gemini' ? 'GM özeti.' : 'DS özeti.'));
+    // Cevap altında token satırı varsayılan kapalı; ana yüzeyde kullanım çubuğu yok
+    assert.strictEqual(m.els.get('askUsageBar'), undefined);
+  }
+});
+
+test('soru cevabı: takip çipleri, hata kısayolu, kaydetme ve sohbetin korunması', async () => {
+  let errorMode = '';
+  const m = mountAsk({
+    sections: [{ text: 'Birinci bölüm metni. ' + 'Kelime '.repeat(300) , marks: [{ offset: 0, label: '1' }] }], end: 600,
+    fetchHandler: async () => {
+      if (errorMode === 'key') return { ok: false, status: 401, json: async () => ({ error: { message: 'API key not valid.' } }) };
+      return { ok: true, status: 200, json: async () => okJson('Kısa cevap.') };
+    },
+  });
+  await m.sandbox.VarakAsk.open();
+  m.els.get('askIn').value = 'Ne oldu?';
+  m.els.get('askForm').onsubmit({ preventDefault() {} });
+  await flush(12);
+  assert.strictEqual(m.calls.length, 1);
+  const follow = m.els.get('askThread').children.find(c => c.className === 'askFollows');
+  assert.ok(follow);
+  assert.deepStrictEqual(follow.children.map(b => b.textContent), ['Kısaca anlat', 'Daha basit anlat', 'Örnek ver']);
+  const saveBtn = findBtn(m.els.get('askThread'), 'Kaydet');
+  assert.ok(saveBtn);
+  await saveBtn.onclick();
+  assert.strictEqual(saveBtn.textContent, 'Kaydedildi ✓');
+  assert.strictEqual(m.els.get('askSugs').hidden, true, 'sohbet başlayınca boş durum önerileri gizlenir');
+  errorMode = 'key';
+  m.els.get('askIn').value = 'Hatalı soru?';
+  m.els.get('askForm').onsubmit({ preventDefault() {} });
+  await flush(12);
+  const errBtn = findBtn(m.els.get('askThread'), 'Ayarları aç');
+  assert.ok(errBtn);
+  errBtn.onclick();
+  assert.strictEqual(m.settingsOpened, 1);
+  // Ayarlar düğmesi de aynı yolu açar
+  m.els.get('askSettingsBtn').onclick();
+  assert.strictEqual(m.settingsOpened, 2);
+});

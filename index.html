@@ -424,6 +424,8 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
       </div>
       <div class="aaGroupLabel">Yanıt</div>
       <div class="connField"><label for="sAskThink">Cevap verirken düşünme</label><select id="sAskThink"><option value="">Orta (önerilen)</option><option value="MINIMAL">En az, en hızlı</option><option value="LOW">Az</option><option value="HIGH">Çok, en yavaş</option></select></div>
+      <div class="aaGroupLabel" id="sAskBookLbl" hidden>Bu kitap</div>
+      <div class="connField" id="sAskBookRow" hidden><label for="sAskBookMode">Kitap türü</label><select id="sAskBookMode"><option value="novel">Roman</option><option value="story">Öykü kitabı</option></select><div class="connHelp">Öykü kitabında yalnız bu öyküye bakılır; kişi sohbeti kapalıdır.</div></div>
       <div class="aaListCard">
         <label class="aaSwitchRow"><span class="aaSwitchTxt"><b>Spoiler uyarısı</b><small>Okumadığın bir yere atlayınca önce uyarır</small></span><span class="aaSwitchCtl"><input type="checkbox" id="sAskWarn"><span class="orbSw" aria-hidden="true"></span></span></label>
         <label class="aaSwitchRow"><span class="aaSwitchTxt"><b>Okuma ekranında sor düğmesini göster</b></span><span class="aaSwitchCtl"><input type="checkbox" id="sAskShow"><span class="orbSw" aria-hidden="true"></span></span></label>
@@ -584,34 +586,45 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
   <button id="btnNoteSel">Not</button>
   <button id="btnAskSel" type="button">✦ Sor</button>
 </div>
-<!-- Varak'a sor: sayfa altı şeridi (metne ayrılmış boşlukta) ve sohbet -->
-<div id="askBar">
-  <div id="askChips" hidden><button type="button" id="askRecap">Bu bölümde ne oldu?</button><button type="button" id="askPeople">Kimler vardı?</button><button type="button" id="askSoFar">Neyi unutmamalıyım?</button></div>
-  <button type="button" id="askBtn" aria-label="Varak'a sor"><svg viewBox="1 1.8 22 22" aria-hidden="true" focusable="false"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg></button>
-</div>
+<!-- Varak'a sor: okuyucu yaprağı (sağ altta) ve sade sohbet ekranı -->
+<button type="button" id="askBtn" class="askFab" aria-label="Varak'a sor"><svg viewBox="1 1.8 22 22" aria-hidden="true" focusable="false"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg></button>
 <section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-label="Varak'a sor" hidden>
   <div class="card askSheet">
-    <div class="mHead"><div class="askTitle"><h2 id="askName">Varak'a sor</h2></div><button type="button" id="askSmall" class="askSize" aria-label="Yazıyı küçült">A−</button><button type="button" id="askBig" class="askSize" aria-label="Yazıyı büyüt">A+</button><button type="button" id="askClear" class="ib" aria-label="Bu sohbeti temizle" title="Bu sohbeti temizle" data-ic="trash" hidden></button><button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead askHead">
+      <button type="button" id="askHistBack" class="ib askBack" aria-label="Konuşmaya dön" data-ic="back" hidden></button>
+      <div class="askTitle"><h2 id="askName">Varak'a sor</h2></div>
+      <button type="button" id="askHistBtn" class="askLinkBtn" aria-label="Sohbet geçmişi">Geçmiş</button>
+      <button type="button" id="askSettingsBtn" class="askLinkBtn" aria-label="Varak'a sor ayarları">Ayarlar</button>
+      <button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button>
+    </div>
     <small id="askSub"></small>
-    <div class="askMeta"><button type="button" id="askSpoil" aria-label="Varak'a sor ayarlarını aç"></button><div class="askMetaActs"><button type="button" id="askCastBtn" class="askModeBtn" aria-pressed="false" aria-label="Bu kitaptaki kişiler" hidden>Kişiler</button><button type="button" id="askHistBtn" class="askModeBtn" aria-pressed="false" aria-label="Bu kitaptaki sohbetler">Sohbetler</button><button type="button" id="askMode" class="askModeBtn" aria-label="Kitap türünü değiştir"></button></div></div>
     <div id="askWarn" role="alert" hidden></div>
-    <div id="askWho" role="group" aria-label="Kiminle konuşulacağı" hidden></div>
-    <small id="askWhoNote" hidden></small>
+    <div id="askClipNote" role="note" hidden></div>
+    <div id="askPersonBar" class="askPersonBar" hidden>
+      <button type="button" id="askBackVarak" class="askBackVarak">← Varak'a dön</button>
+      <small id="askPersonNote"></small>
+    </div>
     <div id="askMain" class="askScroll">
-      <div id="askClipNote" role="note" hidden></div>
-      <div id="askRecapCard" class="askRecapCard" hidden></div>
+      <div id="askTools" class="askTools">
+        <button type="button" id="askCastBtn" class="askRow" aria-expanded="false" aria-controls="askCast">Kişiler</button>
+        <div id="askCast" class="askPanel" hidden>
+          <div id="askCastSearchWrap" class="askPanelSearch" hidden><input id="askCastSearch" type="search" placeholder="Kişi veya lakap ara…" autocomplete="off" aria-label="Kişilerde ara"></div>
+          <div id="askCastList" class="askCastList"></div>
+        </div>
+        <button type="button" id="askEventsBtn" class="askRow" aria-expanded="false" aria-controls="askEvents">Olaylar</button>
+        <div id="askEvents" class="askPanel askEventsPanel" hidden>
+          <div id="askRecapCard" class="askRecapCard"></div>
+          <button type="button" id="askChaptersBtn" class="askRow askSubRow" aria-expanded="false" aria-controls="askChapters" hidden>Bölüm bölüm bak</button>
+          <div id="askChapters" class="askChapterList" hidden></div>
+        </div>
+      </div>
       <div class="mBody" id="askThread" aria-live="polite"></div>
       <div id="askSugs"></div>
     </div>
-    <div class="mBody" id="askHist" hidden>
-      <div class="askHistTop"><input id="askSearch" type="search" placeholder="Soru, cevap veya kişi ara…" autocomplete="off" aria-label="Sohbetlerde ara"><button type="button" id="askHistBack" class="askModeBtn">← Sohbet</button></div>
+    <div class="mBody askHistPage" id="askHist" hidden>
+      <div class="askHistTop"><input id="askSearch" type="search" placeholder="Soru, cevap veya kişi ara…" autocomplete="off" aria-label="Sohbetlerde ara"></div>
       <div id="askHistList" class="askHistList"></div>
     </div>
-    <div class="mBody" id="askCast" hidden>
-      <div class="askHistTop"><input id="askCastSearch" type="search" placeholder="Kişi veya lakap ara…" autocomplete="off" aria-label="Kişilerde ara"><button type="button" id="askCastBack" class="askModeBtn">← Sohbet</button></div>
-      <div id="askCastList" class="askCastList"></div>
-    </div>
-    <div id="askUsageBar" class="askUsageBar" hidden></div>
     <div id="askOffline" class="askOfflineNote" role="status" hidden>Çevrimdışısın — soru sorabilmek için internet bağlantısı gerekir.</div>
     <form id="askForm"><input id="askIn" placeholder="Bir soru yaz…" maxlength="500" autocomplete="off" enterkeyhint="send"><button id="askGo" class="primary" type="submit">Sor</button></form>
   </div>

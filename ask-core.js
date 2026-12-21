@@ -1583,5 +1583,32 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return parts.join(' · ') + ' (tahmini)';
   }
 
-  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
+  /* "Varak'a sor" sağ üst köşe çekme perdesi: köşe alanı, çekme mesafesi ve açma eşiği (saf). */
+  const PULL_EDGE_RATIO = 0.26;
+  const PULL_EDGE_MIN = 72;
+  const PULL_TOP = 110;
+  const PULL_REVEAL_RATIO = 0.15;
+  const PULL_REVEAL_MIN = 84;
+  const PULL_REVEAL_MAX = 132;
+  function isAskPullStart(x, y, w, h) {
+    const width = Number(w) || 0, height = Number(h) || 0;
+    const xx = Number(x), yy = Number(y);
+    if (!(width > 0) || !(height > 0) || !Number.isFinite(xx) || !Number.isFinite(yy)) return false;
+    const zone = Math.max(PULL_EDGE_MIN, width * PULL_EDGE_RATIO);
+    const top = Math.min(PULL_TOP, height * 0.2);
+    return xx >= width - zone && xx <= width && yy >= 0 && yy <= top;
+  }
+  function askPullDistance(dy, h) {
+    const height = Number(h) > 0 ? Number(h) : 0;
+    return Math.max(0, Math.min(height, Number(dy) || 0));
+  }
+  function askPullThreshold(h) {
+    const height = Number(h) > 0 ? Number(h) : 800;
+    return Math.round(Math.max(PULL_REVEAL_MIN, Math.min(PULL_REVEAL_MAX, height * PULL_REVEAL_RATIO)));
+  }
+  function askPullCommit(dy, h) {
+    return askPullDistance(dy, h) >= askPullThreshold(h);
+  }
+
+  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary, PULL_EDGE_RATIO, PULL_EDGE_MIN, PULL_TOP, PULL_REVEAL_RATIO, PULL_REVEAL_MIN, PULL_REVEAL_MAX, isAskPullStart, askPullDistance, askPullThreshold, askPullCommit };
 });

@@ -1313,33 +1313,19 @@ body[data-theme=eink] #pageDogEar,html.bw #pageDogEar{animation:none;filter:none
   body:not([data-theme=eink]) :is(button,.book,.tile,.hCta,.hMore,.hCov,.hNext,.hWeek,.shelf-b,.addOpt,.orbHubCard,.orbCatCard,.orbActRow,.colItem):active{scale:.97}
 }
 
-/* Varak'a sor ilk açılış ipucu: sağ üstte kısa süreli, aşağı inen ok; kalıcı düğme değil. */
-.askHint{position:fixed;z-index:19;top:max(68px,calc(var(--sat) + 42px));right:calc(max(env(safe-area-inset-right,0px),14px));display:flex;align-items:center;gap:10px;max-width:min(78vw,300px);padding:10px 14px 10px 12px;border-radius:16px;background:var(--card);color:var(--fg);border:1px solid color-mix(in srgb,var(--accent) 56%,var(--line));box-shadow:0 8px 24px rgba(0,0,0,.18);pointer-events:none;opacity:0;transform:translateY(-8px) scale(.98);transition:opacity 220ms var(--ease-out),transform 220ms var(--ease-out)}
-.askHint.on{opacity:1;transform:none}
-.askHintArrow{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--accentSoft);color:var(--accent)}
-.askHintArrow svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;display:block}
-.askHintTxt{font-size:13.5px;line-height:1.3;font-weight:600}
-@media (prefers-reduced-motion:no-preference){body:not([data-theme=eink]) .askHint.on .askHintArrow svg{animation:askHintDown 1.05s ease-in-out infinite}}
-@keyframes askHintDown{0%,100%{transform:translateY(-3px);opacity:.65}50%{transform:translateY(4px);opacity:1}}
-@media (prefers-reduced-motion:reduce){.askHint{transition:none}}
-body[data-theme=eink] .askHint{box-shadow:none;border:1.5px solid var(--fg)}
-body[data-theme=eink] .askHintArrow{background:var(--bg);border:1.5px solid var(--fg)}
-body:not(.hasBook) #askHint,body:not(.askOn) #askHint{display:none}
+/* Sağ kenar kulakçığı: Varak'a Sor yarım panelini açar. Sayfa margininde durur, metni daraltmaz;
+   okurken %25 sönük, dokununca tam görünür; hit alanı en az 44×44 px. */
+.askTab{position:fixed;right:0;top:40%;transform:translateY(-50%);z-index:18;width:46px;height:88px;padding:0;border:0;background:none;color:var(--fg);display:flex;align-items:center;justify-content:flex-end;border-radius:16px 0 0 16px;opacity:.25;touch-action:manipulation;cursor:pointer;transition:opacity var(--dur-1) var(--ease-out);-webkit-tap-highlight-color:transparent}
+.askTabFace{width:min(24px,var(--pr,12px));min-width:0;height:68px;border-radius:10px 0 0 10px;background:color-mix(in srgb,var(--accentSoft) 58%,var(--card));border:1px solid color-mix(in srgb,var(--accent) 34%,var(--line));border-right:0;box-shadow:-1px 1px 6px rgba(0,0,0,.16);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;overflow:hidden;pointer-events:none}
+.askTabStar{font-size:9px;line-height:1;color:var(--accent)}
+.askTabLbl{writing-mode:vertical-rl;text-orientation:upright;font-size:7.5px;font-weight:800;letter-spacing:.04em;line-height:1;color:var(--fg)}
+.askTab:active,.askTab:focus-visible,.askTab.on{opacity:1}
+.askTab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+body:not(.hasBook) #askTab,body:not(.askOn) #askTab,body.askSheetOpen #askTab{display:none}
+@media (prefers-reduced-motion:reduce){.askTab{transition:none}}
+body[data-theme=eink] .askTab{transition:none}
+body[data-theme=eink] .askTabFace{background:var(--bg);border:1.5px solid var(--fg);border-right:0;box-shadow:none}
 
-/* Varak'a sor — okurken düğme yok, sayfa tam ekran kalır. Sağ üst köşeden parmakla aşağı çekilen perde
-   yukarıdan iner, parmağı izler; yeterince çekilmeden bırakılırsa geri toplanır. Krom ve çubuklar metnin üstüne biner. */
-.askPull{position:fixed;inset:0;z-index:59;pointer-events:none;overflow:hidden;background:linear-gradient(180deg,var(--chrome),var(--bg));box-shadow:0 18px 44px rgba(0,0,0,.28);transform:translateY(calc(-100% + var(--askPull,0px)));transition:transform 170ms var(--ease-out);will-change:transform}
-.askPull.drag{transition:none}
-.askPullInner{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:12px;padding:14px max(env(safe-area-inset-right,0px),22px) max(24px,calc(var(--sab) + 16px)) max(env(safe-area-inset-left,0px),22px);color:var(--fg)}
-.askPullLeaf{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--card);border:1px solid color-mix(in srgb,var(--fg) 18%,var(--line));flex:none}
-.askPullLeaf svg{width:18px;height:18px;fill:currentColor;display:block}
-.askPullMeta{display:flex;flex-direction:column;line-height:1.2;text-align:left}
-.askPullMeta strong{font-family:var(--disp);font-size:16px;font-weight:600}
-.askPullMeta small{font-size:12px;color:var(--mute)}
-body:not(.hasBook) #askPull,body:not(.askOn) #askPull{display:none}
-@media (prefers-reduced-motion:reduce){#askPull{transition:none!important}}
-body[data-theme=eink] #askPull{transition:none!important;background:var(--bg);box-shadow:none;border-bottom:2px solid var(--fg)}
-body[data-theme=eink] .askPullLeaf{background:var(--bg);border:1.5px solid var(--fg)}
 .askA.wait .askWaitLeaf{flex:none;width:18px;height:18px;display:block}
 .askA.wait .askWaitLeaf svg{display:block;width:18px;height:18px;fill:var(--accent)}
 
@@ -1353,11 +1339,60 @@ body[data-theme=eink] .askPullLeaf{background:var(--bg);border:1.5px solid var(-
 }
 body[data-theme=eink] .modal.sheet .card.askSheet,body[data-theme=eink] .modal.sheet.closing .card.askSheet{animation:none!important}
 
+/* Varak'a Sor yarım paneli (sağ kulakçık): alttan yarım yükseklikte açılır, üstte metin görünür kalır;
+   başlık + spoiler/% rozeti + kapat, hızlı çipler, karşılama ve sabit giriş çubuğu. Yukarı çekince tam ekran olur. */
+#mAsk.askHalf:not(.expanded){--dim:rgba(0,0,0,.08);--blur:0px}
+#mAsk.askHalf:not(.expanded) .card.askSheet{width:min(100%,720px);height:clamp(260px,58dvh,540px);max-height:calc(100dvh - var(--sat) - 36px);margin:0 auto;padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);border:0;border-top:1px solid var(--line);border-radius:26px 26px 0 0;box-shadow:0 -14px 44px rgba(0,0,0,.28);animation:askHalfIn 240ms var(--ease-out);transition:transform 180ms var(--ease-out)}
+#mAsk.askHalf .card.askSheet{transition:transform 180ms var(--ease-out)}
+#mAsk.askHalf .card.askSheet.drag{transition:none}
+#mAsk.askHalf.closing:not(.expanded) .card.askSheet{animation:askHalfOut 200ms var(--ease-out) forwards}
+@keyframes askHalfIn{from{transform:translateY(100%)}to{transform:none}}
+@keyframes askHalfOut{to{transform:translateY(100%)}}
+@media (prefers-reduced-motion:reduce){
+  #mAsk.askHalf .card.askSheet,#mAsk.askHalf .card.askSheet.drag{animation:none!important;transition:none!important}
+}
+body[data-theme=eink] #mAsk.askHalf .card.askSheet{animation:none!important;transition:none!important}
+body[data-theme=eink] #mAsk.askHalf:not(.expanded) .card.askSheet{border-top:1.5px solid var(--fg);box-shadow:none}
+#mAsk.askHalf:not(.expanded) .askGrip{display:block}
+#mAsk.askHalf:not(.expanded) .askHead{padding:2px 8px 4px 14px!important;gap:8px;align-items:center}
+#mAsk.askHalf:not(.expanded) .askLinkBtn{display:none}
+#mAsk.askHalf:not(.expanded) #askSub{display:none}
+#mAsk.askHalf:not(.expanded) .askTitle{padding-left:0;gap:8px;align-items:flex-start}
+#mAsk.askHalf:not(.expanded) .askHeadStar{display:block;color:var(--accent);font-size:21px;line-height:1;flex:none;margin-top:-1px}
+#mAsk.askHalf:not(.expanded) .askTitleText{gap:1px}
+#mAsk.askHalf:not(.expanded) #askName{font-size:20px;line-height:1.1}
+#mAsk.askHalf:not(.expanded) .askBadge{display:block;font-size:10.5px;color:var(--mute);font-weight:600;line-height:1.25}
+#mAsk.askHalf:not(.expanded) .askHead .mClose{width:36px;height:36px;padding:6px;border-radius:50%;background:var(--bg);border:1px solid var(--line)}
+#mAsk.askHalf.expanded #askBadge{display:none!important}
+#mAsk.askHalf:not(.expanded) #askMain{gap:0;padding-top:0}
+#mAsk.askHalf:not(.expanded) #askTools{order:0;flex-direction:row;flex-wrap:wrap;margin:2px 14px 0;gap:6px}
+#mAsk.askHalf:not(.expanded) #askTools .askRow{width:auto;flex:none;min-height:34px;padding:4px 11px;border-radius:999px;font-size:12px;background:var(--bg)}
+#mAsk.askHalf:not(.expanded) #askTools .askRow::after{display:none}
+#mAsk.askHalf:not(.expanded) #askTools .askPanel{flex:0 0 100%;margin-top:0;max-height:32dvh;overflow-y:auto}
+#mAsk.askHalf:not(.expanded) #askTools .askRow.askSubRow{min-height:34px;font-size:12px}
+#mAsk.askHalf:not(.expanded) #askSugs{order:1;border-top:0;padding:6px 14px 4px;margin:0;gap:7px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+#mAsk.askHalf:not(.expanded) #askSugs::-webkit-scrollbar{display:none}
+#mAsk.askHalf:not(.expanded) #askSugs .askSugsLabel{display:none}
+#mAsk.askHalf:not(.expanded) #askSugs button{flex:0 0 auto;min-height:36px;padding:6px 12px;font-size:12.5px;border-radius:999px;background:var(--bg);white-space:nowrap;text-align:left}
+#mAsk.askHalf:not(.expanded) #askSugs button.askOffer{background:var(--accentSoft);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent)}
+#mAsk.askHalf:not(.expanded) #askThread{order:2;padding:10px 16px 12px;gap:9px}
+#mAsk.askHalf:not(.expanded) #askThread .askQ{font-size:14.5px;padding:8px 12px}
+#mAsk.askHalf:not(.expanded) #askThread .askA{font-size:15px;line-height:1.55}
+#mAsk.askHalf:not(.expanded) #askThread .askHint{font-size:13.5px;line-height:1.5;color:var(--mute)}
+#mAsk.askHalf:not(.expanded) #askThread .askGreet::first-letter{color:var(--accent)}
+#mAsk.askHalf:not(.expanded) #askForm{padding:8px 14px calc(var(--sab) + 10px);gap:8px;background:var(--card)}
+#mAsk.askHalf:not(.expanded) #askIn{flex:1;min-height:46px;padding:11px 16px;border-radius:999px;background:var(--bg);font-size:15px}
+#mAsk.askHalf:not(.expanded) #askGo{width:46px;height:46px;min-height:44px;padding:0;border-radius:50%;font-size:17px;font-weight:700;line-height:1;display:grid;place-items:center;background:var(--accent);border-color:var(--accent);color:var(--bg)}
+
 .askSheet>.mHead{flex:none}
 .askHead{padding:6px 10px 4px 14px!important;gap:2px;align-items:center}
 .askBack{flex:none;width:40px;height:40px}
-.askTitle{min-width:0;flex:1;padding-left:2px}
-.askTitle h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+.askTitle{min-width:0;flex:1;padding-left:2px;display:flex;align-items:center;gap:8px}
+.askTitleText{display:flex;flex-direction:column;min-width:0;flex:1}
+.askHeadStar{display:none;flex:none;color:var(--accent)}
+.askTitle h2{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+.askBadge{min-width:0;font-family:var(--ui);font-size:10.5px;font-weight:600;line-height:1.25;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.askGrip{display:none;flex:none;width:40px;height:4px;border-radius:999px;background:var(--line);margin:8px auto 1px}
 .askLinkBtn{flex:none;background:none;border:0;color:var(--mute);font:inherit;font-size:12.5px;font-weight:600;min-height:44px;padding:0 7px;border-radius:10px;white-space:nowrap;cursor:pointer}
 .askLinkBtn:active{background:var(--soft);color:var(--fg)}
 .askLinkBtn.on{color:var(--fg)}

@@ -624,27 +624,20 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
   <button id="btnNoteSel">Not</button>
   <button id="btnAskSel" type="button">✦ Sor</button>
 </div>
-<!-- Varak'a sor ipucu: her kitabın ilk açılışında bir kez sağ üstte belirir, kendiliğinden veya dokununca kaybolur -->
-<div id="askHint" class="askHint" role="status" aria-live="polite" hidden>
-  <span class="askHintArrow" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v15m0 0-5-5m5 5 5-5"/></svg></span>
-  <span class="askHintTxt">Varak'a sor burada — aşağı çek</span>
-</div>
-<!-- Varak'a sor: okurken düğme yok; sağ üst köşeden parmakla aşağı çekilen perde ve sade sohbet ekranı -->
-<div id="askPull" class="askPull" aria-hidden="true" hidden>
-  <div class="askPullInner">
-    <span class="askPullLeaf"><svg viewBox="1 1.8 22 22" aria-hidden="true" focusable="false"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg></span>
-    <div class="askPullMeta"><strong>Varak'a sor</strong><small>Bırakınca açılır</small></div>
-  </div>
-</div>
+<!-- Sağ kenar kulakçığı: Varak'a Sor yarım panelini açar; okurken sönük, dokununca belirgin -->
+<button type="button" id="askTab" class="askTab" aria-label="Varak'a Sor'u aç" aria-controls="mAsk">
+  <span class="askTabFace" aria-hidden="true"><span class="askTabStar">✦</span><span class="askTabLbl">SOR</span></span>
+</button>
 <section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-label="Varak'a sor" hidden>
   <div class="card askSheet">
+    <div id="askGrip" class="askGrip" aria-hidden="true"></div>
     <div class="mHead askHead">
       <button type="button" id="askHistBack" class="ib askBack" aria-label="Konuşmaya dön" data-ic="back" hidden></button>
-      <div class="askTitle"><h2 id="askName">Varak'a sor</h2></div>
+      <div class="askTitle"><span class="askHeadStar" aria-hidden="true">✦</span><div class="askTitleText"><h2 id="askName">Varak'a sor</h2><span id="askBadge" class="askBadge" hidden></span></div></div>
       <button type="button" id="askSavedBtn" class="askLinkBtn" aria-label="Notlar ve Kaydedilenler">Notlar</button>
       <button type="button" id="askHistBtn" class="askLinkBtn" aria-label="Sohbet geçmişi">Geçmiş</button>
       <button type="button" id="askSettingsBtn" class="askLinkBtn" aria-label="Varak'a sor ayarları">Ayarlar</button>
-      <button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button>
+      <button type="button" id="askClose" class="ib mClose" aria-label="Kapat" data-ic="close"></button>
     </div>
     <small id="askSub"></small>
     <div id="askWarn" role="alert" hidden></div>

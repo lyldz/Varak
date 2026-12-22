@@ -136,7 +136,7 @@ body.focus .navEdge{display:none!important}
 
 /* Alt çubuk + Kaydırıcı + Kalıcı alt bilgi şeridi */
 #foot{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:space-between;align-items:center;gap:12px;height:calc(max(var(--sab),var(--native-safe-bottom,0px)) + 44px);
-  padding:0 max(18px,env(safe-area-inset-right,0px),var(--native-safe-right,0px)) max(var(--sab),var(--native-safe-bottom,0px)) max(18px,env(safe-area-inset-left,0px));background:var(--chrome);border-top:1px solid var(--line);font-size:12.5px;color:var(--mute);line-height:1.35;will-change:transform;transition:transform var(--dur-2) var(--ease-out),background-color var(--dur-2) var(--ease-out),border-color var(--dur-2) var(--ease-out)}
+  padding:0 max(16px,env(safe-area-inset-right,0px),var(--native-safe-right,0px)) max(var(--sab),var(--native-safe-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:var(--chrome);border-top:1px solid var(--line);font-size:12px;color:var(--mute);line-height:1.35;will-change:transform;transition:transform var(--dur-2) var(--ease-out),background-color var(--dur-2) var(--ease-out),border-color var(--dur-2) var(--ease-out)}
 #scrubWrap{position:absolute;top:-15px;left:0;right:0;height:30px;display:flex;align-items:center;z-index:2}
 #progLine{position:absolute;top:14px;left:0;right:0;height:2px;background:transparent;overflow:hidden;pointer-events:none}
 #progLine i{display:block;height:100%;width:100%;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform var(--dur-2) var(--ease-out)}
@@ -149,11 +149,12 @@ body.focus .navEdge{display:none!important}
 #scrubber::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--accent);border:2px solid var(--chrome);opacity:0}
 #scrubWrap:hover #scrubber::-moz-range-thumb{opacity:1}
 #foot .fl,#foot .fr{min-width:0}
-#foot .fl{flex:1;overflow:hidden}
-#foot .fr{flex:none;text-align:right;white-space:nowrap;display:flex;gap:10px;align-items:baseline}
+#foot .fl{flex:1 1 0;overflow:hidden}
+#foot .fr{flex:0 1 auto;text-align:right;white-space:nowrap;display:flex;gap:10px;align-items:center;overflow:hidden}
 #footTitle{display:block;max-width:100%;background:none;border:0;padding:4px 6px 4px 0;margin:0;border-radius:6px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--fg);font-weight:500;font-size:inherit;line-height:inherit;cursor:pointer}
 #footAuthor{display:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#footPct{color:var(--accent);font-weight:700}
+#footPage{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#footPct{flex:none;white-space:nowrap;color:var(--accent);font-weight:700}
 /* Normal okumada (chromeOff) ince kalıcı bilgi şeridi; kaydırıcı yalnız krom açılınca etkileşir */
 body.chromeOff:not(.noBot):not(.focus) #foot{background:var(--bg);border-top-color:transparent}
 body.chromeOff #scrubWrap{pointer-events:none}
@@ -1327,12 +1328,15 @@ body[data-theme=eink] #pageDogEar,html.bw #pageDogEar{animation:none;filter:none
   body:not([data-theme=eink]) :is(button,.book,.tile,.hCta,.hMore,.hCov,.hNext,.hWeek,.shelf-b,.addOpt,.orbHubCard,.orbCatCard,.orbActRow,.colItem):active{scale:.97}
 }
 
-/* Alt bilgi şeridi sağ uçtaki renksiz (siyah-beyaz) Varak yaprağı düğmesi:
-   kenarlıksız, dolgusuz, yazısız; tema metin rengini (var(--fg)) kullanır; dokunma alanı 44×44 px. */
-.footAsk{position:relative;z-index:3;flex:none;width:44px;height:44px;min-width:44px;min-height:44px;margin-right:-12px;margin-left:-4px;padding:0;border:0;border-radius:12px;background:none;color:var(--fg);opacity:1;display:grid;place-items:center;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:opacity var(--dur-1) var(--ease-out)}
-.footAsk svg{width:18px;height:18px;fill:currentColor;display:block;pointer-events:none}
+/* Alt bilgi şeridi sağ uçtaki açık kitap + nokta düğmesi:
+   kenarlıksız, dolgusuz, gölgesiz, yazısız; açık temalarda saf siyah (#000000), koyu temalarda saf beyaz (#ffffff); dokunma alanı 44×44 px. */
+.footAsk{position:relative;z-index:3;flex:none;width:44px;height:44px;min-width:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:12px;background:none;box-shadow:none;color:#000000;opacity:1;display:grid;place-items:center;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:opacity var(--dur-1) var(--ease-out)}
+body[data-theme=dark] .footAsk,body[data-theme=black] .footAsk,body[data-theme=navy] .footAsk,body[data-theme=forest] .footAsk{color:#ffffff}
+.footAsk svg{width:18px;height:18px;fill:none;stroke:currentColor;display:block;pointer-events:none}
+.footAsk svg path{fill:none;stroke:currentColor}
+.footAsk svg circle{fill:currentColor;stroke:none}
 .footAsk:active{opacity:.65}
-.footAsk:focus-visible{outline:2px solid var(--fg);outline-offset:-4px}
+.footAsk:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 body:not(.hasBook) #footAsk,body:not(.askOn) #footAsk,body.askSheetOpen #footAsk{display:none}
 @media (prefers-reduced-motion:reduce){.footAsk{transition:none}}
 body[data-theme=eink] .footAsk{transition:none}

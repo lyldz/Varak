@@ -352,9 +352,11 @@ test('Varak\'a Sor görünümü: başlık, grup kartları, sohbet, aynı soru ku
   const tabEl = html.slice(html.indexOf('id="askTab"'), html.indexOf('</button>', html.indexOf('id="askTab"')));
   assert.ok(tabEl.includes('askTabFace') && tabEl.includes('✦') && tabEl.includes('>SOR<') && !tabEl.includes('<button'));
   const tabCss = css.slice(css.indexOf('.askTab{'), css.indexOf('body[data-theme=eink] .askTabFace{'));
-  assert.match(tabCss, /\.askTab\{position:fixed;right:0;top:40%/);
+  assert.match(tabCss, /\.askTab\{[^}]*position:fixed;right:0;top:40%/);
   assert.match(tabCss, /width:46px;height:88px/);
-  assert.match(tabCss, /opacity:\.25/);
+  assert.match(tabCss, /--sor-tab-bg:color-mix\(in srgb,var\(--accent\) 22%,var\(--card\)\)/);
+  assert.match(tabCss, /opacity:1/);
+  assert.doesNotMatch(tabCss, /opacity:\.25/);
   assert.ok(css.includes('body:not(.hasBook) #askTab,body:not(.askOn) #askTab,body.askSheetOpen #askTab{display:none}'));
   assert.ok(app.includes("tab.addEventListener('click', openAskTab)") && app.includes('askTabSlide') && app.includes('dx < -24') && app.includes('stopPropagation'));
   assert.ok(app.includes("else if (P().edgeTap && r > 1 - zn) turn('n');"));

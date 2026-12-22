@@ -1932,6 +1932,15 @@ body[data-theme=eink] #mAsk{--ask-ink:var(--fg);--ask-on-ink:var(--bg);--ask-on-
 }
 #mAsk .askOfferBtn[hidden]{display:none!important}
 
+/* Kitaba özel gruplar/sorular hazırlanırken iskelet */
+#mAsk .askSkel{display:flex;flex-direction:column;justify-content:center;gap:8px;cursor:default}
+#mAsk .askSkelRow{min-height:52px;padding:0 14px;border:1px solid var(--ask-line);border-radius:15px;background:var(--ask-card)}
+#mAsk .askSkelLine{display:block;width:80%;height:11px;border-radius:6px;background:var(--ask-line)}
+#mAsk .askGroupCard .askSkelLine:first-child{width:22px;height:18px}
+#mAsk .askGroupCard .askSkelLine:last-child{width:55%}
+@media (prefers-reduced-motion:no-preference){body:not([data-theme=eink]) #mAsk .askSkelLine{animation:askWait 1.4s ease-in-out infinite}}
+#mAsk #askGroupsNote[hidden]{display:none}
+
 #mAsk .askSubAcc{
   width:100%;display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:8px 10px;
   border:1px solid var(--ask-line);border-radius:11px;background:var(--bg);color:var(--fg);

@@ -214,5 +214,12 @@
 
 ### v104.08 — Varak'a Sor soru grupları ve tam ekran düzeni
 - Sağ kenar kulakçığı Varak'a Sor'u doğrudan tam ekran açar; yarım panel kaldırıldı. Ana ekranda "← Kitaba dön", alt ekranların hepsinde "← Ana ekran" var; Android geri tuşu alt ekran → Sor ana ekranı → kitap sırasını izler (`askStepBack`, `VarakAsk.back()`). Notlar ve Ayarlar da aynı yere döner.
-- Ana ekran: "Bu bölümde ne oldu?", 2×3 soru grubu (`C.questionGroups`), Kişiler ve Olaylar. ☆ ile sabitlenen sorular `localStorage` `varak.askFav` altında, tüm kitaplar için ortaktır (yedeğe girmez). Üretilen "bu bölüme özel" sorular sabitlenemez (ileriyi ele verebilir).
+- Ana ekran: "Bu bölümde ne oldu?", 2×3 soru grubu (`C.questionGroups`), Kişiler ve Olaylar. ☆ ile sabitlenen sorular `localStorage` `varak.askFav` altında, tüm kitaplar için ortaktır (yedeğe girmez). Üretilen "bu bölüme özel" sorular sabitlenemez (ileriyi ele verebilir; v104.09 ile kitaba bağlı yıldız geldi).
 - Cevap altında "Gruba dön" ve aynı gruptan sıradaki soru.
+
+### v104.09 — Varak'a Sor: kitaba özel soru grupları ve sorular
+- Sor ilk açıldığında okunan metinden 1 istekle 4 grup (`C.aiGroups`); "Bölüm" ve "Kayıtlı sorularım" sabit. Yaklaşık 10 bölümde bir yenilenir. Gruba ilk girişte 1 istekle 5 soru (`C.aiGroupQuestions`), kitap + bölüm + grup başına saklanır (`localStorage` `varak.askGrp.<kitap>`).
+- İstek sohbetle aynı kurulur (talimat → okunan metin → istem), spoiler sınırı ve önbellek sırası aynıdır. Saklanan üretim, okuma yeri üretildiği yerden geriye giderse gösterilmez.
+- Yanıt JSON doğrulanır; hata, kota, internetsizlik ya da geçersiz yanıtta genel takım ve "Genel sorular gösteriliyor" notu. 1500 harften az okunmuş kitapta istek gitmez.
+- Üretilen sorular da yıldızlanır: `varak.askFavBook.<kitap>`, yalnız o kitapta (öyküde o öyküde) ve yıldızlandığı okuma yerinden itibaren görünür. Genel sorular eskisi gibi ortak `varak.askFav` altında.
+

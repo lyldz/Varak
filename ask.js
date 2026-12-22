@@ -73,6 +73,9 @@
   let openSeq = 0;           // art arda açılışlarda eski collect() sonucu yok sayılır
   let clipState = null;      // son hesaplanan kısaltma bilgisi
   let clipError = '';        // bağlam özetleme hatası (tek yerde gösterilir)
+  const aiFlight = new Map(); // süren grup/soru üretimi (aynı iş ikinci kez gönderilmez)
+  const aiFailed = new Set(); // bu açılışta hata alan üretimler
+  let aiChecked = false;      // okuma yeri belli oldu, grup üretimine karar verildi
 
   /* ---------- Kitap türü (Öykü / Roman) ---------- */
   function isStory(cur) {
@@ -441,6 +444,8 @@
     try {
       localStorage.removeItem('varak.askSum.' + bookId);
       localStorage.removeItem('varak.askUsage.' + bookId);
+      localStorage.removeItem('varak.askGrp.' + bookId);
+      localStorage.removeItem('varak.askFavBook.' + bookId);
     } catch {}
   }
 
@@ -456,6 +461,7 @@
     readLen = 0; castNote = ''; curStoryKey = ''; curStoryLabel = ''; curChapter = ''; curPct = 0;
     recapNote = ''; chunkPlan = null;
     storyLoading = false; clipState = null; clipError = '';
+    aiChecked = false; aiFailed.clear();
     if ($('#askMain')) $('#askMain').hidden = false;
     if ($('#askClipNote')) $('#askClipNote').hidden = true;
     if ($('#askRecapCard')) $('#askRecapCard').hidden = true;
@@ -1316,16 +1322,136 @@
     try { const l = JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); return Array.isArray(l) ? l.filter(q => typeof q === 'string') : []; }
     catch { return []; }
   };
+  const bookFavKey = () => 'varak.askFavBook.' + ((host().getCur() || {}).id || '');
+  const bookFavs = () => {
+    try { const l = JSON.parse(localStorage.getItem(bookFavKey()) || '[]'); return Array.isArray(l) ? l.filter(f => f && typeof f.q === 'string') : []; }
+    catch { return []; }
+  };
+  const favScope = story => (story ? curStoryKey : '');
+  const isSaved = (q, story) => (C.isGeneric(q) ? favs().includes(C.favKey(q)) : bookFavs().some(f => f.q === q && (f.s || '') === favScope(story)));
   function toggleFav(q) {
-    const key = C.favKey(q), list = favs();
-    const next = list.includes(key) ? list.filter(x => x !== key) : [...list, key];
-    try { localStorage.setItem(FAV_KEY, JSON.stringify(next)); } catch {}
+    const story = isStory(host().getCur()), on = isSaved(q, story);
+    try {
+      if (C.isGeneric(q)) {
+        const key = C.favKey(q);
+        localStorage.setItem(FAV_KEY, JSON.stringify(on ? favs().filter(x => x !== key) : [...favs(), key]));
+      } else { // üretilen soru ad içerir: yalnız bu kitapta ve bu yerden itibaren görünür
+        const s = favScope(story), rest = bookFavs().filter(f => f.q !== q || (f.s || '') !== s);
+        localStorage.setItem(bookFavKey(), JSON.stringify(on ? rest : [...rest, { q, n: readLen, s }]));
+      }
+    } catch {}
     renderGroup();
   }
-  const groupList = story => [
-    ...C.questionGroups(story),
-    { id: 'fav', icon: '⭐', title: 'Kayıtlı sorularım', questions: favs().map(k => C.favText(k, story)).filter(Boolean) },
-  ];
+
+  /* ---------- Kitaba özel gruplar ve sorular (yapay zekâ; olmazsa genel takım) ---------- */
+  const aiStore = id => { try { return C.sanitizeAiStore(JSON.parse(localStorage.getItem('varak.askGrp.' + id) || 'null')); } catch { return C.sanitizeAiStore(null); } };
+  const saveAi = (id, part, key, value) => {
+    const all = aiStore(id);
+    delete all[part][key]; // yenilenen kayıt sona geçsin: sınır dolunca eskiler düşer
+    all[part][key] = value;
+    try { localStorage.setItem('varak.askGrp.' + id, JSON.stringify(all)); } catch {}
+  };
+  const aiScope = story => (story ? 'story|' + curStoryKey : 'novel');
+  const chapterKeyOf = ctx => (ctx.from ? ctx.from.sec + ':' + ctx.from.offset : 'sec:' + ctx.idx);
+  const groupsFlight = (id, scope) => id + '|g|' + scope;
+  const questionsKey = (scope, ctx, title) => scope + '|' + chapterKeyOf(ctx) + '|' + title.toLocaleLowerCase('tr');
+
+  // {state: 'ready' | 'loading' | 'generic', list, note}
+  function aiGroupState(story) {
+    const cur = host().getCur();
+    if (!cur || !host().cfg().key) return { state: 'generic' };
+    const scope = aiScope(story), entry = aiStore(cur.id).g[scope], flight = groupsFlight(cur.id, scope);
+    if (entry && entry.list && C.aiVisible(entry, readLen)) return { state: 'ready', list: entry.list };
+    if (!aiChecked || aiFlight.has(flight)) return { state: 'loading' };
+    return { state: 'generic', note: aiFailed.has(flight) || !!(entry && !entry.list) };
+  }
+
+  function aiQuestionGroup(g, story) {
+    const cur = host().getCur(), base = C.questionGroups(story).find(x => x.id === g.base);
+    const out = { id: 'ai:' + g.title, icon: g.icon, title: g.title, desc: g.desc, base: g.base, ai: true, questions: base.questions, loading: false, generic: true };
+    if (!curCtx) return out;
+    const key = questionsKey(aiScope(story), curCtx, g.title);
+    const entry = aiStore(cur.id).q[key];
+    if (entry && entry.q && C.aiVisible(entry, readLen)) return { ...out, questions: entry.q, generic: false };
+    if (aiFlight.has(cur.id + '|q|' + key)) return { ...out, questions: [], loading: true, generic: false };
+    return out;
+  }
+
+  const groupList = story => {
+    const fixed = C.questionGroups(story), ai = aiGroupState(story);
+    const middle = ai.state === 'ready' ? ai.list.map(g => aiQuestionGroup(g, story)) : ai.state === 'loading' ? [] : fixed.slice(1).map(g => ({ ...g, generic: !!ai.note }));
+    const generic = favs().map(k => C.favText(k, story)).filter(Boolean);
+    const own = C.visibleBookFavs(bookFavs(), { storyKey: favScope(story), readLen });
+    return [fixed[0], ...middle, { id: 'fav', icon: '⭐', title: 'Kayıtlı sorularım', questions: [...generic, ...own] }];
+  };
+  // sorunun ait olduğu grup: önce en son açılan
+  function groupFor(q, story) {
+    const all = groupList(story).filter(g => g.id !== 'fav' && g.questions.includes(q));
+    return all.find(g => g.id === groupId) || all[0] || null;
+  }
+
+  function renderAi() {
+    if (screen === 'home') renderHome();
+    else if (screen === 'group') {
+      if (groupList(isStory(host().getCur())).some(g => g.id === groupId)) render();
+      else goHome(); // gruplar yenilendi, açık grup artık yok
+    }
+  }
+
+  // Aynı iş sürerken ikinci istek gitmez; büyük istekler sırayla (oneBig) gider.
+  function aiRun(flight, id, ctx, call, done) {
+    if (aiFlight.has(flight)) return aiFlight.get(flight);
+    const cfg = host().cfg();
+    const here = () => !!(host().getCur() && host().getCur().id === id);
+    const scope = ctx.story ? { story: true, storyKey: ctx.storyKey } : { story: false, storyKey: '' };
+    const sums = C.selectSummariesForPosition(C.getScopedSummaries(summaryStore(id), scope), ctx.text.length);
+    aiFailed.delete(flight);
+    const job = oneBig(() => {
+      if (!here()) throw new Error('Kitap kapandı.');
+      return call({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, bookText: ctx.text, summaries: sums, story: !!ctx.story, signal: AbortSignal.timeout(45000), onUsage: u => recordUsage(id, u, cfg.provider) });
+    }).then(done).catch(() => { aiFailed.add(flight); }).then(() => {
+      aiFlight.delete(flight);
+      if (here()) { aiChecked = true; renderAi(); }
+    });
+    aiFlight.set(flight, job);
+    return job;
+  }
+
+  // Kitap başına 1 istek; yaklaşık 10 bölümde bir yenilenir. ctx: okunan yerle sınırlı bağlam.
+  function loadGroups(ctx) {
+    const cur = host().getCur();
+    if (!cur || !host().cfg().key) return;
+    const id = cur.id, scope = aiScope(!!ctx.story), text = ctx.text;
+    const entry = aiStore(id).g[scope], chapters = chaptersFromCtx(ctx).length;
+    const usable = entry && C.aiVisible(entry, text.length);
+    if (text.length < C.AI_MIN_CHARS || (usable && !C.aiGroupsStale(entry, chapters, text.length))) { aiChecked = true; renderAi(); return; }
+    const job = aiRun(groupsFlight(id, scope), id, ctx, C.aiGroups, list => {
+      // geçersiz yanıtta eldeki gruplar korunur; aynı bölümde yeniden denenmez
+      saveAi(id, 'g', scope, list || !(usable && entry.list) ? { list, n: text.length, ch: chapters } : { ...entry, ch: chapters });
+    });
+    aiChecked = true;
+    renderAi();
+    return job;
+  }
+
+  // Gruba ilk girişte: kitap + bölüm + grup başına 1 istek
+  function loadGroupQuestions() {
+    const cur = host().getCur();
+    if (!cur || !host().cfg().key || !curCtx || curCtx.text.length < C.AI_MIN_CHARS) return;
+    const story = isStory(cur), g = groupList(story).find(x => x.id === groupId);
+    if (!g || !g.ai) return;
+    const id = cur.id, ctx = curCtx, key = questionsKey(aiScope(story), ctx, g.title);
+    if (aiStore(id).q[key]) return; // saklı (ya da daha ileride üretilmiş): yeni istek yok
+    aiRun(id + '|q|' + key, id, ctx, opts => C.aiGroupQuestions({ ...opts, group: { title: g.title, desc: g.desc }, chapter: ctx.chapter }),
+      q => saveAi(id, 'q', key, { q, n: ctx.text.length }));
+    renderAi();
+  }
+
+  function openGroup(id) {
+    groupId = id;
+    showScreen('group');
+    loadGroupQuestions();
+  }
 
   function button(cls, text, onclick) {
     const b = el('button', cls, text);
@@ -1334,17 +1460,41 @@
     return b;
   }
 
+  const skeleton = (cls, lines) => {
+    const box = el('div', cls);
+    box.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < lines; i++) box.append(el('span', 'askSkelLine'));
+    return box;
+  };
+
   function renderHome() {
     const story = isStory(host().getCur());
     if ($('#askPrimaryTxt')) $('#askPrimaryTxt').textContent = story ? '✦ Bu öyküde ne oldu?' : '✦ Bu bölümde ne oldu?';
     const grid = $('#askGroups');
     if (!grid) return;
     grid.innerHTML = '';
+    const ai = aiGroupState(story);
     for (const g of groupList(story)) {
-      const card = button('askGroupCard', null, () => { groupId = g.id; showScreen('group'); });
-      card.append(el('span', 'askGroupIc', g.icon), el('span', 'askBigLbl', g.title), el('small', 'askBigSub', `${g.questions.length + (g.special ? 1 : 0)} soru`));
+      if (g.id === 'fav' && ai.state === 'loading') for (let i = 0; i < 4; i++) grid.append(skeleton('askGroupCard askSkel', 3));
+      const card = button('askGroupCard', null, () => openGroup(g.id));
+      card.append(el('span', 'askGroupIc', g.icon), el('span', 'askBigLbl', g.title), el('small', 'askBigSub', g.ai ? g.desc : `${g.questions.length + (g.special ? 1 : 0)} soru`));
       grid.append(card);
     }
+    const note = $('#askGroupsNote');
+    if (note) {
+      note.textContent = ai.state === 'loading' ? 'Bu kitaba özel gruplar hazırlanıyor…' : ai.note ? 'Genel sorular gösteriliyor' : '';
+      note.hidden = !note.textContent;
+    }
+  }
+
+  function questionRow(q, story) {
+    const on = isSaved(q, story);
+    const star = button('askStar' + (on ? ' on' : ''), on ? '★' : '☆', () => toggleFav(q));
+    star.setAttribute('aria-pressed', on ? 'true' : 'false');
+    star.setAttribute('aria-label', (on ? 'Kayıtlı sorulardan çıkar: ' : 'Kayıtlı sorulara ekle: ') + q);
+    const row = el('div', 'askQRow');
+    row.append(button('askQBtn', q, () => send(q)), star);
+    return row;
   }
 
   function renderGroup() {
@@ -1357,25 +1507,17 @@
     list.innerHTML = ''; extra.innerHTML = '';
     offerBtn.hidden = true;
     if (!g) return;
-    const saved = favs();
-    for (const q of g.questions) {
-      const on = saved.includes(C.favKey(q));
-      const star = button('askStar' + (on ? ' on' : ''), on ? '★' : '☆', () => toggleFav(q));
-      star.setAttribute('aria-pressed', on ? 'true' : 'false');
-      star.setAttribute('aria-label', (on ? 'Kayıtlı sorulardan çıkar: ' : 'Kayıtlı sorulara ekle: ') + q);
-      const row = el('div', 'askQRow');
-      row.append(button('askQBtn', q, () => send(q)), star);
-      list.append(row);
+    if (g.loading) {
+      list.append(el('p', 'askHint', 'Bu kitaba özel sorular hazırlanıyor…'));
+      for (let i = 0; i < 5; i++) list.append(skeleton('askSkel askSkelRow', 1));
+      return;
     }
+    if (g.generic && cfg.key) list.append(el('p', 'askHint', 'Genel sorular gösteriliyor'));
+    for (const q of g.questions) list.append(questionRow(q, story));
     if (!g.questions.length) list.append(el('p', 'askHint', 'Henüz kayıtlı soru yok. Bir grupta sorunun yanındaki ☆ işaretine dokun.'));
     else if (g.id !== 'fav') list.append(el('p', 'askHint', '☆ dokun: soru “Kayıtlı sorularım”a eklenir.'));
     if (!g.special || !cfg.key) return;
-    // üretilen bölüm soruları sabitlenmez: başka kitapta ya da daha geride ileriyi ele verebilir
-    for (const q of sugs) {
-      const row = el('div', 'askQRow');
-      row.append(button('askQBtn', q, () => send(q)));
-      extra.append(row);
-    }
+    for (const q of sugs) extra.append(questionRow(q, story));
     if (sugNote) extra.append(el('p', 'askHint', sugNote));
     const busySug = [...suggesting].some(k => k.startsWith(cur.id + '/'));
     offerBtn.hidden = !!sugs.length;
@@ -1471,8 +1613,8 @@
           saveBtn.onclick = () => saveTurn(t, saveBtn);
           foot.append(saveBtn);
           const last = idx === lastIdx && !who && !otherStory;
-          const g = last ? C.groupOf(t.q, story) : null;
-          if (g) foot.append(button('askSaveBtn askToGroup', 'Gruba dön', () => { groupId = g.id; showScreen('group'); }));
+          const g = last ? groupFor(t.q, story) : null;
+          if (g) foot.append(button('askSaveBtn askToGroup', 'Gruba dön', () => openGroup(g.id)));
           a.append(foot);
           box.append(a);
           if (idx === lastIdx && !busy && !otherStory && key && Array.isArray(C.FOLLOWUPS) && C.FOLLOWUPS.length) {
@@ -1485,7 +1627,7 @@
             }
             box.append(fol);
           }
-          const next = g && !busy && key ? C.nextQuestion(t.q, story, visible.map(x => x.q)) : '';
+          const next = g && !busy && key ? C.nextIn(g.questions, t.q, visible.map(x => x.q)) : '';
           if (next) {
             box.append(el('div', 'askSectionTitle', 'Sıradaki soru (aynı gruptan)'), button('askNext', next + ' ›', () => send(next)));
           }
@@ -1566,7 +1708,7 @@
     const showChar = !!who;
     const last = visible[visible.length - 1];
     // gruptan gelen cevapta altta "Sıradaki soru" vardır; ayrıca çip dizilmez
-    const showChat = !who && visible.length > 0 && !(last && C.groupOf(last.q, story));
+    const showChat = !who && visible.length > 0 && !(last && groupFor(last.q, story));
     box.hidden = !cur || !key || screen !== 'chat' || isViewingOtherStory() || pending || !(showChar || showChat);
     if (box.hidden) return;
     const defaults = story ? [STORY_RECAP, STORY_THEME] : [RECAP, PEOPLE, SO_FAR];
@@ -1684,6 +1826,7 @@
     curStoryKey = ''; curStoryLabel = ''; curChapter = ''; curChapters = []; curCtx = null;
     recapFullOpen = false; recapNote = ''; chapterNotes.clear(); chunkPlan = null; clipError = '';
     chapterEnd = false; screen = question ? 'chat' : 'home'; histQuery = ''; castQuery = '';
+    aiChecked = false; aiFailed.clear();
     chaptersOpen = false; openChapterKey = '';
     if ($('#askSearch')) $('#askSearch').value = '';
     if ($('#askCastSearch')) $('#askCastSearch').value = '';
@@ -1714,7 +1857,7 @@
     }
     const [full] = await Promise.all([collect().catch(() => null), loadP]);
     if (myOpen !== openSeq || !host().getCur() || host().getCur().id !== cur.id) return;
-    if (!full) { storyLoading = false; render(); return; }
+    if (!full) { storyLoading = false; aiChecked = true; render(); return; }
     if (full.story) { curStoryKey = full.storyKey; curStoryLabel = full.chapter || ''; }
     storyLoading = false;
     const ctx = Promise.resolve(full);
@@ -1728,7 +1871,7 @@
     const myOpen = openSeq;
     const full = await (pending || collect().catch(() => null));
     if (myOpen !== openSeq || !host().getCur() || host().getCur().id !== cur.id) return;
-    if (!full) { storyLoading = false; render(); return; }
+    if (!full) { storyLoading = false; aiChecked = true; render(); return; }
     if (full.story) { curStoryKey = full.storyKey; curStoryLabel = full.chapter || ''; }
     storyLoading = false;
     const g = await guard(full), c = g.ctx;
@@ -1756,6 +1899,7 @@
     }
     render();
     if (c.idx === full.idx && c.end === full.end) loadSugs(c, cur.id); // ileri atlamada bölüm sorusu yok
+    await loadGroups(c); // c okunan yerle sınırlı
   }
 
   /* Sohbet yazısının boyu: kullanıcı seçer, saklanır (kontroller Ayarlar'da) */
@@ -1778,7 +1922,7 @@
       const del = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && (k.startsWith('varak.askQs.') || k.startsWith('varak.askWho.') || k.startsWith('varak.askSum.') || k.startsWith('varak.askUsage.'))) del.push(k);
+        if (k && (k.startsWith('varak.askQs.') || k.startsWith('varak.askWho.') || k.startsWith('varak.askSum.') || k.startsWith('varak.askUsage.') || k.startsWith('varak.askGrp.'))) del.push(k);
       }
       for (const k of del) localStorage.removeItem(k);
     } catch {}

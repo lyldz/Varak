@@ -1,9 +1,9 @@
 importScripts('sw-guard-core.js');
 
-const CACHE = 'varak-v104-09';
+const CACHE = 'varak-v104-10';
 const SHELL = [
   './', 'index.html', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
-  'shelf-core.js', 'toc-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'ask-core.js',
+  'shelf-core.js', 'toc-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'lucide-icons.js', 'ask-registry.js', 'ask-core.js', 'ask-catalog-core.js',
   'pdf-jobs-core.js', 'file-import-core.js', 'sw-guard-core.js', 'legibility.js', 'paper-ink-core.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
   'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'icon.svg',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png',
@@ -76,7 +76,7 @@ function savePositionInIdb(position) {
   if (typeof indexedDB === 'undefined') return Promise.resolve(false);
   return new Promise(resolve => {
     let db = null;
-    const req = indexedDB.open('varak', 4);
+    const req = indexedDB.open('varak', 5);
     req.onupgradeneeded = () => {
       const d = req.result;
       for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day'], ['sessions', 'id']])
@@ -87,6 +87,10 @@ function savePositionInIdb(position) {
       } else if (req.transaction) {
         const st = req.transaction.objectStore('askThreads');
         if (!st.indexNames.contains('bookId')) st.createIndex('bookId', 'bookId', { unique: false });
+      }
+      if (!d.objectStoreNames.contains('askCatalog')) {
+        const st = d.createObjectStore('askCatalog', { keyPath: 'id' });
+        st.createIndex('bookId', 'bookId', { unique: false });
       }
     };
     req.onerror = () => resolve(false);

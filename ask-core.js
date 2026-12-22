@@ -1,8 +1,8 @@
 /* "Kitaba sor" saf mantığı: istek, yanıt, hata iletisi ve bölüm hesapları. Ağ yalnız verilen fetch ile. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.VarakAskCore = factory();
-})(typeof self !== 'undefined' ? self : globalThis, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./ask-registry.js'));
+  else root.VarakAskCore = factory(root.VarakAskRegistry);
+})(typeof self !== 'undefined' ? self : globalThis, function (R) {
   'use strict';
 
   const DEFAULT_PROVIDER = 'gemini';
@@ -597,7 +597,7 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
   const MIN_MENTIONS = 6;   // bundan az geçen (anlatıcı olmayan) kişi listeye girmez
   const ONE_CHAPTER = 15;   // tek bölümde kalan kişi ancak bu kadar geçiyorsa önemli
   const SILENT = 3 * MIN_MENTIONS; // hiç konuşmayan ölmüş kişi ancak bu kadar anılıyorsa
-  const MAX_CAST = 6;
+  const MAX_CAST = R.RULES.castLimit;
 
   const low = s => String(s || '').replace(/\u00AD/g, '').normalize('NFC').toLocaleLowerCase('tr');
   const cleanCmp = s => low(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -699,19 +699,30 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
   const AI_REFRESH_CHARS = 150000; // bölüm başlığı olmayan kitaplarda
   const AI_MIN_CHARS = 1500;
   const AI_MAX_Q = 110;
+  const AI_MIN_GROUPS = 4, AI_MAX_GROUPS = 6, AI_TITLE_WORDS = 4, AI_DESC_WORDS = 8;
   const AI_SPOILER = `- Okurun okuduğu yer yukarıdaki metnin sonudur. İleride olacak bir olayı, henüz açıklanmamış bir kimliği ya da kitabın sonunu ima eden, varsayan ya da merak ettirerek ele veren hiçbir şey yazma. Kitabı başka yerden biliyor olsan da o bilgiyi kullanma.`;
 
-  const groupsAsk = story => `Yukarıdaki metne bak. Bu ${story ? 'öykünün' : 'kitabın'} türüne ve içeriğine göre, okurun soru sormak isteyeceği 4 soru grubu belirle.
+  // Tür algılama grup isteğinin içinde yapılır: ek istek yok.
+  const groupsAsk = story => `Yukarıdaki metne bak. Önce ${story ? 'öykünün' : 'kitabın'} türünü belirle: 1 ana tür ve en çok ${R.RULES.maxTags} yardımcı etiket (yalnız aşağıdaki anahtarlardan). Sonra bu türe ve içeriğe göre, okurun soru sormak isteyeceği 4 ile 6 arasında soru grubu belirle (en az 4; yalnız gerçekten ağırlığı varsa 5 ya da 6).
 - Gruplar bu ${story ? 'öyküde' : 'kitapta'} gerçekten ağırlığı olan şeylerden seçilsin; önemsiz kalan bir başlığı (ör. mekân) alma. Örneğin polisiye romanda kişiler ve ilişkiler ya da gizem ve ipuçları; kurgu dışı kitapta kavramlar, ana fikirler, örnekler ya da uygulama. Örnekleri olduğu gibi kopyalama.
-- "${story ? 'Öykü' : 'Bölüm'}" grubu ve kayıtlı sorular zaten var; onları ekleme.
+- "${story ? 'Öykü' : 'Bölüm'}" grubu ve kayıtlı sorular zaten var; onları ekleme. Gruplar birbirini tekrar etmesin.
+- Her grup aşağıdaki şablonlardan birine dayansın; bir grup iki şablonu birleştirebilir. Adı şablonun adı değil, bu ${story ? 'öyküye' : 'kitaba'} özel somut bir ad olsun (ör. "Karşımadde tehdidi").
+- Grup adı 2-4 kelime, açıklama 5-8 kelime.
 ${AI_SPOILER}
+${R.REAL_WORLD_RULE}
+Tür anahtarları: ${Object.keys(R.GENRES).join(', ')}
+Ek etiket anahtarları: ${Object.keys(R.TAGS).join(', ')}
+Türe göre öne çıkan başlıklar (grup seçerken belirlediğin türünkilere öncelik ver): ${Object.entries(R.GENRES).map(([k, g]) => `${k}: ${g.categories.map(c => c.title).join(', ')}`).join(' | ')}
+Grup şablonları (archetype): ${Object.entries(R.TEMPLATES).map(([k, t]) => `${k} = ${t.hint}`).join('; ')}
+Simge adları (iconKey için yalnız birini seç, gruba en uygun olanı): ${R.ICON_CHOICES.join(' ')}
 Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür:
-{"groups": [{"title": "en çok 26 karakterlik Türkçe grup adı", "desc": "en çok 40 karakterlik kısa Türkçe açıklama", "icon": "tek emoji", "base": "kisiler | gizem | mekan | fikir (gruba en yakın olan)"}]}`;
+{"bookClassification": {"primaryGenre": "tür anahtarı", "secondaryTags": []}, "groups": [{"title": "2-4 kelimelik Türkçe grup adı (en çok 30 karakter)", "desc": "5-8 kelimelik Türkçe açıklama", "iconKey": "simge adı", "archetype": "şablon anahtarı", "base": "kisiler | gizem | mekan | fikir (gruba en yakın olan)"}]}`;
 
   const questionsAsk = ({ title, desc, chapter, story }) => `Okur "${title}"${desc ? ` (${desc})` : ''} soru grubunu açtı. Bu gruba ve bu ${story ? 'öyküye' : 'kitaba'} özel 5 soru yaz.
 - Her soru metinde gerçekten geçen somut kişi, yer, olay ya da kavram adlarına dayansın; her kitaba sorulabilecek genel, klişe soru yazma.
 - Öncelik okurun şu an bulunduğu ${chapter ? `"${cleanName(chapter)}" bölümünde` : 'son kısımda'} olanlarda; cevabı okunan metinde bulunsun.
 ${AI_SPOILER}
+${R.REAL_WORLD_RULE}
 - Her soru Türkçe, kısa (en çok 90 karakter), "?" ile bitsin; sorular birbirini tekrar etmesin.
 Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"questions": ["...?", "...?", "...?", "...?", "...?"]}`;
 
@@ -737,21 +748,38 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
   const oneLine = s => (typeof s === 'string' ? s.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim() : '');
   const clipWords = (s, max) => (s.length <= max ? s : s.slice(0, max - 1).replace(/\s+\S*$/, '').trim() + '…');
 
-  // En az 3 geçerli grup yoksa null (genel gruplara düşülür)
+  const groupRecord = (g, title, desc, base) => {
+    const archetype = R.hasTemplate(g.archetype) ? g.archetype : undefined;
+    return { title, desc, base, iconKey: R.groupIcon({ ...g, base }), ...(archetype ? { archetype } : {}) };
+  };
+
+  const clipDesc = s => {
+    const words = s.split(' ');
+    return clipWords(words.length > AI_DESC_WORDS ? words.slice(0, AI_DESC_WORDS).join(' ') + '…' : s, 70);
+  };
+
+  // Kitabın türü (geçersiz ya da yoksa null)
+  function parseClassification(text) {
+    try {
+      const o = JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
+      return R.sanitizeClassification(o && o.bookClassification);
+    } catch { return null; }
+  }
+
+  // En az 4 geçerli grup yoksa null (genel gruplara düşülür); en çok 6
   function parseGroups(text) {
     const out = [], seen = new Set(['bölüm', 'öykü', 'kayıtlı sorularım']), bases = new Set();
     for (const g of jsonList(text, 'groups')) {
       const title = oneLine(g && g.title), name = cleanCmp(title);
-      if (!name || title.length > 34 || seen.has(name)) continue;
+      if (!name || title.length > 34 || title.split(' ').length > AI_TITLE_WORDS || seen.has(name)) continue;
       seen.add(name);
       let base = AI_GROUP_BASES.includes(g.base) ? g.base : 'fikir';
       if (bases.has(base)) base = AI_GROUP_BASES.find(b => !bases.has(b)) || base; // yedek soru takımları çakışmasın
       bases.add(base);
-      const icon = oneLine(g.icon);
-      out.push({ title, desc: clipWords(oneLine(g.desc), 48), icon: icon && icon.length <= 8 && !/[\p{L}\p{N}]/u.test(icon) ? icon : '📌', base });
-      if (out.length === 4) break;
+      out.push(groupRecord(g, title, clipDesc(oneLine(g.desc)), base));
+      if (out.length === AI_MAX_GROUPS) break;
     }
-    return out.length >= 3 ? out : null;
+    return out.length >= AI_MIN_GROUPS ? out : null;
   }
 
   // En az 3 geçerli soru yoksa null
@@ -768,20 +796,25 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     return out.length >= 3 ? out : null;
   }
 
-  const aiGroups = async ({ fetch: f, key, signal, onUsage, ...rest }) =>
-    parseGroups(await send(f, key, !!rest.base, buildGroupsRequest(rest), signal, rest.provider, onUsage));
+  const aiGroups = async ({ fetch: f, key, signal, onUsage, ...rest }) => {
+    const text = await send(f, key, !!rest.base, buildGroupsRequest(rest), signal, rest.provider, onUsage);
+    return { list: parseGroups(text), cls: parseClassification(text) };
+  };
   const aiGroupQuestions = async ({ fetch: f, key, signal, onUsage, ...rest }) =>
     parseGroupQuestions(await send(f, key, !!rest.base, buildGroupQuestionsRequest(rest), signal, rest.provider, onUsage));
 
-  // Saklanan üretim: g[kapsam] = {list|null, n, ch}; q[kapsam|bölüm|grup] = {q|null, n}. null = model geçersiz yanıt verdi.
+  // Saklanan üretim: g[kapsam] = {list|null, n, ch, cls?}; q[kapsam|bölüm|grup] = {q|null, n}. null = model geçersiz yanıt verdi.
   const AI_MAX_ENTRIES = 200;
   function sanitizeAiStore(raw) {
     const out = { v: 1, g: {}, q: {} };
     if (!raw || typeof raw !== 'object' || raw.v !== 1) return out;
     for (const [k, e] of Object.entries(raw.g || {})) {
       if (!e || nonNegInt(e.n) === null) continue;
-      const list = Array.isArray(e.list) ? e.list.filter(g => g && typeof g.title === 'string' && g.title && AI_GROUP_BASES.includes(g.base)) : [];
-      out.g[k] = { list: list.length ? list : null, n: e.n, ch: nonNegInt(e.ch) ?? 0 };
+      // v104.09 kayıtlarında simge emoji: çizgi simgeye (base varsayılanı) eşlenir
+      const list = Array.isArray(e.list) ? e.list.filter(g => g && typeof g.title === 'string' && g.title && AI_GROUP_BASES.includes(g.base))
+        .map(g => groupRecord(g, g.title, typeof g.desc === 'string' ? g.desc : '', g.base)) : [];
+      const cls = R.sanitizeClassification(e.cls);
+      out.g[k] = { list: list.length ? list : null, n: e.n, ch: nonNegInt(e.ch) ?? 0, ...(cls ? { cls } : {}), ...(e.typed ? { typed: true } : {}) };
     }
     for (const [k, e] of Object.entries(raw.q || {}).slice(-AI_MAX_ENTRIES)) {
       if (!e || nonNegInt(e.n) === null) continue;
@@ -793,6 +826,7 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
   // okuma yeri üretildiği yerden geriye gittiyse gösterilmez (ileriyi ele verebilir)
   const aiVisible = (entry, readLen) => !!entry && readLen > 0 && readLen + SPOILER_SLACK >= entry.n;
   function aiGroupsStale(entry, chapters, readLen) {
+    if (entry.list && !entry.typed) return true; // v104.09 kaydı: kitap türü hiç sorulmadı
     if (!entry.list) return chapters !== entry.ch || readLen - entry.n >= 20000;
     return chapters - entry.ch >= AI_REFRESH_CHAPTERS || (chapters <= 1 && readLen - entry.n >= AI_REFRESH_CHARS);
   }
@@ -1097,6 +1131,54 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
       updatedAt,
       turns,
     };
+  }
+
+  /* ---------- Yedek: kayıtlı sorular ve sohbet geçmişi ---------- */
+  const FAV_ALL = 'varak.askFav', FAV_BOOK = 'varak.askFavBook.';
+  const storedList = (storage, k) => {
+    try { const l = JSON.parse(storage.getItem(k) || '[]'); return Array.isArray(l) ? l : []; }
+    catch { return []; }
+  };
+  const isText = q => typeof q === 'string' && !!q;
+  const isBookFav = f => !!f && isText(f.q);
+
+  function askBackup(storage, threads) {
+    const bookFavs = {};
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (!k || !k.startsWith(FAV_BOOK)) continue;
+      const list = storedList(storage, k).filter(isBookFav);
+      if (list.length) bookFavs[k.slice(FAV_BOOK.length)] = list;
+    }
+    return { v: 1, favs: storedList(storage, FAV_ALL).filter(isText), bookFavs, threads: (threads || []).map(sanitizeThreadRecord).filter(t => t && t.turns.length) };
+  }
+
+  // Yedektekiler eldekilere eklenir; hiçbir kayıtlı soru silinmez. Eski yedekte bu alan yoktur.
+  function restoreAskFavs(storage, data) {
+    if (!data || typeof data !== 'object') return;
+    const add = (k, incoming, id) => {
+      if (!incoming.length) return;
+      const mine = storedList(storage, k), seen = new Set(mine.map(id));
+      for (const x of incoming) if (!seen.has(id(x))) { seen.add(id(x)); mine.push(x); }
+      storage.setItem(k, JSON.stringify(mine));
+    };
+    if (Array.isArray(data.favs)) add(FAV_ALL, data.favs.filter(isText), q => q);
+    for (const [bookId, list] of Object.entries(data.bookFavs || {})) {
+      if (Array.isArray(list)) add(FAV_BOOK + bookId, list.filter(isBookFav), f => f && f.q + '\0' + (f.s || ''));
+    }
+  }
+
+  // Yedekteki sohbet, cihazdakiyle birleşir; yazılacak kayıt yoksa null
+  function mergeThread(mine, incoming) {
+    const theirs = sanitizeThreadRecord(incoming);
+    if (!theirs || !theirs.turns.length) return null;
+    const own = mine ? sanitizeThreadRecord(mine) : null;
+    if (!own) return theirs;
+    const id = t => `${t.q}\0${t.a}\0${t.n}`;
+    const seen = new Set(theirs.turns.map(id));
+    const turns = [...theirs.turns, ...own.turns.filter(t => !seen.has(id(t)))];
+    if (turns.every(t => t.at)) turns.sort((a, b) => a.at - b.at);
+    return { ...own, turns, updatedAt: Math.max(own.updatedAt, theirs.updatedAt) };
   }
 
   function visibleTurns(turns, readLen) {
@@ -1694,22 +1776,22 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
   /* ---------- Soru grupları: [roman sorusu, öyküdeki karşılığı (null: öyküde yok)] ---------- */
   const same = q => [q, q];
   const GROUPS = [
-    { id: 'bolum', icon: '📖', title: 'Bölüm', story: 'Öykü', special: true, list: [
+    { id: 'bolum', base: 'bolum', title: 'Bölüm', story: 'Öykü', special: true, list: [
       ['Bu bölümde ne oldu?', 'Bu öyküde ne oldu?'], same('Kimler vardı?'), same('Neyi unutmamalıyım?'), ['Önceki bölümde ne olmuştu?', null]] },
-    { id: 'kisiler', icon: '🤝', title: 'Kişiler ve ilişkiler', list: [
+    { id: 'kisiler', base: 'kisiler', title: 'Kişiler ve ilişkiler', list: [
       same('Kişiler arasındaki bağ nasıl değişti?'), same('Kim kime güveniyor, kim kimden şüpheleniyor?'), ['Bu bölümde en çok kim değişti?', 'Bu öyküde en çok kim değişti?'],
       same('Ana karakter şu an ne istiyor?'), same('Yeni tanıştığımız kişiler kim?')] },
-    { id: 'gizem', icon: '🔍', title: 'Gizem ve ipuçları', list: [
+    { id: 'gizem', base: 'gizem', title: 'Gizem ve ipuçları', list: [
       same('Şu ana kadar çözülmemiş sorular neler?'), same('Hangi ipuçlarını gözden kaçırmış olabilirim?'), same('Kimden şüphelenmek mantıklı?'),
       ['Bu bölümdeki en önemli ayrıntı ne?', 'Bu öyküdeki en önemli ayrıntı ne?'], ['Önceki bölümlerle bağlantılı ne var?', null]] },
-    { id: 'mekan', icon: '🏛️', title: 'Mekân ve atmosfer', list: [
+    { id: 'mekan', base: 'mekan', title: 'Mekân ve atmosfer', list: [
       same('Olaylar nerede geçiyor?'), same('Bu mekânın hikâyedeki önemi ne?'), same('Atmosfer nasıl, nasıl bir his veriyor?'), same('Hikâye hangi zamanda geçiyor?')] },
-    { id: 'fikir', icon: '💡', title: 'Ana fikir', list: [
+    { id: 'fikir', base: 'fikir', title: 'Ana fikir', list: [
       ['Bu bölümün ana fikri ne?', 'Ana tema / fikir ne?'], same('Yazar ne anlatmak istiyor olabilir?'), same('Hangi temalar öne çıkıyor?'),
       ['Bu bölümde dikkat çeken bir cümle/sahne var mı?', 'Bu öyküde dikkat çeken bir cümle/sahne var mı?']] },
   ];
   const questionGroups = story => GROUPS.map(g => ({
-    id: g.id, icon: g.icon, title: (story && g.story) || g.title, special: !!g.special,
+    id: g.id, iconKey: R.BASE_ICONS[g.base], title: (story && g.story) || g.title, special: !!g.special,
     questions: g.list.map(p => p[story ? 1 : 0]).filter(Boolean),
   }));
   const groupOf = (q, story) => questionGroups(story).find(g => g.questions.includes(q)) || null;
@@ -1728,6 +1810,6 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
   const favText = (key, story) => { const p = GROUPS.flatMap(g => g.list).find(x => x[0] === key); return p ? p[story ? 1 : 0] || '' : ''; };
 
   return {
-    AI_MIN_CHARS, AI_REFRESH_CHAPTERS, buildGroupsRequest, buildGroupQuestionsRequest, parseGroups, parseGroupQuestions, aiGroups, aiGroupQuestions, sanitizeAiStore, aiVisible, aiGroupsStale, visibleBookFavs, nextIn, isGeneric,
+    AI_MIN_CHARS, AI_REFRESH_CHAPTERS, buildGroupsRequest, buildGroupQuestionsRequest, registry: R, aiRequest: buildAiRequest, send, parseClassification, askBackup, restoreAskFavs, mergeThread, parseGroups, parseGroupQuestions, aiGroups, aiGroupQuestions, sanitizeAiStore, aiVisible, aiGroupsStale, visibleBookFavs, nextIn, isGeneric,
     questionGroups, groupOf, nextQuestion, favKey, favText, DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
 });

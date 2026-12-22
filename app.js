@@ -34,7 +34,7 @@ fillIcons();
 const DB = (() => {
   let db;
   const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
-    const r = indexedDB.open('varak', 4);
+    const r = indexedDB.open('varak', 5);
     r.onupgradeneeded = () => {
       const d = r.result;
       for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day'], ['sessions', 'id']])
@@ -46,8 +46,13 @@ const DB = (() => {
         const st = r.transaction.objectStore('askThreads');
         if (!st.indexNames.contains('bookId')) st.createIndex('bookId', 'bookId', { unique: false });
       }
+      if (!d.objectStoreNames.contains('askCatalog')) {
+        const st = d.createObjectStore('askCatalog', { keyPath: 'id' });
+        st.createIndex('bookId', 'bookId', { unique: false });
+      }
     };
-    r.onsuccess = () => { db = r.result; res(db); };
+    // sonraki bir sürüm veritabanını yükseltebilsin diye eski bağlantı bırakılır
+    r.onsuccess = () => { db = r.result; db.onversionchange = () => { db.close(); db = null; }; res(db); };
     r.onerror = () => rej(r.error);
   });
   const tx = async (store, mode, fn) => {
@@ -3436,6 +3441,7 @@ async function deleteBookNow(id) {
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
   try {
     for (const t of await DB.byIndex('askThreads', 'bookId', id)) await DB.del('askThreads', t.id);
+    for (const c of await DB.byIndex('askCatalog', 'bookId', id)) await DB.del('askCatalog', c.id);
   } catch {}
   window.VarakAsk && VarakAsk.onBookDeleted && VarakAsk.onBookDeleted(id);
 }
@@ -4110,7 +4116,8 @@ function exportTextFile(filename, mime, text, webToast) {
 $('#btnBackup').onclick = async () => {
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, geminiKey, deepseekKey, askCode, askUrl, ...safeConn } = conn;
-  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions') };
+  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
+    ask: window.VarakAskCore.askBackup(localStorage, await DB.all('askThreads')) };
   const jsonStr = JSON.stringify(data, null, 2);
   exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi');
 };
@@ -4132,6 +4139,14 @@ $('#backupFile').onchange = async e => {
       }
     }
     if (Array.isArray(d.saved)) for (const s of d.saved) await DB.put('saved', s);
+    if (d.ask && typeof d.ask === 'object') { // eski yedeklerde yok
+      window.VarakAskCore.restoreAskFavs(localStorage, d.ask);
+      for (const t of Array.isArray(d.ask.threads) ? d.ask.threads : []) {
+        const merged = window.VarakAskCore.mergeThread(t && t.id ? await DB.get('askThreads', t.id) : undefined, t);
+        if (merged) await DB.put('askThreads', merged);
+      }
+      window.VarakAsk && VarakAsk.onRestore && VarakAsk.onRestore();
+    }
     if (Array.isArray(d.stats)) { for (const st of d.stats) await DB.put('stats', st); statsRows = null; }
     if (Array.isArray(d.sessions)) { for (const ss of d.sessions) if (ss && ss.id) await DB.put('sessions', ss); }
     if (Array.isArray(d.books)) {
@@ -5995,7 +6010,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.09';
+const APP_VERSION = '104.10';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -6185,6 +6200,9 @@ window.VarakAskHost = {
   clearAskThreads: async () => {
     try { await DB.clear('askThreads'); return true; } catch { return false; }
   },
+  loadCatalog: id => DB.get('askCatalog', id),
+  saveCatalog: rec => DB.put('askCatalog', rec),
+  clearCatalogs: () => DB.clear('askCatalog'),
   saveAskNote: async item => {
     const rec = { ...item, id: (item && item.id) || uid() };
     await DB.put('saved', rec);

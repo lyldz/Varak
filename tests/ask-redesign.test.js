@@ -134,6 +134,8 @@ function mountAsk(opts = {}) {
   const lsMap = new Map(Object.entries(opts.store || {}));
   const threads = (opts.threads || []).map(t => JSON.parse(JSON.stringify(t)));
   const calls = [], aiCalls = []; // aiCalls: kitaba özel grup/soru istekleri
+  const catCalls = [], castCalls = [], order = []; // kendiliğinden giden KİTAP istekleri
+  const catalogs = opts.catalogs || new Map();
   let confirmAnswer = opts.confirm !== undefined ? opts.confirm : true;
   const confirmCalls = [];
   let modalOpen = 0, settingsOpened = 0, closeModalsCalls = 0;
@@ -146,9 +148,10 @@ function mountAsk(opts = {}) {
     'askCastList', 'askEventsBtn', 'askEvents', 'askRecapCard', 'askChaptersBtn', 'askChapters', 'askThread', 'askSugs',
     'askHist', 'askSearch', 'askHistList', 'askOffline', 'askForm', 'askIn', 'askGo', 'btnAskSel',
     'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll',
+    'askCatTiles', 'askCatMore', 'askCatMoreTiles', 'askCatNote', 'askCategory', 'askCatList',
   ];
   const els = new Map(ids.map(id => [id, makeEl('div', id)]));
-  for (const id of ['mAsk', 'askHome', 'askBackVarak', 'askGroup', 'askWarn', 'askClipNote', 'askCast', 'askCastSearchWrap', 'askEvents', 'askChapters', 'askChaptersBtn', 'askHist', 'askOffline']) els.get(id).hidden = true;
+  for (const id of ['askCatMore', 'askCatMoreTiles', 'askCatNote', 'askCategory', 'mAsk', 'askHome', 'askBackVarak', 'askGroup', 'askWarn', 'askClipNote', 'askCast', 'askCastSearchWrap', 'askEvents', 'askChapters', 'askChaptersBtn', 'askHist', 'askOffline']) els.get(id).hidden = true;
   const cardEl = makeEl('div');
   cardEl._rect = { top: 0, bottom: 400, left: 0, right: 390, width: 390, height: 400 };
   cardEl._listeners = {};
@@ -204,16 +207,26 @@ function mountAsk(opts = {}) {
   };
   sandbox.window = sandbox;
   sandbox.VarakAskCore = A;
+  sandbox.VarakAskCatalog = require('../ask-catalog-core.js');
   sandbox.fetch = async (url, init = {}) => {
     const isDs = /api\.deepseek\.com|\/v1\/chat\/completions/.test(String(url)) || cfgState.provider === 'deepseek';
     const body = init.body ? JSON.parse(init.body) : {};
     const call = { url: String(url), method: init.method, headers: init.headers || {}, body, isDeepSeek: isDs, text: isDs ? (body.messages || []).map(m => m.content).join('\n') : (body.contents || []).flatMap(c => (c.parts || []).map(p => p.text || '')).join('\n') };
     // grup/soru üretimi ayrı sayılır; test istemezse sunucu hatası verir (genel takıma düşülür)
     if (/soru grubu belirle|soru grubunu açtı/.test(call.text) && /"(groups|questions)"/.test(call.text)) {
-      aiCalls.push(call);
+      aiCalls.push(call); order.push('grup');
       return opts.ai ? opts.ai(call, aiCalls.length) : { ok: false, status: 500, json: async () => ({ error: {} }) };
     }
-    calls.push(call);
+    const down = { ok: false, status: 500, json: async () => ({ error: {} }) };
+    if (call.text.includes('KİTAP BÖLÜMLERİ görevi')) {
+      catCalls.push(call); order.push('bölümler');
+      return opts.catalog ? opts.catalog(call, catCalls.length) : down;
+    }
+    if (call.text.includes('Okur bu kişilerle sohbet edecek')) {
+      castCalls.push(call); order.push('kişiler');
+      return opts.cast ? opts.cast(call, castCalls.length) : down;
+    }
+    calls.push(call); order.push('soru');
     if (typeof opts.fetchHandler === 'function') return opts.fetchHandler(call, calls.length, init);
     if (isDs) return { ok: true, status: 200, json: async () => dsJson('DeepSeek yanıtı.') };
     return { ok: true, status: 200, json: async () => okJson('Gemini yanıtı.') };
@@ -233,13 +246,16 @@ function mountAsk(opts = {}) {
     saveAskNote: async item => ({ ...item }),
     openModal: sel => { if (sel === '#mAsk') { modalOpen++; els.get('mAsk').hidden = false; } },
     openSettings: () => { settingsOpened++; els.get('mAsk').hidden = true; },
+    loadCatalog: async id => (catalogs.has(id) ? JSON.parse(catalogs.get(id)) : null),
+    saveCatalog: async rec => { catalogs.set(rec.id, JSON.stringify(rec)); },
+    clearCatalogs: async () => { catalogs.clear(); },
     reshot() {}, toast: m => { toastMsgs.push(String(m)); }, takeSelection: () => '',
   };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'ask.js'), 'utf8'), sandbox);
 
   return {
-    sandbox, els, cardEl, calls, aiCalls, sections, curBook, state, cfgState, lsMap, threads, confirmCalls, toastMsgs,
+    sandbox, els, cardEl, calls, aiCalls, catCalls, castCalls, order, catalogs, sections, curBook, state, cfgState, lsMap, threads, confirmCalls, toastMsgs,
     get confirmAnswer() { return confirmAnswer; }, set confirmAnswer(v) { confirmAnswer = v; },
     get modalOpen() { return modalOpen; }, get settingsOpened() { return settingsOpened; },
     get closeModalsCalls() { return closeModalsCalls; }, get readOnlyMutations() { return readOnlyMutations; },
@@ -710,24 +726,32 @@ test('Kişiler tek yüzey: kapalı açılır, arama; kartta yalnız karakter soh
   assert.strictEqual(m.els.get('askBackVarak').hidden, true);
 });
 
-test('Kişiler: önbellek yokken yalnız açık eylemle tek istek; ileri kişi listesi ve öykü modu sınırı', async () => {
-  const m = mountAsk({
-    sections: [{ text: ('Ali "Ben geldim." dedi. Ali eve girdi. ').repeat(12) + 'K'.repeat(6000), marks: [{ offset: 0, label: '1' }] }],
-    fetchHandler: async () => ({ ok: true, status: 200, json: async () => ({
-      ...okJson(JSON.stringify({ list: [{ name: 'Ali', aliases: [], lead: true, greet: 'Ben Ali.', questions: ['Neredesin?'] }] })),
-    }) }),
-  });
+test('Kişiler: ekran açılınca kendiliğinden tek istek, düğme yok; ileri kişi listesi ve öykü modu sınırı', async () => {
+  const text = ('Ali "Ben geldim." dedi. Ali eve girdi. ').repeat(12) + 'K'.repeat(6000);
+  const list = [{ name: 'Ali', aliases: [], lead: true, greet: 'Ben Ali.', questions: ['Neredesin?'] }];
+  const m = mountAsk({ sections: [{ text, marks: [{ offset: 0, label: '1' }] }], cast: () => reply(JSON.stringify({ list })) });
   await m.sandbox.VarakAsk.open();
+  await flush(20);
+  assert.strictEqual(m.castCalls.length, 1);
   assert.strictEqual(m.calls.length, 0);
   m.els.get('askCastBtn').onclick();
-  assert.strictEqual(m.calls.length, 0, 'Kişiler’i açmak istek yapmaz');
-  const make = findBtn(m.els.get('askCastList'), 'Kişileri çıkar (1 istek)');
-  assert.ok(make);
-  make.onclick();
-  await flush(12);
-  assert.strictEqual(m.calls.length, 1);
-  assert.ok(m.els.get('askCastList').textContent.includes('Ali'));
   assert.ok(m.els.get('askCastList').textContent.includes('Ali ile konuş'));
+  assert.ok(!findBtn(m.els.get('askCastList'), '(1 istek)'), 'düğme yok');
+  await m.sandbox.VarakAsk.open();
+  await flush(20);
+  assert.strictEqual(m.castCalls.length, 1, 'aynı yerde yeniden istek yok');
+
+  // hata: küçük not ve "Tekrar dene"; aynı açılışta (ör. Ayarlar'dan dönünce) kendiliğinden yinelenmez
+  const bad = mountAsk({ sections: [{ text, marks: [{ offset: 0, label: '1' }] }] });
+  await bad.sandbox.VarakAsk.open();
+  await flush(20);
+  bad.sandbox.VarakAsk.showHome();
+  await flush(20);
+  assert.strictEqual(bad.castCalls.length, 1);
+  bad.els.get('askCastBtn').onclick();
+  findBtn(bad.els.get('askCastList'), 'Tekrar dene').onclick();
+  await flush(20);
+  assert.strictEqual(bad.castCalls.length, 2);
 
   // İleri liste spoiler: önbellek okunan yerin ilerisindeyse gösterilmez
   const store = {};
@@ -1058,7 +1082,7 @@ test('grup ekranı: soruya dokununca gönderilir; cevapta Gruba dön ve sıradak
   assert.strictEqual(m.calls.length, 2);
   findBtn(box, 'Gruba dön').onclick();
   assert.strictEqual(m.els.get('askGroup').hidden, false);
-  assert.strictEqual(m.els.get('askName').textContent, '🔍 Gizem ve ipuçları');
+  assert.strictEqual(m.els.get('askName').textContent.trim(), 'Gizem ve ipuçları');
 });
 
 test('Bölüm grubunda bu bölüme özel sorular korunur; ana düğme de gruba bağlanır', async () => {
@@ -1130,11 +1154,11 @@ test('geri adımı: Ayarlar kapanır, alt ekran ana ekrana döner, ana ekranda k
 /* ================= v104.09: kitaba özel gruplar ve sorular ================= */
 
 const GROUPS_JSON = JSON.stringify({ groups: [
-  { title: 'Kavramlar', desc: 'Kitabın temel kavramları', icon: '🧠', base: 'fikir' },
-  { title: 'Ana fikirler', desc: 'Yazarın savları', icon: '💡', base: 'fikir' },
-  { title: 'Örnekler', desc: 'Anlatılan vakalar', icon: '🔬', base: 'gizem' },
-  { title: 'Uygulama', desc: 'Günlük hayata etkisi', icon: '🛠️', base: 'kisiler' },
-] });
+  { title: 'Kavramlar', desc: 'Kitabın temel kavramları', iconKey: 'brain', base: 'fikir' },
+  { title: 'Ana fikirler', desc: 'Yazarın savları', iconKey: 'lightbulb', base: 'fikir' },
+  { title: 'Örnekler', desc: 'Anlatılan vakalar', iconKey: 'microscope', base: 'gizem' },
+  { title: 'Uygulama', desc: 'Günlük hayata etkisi', iconKey: 'wrench', base: 'kisiler' },
+], bookClassification: { primaryGenre: 'kurgu_disi_bilim', secondaryTags: [] } });
 const QS = ['Kahneman hızlı düşünmeyi nasıl anlatıyor?', 'Linda örneği neyi gösteriyor?', 'Sistem 2 ne zaman devreye giriyor?', 'Çapa etkisi hangi deneyde görülüyor?', 'Tversky ile çalışma nasıl başlıyor?'];
 const QS_JSON = JSON.stringify({ questions: QS });
 const reply = text => ({ ok: true, status: 200, json: async () => okJson(text) });
@@ -1144,13 +1168,13 @@ const skels = (m, id) => findAll(m.els.get(id), c => /askSkel\b/.test(c.classNam
 const LONG = { sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: 'Birinci Bölüm' }] }], end: 6000 };
 const reopen = (m, extra = {}) => mountAsk({ ...LONG, ai: aiOk, store: Object.fromEntries(m.lsMap), ...extra });
 
-test('kitaba özel yanıtlar doğrulanır: boş, tekrar, uzun ve klişe elenir; 3’ten azsa yedek', () => {
+test('kitaba özel yanıtlar doğrulanır: boş, tekrar, uzun ve klişe elenir; yetersizse yedek', () => {
   const g = A.parseGroups('```json\n' + GROUPS_JSON + '\n```');
   assert.deepStrictEqual(g.map(x => x.title), ['Kavramlar', 'Ana fikirler', 'Örnekler', 'Uygulama']);
   assert.strictEqual(new Set(g.map(x => x.base)).size, 4, 'yedek soru takımları çakışmaz');
   assert.strictEqual(A.parseGroups(JSON.stringify([{ title: 'Bölüm' }, { title: 'Kişiler' }, { title: 'kişiler' }, { title: 'x'.repeat(50) }, { title: '' }, null])), null);
   assert.strictEqual(A.parseGroups('üzgünüm'), null);
-  assert.strictEqual(A.parseGroups(JSON.stringify([{ title: 'A grubu', icon: 'abc' }, { title: 'B grubu' }, { title: 'C grubu' }]))[0].icon, '📌');
+  assert.strictEqual(A.parseGroups(JSON.stringify([{ title: 'A grubu', iconKey: 'abc' }, { title: 'B grubu' }, { title: 'C grubu' }, { title: 'D grubu' }]))[0].iconKey, 'lightbulb');
 
   const bad = ['', 'Kim?', 'Soru işareti yok', 'Ç'.repeat(120) + '?', 'Kimler vardı?', QS[0], '1. ' + QS[0], QS[1], 5, null];
   assert.strictEqual(A.parseGroupQuestions(JSON.stringify({ questions: bad })), null);
@@ -1211,7 +1235,8 @@ test('gruba ilk giriş: tek istek, 5 soru, çift istek yok; aynı bölümde sakl
   release(reply(QS_JSON));
   await flush(12);
   assert.deepStrictEqual(rows(m).map(r => r.text), QS);
-  assert.strictEqual(m.els.get('askName').textContent, '🧠 Kavramlar');
+  assert.strictEqual(m.els.get('askName').textContent.trim(), 'Kavramlar'); // test DOM'u svg etiketlerini boşluk sayar
+  assert.ok(m.els.get('askName').children[0].innerHTML.includes('data-n="brain"'), 'başlıkta çizgi simge');
 
   rows(m)[0].ask.onclick();
   await flush(15);
@@ -1324,4 +1349,248 @@ test('üretilen soruya yıldız: yalnız o kitapta ve o okuma yerinden itibaren 
 
   rows(m)[0].star.onclick();
   assert.deepStrictEqual(rows(m), []);
+});
+
+test('kartlar ve başlık çizgi simgeyle çizilir; tür ek istek olmadan saklanır; eski emoji kaydı çizgiye döner', async () => {
+  const icons = m => findAll(m.els.get('askGroups'), c => c.className === 'askGroupIc').map(c => /data-n="([^"]+)"/.exec(c.innerHTML)[1]);
+  const m = mountAsk({ ...LONG, ai: aiOk });
+  await m.sandbox.VarakAsk.open();
+  await flush(12);
+  assert.deepStrictEqual(icons(m), ['book-open', 'brain', 'lightbulb', 'microscope', 'wrench', 'star']);
+  assert.strictEqual(m.aiCalls.length, 1);
+  const saved = JSON.parse(m.lsMap.get('varak.askGrp.book-1'));
+  assert.deepStrictEqual(saved.g.novel.cls, { primaryGenre: 'kurgu_disi_bilim', secondaryTags: [] });
+
+  const old = { v: 1, g: { novel: { list: [{ title: 'Eski bir', desc: 'd', icon: '🧠', base: 'fikir' }, { title: 'Eski iki', desc: 'd', icon: '🔬', base: 'gizem' }, { title: 'Eski üç', desc: 'd', icon: '🤝', base: 'kisiler' }], n: 6000, ch: 1 } }, q: {} };
+  let release;
+  const legacy = mountAsk({ ...LONG, ai: () => new Promise(r => { release = r; }), store: { 'varak.askGrp.book-1': JSON.stringify(old) } });
+  legacy.sandbox.VarakAsk.open();
+  await flush(20);
+  // eski kayıtta kitap türü yok: kartlar hemen görünür, arkada bir kez yenilenir
+  assert.strictEqual(legacy.aiCalls.length, 1);
+  assert.deepStrictEqual(icons(legacy), ['book-open', 'lightbulb', 'search', 'users', 'star']);
+  assert.ok(!/[🧠🔬🤝📖⭐]/u.test(legacy.els.get('askGroups').textContent));
+  release(reply('bozuk'));
+  await flush(20);
+  assert.deepStrictEqual(icons(legacy), ['book-open', 'lightbulb', 'search', 'users', 'star'], 'yenileme olmazsa eskisi kalır');
+  const next = reopen(legacy);
+  await next.sandbox.VarakAsk.open();
+  await flush(20);
+  assert.strictEqual(next.aiCalls.length, 0, 'yenileme bir kez denenir');
+});
+
+test('geri yüklemeden sonra sohbet belleği tazelenir: yedekten gelen geçmiş görünür', async () => {
+  const m = mountAsk({});
+  await m.sandbox.VarakAsk.open();
+  await flush(12);
+  m.threads.push({ id: 'book-1|varak', bookId: 'book-1', threadKey: 'varak', kind: 'varak', displayName: 'Varak', updatedAt: 1, turns: [{ q: 'Yedekteki soru?', a: 'Yedekteki cevap.', n: 1 }] });
+  m.sandbox.VarakAsk.onRestore();
+  await flush(12);
+  m.els.get('askChatTab').onclick();
+  assert.ok(m.els.get('askThread').textContent.includes('Yedekteki soru?'));
+});
+
+/* ================= B: 4–6 dinamik kart, 6 şablon, kelime sınırları ================= */
+
+const many = titles => JSON.stringify({ groups: titles.map((t, i) => ({ title: t, desc: 'Kısa bir açıklama ' + i, base: 'fikir' })) });
+
+test('4–6 kart: 3 ve altı genel gruplara düşer, 6’dan fazlası kesilir', () => {
+  const names = ['Bir grup', 'İki grup', 'Üç grup', 'Dört grup', 'Beş grup', 'Altı grup', 'Yedi grup'];
+  assert.strictEqual(A.parseGroups(many(names.slice(0, 3))), null);
+  assert.strictEqual(A.parseGroups(many(names.slice(0, 4))).length, 4);
+  assert.deepStrictEqual(A.parseGroups(many(names)).map(g => g.title), names.slice(0, 6));
+});
+
+test('kelime sınırı: 4 kelimeyi aşan başlık atılır, açıklama 8 kelimede kesilir; tekrar ve sabit adlar atılır', () => {
+  const got = A.parseGroups(JSON.stringify({ groups: [
+    { title: 'Bu başlık tam beş kelime', base: 'fikir' },
+    { title: 'Bölüm', base: 'fikir' }, { title: 'Öykü', base: 'fikir' }, { title: 'Kayıtlı Sorularım', base: 'fikir' },
+    { title: 'Karşımadde tehdidi', desc: 'bir iki üç dört beş altı yedi sekiz dokuz on', base: 'gizem' },
+    { title: 'KARŞIMADDE  tehdidi', base: 'gizem' },
+    { title: 'Langdon ve Vittoria', desc: 'İkilinin yolu', base: 'kisiler' },
+    { title: 'Vatikan’da büyük kriz günü', base: 'mekan' },
+    { title: 'Simgeler', base: 'fikir' },
+  ] }));
+  assert.deepStrictEqual(got.map(g => g.title), ['Karşımadde tehdidi', 'Langdon ve Vittoria', 'Vatikan’da büyük kriz günü', 'Simgeler']);
+  assert.strictEqual(got[0].desc, 'bir iki üç dört beş altı yedi sekiz…');
+});
+
+test('grup istemi: 4–6 kart, altı şablonun hepsi, kelime sınırları ve türe göre öncelikler', () => {
+  const text = A.buildGroupsRequest({ provider: 'gemini', bookText: 'Metin.' }).body.contents[0].parts.map(p => p.text).join('\n');
+  assert.match(text, /4 ile 6 arasında/);
+  assert.match(text, /2-4 kelime/);
+  assert.match(text, /5-8 kelime/);
+  for (const [key, t] of Object.entries(A.registry.TEMPLATES)) assert.ok(text.includes(`${key} = ${t.hint}`), key);
+  assert.ok(text.includes('Yanıltıcı İzler') && text.includes('Aile Ağacı'), 'türe göre öne çıkan başlıklar');
+});
+
+test('açık grup yenilenince artık yoksa ana ekrana dönülür; 6 kart çizilir', async () => {
+  const six = JSON.stringify({ groups: ['Bir', 'İki', 'Üç', 'Dört', 'Beş', 'Altı'].map(t => ({ title: t + ' konu', base: 'fikir' })) });
+  const stale = { v: 1, g: { novel: { list: [{ title: 'Eski konu', desc: '', base: 'fikir' }, { title: 'Eski iki', desc: '', base: 'gizem' }], n: 6000, ch: -20 } }, q: {} };
+  stale.g.novel.ch = 0;
+  const sections = [{ text: 'K'.repeat(36000), marks: Array.from({ length: 12 }, (_, i) => ({ offset: i * 3000, label: 'Bölüm ' + (i + 1) })) }];
+  let release;
+  const m = mountAsk({ sections, end: 36000, ai: call => (call.text.includes('soru grubu belirle') ? new Promise(r => { release = r; }) : reply(QS_JSON)), store: { 'varak.askGrp.book-1': JSON.stringify(stale) } });
+  const opening = m.sandbox.VarakAsk.open();
+  await flush(20);
+  openGroup(m, 'Eski konu');
+  release(reply(six));
+  await opening;
+  await flush(12);
+  assert.strictEqual(m.els.get('askGroup').hidden, true);
+  assert.strictEqual(m.els.get('askHome').hidden, false);
+  assert.deepStrictEqual(cards(m), ['Bölüm', 'Bir konu', 'İki konu', 'Üç konu', 'Dört konu', 'Beş konu', 'Altı konu', 'Kayıtlı sorularım']);
+});
+
+/* ================= C + D: KİTAP kategorileri ================= */
+
+const PARA = 'Langdon Vatikan arşivine girdi ve Pantheon kapısını gördü. Vittoria şifreli mektubu cebine koydu.\n';
+const EV = 'Langdon Vatikan arşivine girdi ve Pantheon kapısını gördü.';
+const r = name => ({ name, summary: name + ' özeti', evidence: EV });
+const catReply = categories => () => reply(JSON.stringify({ categories }));
+const FIRST = { mekanlar: [r('Pantheon'), r('Vatikan arşivi')], temalar: [r('Sır'), r('İnanç'), r('Korku')], zaman: [r('Sabah'), r('Akşam')], gizemler: [r('Mektubu kim yazdı'), r('Kapıyı kim açtı')], iliskiler: [r('Langdon ve Vittoria'), r('Langdon ve Kilise')], nesneler: [r('Şifreli mektup')] };
+const book = (chapters, size = 3000) => {
+  const per = PARA.repeat(Math.ceil(size / PARA.length));
+  return { sections: [{ text: per.repeat(chapters), marks: Array.from({ length: chapters }, (_, i) => ({ offset: i * per.length, label: 'Bölüm ' + (i + 1) })) }], end: per.length * chapters };
+};
+const tiles = (m, id = 'askCatTiles') => m.els.get(id).children.filter(c => c.tagName === 'BUTTON').map(c => c.textContent.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim());
+const again = (m, extra) => mountAsk({ store: Object.fromEntries(m.lsMap), catalogs: m.catalogs, ...extra });
+const opened = async m => { await m.sandbox.VarakAsk.open(); await flush(40); return m; };
+
+test('açılışta kategoriler tek istekle kendiliğinden gelir: eşik, yoğunluk sırası, Tüm kategoriler ve kategori sayfası', async () => {
+  const m = await opened(mountAsk({ ...book(2), ai: aiOk, catalog: catReply(FIRST) }));
+  assert.strictEqual(m.catCalls.length, 1);
+  assert.deepStrictEqual(m.order, ['grup', 'kişiler', 'bölümler'], 'sırayla: tür belli olunca bölümler');
+  assert.ok(m.catCalls[0].text.includes('cikarimlar ='), 'türe özel kategoriler de istenir');
+  assert.deepStrictEqual(tiles(m), ['Temalar ve Motifler 3 kayıt', 'Mekânlar 2 kayıt', 'Zaman Çizelgesi 2 kayıt', 'İlişkiler ve Taraflar 2 kayıt']);
+  const more = m.els.get('askCatMore');
+  assert.strictEqual(more.hidden, false);
+  assert.strictEqual(more.textContent, 'Tüm kategoriler (1)');
+  assert.strictEqual(m.els.get('askCatMoreTiles').hidden, true);
+  more.onclick();
+  assert.strictEqual(m.els.get('askCatMoreTiles').hidden, false);
+  assert.deepStrictEqual(tiles(m, 'askCatMoreTiles'), ['Açık Sorular ve Gizemler 2 kayıt']);
+
+  findBtn(m.els.get('askCatTiles'), 'Mekânlar').onclick();
+  assert.strictEqual(m.els.get('askCategory').hidden, false);
+  assert.strictEqual(m.els.get('askHome').hidden, true);
+  assert.strictEqual(m.els.get('askName').textContent.trim(), 'Mekânlar');
+  assert.ok(m.els.get('askCatList').textContent.includes('Vatikan arşivi özeti'));
+  assert.strictEqual(m.sandbox.VarakAsk.back(), true);
+  assert.strictEqual(m.els.get('askCategory').hidden, true);
+
+  const same = await opened(again(m, { ...book(2), ai: aiOk }));
+  assert.strictEqual(same.catCalls.length, 0);
+  assert.strictEqual(tiles(same).length, 4);
+});
+
+test('yeni bölümde yalnız yeni metin gider, kayıt iki kez oluşmaz; geri dönünce sonraki bilgi gizlenir', async () => {
+  const m = await opened(mountAsk({ ...book(2, 6000), ai: aiOk, catalog: catReply({ mekanlar: [r('Pantheon'), r('Vatikan arşivi')] }) }));
+  const mid = await opened(again(m, { ...book(2, 6000), end: book(2, 6000).end - 2000, ai: aiOk }));
+  assert.strictEqual(mid.catCalls.length, 0);
+  const next = await opened(again(m, { ...book(4, 6000), ai: aiOk, catalog: catReply({ mekanlar: [{ ...r('Pantheon'), summary: 'sonraki durum' }, r('Vatikan arşivine')] }) }));
+  assert.strictEqual(next.catCalls.length, 1);
+  const sent = next.catCalls[0].body.contents[0].parts[0].text;
+  assert.ok(!sent.includes('## Bölüm 1\n') && sent.includes('## Bölüm 4'), 'yalnız yeni parça');
+  assert.ok(next.catCalls[0].text.includes('mekanlar: Pantheon; Vatikan arşivi'));
+  findBtn(next.els.get('askCatTiles'), 'Mekânlar').onclick();
+  const shown = next.els.get('askCatList').textContent;
+  assert.ok(shown.includes('sonraki durum'));
+  assert.strictEqual(shown.split('Pantheon özeti').length, 1, 'aynı yer tek kayıt');
+
+  const behind = await opened(again(next, { ...book(2, 6000), ai: aiOk }));
+  assert.strictEqual(behind.catCalls.length, 0);
+  findBtn(behind.els.get('askCatTiles'), 'Mekânlar').onclick();
+  assert.ok(behind.els.get('askCatList').textContent.includes('Pantheon özeti'));
+  assert.ok(!behind.els.get('askCatList').textContent.includes('sonraki durum'));
+});
+
+test('uzun kitap parça parça: yarıda kalınca ilerleme saklanır ve kaldığı yerden sürer; soru parçaların arasına girer', async () => {
+  const long = book(4, 100000); // ~400 bin karakter: DeepSeek 3 parça
+  const cfg = { provider: 'deepseek' };
+  const ds = categories => ({ ok: true, status: 200, json: async () => dsJson(JSON.stringify({ categories })) });
+  let release;
+  const m = mountAsk({ ...long, cfg, catalog: (_c, n) => (n === 1 ? new Promise(res => { release = res; }) : Promise.reject(new TypeError('offline'))) });
+  await opened(m);
+  const note = m.els.get('askCatNote');
+  assert.strictEqual(note.hidden, false);
+  assert.match(note.textContent, /güncelleniyor.*1\/3/);
+  m.sandbox.VarakAsk.open(); // yeniden açılış süren taramayı beklemeden
+  await flush(40);
+  assert.strictEqual(m.catCalls.length, 1, 'süren tarama varken ikinci istek yok');
+  m.els.get('askIn').value = 'Kim?';
+  m.els.get('askForm').onsubmit({ preventDefault() {} });
+  release(ds({ mekanlar: [r('Pantheon'), r('Vatikan arşivi')] }));
+  await flush(60);
+  assert.deepStrictEqual(m.order.filter(x => x !== 'grup' && x !== 'kişiler'), ['bölümler', 'soru', 'bölümler']);
+  assert.strictEqual(note.hidden, true);
+  const saved = JSON.parse(m.catalogs.get('book-1|novel'));
+  assert.ok(saved.n > 100000 && saved.n <= 180000 && saved.end > 390000);
+
+  const resume = await opened(again(m, { ...long, cfg, catalog: () => ds({}) }));
+  await flush(40);
+  assert.strictEqual(resume.catCalls.length, 2, 'ilk parça yeniden gitmez');
+  assert.strictEqual(JSON.parse(resume.catalogs.get('book-1|novel')).n, saved.end);
+});
+
+test('geçersiz yanıt taramayı tamam saymaz; iki denemeden sonra aynı bölümde durur', async () => {
+  const bad = () => reply('{"categories": {"mekanlar": [');
+  let m = await opened(mountAsk({ ...book(2), catalog: bad }));
+  assert.strictEqual(m.catCalls.length, 1);
+  m.sandbox.VarakAsk.showHome();
+  await flush(40);
+  assert.strictEqual(m.catCalls.length, 1, 'aynı açılışta yinelenmez');
+  m = await opened(again(m, { ...book(2), catalog: bad }));
+  assert.strictEqual(m.catCalls.length, 1);
+  m = await opened(again(m, { ...book(2), catalog: bad }));
+  assert.strictEqual(m.catCalls.length, 0);
+  assert.strictEqual(JSON.parse(m.catalogs.get('book-1|novel')).n, 0);
+});
+
+test('öykü kitabı: kategoriler öykü başına ayrı; Öykü Dizini yalnız okunan öyküler; temizleme kataloğu siler', async () => {
+  const per = PARA.repeat(30);
+  const stories = { book: { genres: ['Öykü'] }, sections: [{ text: per, marks: [{ offset: 0, label: 'Kapı' }] }, { text: per, marks: [{ offset: 0, label: 'Mektup' }] }] };
+  const a = await opened(mountAsk({ ...stories, idx: 0, end: per.length, catalog: catReply({ mekanlar: [r('Pantheon'), r('Vatikan arşivi')] }) }));
+  assert.strictEqual(a.castCalls.length, 0);
+  assert.deepStrictEqual(tiles(a), ['Mekânlar 2 kayıt']);
+  const b = await opened(again(a, { ...stories, idx: 1, end: per.length, catalog: catReply({}) }));
+  assert.strictEqual(b.catCalls.length, 1);
+  assert.ok(!b.catCalls[0].text.includes('mekanlar: Pantheon'), 'öteki öykünün adları gitmez');
+  assert.deepStrictEqual(tiles(b), ['Öykü Dizini 2 kayıt']);
+  findBtn(b.els.get('askCatTiles'), 'Öykü Dizini').onclick();
+  assert.ok(b.els.get('askCatList').textContent.includes('Kapı') && b.els.get('askCatList').textContent.includes('Mektup'));
+
+  b.els.get('sAskClearAll').onclick();
+  await flush(20);
+  assert.strictEqual(b.catalogs.size, 0);
+});
+
+test('kapalı ekran, az metin ve anahtarsız kullanımda kategori isteği gitmez; katalog yedek dışındadır', async () => {
+  const short = await opened(mountAsk({ sections: [{ text: 'Kısa.', marks: [] }], catalog: catReply(FIRST) }));
+  const nokey = await opened(mountAsk({ ...book(2), cfg: { key: '' }, catalog: catReply(FIRST) }));
+  assert.strictEqual(short.catCalls.length + nokey.catCalls.length, 0);
+  let release;
+  const m = mountAsk({ ...book(4, 100000), cfg: { provider: 'deepseek' }, catalog: () => new Promise(res => { release = res; }) });
+  await opened(m);
+  m.els.get('mAsk').hidden = true;
+  release({ ok: true, status: 200, json: async () => dsJson('{"categories": {}}') });
+  await flush(40);
+  assert.strictEqual(m.catCalls.length, 1, 'ekran kapanınca sonraki parça gitmez');
+  const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+  const app = read('app.js'), sw = read('sw.js'), html = read('index.html');
+  for (const src of [app, sw]) assert.ok(src.includes("indexedDB.open('varak', 5)") && src.includes("createObjectStore('askCatalog', { keyPath: 'id' })"));
+  assert.ok(app.includes("DB.byIndex('askCatalog', 'bookId', id)") && app.includes("DB.clear('askCatalog')"));
+  assert.ok(html.indexOf('<script src="ask-catalog-core.js') > html.indexOf('<script src="ask-core.js'));
+  assert.ok(sw.includes("'ask-catalog-core.js'") && read('scripts/build-www.js').includes("'ask-catalog-core.js'"));
+  for (const id of ['askCatTiles', 'askCatMore', 'askCatMoreTiles', 'askCatNote', 'askCategory', 'askCatList']) assert.ok(html.includes(`id="${id}"`), id);
+});
+
+test('kayıtlı kategoriler ağ beklemeden görünür: grup isteği sürerken ve bağlantı yokken de', async () => {
+  const m = await opened(mountAsk({ ...book(2), catalog: catReply(FIRST) }));
+  const slow = again(m, { ...book(2), ai: () => new Promise(() => {}) });
+  slow.sandbox.VarakAsk.open();
+  await flush(40);
+  assert.strictEqual(tiles(slow).length, 4);
+  const nokey = await opened(again(m, { ...book(2), cfg: { key: '' } }));
+  assert.strictEqual(tiles(nokey).length, 4);
 });

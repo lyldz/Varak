@@ -3,6 +3,8 @@
   'use strict';
 
   const C = window.VarakAskCore;
+  const R = C.registry;
+  const K = window.VarakAskCatalog;
   const ASK_LEAF_SVG = '<svg viewBox="1 1.8 22 22" aria-hidden="true" focusable="false"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg>';
   const $ = s => document.querySelector(s);
   const host = () => window.VarakAskHost;
@@ -76,6 +78,12 @@
   const aiFlight = new Map(); // süren grup/soru üretimi (aynı iş ikinci kez gönderilmez)
   const aiFailed = new Set(); // bu açılışta hata alan üretimler
   let aiChecked = false;      // okuma yeri belli oldu, grup üretimine karar verildi
+  const catalogs = new Map(); // bookId|kapsam → KİTAP kategori kayıtları (IndexedDB askCatalog)
+  const bookJobs = new Set(); // süren kendiliğinden güncelleme (aynı kitap/öykü için tek)
+  let catGen = 0;             // temizlemeden sonra süren tarama yazmasın
+  let bookNote = '';          // küçük ilerleme göstergesi
+  let catKey = '';            // açık kategori sayfası
+  let catMore = false;        // "Tüm kategoriler" açık mı
 
   /* ---------- Kitap türü (Öykü / Roman) ---------- */
   function isStory(cur) {
@@ -446,7 +454,9 @@
       localStorage.removeItem('varak.askUsage.' + bookId);
       localStorage.removeItem('varak.askGrp.' + bookId);
       localStorage.removeItem('varak.askFavBook.' + bookId);
+      localStorage.removeItem('varak.askStories.' + bookId);
     } catch {}
+    for (const key of [...catalogs.keys()]) if (key.startsWith(bookId + '|')) catalogs.delete(key);
   }
 
   function onBookClose() {
@@ -462,6 +472,7 @@
     recapNote = ''; chunkPlan = null;
     storyLoading = false; clipState = null; clipError = '';
     aiChecked = false; aiFailed.clear();
+    catalogs.clear(); bookNote = ''; catKey = ''; catMore = false;
     if ($('#askMain')) $('#askMain').hidden = false;
     if ($('#askClipNote')) $('#askClipNote').hidden = true;
     if ($('#askRecapCard')) $('#askRecapCard').hidden = true;
@@ -712,31 +723,47 @@
     render();
   }
 
-  async function makeCast() {
+  // Liste yoksa; ya da yeni bölümde yeterince okunduysa
+  function castDue(ctx) {
+    const cur = host().getCur();
+    if (!cur || ctx.story || aiFailed.has(cur.id + '|cast')) return false;
+    const raw = rawCastStore();
+    if (!raw || raw.v !== C.CAST_VERSION || !Array.isArray(raw.list)) return true;
+    const chapters = chaptersFromCtx(ctx).length;
+    return ctx.text.length - raw.n >= (raw.list.length ? 20000 : 5000) && (chapters <= 1 || chapters > (raw.ch || 0));
+  }
+
+  // given: ekran açılınca kendiliğinden (okunan yerle sınırlı bağlam); boşsa "Tekrar dene"
+  async function makeCast(given) {
     const cfg = host().cfg(), cur = host().getCur();
     if (!cur || !cfg.key || casting.has(cur.id) || isStory(cur)) return;
     const here = () => host().getCur() && host().getCur().id === cur.id;
-    casting.add(cur.id); castNote = ''; renderCast(); render();
+    const redraw = () => (given ? renderCast() : render()); // arka planda süren sohbet yeniden çizilmez
+    casting.add(cur.id); castNote = ''; aiFailed.delete(cur.id + '|cast'); redraw();
     try {
       let ctx;
       const list = await oneBig(async () => {
         if (!here()) throw new Error('Kitap kapandı.'); // sırada beklerken kitap değiştiyse gönderme
-        const full = await collect();
-        if (!full || !full.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
-        const g = await guard(full);
-        if (g.ask) { warn = { ...pos(full), cast: true }; return null; }
-        ctx = g.ctx;
+        if (given) ctx = given;
+        else {
+          const full = await collect();
+          if (!full || !full.text.trim()) throw new Error('Burada henüz okunmuş metin yok.');
+          const g = await guard(full);
+          if (g.ask) { warn = { ...pos(full), cast: true }; return null; }
+          ctx = g.ctx;
+        }
         if (!ctx.text) throw new Error(NOPLACE);
         return C.cast({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text, cfg.provider), signal: AbortSignal.timeout(90000), onUsage: u => recordUsage(cur.id, u, cfg.provider) });
       });
       if (!list) return render(); // önce onay: uyarı üstte
-      try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: C.CAST_VERSION, n: ctx.text.length, list })); } catch {}
-      if (here()) { readLen = ctx.text.length; updateDerived(ctx); }
+      try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: C.CAST_VERSION, n: ctx.text.length, ch: chaptersFromCtx(ctx).length, list })); } catch {}
+      if (here() && !given) { readLen = ctx.text.length; updateDerived(ctx); }
     } catch (e) {
+      aiFailed.add(cur.id + '|cast');
       if (here()) castNote = e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Kişiler hazırlanamadı. Tekrar dene.';
     } finally {
       casting.delete(cur.id);
-      if (here()) render();
+      if (here()) redraw();
     }
   }
 
@@ -772,18 +799,22 @@
       listBox.append(el('p', 'askHint', 'Daha önceki bir bölümdesin; ilerideki kişi listesi spoiler olmaması için gizlendi.'));
       return;
     }
+    const retry = () => {
+      const again = el('button', 'askRecapBtn muted', 'Tekrar dene');
+      again.type = 'button';
+      again.disabled = !!busy;
+      again.onclick = () => makeCast();
+      return again;
+    };
+    const failed = aiFailed.has(cur.id + '|cast');
     if (glossary.status === 'empty' || !glossary.total) {
-      listBox.append(el('p', 'askHint', cached ? 'Henüz öne çıkan kişi yok; biraz daha okuyup yeniden deneyebilirsin.' : 'Bu kitap için henüz kayıtlı kişi listesi yok.'));
-      if (cfg.key) {
-        const mk = el('button', 'askRecapBtn', casting.has(cur.id) ? 'Kişiler hazırlanıyor…' : (cached ? '↻ Kişileri yenile (1 istek)' : 'Kişileri çıkar (1 istek)'));
-        mk.type = 'button';
-        mk.disabled = casting.has(cur.id) || !!busy;
-        mk.onclick = () => makeCast();
-        listBox.append(mk);
-      } else {
-        listBox.append(el('p', 'askHint', 'Kişileri çıkarmak için Ayarlar’dan bağlanman gerekiyor.'));
-      }
-      if (castNote) listBox.append(el('p', 'askRecapNote', castNote));
+      const hint = casting.has(cur.id) ? 'Kişiler hazırlanıyor…'
+        : !cfg.key ? 'Kişileri çıkarmak için Ayarlar’dan bağlanman gerekiyor.'
+        : failed ? (castNote || 'Kişiler hazırlanamadı.')
+        : cached ? 'Henüz öne çıkan kişi yok; okudukça liste kendiliğinden yenilenir.'
+        : 'Biraz daha okuyunca kişiler kendiliğinden hazırlanır.';
+      listBox.append(el('p', 'askHint', hint));
+      if (failed && cfg.key && !casting.has(cur.id)) listBox.append(retry());
       return;
     }
     if (!glossary.entries.length) {
@@ -807,13 +838,7 @@
       card.append(acts);
       listBox.append(card);
     }
-    if (cached && readLen - raw.n > (raw.list.length ? 20000 : 5000) && cfg.key) {
-      const refreshBtn = el('button', 'askRecapBtn muted askCastRefresh', casting.has(cur.id) ? 'Kişiler hazırlanıyor…' : '↻ Kişileri yenile (1 istek)');
-      refreshBtn.type = 'button';
-      refreshBtn.disabled = casting.has(cur.id) || !!busy;
-      refreshBtn.onclick = () => makeCast();
-      listBox.append(refreshBtn);
-    }
+    if (failed && cfg.key && !casting.has(cur.id)) listBox.append(retry());
     if (castNote) listBox.append(el('p', 'askRecapNote', castNote));
   }
 
@@ -1368,7 +1393,7 @@
 
   function aiQuestionGroup(g, story) {
     const cur = host().getCur(), base = C.questionGroups(story).find(x => x.id === g.base);
-    const out = { id: 'ai:' + g.title, icon: g.icon, title: g.title, desc: g.desc, base: g.base, ai: true, questions: base.questions, loading: false, generic: true };
+    const out = { id: 'ai:' + g.title, iconKey: R.groupIcon(g), title: g.title, desc: g.desc, base: g.base, ai: true, questions: base.questions, loading: false, generic: true };
     if (!curCtx) return out;
     const key = questionsKey(aiScope(story), curCtx, g.title);
     const entry = aiStore(cur.id).q[key];
@@ -1382,7 +1407,7 @@
     const middle = ai.state === 'ready' ? ai.list.map(g => aiQuestionGroup(g, story)) : ai.state === 'loading' ? [] : fixed.slice(1).map(g => ({ ...g, generic: !!ai.note }));
     const generic = favs().map(k => C.favText(k, story)).filter(Boolean);
     const own = C.visibleBookFavs(bookFavs(), { storyKey: favScope(story), readLen });
-    return [fixed[0], ...middle, { id: 'fav', icon: '⭐', title: 'Kayıtlı sorularım', questions: [...generic, ...own] }];
+    return [fixed[0], ...middle, { id: 'fav', iconKey: R.BASE_ICONS.fav, title: 'Kayıtlı sorularım', questions: [...generic, ...own] }];
   };
   // sorunun ait olduğu grup: önce en son açılan
   function groupFor(q, story) {
@@ -1425,9 +1450,10 @@
     const entry = aiStore(id).g[scope], chapters = chaptersFromCtx(ctx).length;
     const usable = entry && C.aiVisible(entry, text.length);
     if (text.length < C.AI_MIN_CHARS || (usable && !C.aiGroupsStale(entry, chapters, text.length))) { aiChecked = true; renderAi(); return; }
-    const job = aiRun(groupsFlight(id, scope), id, ctx, C.aiGroups, list => {
+    const job = aiRun(groupsFlight(id, scope), id, ctx, C.aiGroups, ({ list, cls }) => {
       // geçersiz yanıtta eldeki gruplar korunur; aynı bölümde yeniden denenmez
-      saveAi(id, 'g', scope, list || !(usable && entry.list) ? { list, n: text.length, ch: chapters } : { ...entry, ch: chapters });
+      const kind = cls || (usable && entry.cls);
+      saveAi(id, 'g', scope, list || !(usable && entry.list) ? { list, n: text.length, ch: chapters, typed: true, ...(kind ? { cls: kind } : {}) } : { ...entry, ch: chapters, typed: true });
     });
     aiChecked = true;
     renderAi();
@@ -1467,6 +1493,156 @@
     return box;
   };
 
+  // Simge yalnız paketteki çizimden gelir; yapay zekâ metni innerHTML'e girmez.
+  const groupIc = g => {
+    const s = el('span', 'askGroupIc');
+    s.innerHTML = R.iconSvg(g.iconKey);
+    return s;
+  };
+
+  /* ---------- KİTAP kategorileri: açılışta kendiliğinden güncellenir ---------- */
+  const catalogId = (bookId, story) => bookId + '|' + aiScope(story);
+  const classOf = (bookId, story) => (aiStore(bookId).g[aiScope(story)] || {}).cls;
+
+  async function ensureCatalog(key) {
+    if (!catalogs.has(key)) {
+      let raw = null;
+      try { raw = await host().loadCatalog(key); } catch {}
+      if (!catalogs.has(key)) catalogs.set(key, K.sanitizeCatalog(raw));
+    }
+    return catalogs.get(key);
+  }
+
+  const loadCatalogFor = ctx => (K && typeof host().loadCatalog === 'function' ? ensureCatalog(catalogId(host().getCur().id, !!ctx.story)) : null);
+
+  /* Öykü Dizini cihazda hazırlanır: okuma izi olan ya da Sor'da açılmış öyküler */
+  const storyList = id => { try { const o = JSON.parse(localStorage.getItem('varak.askStories.' + id)); return o && typeof o === 'object' ? o : {}; } catch { return {}; } };
+  function noteStory(id, ctx) {
+    if (!ctx.story || !ctx.chapter || ctx.text.length < C.AI_MIN_CHARS) return;
+    try { localStorage.setItem('varak.askStories.' + id, JSON.stringify({ ...storyList(id), [ctx.storyKey]: ctx.chapter })); } catch {}
+  }
+  function storyIndex(id) {
+    const all = {};
+    for (const key of Object.keys(storyReadStore(id))) {
+      const [sec, offset] = key.split(':').map(Number);
+      const mark = (((curCtx && curCtx.secs[sec]) || {}).marks || []).find(m => m.offset === offset);
+      if (mark) all[key] = mark.label;
+    }
+    return Object.values({ ...all, ...storyList(id) }).map(name => ({ name, aliases: [], summary: '', status: '', tags: [] }));
+  }
+
+  // Ekranda gösterilecek kategoriler ve kayıtları: yalnız okunan yere kadar
+  function bookData() {
+    const cur = host().getCur();
+    if (!K || !cur) return { view: {}, categories: [] };
+    const story = isStory(cur), cat = catalogs.get(catalogId(cur.id, story));
+    const view = cat ? K.visibleCatalog(cat, readLen) : {};
+    const categories = cat ? K.displayCategories(classOf(cur.id, story), cat, story) : [];
+    if (story) {
+      view.oyku_dizini = storyIndex(cur.id);
+      categories.unshift({ ...K.category('oyku_dizini'), source: 'genre' });
+    }
+    return { view, categories };
+  }
+
+  function categoryTile(c) {
+    const tile = button('askGroupCard', null, () => { catKey = c.key; showScreen('category'); });
+    tile.append(groupIc(c), el('span', 'askBigLbl', c.title), el('small', 'askBigSub', c.count + ' kayıt'));
+    return tile;
+  }
+
+  function renderCatalog() {
+    const main = $('#askCatTiles');
+    if (!main) return;
+    const { view, categories } = bookData();
+    const rows = K ? K.layoutCatalog(view, categories) : { main: [], more: [] };
+    main.innerHTML = '';
+    for (const c of rows.main) main.append(categoryTile(c));
+    const toggle = $('#askCatMore'), rest = $('#askCatMoreTiles');
+    toggle.hidden = !rows.more.length;
+    toggle.textContent = `Tüm kategoriler (${rows.more.length})`;
+    toggle.setAttribute('aria-expanded', catMore ? 'true' : 'false');
+    toggle.onclick = () => { catMore = !catMore; renderCatalog(); };
+    rest.hidden = !catMore || !rows.more.length;
+    rest.innerHTML = '';
+    for (const c of rows.more) rest.append(categoryTile(c));
+    $('#askCatNote').textContent = bookNote;
+    $('#askCatNote').hidden = !bookNote;
+
+    const page = $('#askCategory'), list = $('#askCatList');
+    page.hidden = screen !== 'category';
+    list.innerHTML = '';
+    if (page.hidden) return;
+    for (const item of view[catKey] || []) {
+      const card = el('div', 'askCastItem');
+      const head = el('div', 'askCastHead');
+      head.append(el('b', '', item.name));
+      if (item.status) head.append(el('span', 'askCastBadge', item.status));
+      card.append(head);
+      if (item.aliases.length) card.append(el('div', 'askCastAliases', 'Diğer adları: ' + item.aliases.join(', ')));
+      if (item.summary) card.append(el('p', 'askCastGreet', item.summary));
+      if (item.tags.length) card.append(el('div', 'askCastAliases', item.tags.join(' · ')));
+      list.append(card);
+    }
+    if (!(view[catKey] || []).length) list.append(el('p', 'askHint', 'Bu bölümde henüz kayıt yok.'));
+  }
+
+  // Yalnız taranmamış kısım gider; uzun metin parça parça. Her parça tek başına sıraya girer: okurun sorusu araya girebilir.
+  async function scanCatalog(ctx, id, story, alive) {
+    const h = host();
+    if (!K || typeof h.loadCatalog !== 'function') return;
+    const key = catalogId(id, story), gen = catGen, cfg = h.cfg();
+    let cat = await ensureCatalog(key);
+    renderCatalog();
+    const chapters = chaptersFromCtx(ctx).length;
+    const plan = !aiFailed.has(key) && K.planScan(cat, { len: ctx.text.length, chapters });
+    if (!plan) return;
+    const save = next => {
+      cat = next;
+      catalogs.set(key, next);
+      return Promise.resolve(h.saveCatalog({ ...next, id: key, bookId: id })).catch(() => {});
+    };
+    cat = { ...cat, end: plan.end, ch: cat.n < cat.end ? cat.ch : chapters };
+    const total = K.chunkCount(plan.from, plan.end, cfg.provider);
+    for (let from = plan.from, i = 1; from < plan.end && alive(); i++) {
+      const to = K.chunkEnd(ctx.text, from, plan.end, cfg.provider);
+      bookNote = 'Kitap bölümleri güncelleniyor…' + (total > 1 ? ` (${i}/${total})` : '');
+      renderCatalog();
+      const categories = K.catalogCategories(classOf(id, story), story);
+      let found;
+      try {
+        found = await oneBig(async () => (alive() ? K.scan({
+          fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model,
+          bookText: ctx.text.slice(from, to), from, story, categories, known: K.knownNames(cat, categories, from),
+          signal: AbortSignal.timeout(120000), onUsage: u => recordUsage(id, u, cfg.provider),
+        }) : undefined));
+      } catch { aiFailed.add(key); return; } // ağ/kota: ilerleme saklı, sonraki açılışta sürer
+      if (found === undefined || gen !== catGen) return;
+      if (found === null) { aiFailed.add(key); return save(K.markFailed(cat, { from, chapters })); }
+      await save({ ...K.mergeCatalog(cat, found, to), n: to, fail: null });
+      from = to;
+    }
+  }
+
+  // Ekran açılınca: önce Kişiler, sonra kategoriler. ctx okunan yerle sınırlı.
+  async function updateBook(ctx) {
+    const cur = host().getCur();
+    if (!cur || !host().cfg().key) return;
+    const id = cur.id, story = !!ctx.story, job = catalogId(id, story), gen = catGen;
+    const alive = () => gen === catGen && !!(host().getCur() && host().getCur().id === id) && !$('#mAsk').hidden && catalogId(id, story) === job;
+    noteStory(id, ctx);
+    if (ctx.text.length < C.AI_MIN_CHARS || bookJobs.has(job)) return;
+    bookJobs.add(job);
+    try {
+      if (alive() && castDue(ctx)) await makeCast(ctx);
+      if (alive()) await scanCatalog(ctx, id, story, alive);
+    } finally {
+      bookJobs.delete(job);
+      bookNote = '';
+      if (host().getCur() && host().getCur().id === id) renderCatalog();
+    }
+  }
+
   function renderHome() {
     const story = isStory(host().getCur());
     if ($('#askPrimaryTxt')) $('#askPrimaryTxt').textContent = story ? '✦ Bu öyküde ne oldu?' : '✦ Bu bölümde ne oldu?';
@@ -1477,7 +1653,7 @@
     for (const g of groupList(story)) {
       if (g.id === 'fav' && ai.state === 'loading') for (let i = 0; i < 4; i++) grid.append(skeleton('askGroupCard askSkel', 3));
       const card = button('askGroupCard', null, () => openGroup(g.id));
-      card.append(el('span', 'askGroupIc', g.icon), el('span', 'askBigLbl', g.title), el('small', 'askBigSub', g.ai ? g.desc : `${g.questions.length + (g.special ? 1 : 0)} soru`));
+      card.append(groupIc(g), el('span', 'askBigLbl', g.title), el('small', 'askBigSub', g.ai ? g.desc : `${g.questions.length + (g.special ? 1 : 0)} soru`));
       grid.append(card);
     }
     const note = $('#askGroupsNote');
@@ -1546,15 +1722,23 @@
     const home = screen === 'home', chat = screen === 'chat', panelOpen = screen === 'history';
     const homeHint = home && (!key || pendingStory); // bağlantı yok / öykü hazırlanıyor
     const group = screen === 'group' ? groupList(story).find(g => g.id === groupId) : null;
+    const category = screen === 'category' && K ? K.category(catKey) : null;
     const title = panelOpen ? 'Sohbet geçmişi'
-      : group ? `${group.icon} ${group.title}`
+      : group ? group.title
+      : screen === 'category' && category ? category.title
       : screen === 'cast' ? 'Kişiler'
       : screen === 'events' ? 'Olaylar'
       : !chat ? "Varak'a Sor"
       : otherStory && rec ? rec.displayName
       : p ? p.name
       : who ? (activeDisplayName || (rec && rec.displayName) || who) : "Varak'a Sor";
-    if ($('#askName')) $('#askName').textContent = title;
+    const heading = $('#askName');
+    if (heading) {
+      heading.textContent = '';
+      const marked = group || category;
+      if (marked && !panelOpen) heading.append(groupIc(marked), el('span', '', title));
+      else heading.textContent = title;
+    }
 
     if ($('#mAsk')) $('#mAsk').classList.toggle('askDeep', !home);
 
@@ -1669,6 +1853,7 @@
     renderClipNote();
     renderOffline();
     renderHome();
+    renderCatalog();
     renderGroup();
     renderSugs();
     renderHist();
@@ -1850,6 +2035,7 @@
           curChapter = gNoKey.ctx.chapter || '';
           await checkChapterEnd(seq);
           updateDerived(gNoKey.ctx);
+          await loadCatalogFor(gNoKey.ctx);
           render();
         }
       }
@@ -1887,6 +2073,7 @@
     clipState = C.clipInfo(c.text, cfg.provider, sums);
     chunkPlan = C.planNextSummaryChunk({ text: c.text, summaries: sums, provider: cfg.provider });
     await checkChapterEnd(seq);
+    await loadCatalogFor(c);
     if (myOpen !== openSeq || !host().getCur() || host().getCur().id !== cur.id) return;
     updateDerived(c);
     warn = g.ask ? {
@@ -1899,7 +2086,8 @@
     }
     render();
     if (c.idx === full.idx && c.end === full.end) loadSugs(c, cur.id); // ileri atlamada bölüm sorusu yok
-    await loadGroups(c); // c okunan yerle sınırlı
+    await loadGroups(c); // c okunan yerle sınırlı; türü belli olunca kategoriler
+    updateBook(c).catch(() => {});
   }
 
   /* Sohbet yazısının boyu: kullanıcı seçer, saklanır (kontroller Ayarlar'da) */
@@ -1922,7 +2110,7 @@
       const del = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && (k.startsWith('varak.askQs.') || k.startsWith('varak.askWho.') || k.startsWith('varak.askSum.') || k.startsWith('varak.askUsage.') || k.startsWith('varak.askGrp.'))) del.push(k);
+        if (k && (k.startsWith('varak.askQs.') || k.startsWith('varak.askWho.') || k.startsWith('varak.askSum.') || k.startsWith('varak.askUsage.') || k.startsWith('varak.askGrp.') || k.startsWith('varak.askStories.'))) del.push(k);
       }
       for (const k of del) localStorage.removeItem(k);
     } catch {}
@@ -1943,6 +2131,8 @@
     const h = host();
     if (h && typeof h.clearAskThreads === 'function') Promise.resolve(h.clearAskThreads()).catch(() => {});
     clearAskCaches();
+    catGen++; catalogs.clear(); aiFailed.clear(); bookNote = '';
+    if (h && typeof h.clearCatalogs === 'function') Promise.resolve(h.clearCatalogs()).catch(() => {});
     render();
     host().toast('Sohbetler ve önbellekler temizlendi');
   };
@@ -1985,6 +2175,7 @@
     castQuery = (e && e.target ? e.target.value : $('#askCastSearch').value) || '';
     renderCast();
   };
+  for (const [id, name] of [['#askCastIc', 'users'], ['#askEventsIc', 'milestone']]) if ($(id)) $(id).innerHTML = R.iconSvg(name);
   if ($('#askEventsBtn')) $('#askEventsBtn').onclick = () => { if (host().getCur()) showScreen('events'); };
   if ($('#askChaptersBtn')) $('#askChaptersBtn').onclick = () => {
     chaptersOpen = !chaptersOpen;
@@ -2053,6 +2244,16 @@
     host().toast("Varak'a sor hazır");
   };
 
+  // Yedek geri yüklendi: bellekteki sohbetler eskidi, yeniden okunur (yoksa sonraki kayıt üstüne yazar)
+  function onRestore() {
+    if (busy) busy.abort();
+    threads.clear();
+    loadedBooks.clear();
+    loadPromises.clear();
+    const cur = host().getCur();
+    if (cur) ensureLoaded(cur.id);
+  }
+
   // Android geri tuşu: alt ekrandaysa Sor ana ekranına; ana ekrandaysa false (pencere kapanır)
   function back() {
     if (screen === 'home') return false;
@@ -2065,5 +2266,5 @@
     refresh();
   }
 
-  window.VarakAsk = { open, back, showHome, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage, getMode, setMode, syncSafeArea: syncNativeSafeArea };
+  window.VarakAsk = { open, back, showHome, onRestore, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage, getMode, setMode, syncSafeArea: syncNativeSafeArea };
 })();

@@ -1453,7 +1453,7 @@
     const job = aiRun(groupsFlight(id, scope), id, ctx, C.aiGroups, ({ list, cls }) => {
       // geçersiz yanıtta eldeki gruplar korunur; aynı bölümde yeniden denenmez
       const kind = cls || (usable && entry.cls);
-      saveAi(id, 'g', scope, list || !(usable && entry.list) ? { list, n: text.length, ch: chapters, ...(kind ? { cls: kind } : {}) } : { ...entry, ch: chapters });
+      saveAi(id, 'g', scope, list || !(usable && entry.list) ? { list, n: text.length, ch: chapters, typed: true, ...(kind ? { cls: kind } : {}) } : { ...entry, ch: chapters, typed: true });
     });
     aiChecked = true;
     renderAi();

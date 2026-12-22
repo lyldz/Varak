@@ -1362,12 +1362,21 @@ test('kartlar ve başlık çizgi simgeyle çizilir; tür ek istek olmadan saklan
   assert.deepStrictEqual(saved.g.novel.cls, { primaryGenre: 'kurgu_disi_bilim', secondaryTags: [] });
 
   const old = { v: 1, g: { novel: { list: [{ title: 'Eski bir', desc: 'd', icon: '🧠', base: 'fikir' }, { title: 'Eski iki', desc: 'd', icon: '🔬', base: 'gizem' }, { title: 'Eski üç', desc: 'd', icon: '🤝', base: 'kisiler' }], n: 6000, ch: 1 } }, q: {} };
-  const legacy = mountAsk({ ...LONG, ai: aiOk, store: { 'varak.askGrp.book-1': JSON.stringify(old) } });
-  await legacy.sandbox.VarakAsk.open();
-  await flush(12);
-  assert.strictEqual(legacy.aiCalls.length, 0);
+  let release;
+  const legacy = mountAsk({ ...LONG, ai: () => new Promise(r => { release = r; }), store: { 'varak.askGrp.book-1': JSON.stringify(old) } });
+  legacy.sandbox.VarakAsk.open();
+  await flush(20);
+  // eski kayıtta kitap türü yok: kartlar hemen görünür, arkada bir kez yenilenir
+  assert.strictEqual(legacy.aiCalls.length, 1);
   assert.deepStrictEqual(icons(legacy), ['book-open', 'lightbulb', 'search', 'users', 'star']);
   assert.ok(!/[🧠🔬🤝📖⭐]/u.test(legacy.els.get('askGroups').textContent));
+  release(reply('bozuk'));
+  await flush(20);
+  assert.deepStrictEqual(icons(legacy), ['book-open', 'lightbulb', 'search', 'users', 'star'], 'yenileme olmazsa eskisi kalır');
+  const next = reopen(legacy);
+  await next.sandbox.VarakAsk.open();
+  await flush(20);
+  assert.strictEqual(next.aiCalls.length, 0, 'yenileme bir kez denenir');
 });
 
 test('geri yüklemeden sonra sohbet belleği tazelenir: yedekten gelen geçmiş görünür', async () => {

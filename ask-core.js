@@ -814,7 +814,7 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
       const list = Array.isArray(e.list) ? e.list.filter(g => g && typeof g.title === 'string' && g.title && AI_GROUP_BASES.includes(g.base))
         .map(g => groupRecord(g, g.title, typeof g.desc === 'string' ? g.desc : '', g.base)) : [];
       const cls = R.sanitizeClassification(e.cls);
-      out.g[k] = { list: list.length ? list : null, n: e.n, ch: nonNegInt(e.ch) ?? 0, ...(cls ? { cls } : {}) };
+      out.g[k] = { list: list.length ? list : null, n: e.n, ch: nonNegInt(e.ch) ?? 0, ...(cls ? { cls } : {}), ...(e.typed ? { typed: true } : {}) };
     }
     for (const [k, e] of Object.entries(raw.q || {}).slice(-AI_MAX_ENTRIES)) {
       if (!e || nonNegInt(e.n) === null) continue;
@@ -826,6 +826,7 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
   // okuma yeri üretildiği yerden geriye gittiyse gösterilmez (ileriyi ele verebilir)
   const aiVisible = (entry, readLen) => !!entry && readLen > 0 && readLen + SPOILER_SLACK >= entry.n;
   function aiGroupsStale(entry, chapters, readLen) {
+    if (entry.list && !entry.typed) return true; // v104.09 kaydı: kitap türü hiç sorulmadı
     if (!entry.list) return chapters !== entry.ch || readLen - entry.n >= 20000;
     return chapters - entry.ch >= AI_REFRESH_CHAPTERS || (chapters <= 1 && readLen - entry.n >= AI_REFRESH_CHARS);
   }

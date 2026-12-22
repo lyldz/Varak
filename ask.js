@@ -25,6 +25,7 @@
   const SO_FAR = 'Neyi unutmamalıyım?';
   const STORY_RECAP = 'Bu öyküde ne oldu?';
   const STORY_THEME = 'Ana tema / fikir ne?';
+  const HALF_GREET = '✦ Merhaba! Okuduğunuz sayfa, karakterler veya olaylar hakkında merak ettiklerinizi sorabilirsiniz.';
 
   const threads = new Map(); // id (bookId|threadKey) → { id, bookId, threadKey, kind, who, nick, storyKey, displayName, updatedAt, turns }
   const loadedBooks = new Set();
@@ -72,6 +73,8 @@
   let openSeq = 0;           // art arda açılışlarda eski collect() sonucu yok sayılır
   let clipState = null;      // son hesaplanan kısaltma bilgisi
   let clipError = '';        // bağlam özetleme hatası (tek yerde gösterilir)
+  let halfOpen = false;      // sağ kenar kulakçığından yarım panel olarak açıldı
+  let halfExpanded = false;  // yarım panel yukarı çekilip tam ekrana büyüdü
 
   /* ---------- Kitap türü (Öykü / Roman) ---------- */
   function isStory(cur) {
@@ -1284,6 +1287,135 @@
     if (sub) sub.textContent = scopeLine(host().getCur(), isStory(host().getCur()));
   }
 
+  function syncAskBadge() {
+    const b = $('#askBadge');
+    if (!b) return;
+    const pct = Number.isFinite(curPct) ? Math.max(0, Math.min(100, Math.round(curPct * 100))) : 0;
+    b.textContent = `Spoiler korumalı · %${pct}`;
+    b.hidden = !(halfOpen && !halfExpanded && host().getCur());
+  }
+
+  function setAskHalf(half, expanded) {
+    halfOpen = !!half;
+    halfExpanded = !!expanded;
+    const modal = $('#mAsk');
+    if (modal) {
+      modal.classList.toggle('askHalf', halfOpen);
+      modal.classList.toggle('expanded', halfExpanded);
+      const card = modal.querySelector ? modal.querySelector('.card.askSheet') : null;
+      if (card) { card.style.transform = ''; card.style.height = ''; card.classList.remove('drag'); }
+    }
+    const inp = $('#askIn');
+    if (inp) inp.placeholder = halfOpen && !halfExpanded ? 'Kitapla ilgili bir şey sor...' : 'Bir soru yaz…';
+    syncAskBadge();
+  }
+
+  function setHalfExpanded(exp) {
+    halfExpanded = !!exp;
+    const modal = $('#mAsk');
+    if (modal) {
+      modal.classList.toggle('expanded', halfExpanded);
+      const card = modal.querySelector ? modal.querySelector('.card.askSheet') : null;
+      if (card) { card.style.transform = ''; card.style.height = ''; card.classList.remove('drag'); }
+    }
+    const inp = $('#askIn');
+    if (inp) inp.placeholder = halfOpen && !halfExpanded ? 'Kitapla ilgili bir şey sor...' : 'Bir soru yaz…';
+    render();
+  }
+
+  function closeAskSheet() {
+    const h = host();
+    if (h && typeof h.closeAsk === 'function') { h.closeAsk(); return; }
+    const btn = $('#askClose');
+    if (btn && typeof btn.onclick === 'function') { btn.onclick(); return; }
+    const m = $('#mAsk');
+    if (m) m.hidden = true;
+  }
+
+  function bindSheetDrag() {
+    const modal = $('#mAsk');
+    const card = modal && modal.querySelector ? modal.querySelector('.card.askSheet') : null;
+    if (!modal || !card || card._askDragBound) return;
+    card._askDragBound = true;
+    let drag = null;
+    const start = e => {
+      if (!halfOpen || !modal || modal.hidden || modal.classList.contains('closing')) return;
+      if (!e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0], target = e.target;
+      if (target && target.closest && target.closest('input,textarea,select,button,a')) return;
+      const scrollEl = target && target.closest ? target.closest('#askMain,#askHist,.askHistList') : null;
+      const scrollable = !!(scrollEl && Number(scrollEl.scrollHeight) > Number(scrollEl.clientHeight) + 2);
+      drag = { id: t.identifier, x: t.clientX, y: t.clientY, dy: 0, dir: null, scrollEl, startScroll: scrollEl ? scrollEl.scrollTop : 0, inContent: !!scrollEl, scrollable, card, modal };
+    };
+    const move = e => {
+      if (!drag) return;
+      let t = null;
+      if (e.touches) for (const x of e.touches) if (x.identifier === drag.id) t = x;
+      if (!t && e.touches && e.touches[0]) t = e.touches[0];
+      if (!t) return;
+      const dy = t.clientY - drag.y, dx = t.clientX - drag.x;
+      if (!drag.dir) {
+        if (Math.abs(dy) < 10 || Math.abs(dy) < Math.abs(dx)) { if (Math.abs(dx) > 14) drag = null; return; }
+        const expandedNow = drag.modal.classList.contains('expanded');
+        if (drag.inContent) {
+          if (expandedNow) { drag = null; return; }
+          if (dy < 0) {
+            if (drag.scrollable) { drag = null; return; }
+            drag.dir = 'expand';
+          } else {
+            if (drag.startScroll > 0) { drag = null; return; }
+            drag.dir = 'close';
+          }
+        } else if (dy < 0) {
+          if (expandedNow) { drag = null; return; }
+          drag.dir = 'expand';
+        } else {
+          drag.dir = expandedNow ? 'collapse' : 'close';
+        }
+        drag.baseH = drag.card.getBoundingClientRect().height;
+        drag.modal.classList.add('dragging');
+        drag.card.classList.add('drag');
+      }
+      if (!drag.dir) return;
+      if (e.cancelable) e.preventDefault();
+      if (drag.dir === 'expand') {
+        drag.dy = Math.max(0, -dy);
+        const vh = window.innerHeight || 800;
+        drag.card.style.height = Math.min(vh, drag.baseH + drag.dy) + 'px';
+        drag.card.style.transform = '';
+      } else {
+        drag.dy = Math.max(0, dy);
+        drag.card.style.transform = `translateY(${drag.dy}px)`;
+      }
+    };
+    const end = () => {
+      if (!drag) return;
+      const g = drag; drag = null;
+      g.modal.classList.remove('dragging');
+      g.card.classList.remove('drag');
+      if (!g.dir) return;
+      const h = window.innerHeight || 800;
+      const snapDrop = Math.max(78, h * (g.dir === 'close' ? 0.12 : 0.10));
+      if (g.dir === 'expand') {
+        g.card.style.transform = '';
+        if (g.dy > snapDrop) { g.card.style.height = ''; setHalfExpanded(true); }
+        else { g.card.style.height = ''; }
+      } else if (g.dir === 'collapse') {
+        g.card.style.height = '';
+        if (g.dy > snapDrop) { g.card.style.transform = ''; setHalfExpanded(false); }
+        else { g.card.style.transform = `translateY(${g.dy}px)`; requestAnimationFrame(() => { g.card.style.transform = ''; }); }
+      } else if (g.dir === 'close') {
+        g.card.style.height = '';
+        if (g.dy > snapDrop) { g.card.style.transform = ''; closeAskSheet(); }
+        else { g.card.style.transform = `translateY(${g.dy}px)`; requestAnimationFrame(() => { g.card.style.transform = ''; }); }
+      }
+    };
+    card.addEventListener('touchstart', start, { passive: true });
+    card.addEventListener('touchmove', move, { passive: false });
+    card.addEventListener('touchend', end, { passive: true });
+    card.addEventListener('touchcancel', end, { passive: true });
+  }
+
   function render() {
     const cur = host().getCur(), story = isStory(cur);
     if (story) { who = ''; castOpen = false; }
@@ -1296,15 +1428,17 @@
     const rec = activeRecord();
     const otherStory = isViewingOtherStory();
     const p = story ? null : person();
+    const halfCollapsed = halfOpen && !halfExpanded;
     const title = histOpen
       ? 'Sohbet geçmişi'
       : otherStory && rec
         ? rec.displayName
         : p
           ? p.name
-          : (who ? (activeDisplayName || (rec && rec.displayName) || who) : "Varak'a sor");
+          : (who ? (activeDisplayName || (rec && rec.displayName) || who) : (halfCollapsed ? "✦ Varak'a Sor" : "Varak'a sor"));
     const nameEl = $('#askName');
     if (nameEl) nameEl.textContent = title;
+    syncAskBadge();
     const backBtn = $('#askHistBack');
     if (backBtn) backBtn.hidden = !histOpen;
     const histBtn = $('#askHistBtn');
@@ -1345,6 +1479,7 @@
       if (p && p.greet) box.append(el('div', 'askA', p.greet));
       const visible = shown();
       if (!key && !visible.length) {
+        if (halfCollapsed) box.append(el('p', 'askHint', HALF_GREET));
         box.append(el('p', 'askHint', cfg.provider === 'deepseek'
           ? 'Sorabilmek için sunucu bağlantısını kurman veya ayarlardan kendi DeepSeek API anahtarını girmen gerekiyor.'
           : 'Sorabilmek için sunucu bağlantısını kurman veya ayarlardan kendi Gemini API anahtarını girmen gerekiyor.'));
@@ -1357,7 +1492,9 @@
       } else if (!visible.length && !p) {
         box.append(el('p', 'askHint', story
           ? 'Bu öyküyü, olayları ya da temasını sor. Yalnız aktif öyküye bakar; başka öyküleri karıştırmaz.'
-          : 'Bölümü, olayları ya da kişileri sor. Yalnız okuduğun yere kadarki metne bakar; ilerisini söylemez.'));
+          : (halfCollapsed
+            ? HALF_GREET
+            : 'Bölümü, olayları ya da kişileri sor. Yalnız okuduğun yere kadarki metne bakar; ilerisini söylemez.')));
       }
       const lastIdx = visible.length - 1;
       visible.forEach((t, idx) => {
@@ -1417,7 +1554,8 @@
     if ($('#askClear')) $('#askClear').hidden = true;
     const go = $('#askGo');
     if (go) {
-      go.textContent = busy ? 'Durdur' : 'Sor';
+      go.textContent = halfCollapsed ? (busy ? '■' : '↑') : (busy ? 'Durdur' : 'Sor');
+      if (go.setAttribute) go.setAttribute('aria-label', busy ? 'Durdur' : 'Sor');
       go.disabled = !busy && storyLoading && storyPending();
     }
     updateSubLine();
@@ -1450,7 +1588,8 @@
     box.hidden = histOpen || isViewingOtherStory() || !host().cfg().key || !!shown().length || (storyLoading && storyPending()); // yalnız boş sohbette, en fazla 3 düğme
     if (box.hidden) return;
     const story = isStory(host().getCur()), p = story ? null : person();
-    const defaults = story ? [STORY_RECAP, STORY_THEME] : [RECAP, PEOPLE, SO_FAR];
+    const halfCollapsed = halfOpen && !halfExpanded;
+    const defaults = story ? [STORY_RECAP, STORY_THEME] : (halfCollapsed ? ['Bu bölümü özetle', 'Kimler vardı?', 'Neyi unutmamalıyım?'] : [RECAP, PEOPLE, SO_FAR]);
     const questions = p ? p.qs.slice(0, 3) : sugs.length ? sugs.slice(0, 3) : defaults;
     const label = p ? 'Hazır sorular' : sugs.length ? (story ? 'Bu öyküye özel sorular' : 'Bu bölüme özel sorular') : (story ? 'Bu öykü hakkında' : 'Bölüm soruları');
     box.append(el('small', 'askSugsLabel', label));
@@ -1552,10 +1691,11 @@
     }
   }
 
-  async function open(question) {
+  async function open(question, opts) {
     syncNativeSafeArea();
     const cur = host().getCur();
     if (!cur || !host().getFv()) return host().toast('Önce bir kitap aç');
+    setAskHalf(!!(opts && opts.half), false);
     const myOpen = ++openSeq;
     const storyMode = isStory(cur);
     sugs = []; sugNote = ''; offer = null; castNote = ''; readLen = 0; declined = false; warn = null;
@@ -1757,6 +1897,7 @@
     const q = C.selQuestion(host().takeSelection(), { story: isStory(host().getCur()) });
     if (q) open(q);
   };
+  bindSheetDrag();
 
   /* Kitap türü (roman/öykü) Ayarlar'dan yönetilir; ana sohbet yüzeyini doldurmaz. */
   function getMode() {
@@ -1797,5 +1938,5 @@
     host().toast("Varak'a sor hazır");
   };
 
-  window.VarakAsk = { open, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage, getMode, setMode, syncSafeArea: syncNativeSafeArea };
+  window.VarakAsk = { open, openHalf: (question) => open(question, { half: true }), closeHalf: closeAskSheet, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage, getMode, setMode, syncSafeArea: syncNativeSafeArea };
 })();

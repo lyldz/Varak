@@ -392,151 +392,6 @@ function resetHeader() {
   $('#scrubMarks')?.replaceChildren();
   setPageMarked(false);
 }
-/* Varak'a sor ilk açılış ipucu: her kitapta bir kez, sağ üstte aşağı inen ok. Kalıcı düğme değil. */
-let askHintShowT = 0, askHintHideT = 0, askHintAutoT = 0;
-function clearAskHintTimers() { clearTimeout(askHintShowT); clearTimeout(askHintHideT); clearTimeout(askHintAutoT); askHintShowT = askHintHideT = askHintAutoT = 0; }
-function hideAskHint() {
-  clearAskHintTimers();
-  const el = document.getElementById('askHint');
-  if (!el || el.hidden) return;
-  el.classList.remove('on');
-  askHintHideT = setTimeout(() => { el.hidden = true; }, 220);
-}
-function showAskHintFor(bookId) {
-  clearAskHintTimers();
-  const el = document.getElementById('askHint');
-  if (!el || !bookId || !document.body.classList.contains('askOn')) return;
-  let seen = false;
-  try { seen = localStorage.getItem('varak.askPullHint.' + bookId) === '1'; } catch {}
-  if (seen) return;
-  askHintShowT = setTimeout(() => {
-    if (!cur || cur.id !== bookId || !document.body.classList.contains('askOn')) return;
-    try { localStorage.setItem('varak.askPullHint.' + bookId, '1'); } catch {}
-    el.hidden = false;
-    void el.offsetWidth;
-    el.classList.add('on');
-    askHintAutoT = setTimeout(hideAskHint, 4500);
-  }, 420);
-}
-document.addEventListener('pointerdown', hideAskHint, { capture: true, passive: true });
-
-/* Varak'a sor — sağ üst köşeden parmakla aşağı çekilen perde. Okuma ekranında düğme yok; hareket
-   yalnız güvenli üst şeridin altındaki sağ üst alandan başlar, ilk yön aşağıysa perdeye kilitlenir. */
-const askPull = {
-  candidate: false, dragging: false, blocked: false, finishing: false, zoneStart: false,
-  sx: 0, sy: 0, id: null, dy: 0, timer: 0,
-  el() { return document.getElementById('askPull'); },
-  dismissHint() { hideAskHint(); },
-  safeTop() {
-    const rd = document.getElementById('reader');
-    if (!rd || !rd.getBoundingClientRect) return 0;
-    try { return Math.max(0, rd.getBoundingClientRect().top || 0); } catch { return 0; }
-  },
-  allowed() {
-    return !!(cur && fv && window.VarakAsk && typeof window.VarakAsk.open === 'function'
-      && document.body.classList.contains('hasBook') && document.body.classList.contains('askOn')
-      && !anyModalOpen() && !($('#drawer') && $('#drawer').classList.contains('on')));
-  },
-  isZoneTouch(t, target) {
-    if (!t || !this.allowed()) return false;
-    if (target && target.closest && target.closest('a,button,input,textarea,select,label')) return false;
-    const c = window.VarakAskCore;
-    if (!c || typeof c.isAskPullStart !== 'function') return false;
-    const x = t.screenX - (window.screenX || 0);
-    const y = t.screenY - (window.screenY || 0);
-    return !!c.isAskPullStart(x, y, window.innerWidth, window.innerHeight, this.safeTop());
-  },
-  busy() { return this.candidate || this.dragging || this.blocked || this.finishing; },
-  prevent(e) {
-    if (!e) return;
-    if (e.preventDefault) e.preventDefault();
-    if (e.stopPropagation) e.stopPropagation();
-  },
-  start(t, target) {
-    this.dismissHint();
-    this.candidate = false; this.dragging = false; this.blocked = false; this.zoneStart = false; this.id = null;
-    if (!t || this.finishing) return;
-    if (!this.isZoneTouch(t, target)) return;
-    this.zoneStart = true; this.candidate = true; this.id = t.identifier;
-    this.sx = t.screenX - (window.screenX || 0);
-    this.sy = t.screenY - (window.screenY || 0);
-    this.dy = 0;
-  },
-  move(t, e) {
-    if (!t || (this.id != null && t.identifier !== this.id)) return false;
-    if (!this.candidate && !this.dragging && !this.blocked) return false;
-    if (this.blocked) { this.prevent(e); return true; } // yön kilidi: sağ üst alanda yatay/ters hareket sayfa çevirmez
-    const x = t.screenX - (window.screenX || 0);
-    const y = t.screenY - (window.screenY || 0);
-    const dx = x - this.sx, dy = y - this.sy;
-    if (!this.dragging) {
-      const c = window.VarakAskCore;
-      const dir = c && typeof c.askPullDirection === 'function' ? c.askPullDirection(dx, dy) : null;
-      if (!dir) return false;
-      if (dir === 'pull') {
-        this.candidate = false; this.dragging = true; this.begin();
-      } else {
-        this.candidate = false; this.blocked = true; this.prevent(e); return true;
-      }
-    }
-    this.prevent(e);
-    const c = window.VarakAskCore;
-    this.dy = c && typeof c.askPullDistance === 'function'
-      ? c.askPullDistance(dy, window.innerHeight)
-      : Math.max(0, Math.min(window.innerHeight, dy));
-    const el = this.el();
-    if (el) el.style.setProperty('--askPull', this.dy + 'px');
-    return true;
-  },
-  end(t) {
-    if (this.id != null && t && t.identifier !== this.id) return false;
-    const dragged = this.dragging, blocked = this.blocked;
-    this.candidate = false; this.dragging = false; this.blocked = false; this.id = null;
-    if (!dragged) return blocked;
-    const c = window.VarakAskCore;
-    const commit = c && typeof c.askPullCommit === 'function' ? c.askPullCommit(this.dy, window.innerHeight) : this.dy > 110;
-    this.finish(commit);
-    return true;
-  },
-  cancel() {
-    const dragged = this.dragging, blocked = this.blocked;
-    this.candidate = false; this.dragging = false; this.blocked = false; this.id = null;
-    if (dragged) this.finish(false);
-    return dragged || blocked;
-  },
-  begin() {
-    const el = this.el(); if (!el) return;
-    clearTimeout(this.timer);
-    el.hidden = false;
-    el.classList.add('drag');
-    el.style.setProperty('--askPull', '0px');
-  },
-  finish(commit) {
-    const el = this.el(); clearTimeout(this.timer);
-    this.finishing = true;
-    const done = () => {
-      this.finishing = false; this.hide();
-      if (commit) { try { window.VarakAsk && window.VarakAsk.open(); } catch {} }
-    };
-    if (!el) { done(); return; }
-    el.classList.remove('drag');
-    const reduce = (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-      || (document.body && document.body.dataset.theme === 'eink');
-    if (reduce) { done(); return; }
-    el.style.setProperty('--askPull', (commit ? window.innerHeight : 0) + 'px');
-    this.timer = setTimeout(done, 170);
-  },
-  hide() {
-    const el = this.el(); if (!el) return;
-    el.hidden = true; el.classList.remove('drag'); el.style.setProperty('--askPull', '0px');
-  },
-  reset() {
-    clearTimeout(this.timer); this.timer = 0;
-    this.candidate = false; this.dragging = false; this.blocked = false; this.finishing = false; this.zoneStart = false; this.id = null; this.dy = 0;
-    this.hide(); this.dismissHint();
-  },
-};
-
 function closeBook(keepHome) {
   window.Pace && Pace.onBookClose();
   window.VarakAsk && VarakAsk.onBookClose();
@@ -553,7 +408,6 @@ function closeBook(keepHome) {
   hideScrubTip();
   if ($('#mImg')) $('#mImg').hidden = true;
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
-  askPull.reset();
   document.body.classList.remove('hasBook', 'focus', 'chromeOff');
   resetHeader(); applyLayout();
   if (!keepHome) renderHome();
@@ -680,7 +534,6 @@ async function openBook(id) {
     await restoreHighlights();
     renderScrubMarks();
     $('#readerLoad').hidden = true;
-    showAskHintFor(meta.id);
     meta.last = Date.now(); queueMeta();
     syncPull();
     window.Pace && Pace.onBookOpen();
@@ -1182,7 +1035,6 @@ function book3dHookDoc(doc, isOuter = false) {
     if (!book3dOn() || b3.active || e.touches.length > 1) { b3.drag = null; return; }
     if (isOuter && e.target && e.target.closest && e.target.closest('#bar,#foot,.modal,#drawer,#selBar,button,input,a')) return;
     const t = e.changedTouches[0];
-    if (askPull.isZoneTouch(t, e.target)) { b3.drag = null; return; } // sağ üst alanda sayfa çevirme kapalı
     b3.drag = { sx: (t.clientX + ox()), sx0: t.screenX, sy: (t.clientY + oy()), dir: null, s: null, hist: [[(t.clientX + ox()), e.timeStamp]], nav: null };
     if (!(b3.img && b3.key === book3dKey())) book3dCapture();
   }, { capture: true, passive: true });
@@ -1257,20 +1109,7 @@ function book3dHookDoc(doc, isOuter = false) {
   doc.addEventListener('touchend', finish, { capture: true });
   doc.addEventListener('touchcancel', finish, { capture: true });
 }
-if ($('#reader')) {
-  book3dHookDoc($('#reader'), true);
-  const rd = $('#reader');
-  rd.addEventListener('touchstart', e => {
-    if (e.changedTouches && e.changedTouches.length) askPull.start(e.changedTouches[0], e.target);
-  }, { passive: true });
-  rd.addEventListener('touchmove', e => {
-    if (e.changedTouches && e.changedTouches.length) askPull.move(e.changedTouches[0], e);
-  }, { passive: false });
-  rd.addEventListener('touchend', e => {
-    if (e.changedTouches && e.changedTouches.length) askPull.end(e.changedTouches[0]);
-  }, { passive: true });
-  rd.addEventListener('touchcancel', () => { askPull.cancel(); }, { passive: true });
-}
+if ($('#reader')) book3dHookDoc($('#reader'), true);
 async function turn(dir) {
   if (!fv || turning) return;
   document.body.classList.add('chromeOff');
@@ -1335,27 +1174,22 @@ function hookFoliateDoc(doc, index) {
     sx = t.screenX; sy = t.screenY; lastTouchX = gx; lastTouchY = gy;
     swiped = false; tStart = Date.now();
     brDrag = false;
-    askPull.start(t, e.target);
     brStart = (window.VarakNative && window.VarakNative.setBrightness && gx < window.innerWidth * 0.16 && gy > 56 && gy < window.innerHeight - 64) ? (curBright ?? 0.6) : -1;
     lastTapFrac = gy / Math.max(1, window.innerHeight);
     edgeG = gy > window.innerHeight - 52 || gy < 28;
   }, { passive: true });
   doc.addEventListener('touchmove', e => {
-    if (!e.changedTouches.length) return;
-    const t = e.changedTouches[0];
-    if (askPull.move(t, e)) { swiped = true; brDrag = false; return; }
-    if (brStart < 0) return;
-    const dx = t.screenX - sx, dy = t.screenY - sy;
+    if (brStart < 0 || !e.changedTouches.length) return;
+    const t = e.changedTouches[0], dx = t.screenX - sx, dy = t.screenY - sy;
     if (!brDrag && Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.6) brDrag = true;
     if (brDrag) {
       swiped = true;
       const v = Math.max(0.04, Math.min(1, brStart - dy / Math.max(220, window.innerHeight * 0.45)));
       setAppBrightness(v);
     }
-  }, { passive: false });
-  doc.addEventListener('touchcancel', () => { askPull.cancel(); swiped = true; edgeG = true; brDrag = false; }, { passive: true });
+  }, { passive: true });
+  doc.addEventListener('touchcancel', () => { swiped = true; edgeG = true; brDrag = false; }, { passive: true });
   doc.addEventListener('touchend', e => {
-    if (e.changedTouches.length && askPull.end(e.changedTouches[0])) { swiped = true; brDrag = false; return; }
     if (brDrag) { brDrag = false; swiped = true; return; }
     const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
     if (Math.abs(dx) > 12 || Math.abs(dy) > 12) swiped = true;
@@ -1375,13 +1209,13 @@ function hookFoliateDoc(doc, index) {
     const gx = lastTouchX >= 0 ? lastTouchX : (e.screenX - (window.screenX || 0));
     const gy = lastTouchY >= 0 ? lastTouchY : (e.screenY - (window.screenY || 0));
     lastTouchX = -1; lastTouchY = -1;
-    if (swiped || edgeG || askPull.busy() || b3.active || turning || Date.now() - (b3.lastDragEnd || 0) < 450 || Date.now() - lastResizeAt < 600 || gy > window.innerHeight - 52) return;
+    if (swiped || edgeG || b3.active || turning || Date.now() - (b3.lastDragEnd || 0) < 450 || Date.now() - lastResizeAt < 600 || gy > window.innerHeight - 52) return;
     $('#selBar').hidden = true;
     if (String(win && win.getSelection()).length) return;
     const r = Math.max(0, Math.min(1, (gx - vr.left) / Math.max(1, vr.width)));
     const zn = (P().zone || 28) / 100;
     if (P().edgeTap && r < zn) turn('p');
-    else if (P().edgeTap && r > 1 - zn && !askPull.zoneStart) turn('n');
+    else if (P().edgeTap && r > 1 - zn) turn('n');
     else if (document.body.classList.contains('focus')) setFocus(false);
     else {
       const hidden = document.body.classList.toggle('chromeOff');
@@ -4023,9 +3857,22 @@ $('#savedBack').onclick = closeSavedView;
 $('#savedTabReading').onclick = () => setSavedTab('reading');
 $('#savedTabAnswers').onclick = () => setSavedTab('answers');
 if ($('#askSavedBtn')) $('#askSavedBtn').onclick = () => { if (cur) openSavedView('ask', 'answers'); };
+/* Sağ kenar kulakçığı: Varak'a Sor yarım panelini açar; dokunuşu yutar, sayfa çevirmez. */
+if ($('#askTab')) {
+  const tab = $('#askTab');
+  const openAskTab = e => {
+    if (e) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); }
+    if (!cur || !window.VarakAsk || typeof window.VarakAsk.openHalf !== 'function') return;
+    window.VarakAsk.openHalf();
+  };
+  tab.addEventListener('click', openAskTab);
+  ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(ev => tab.addEventListener(ev, e => {
+    if (e && e.stopPropagation) e.stopPropagation();
+  }, { passive: true }));
+}
 
 /* ---------- Modallar & Yedekleme ---------- */
-const openModal = id => { Mo.show($(id)); syncVol(); };
+const openModal = id => { if (id === '#mAsk') document.body.classList.add('askSheetOpen'); Mo.show($(id)); syncVol(); };
 // Kapanmakta olan pencere kapalı sayılır; çıkış animasyonu bitince hidden olur
 const anyModalOpen = () => $$('.modal').some(Mo.isOpen);
 const syncAaBtn = () => {
@@ -4034,8 +3881,8 @@ const syncAaBtn = () => {
   b.classList.toggle('on', open);
   b.setAttribute('aria-expanded', String(open));
 };
-const hideModal = m => { if (!m) return; Mo.hide(m); if (m.id === 'mServer') clearSrvBlobs(); if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180); if (m.id === 'mAa') syncAaBtn(); syncVol(); };
-const closeModals = () => { const hadAsk = askPanelOpen(); $$('.modal').forEach(m => Mo.hide(m)); clearSrvBlobs(); if (hadAsk) setTimeout(() => reflow(60, true), 180); syncAaBtn(); syncVol(); };
+const hideModal = m => { if (!m) return; if (m.id === 'mAsk') document.body.classList.remove('askSheetOpen'); Mo.hide(m); if (m.id === 'mServer') clearSrvBlobs(); if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180); if (m.id === 'mAa') syncAaBtn(); syncVol(); };
+const closeModals = () => { const hadAsk = askPanelOpen(); if (hadAsk) document.body.classList.remove('askSheetOpen'); $$('.modal').forEach(m => Mo.hide(m)); clearSrvBlobs(); if (hadAsk) setTimeout(() => reflow(60, true), 180); syncAaBtn(); syncVol(); };
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) hideModal(m); }));
 $$('.mClose').forEach(b => (b.onclick = () => hideModal(b.closest('.modal'))));
 if ($('#mImg')) $('#mImg').onclick = () => { Mo.hide($('#mImg')); syncVol(); };
@@ -6325,6 +6172,7 @@ window.VarakAskHost = {
     closeModals(); openAskSettings();
   },
   openModal,
+  closeAsk: () => hideModal($('#mAsk')),
   reshot: () => jcReshot(), // şerit değişti: 3D çevirme görüntüsü tazelensin
   toast,
 };

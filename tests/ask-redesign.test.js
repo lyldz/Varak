@@ -281,7 +281,7 @@ const askFromGroup = (m, group, q) => {
 test('hızlı sorular: sohbette önbellekteki bölüm önerileri, panoda "Bu bölüme özel sorular" akışı', async () => {
   const seeded = mountAsk({
     pct: 0.3,
-    store: { 'varak.askQs.book-1': JSON.stringify({ '0:0': { q: ['Ali kimdi?', 'Mektup neden gizliydi?'], n: 100 } }) },
+    store: { 'varak.askQs.book-1': JSON.stringify({ '0:0': { q: ['Ali kimdi?', 'Mektup neden gizliydi?'], n: 100, p: 'gemini' } }) },
   });
   await seeded.sandbox.VarakAsk.open();
   await flush(15);
@@ -1806,4 +1806,86 @@ test('kayıtlı kategoriler ağ beklemeden görünür: grup isteği sürerken ve
   assert.strictEqual(tiles(slow).length, 4);
   const nokey = await opened(again(m, { ...book(2), cfg: { key: '' } }));
   assert.strictEqual(tiles(nokey).length, 4);
+});
+
+test('bölüm soru önerileri: sağlayıcı damgalı önbellek, eski/farklı sağlayıcı ıskası ve yerel bağlam aktarımı', async () => {
+  const chText = 'Langdon ve Vittoria kilisede ipucunu incelerken kapı aralandı. '.repeat(40);
+  const store = {
+    // Eski (p alanı olmayan) önbellek kaydı -> ıska sayılmalı
+    'varak.askQs.book-1': JSON.stringify({ '0:0': { q: ['Eski soru?'], n: 200 } }),
+    'varak.askWho.book-1': JSON.stringify({
+      v: A.CAST_VERSION,
+      n: chText.length,
+      list: [{ name: 'Robert Langdon', greet: 'Merhaba.', qs: [] }, { name: 'Vittoria Vetra', greet: 'Selam.', qs: [] }],
+    }),
+  };
+  seedRecap(store, 'Önceki özet korunur.', chText.length);
+
+  const m = mountAsk({
+    pct: 0.42,
+    sections: [{ text: chText + 'OKUNMAMIS_ILERI_METIN', marks: [{ offset: 0, label: '35' }] }],
+    end: chText.length,
+    store,
+    fetchHandler: async () => ({ ok: true, status: 200, json: async () => okJson('Kilisedeki karar neden kritikti?\nLangdon ile Vittoria neyi tartıştı?\nKapıyı kimin açtığı belli oldu mu?') }),
+  });
+  await m.sandbox.VarakAsk.open();
+  await flush(15);
+  findBtn(m.els.get('askGroups'), 'Bölüm').onclick();
+  assert.strictEqual(m.els.get('askOffer').hidden, false, 'p damgası olmayan eski kayıt ıska olmalı');
+  assert.ok(!m.els.get('askGroupSugs').textContent.includes('Eski soru?'));
+
+  // Üret -> bölüm, ilerleme yüzdesi ve bilinen kişiler gider; okunmamış metin gitmez; p: gemini damgalanır
+  m.els.get('askOffer').onclick();
+  await flush(20);
+  assert.strictEqual(m.calls.length, 1);
+  assert.ok(m.calls[0].text.includes('Bölüm: 35. bölüm (okuma ilerlemesi: %42)'));
+  assert.ok(m.calls[0].text.includes('Okurun önceki bölümlerden zaten tanıdığı kişiler: Robert Langdon, Vittoria Vetra'));
+  assert.ok(!m.calls[0].text.includes('OKUNMAMIS_ILERI_METIN'));
+  const savedGem = JSON.parse(m.lsMap.get('varak.askQs.book-1'))['0:0'];
+  assert.strictEqual(savedGem.p, 'gemini');
+  assert.strictEqual(savedGem.q.length, 3);
+
+  // Sağlayıcı DeepSeek olunca Gemini önbelleği ıska olur, diğer önbellekler silinmez
+  const ds = mountAsk({
+    pct: 0.42,
+    cfg: { provider: 'deepseek' },
+    sections: [{ text: chText, marks: [{ offset: 0, label: '35' }] }],
+    end: chText.length,
+    store: Object.fromEntries(m.lsMap.entries()),
+    fetchHandler: async () => ({ ok: true, status: 200, json: async () => dsJson('Kilisede hangi karar alındı?\nİkili arasındaki gerilim neye yol açtı?\nGizli geçit hakkında ne biliniyor?') }),
+  });
+  await ds.sandbox.VarakAsk.open();
+  await flush(15);
+  findBtn(ds.els.get('askGroups'), 'Bölüm').onclick();
+  assert.strictEqual(ds.els.get('askOffer').hidden, false, 'farklı sağlayıcının soruları takılı kalmamalı');
+  assert.ok(!ds.els.get('askGroupSugs').textContent.includes('Kilisedeki karar neden kritikti?'));
+  assert.ok(ds.lsMap.has('varak.askWho.book-1') && ds.lsMap.has('varak.askSum.book-1'), 'diğer önbellekler korunmalı');
+
+  ds.els.get('askOffer').onclick();
+  await flush(20);
+  assert.strictEqual(ds.calls.length, 1);
+  assert.ok(ds.calls[0].text.includes('Okurun önceki bölümlerden zaten tanıdığı kişiler: Robert Langdon, Vittoria Vetra'));
+  const savedDs = JSON.parse(ds.lsMap.get('varak.askQs.book-1'))['0:0'];
+  assert.strictEqual(savedDs.p, 'deepseek');
+
+  // İleriden kalan varak.askWho kaydı (spoiler) bağlama eklenmez
+  const spoilerCast = mountAsk({
+    pct: 0.1,
+    sections: [{ text: chText, marks: [{ offset: 0, label: '2' }] }],
+    end: chText.length,
+    store: {
+      'varak.askWho.book-1': JSON.stringify({
+        v: A.CAST_VERSION,
+        n: chText.length + A.SPOILER_SLACK + 500,
+        list: [{ name: 'Gelecekteki Karakter', greet: 'Merhaba.', qs: [] }],
+      }),
+    },
+    fetchHandler: async () => ({ ok: true, status: 200, json: async () => okJson('Soru bir?\nSoru iki?\nSoru üç?') }),
+  });
+  await spoilerCast.sandbox.VarakAsk.open();
+  await flush(15);
+  findBtn(spoilerCast.els.get('askGroups'), 'Bölüm').onclick();
+  spoilerCast.els.get('askOffer').onclick();
+  await flush(20);
+  assert.ok(!spoilerCast.calls[0].text.includes('Gelecekteki Karakter'), 'ilerideki kişi önbelleği sızmamalı');
 });

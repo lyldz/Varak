@@ -2263,3 +2263,107 @@ test('HTML sözleşmesi: sade Sor düzeni; Kişiler/Olaylar satır içi, Geçmi�
   assert.ok(sheet.includes('id="askSettingsBtn"') && sheet.includes('id="askHistBtn"'));
   assert.ok(sheet.includes('id="askBackVarak"') && sheet.includes('Ana ekran'));
 });
+
+test('SUGGEST roman promptu ve bağlam: ilerleyen bölüm farkındalığı, "kimdir?" yasağı, 60K sınırı ve öykü ayrımı', () => {
+  const gem = A.buildSuggestRequest({
+    text: 'Langdon ve Vittoria kiliseye girdi.',
+    chapter: '35',
+    pct: 0.42,
+    knownPeople: ['Robert Langdon', 'Vittoria Vetra', 'Robert Langdon'],
+  }).body;
+  const sys = gem.systemInstruction.parts[0].text;
+  assert.ok(sys.includes('başından beri okuyor'));
+  assert.ok(sys.includes('kimdir?') && sys.includes('ASLA yazma'));
+  assert.ok(sys.includes('kırılma noktası') && sys.includes('etkileşim') && sys.includes('doğrulanmamış'));
+  assert.ok(sys.includes('sonrasını ima etme'));
+
+  const userTxt = gem.contents[0].parts[0].text;
+  assert.ok(userTxt.includes('Bölüm: 35. bölüm (okuma ilerlemesi: %42)'));
+  assert.ok(userTxt.includes('Okurun önceki bölümlerden zaten tanıdığı kişiler: Robert Langdon, Vittoria Vetra'));
+  assert.strictEqual(userTxt.indexOf('Robert Langdon'), userTxt.lastIndexOf('Robert Langdon'));
+  assert.ok(userTxt.endsWith('Langdon ve Vittoria kiliseye girdi.'));
+
+  // DeepSeek aynı bağlam başlığını ve 60.000 karakter üst sınırını korur
+  const huge = 'A'.repeat(70000) + 'BOLUM_SONU';
+  const ds = A.buildSuggestRequest({
+    provider: 'deepseek',
+    text: huge,
+    chapter: '40',
+    pct: 0.65,
+    knownPeople: ['Langdon', 'Vittoria'],
+  }).body;
+  const dsUser = ds.messages[1].content;
+  assert.ok(dsUser.length <= 60000, 'toplam uzunluk 60K sınırını aşmamalı');
+  assert.ok(dsUser.includes('Bölüm: 40. bölüm (okuma ilerlemesi: %65)'));
+  assert.ok(dsUser.includes('Okurun önceki bölümlerden zaten tanıdığı kişiler: Langdon, Vittoria'));
+  assert.ok(dsUser.endsWith('BOLUM_SONU'));
+  assert.strictEqual(ds.reasoning_effort, 'none');
+
+  // Öykü modunda roman bağlamı / knownPeople eklenmez, SUGGEST_STORY korunur
+  const st = A.buildSuggestRequest({
+    text: 'Öykü metni.',
+    story: true,
+    chapter: 'Hoşça Kal Lokantası',
+    pct: 0.5,
+    knownPeople: ['Ali'],
+  }).body;
+  assert.strictEqual(st.contents[0].parts[0].text, 'Öykü metni.');
+  assert.ok(st.systemInstruction.parts[0].text.includes('tek bir bağımsız öykünün'));
+});
+
+test('sağlayıcı değişiminde kısa bildirim: değiştiyse yeni sağlayıcı toastı, değişmediyse "Kaydedildi"', () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const start = appSrc.indexOf('const ASK_FIELDS =');
+  const end = appSrc.indexOf("$('#sTestSync').onclick");
+  const snippet = appSrc.slice(start, end)
+    .replace(/function setConnTab[\s\S]*?openAskSettings\(\)/, 'function openAskSettings()');
+
+  const els = new Map();
+  const make = (extra = {}) => ({
+    hidden: false, checked: true, value: '', type: 'password', textContent: '', innerHTML: '', options: [],
+    replaceChildren(...nodes) { this.options = nodes; },
+    ...extra,
+  });
+  for (const id of ['sAskProvider', 'sGeminiKey', 'sAskModel', 'sDeepseekKey', 'sDeepseekModel', 'sAskThink', 'sAskGemini', 'sAskDeepseek', 'sAskCalloutTxt', 'sAskProxy', 'sAskDirect', 'sAskUnlink', 'sAskUnlinkHint', 'sAskUndoUnlink', 'sAskShow', 'sAskWarn', 'orbAskCard', 'sAskSave']) {
+    els.set(id, make());
+  }
+  const toasts = [];
+  const conn = { askUrl: '', askCode: '', askProvider: 'gemini', askThink: '', askOff: false, askNoWarn: false, geminiKey: '', askModel: '', deepseekKey: '', deepseekModel: '' };
+  const ctx = vm.createContext({
+    window: { VarakAskCore: A },
+    document: { createElement: () => make() },
+    $: s => (s.startsWith('#') ? els.get(s.slice(1)) || null : null),
+    $$: () => [],
+    conn, cur: null,
+    closeDrawer() {}, openModal() {}, closeModals() {}, saveConn() {}, renderOrbitStatus() {}, applyLayout() {}, reflow() {},
+    toast: m => toasts.push(m),
+  });
+  vm.runInContext(snippet, ctx);
+
+  // Değişmediyse "Kaydedildi"
+  ctx.openAskSettings();
+  els.get('sAskSave').onclick();
+  assert.strictEqual(toasts.at(-1), 'Kaydedildi');
+
+  // Gemini -> DeepSeek
+  ctx.openAskSettings();
+  els.get('sAskProvider').value = 'deepseek';
+  els.get('sAskProvider').onchange();
+  els.get('sAskSave').onclick();
+  assert.strictEqual(conn.askProvider, 'deepseek');
+  assert.strictEqual(toasts.at(-1), 'Sağlayıcı DeepSeek oldu; yeni sorular bununla üretilecek');
+
+  // DeepSeek -> DeepSeek (değişmedi)
+  ctx.openAskSettings();
+  els.get('sAskSave').onclick();
+  assert.strictEqual(toasts.at(-1), 'Kaydedildi');
+
+  // DeepSeek -> Gemini
+  ctx.openAskSettings();
+  els.get('sAskProvider').value = 'gemini';
+  els.get('sAskProvider').onchange();
+  els.get('sAskSave').onclick();
+  assert.strictEqual(conn.askProvider, 'gemini');
+  assert.strictEqual(toasts.at(-1), 'Sağlayıcı Gemini oldu; yeni sorular bununla üretilecek');
+});

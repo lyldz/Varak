@@ -485,30 +485,53 @@
 
   /* ---------- Bölüme özel sorular (yalnız pencere açılınca; bölüm başına bir kez) ---------- */
   const sugStore = id => { try { return JSON.parse(localStorage.getItem('varak.askQs.' + id) || '{}'); } catch { return {}; } };
+  function knownCastNames(id, posLen) {
+    try {
+      const c = JSON.parse(localStorage.getItem('varak.askWho.' + id) || 'null');
+      if (!c || c.v !== C.CAST_VERSION || !Array.isArray(c.list)) return [];
+      if ((posLen || 0) + C.SPOILER_SLACK < c.n) return [];
+      return c.list.map(p => p && p.name).filter(Boolean);
+    } catch { return []; }
+  }
 
   // generate yalnız düğmeye basınca true: ücretsiz sınırdan habersiz harcanmasın
   async function loadSugs(ctx, id, generate) {
     const cfg = host().cfg();
     const from = ctx && (ctx.story ? ctx.storyFrom : ctx.from);
     if (!ctx || !from || !cfg.key) return;
+    const prov = C.normalizeProvider(cfg.provider);
     const rawKey = ctx.story ? ctx.storyKey : (from.sec + ':' + from.offset);
     const key = (ctx.story ? 's:' : '') + rawKey;
     const read = C.chapterSlice(ctx.secs, from, ctx.end);
     const show = (list, note = '') => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = note; offer = null; renderSugs(); renderGroup(); } };
     const hit = sugStore(id)[key];
-    if (hit) return show(read.length + 40 >= hit.n ? hit.q : []); // daha geride: saklanan soru ileriyi ele verebilir
-    const flight = id + '/' + key;
+    if (hit && hit.p === prov) return show(read.length + 40 >= hit.n ? hit.q : []); // daha geride: saklanan soru ileriyi ele verebilir
+    const flight = id + '/' + prov + '/' + key;
     if (read.length < 1500 || suggesting.has(flight)) return show([]);
     if (!generate) { sugs = []; sugNote = ''; offer = () => loadSugs(ctx, id, true); renderSugs(); return renderGroup(); }
     offer = null;
     suggesting.add(flight);
     sugNote = ctx.story ? 'Öykü soruları hazırlanıyor…' : 'Bölüm soruları hazırlanıyor…'; renderSugs(); renderGroup();
     try {
-      const q = await C.suggest({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, text: read, story: !!ctx.story, signal: AbortSignal.timeout(60000), onUsage: u => recordUsage(id, u, cfg.provider) });
+      const knownPeople = ctx.story ? [] : knownCastNames(id, ctx.text ? ctx.text.length : readLen);
+      const q = await C.suggest({
+        fetch: window.fetch.bind(window),
+        provider: prov,
+        key: cfg.key,
+        base: cfg.base,
+        model: cfg.model,
+        text: read,
+        story: !!ctx.story,
+        chapter: ctx.chapter || '',
+        pct: curPct,
+        knownPeople,
+        signal: AbortSignal.timeout(60000),
+        onUsage: u => recordUsage(id, u, prov),
+      });
       const all = sugStore(id);
-      all[key] = { q, n: read.length };
+      all[key] = { q, n: read.length, p: prov };
       try { localStorage.setItem('varak.askQs.' + id, JSON.stringify(all)); } catch {}
-      show(q);
+      if (C.normalizeProvider(host().cfg().provider) === prov) show(q);
     } catch (e) { show([], e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : ''); }
     finally {
       suggesting.delete(flight);

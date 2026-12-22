@@ -1900,6 +1900,8 @@ body[data-theme=eink] #mAsk{--ask-ink:var(--fg);--ask-on-ink:var(--bg);--ask-on-
 }
 #mAsk .askGroupCard[hidden]{display:none}
 #mAsk .askGroupIc{display:block;line-height:0;color:var(--ask-rust)}
+#mAsk .askCatTiles{display:contents}
+#mAsk .askGrid[hidden],#mAsk .askCatNote[hidden]{display:none}
 #askName .askGroupIc{display:inline-block;vertical-align:-3px;margin-right:8px;line-height:0;color:var(--ask-rust)}
 #mAsk .askBigSub{font-family:var(--ui);font-size:12px;font-weight:500;color:var(--ask-mut);line-height:1.25}
 #mAsk .askQList{display:flex;flex-direction:column;gap:8px}

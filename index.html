@@ -662,9 +662,13 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
         <p id="askGroupsNote" class="askHint" role="status" hidden></p>
         <div class="askSectionTitle">Kitap</div>
         <div id="askTools" class="askGrid">
-          <button type="button" id="askCastBtn" class="askGroupCard"><span class="askBigLbl">Kişiler</span><small class="askBigSub" id="askCastSub"></small></button>
-          <button type="button" id="askEventsBtn" class="askGroupCard"><span class="askBigLbl">Olaylar</span><small class="askBigSub">Zaman çizelgesi</small></button>
+          <button type="button" id="askCastBtn" class="askGroupCard"><span class="askGroupIc" id="askCastIc"></span><span class="askBigLbl">Kişiler</span><small class="askBigSub" id="askCastSub"></small></button>
+          <button type="button" id="askEventsBtn" class="askGroupCard"><span class="askGroupIc" id="askEventsIc"></span><span class="askBigLbl">Olaylar</span><small class="askBigSub">Zaman çizelgesi</small></button>
+          <div id="askCatTiles" class="askCatTiles"></div>
         </div>
+        <button type="button" id="askCatMore" class="askSubAcc" aria-expanded="false" aria-controls="askCatMoreTiles" hidden>Tüm kategoriler</button>
+        <div id="askCatMoreTiles" class="askGrid" hidden></div>
+        <p id="askCatNote" class="askHint askCatNote" role="status" hidden></p>
       </div>
       <div id="askGroup" class="askPage" hidden>
         <div id="askGroupList" class="askQList"></div>
@@ -674,6 +678,9 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
       <div id="askCast" class="askPage" hidden>
         <div id="askCastSearchWrap" class="askPanelSearch" hidden><input id="askCastSearch" type="search" placeholder="Kişi veya lakap ara…" autocomplete="off" aria-label="Kişilerde ara"></div>
         <div id="askCastList" class="askCastList"></div>
+      </div>
+      <div id="askCategory" class="askPage" hidden>
+        <div id="askCatList" class="askCastList"></div>
       </div>
       <div id="askEvents" class="askPage askEventsPanel" hidden>
         <div id="askRecapCard" class="askRecapCard"></div>
@@ -912,6 +919,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
 <script src="lucide-icons.js?v=1"></script>
 <script src="ask-registry.js?v=1"></script>
 <script src="ask-core.js?v=2"></script>
+<script src="ask-catalog-core.js?v=1"></script>
 <script src="pdf-jobs-core.js?v=1"></script>
 <script src="file-import-core.js?v=1"></script>
 <script src="sw-guard-core.js?v=1"></script>

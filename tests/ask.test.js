@@ -1587,13 +1587,13 @@ test('sohbet arama ve spoiler süzgeci: soru/cevap/kişi araması, geriye dönü
   assert.strictEqual(A.searchThreads(records, 'Roma', { story: false, readLen: 45000 }).length, 1);
 });
 
-test('IndexedDB v3 -> v4 yükseltmesi: mevcut 6 depo korunur, askThreads bookId indeksiyle açılır ve yedeğe girer (v104.10)', () => {
+test('IndexedDB v3 -> v5 yükseltmesi: mevcut 6 depo korunur, askThreads bookId indeksiyle açılır ve yedeğe girer (v104.10)', () => {
   const fs = require('node:fs'), path = require('node:path');
   const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
 
-  assert.match(appSrc, /indexedDB\.open\('varak', 4\)/);
-  assert.match(swSrc, /indexedDB\.open\('varak', 4\)/);
+  assert.match(appSrc, /indexedDB\.open\('varak', 5\)/);
+  assert.match(swSrc, /indexedDB\.open\('varak', 5\)/);
   assert.ok(appSrc.includes("createObjectStore('askThreads', { keyPath: 'id' })"));
   assert.ok(appSrc.includes("createIndex('bookId', 'bookId', { unique: false })"));
   assert.ok(swSrc.includes("createObjectStore('askThreads', { keyPath: 'id' })"));
@@ -1630,10 +1630,10 @@ test('IndexedDB v3 -> v4 yükseltmesi: mevcut 6 depo korunur, askThreads bookId 
   };
   const fakeReq = { result: fakeDb, transaction: { objectStore: n => existingStores.get(n) } };
   // app.js içindeki onupgradeneeded gövdesini doğrula
-  const upgMatch = appSrc.match(/const r = indexedDB\.open\('varak', 4\);\s*r\.onupgradeneeded = \(\) => \{([\s\S]*?)\};/);
+  const upgMatch = appSrc.match(/const r = indexedDB\.open\('varak', 5\);\s*r\.onupgradeneeded = \(\) => \{([\s\S]*?)\};/);
   assert.ok(upgMatch);
   new Function('r', upgMatch[1])(fakeReq);
-  assert.deepStrictEqual(createdStores, [{ name: 'askThreads', opts: { keyPath: 'id' } }]);
+  assert.deepStrictEqual(createdStores, [{ name: 'askThreads', opts: { keyPath: 'id' } }, { name: 'askCatalog', opts: { keyPath: 'id' } }]);
   assert.ok(existingStores.get('askThreads').indexes.has('bookId'));
   for (const keep of ['books', 'files', 'saved', 'fonts', 'stats', 'sessions']) {
     assert.ok(existingStores.has(keep), keep + ' korunmalı');

@@ -34,7 +34,7 @@ fillIcons();
 const DB = (() => {
   let db;
   const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
-    const r = indexedDB.open('varak', 4);
+    const r = indexedDB.open('varak', 5);
     r.onupgradeneeded = () => {
       const d = r.result;
       for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day'], ['sessions', 'id']])
@@ -46,8 +46,13 @@ const DB = (() => {
         const st = r.transaction.objectStore('askThreads');
         if (!st.indexNames.contains('bookId')) st.createIndex('bookId', 'bookId', { unique: false });
       }
+      if (!d.objectStoreNames.contains('askCatalog')) {
+        const st = d.createObjectStore('askCatalog', { keyPath: 'id' });
+        st.createIndex('bookId', 'bookId', { unique: false });
+      }
     };
-    r.onsuccess = () => { db = r.result; res(db); };
+    // sonraki bir sürüm veritabanını yükseltebilsin diye eski bağlantı bırakılır
+    r.onsuccess = () => { db = r.result; db.onversionchange = () => { db.close(); db = null; }; res(db); };
     r.onerror = () => rej(r.error);
   });
   const tx = async (store, mode, fn) => {
@@ -3436,6 +3441,7 @@ async function deleteBookNow(id) {
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
   try {
     for (const t of await DB.byIndex('askThreads', 'bookId', id)) await DB.del('askThreads', t.id);
+    for (const c of await DB.byIndex('askCatalog', 'bookId', id)) await DB.del('askCatalog', c.id);
   } catch {}
   window.VarakAsk && VarakAsk.onBookDeleted && VarakAsk.onBookDeleted(id);
 }
@@ -6194,6 +6200,9 @@ window.VarakAskHost = {
   clearAskThreads: async () => {
     try { await DB.clear('askThreads'); return true; } catch { return false; }
   },
+  loadCatalog: id => DB.get('askCatalog', id),
+  saveCatalog: rec => DB.put('askCatalog', rec),
+  clearCatalogs: () => DB.clear('askCatalog'),
   saveAskNote: async item => {
     const rec = { ...item, id: (item && item.id) || uid() };
     await DB.put('saved', rec);

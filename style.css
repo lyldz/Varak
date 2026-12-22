@@ -1339,59 +1339,9 @@ body[data-theme=eink] .askTabFace{background:var(--bg);border:1.5px solid var(--
 }
 body[data-theme=eink] .modal.sheet .card.askSheet,body[data-theme=eink] .modal.sheet.closing .card.askSheet{animation:none!important}
 
-/* Varak'a Sor yarım paneli (sağ kulakçık): alttan yarım yükseklikte açılır, üstte metin görünür kalır;
-   başlık + spoiler/% rozeti + kapat, hızlı çipler, karşılama ve sabit giriş çubuğu. Yukarı çekince tam ekran olur. */
-#mAsk.askHalf:not(.expanded){--dim:rgba(0,0,0,.08);--blur:0px}
-#mAsk.askHalf:not(.expanded) .card.askSheet{width:min(100%,720px);height:clamp(260px,58dvh,540px);max-height:calc(100dvh - var(--sat) - 36px);margin:0 auto;padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);border:0;border-top:1px solid var(--line);border-radius:26px 26px 0 0;box-shadow:0 -14px 44px rgba(0,0,0,.28);animation:askHalfIn 240ms var(--ease-out);transition:transform 180ms var(--ease-out)}
-#mAsk.askHalf .card.askSheet{transition:transform 180ms var(--ease-out)}
-#mAsk.askHalf .card.askSheet.drag{transition:none}
-#mAsk.askHalf.closing:not(.expanded) .card.askSheet{animation:askHalfOut 200ms var(--ease-out) forwards}
-@keyframes askHalfIn{from{transform:translateY(100%)}to{transform:none}}
-@keyframes askHalfOut{to{transform:translateY(100%)}}
-@media (prefers-reduced-motion:reduce){
-  #mAsk.askHalf .card.askSheet,#mAsk.askHalf .card.askSheet.drag{animation:none!important;transition:none!important}
-}
-body[data-theme=eink] #mAsk.askHalf .card.askSheet{animation:none!important;transition:none!important}
-body[data-theme=eink] #mAsk.askHalf:not(.expanded) .card.askSheet{border-top:1.5px solid var(--fg);box-shadow:none}
-#mAsk.askHalf:not(.expanded) .askGrip{display:block}
-#mAsk.askHalf:not(.expanded) .askHead{padding:2px 8px 4px 14px!important;gap:8px;align-items:center}
-#mAsk.askHalf:not(.expanded) .askLinkBtn{display:none}
-#mAsk.askHalf:not(.expanded) #askSub{display:none}
-#mAsk.askHalf:not(.expanded) .askTitle{padding-left:0;gap:8px;align-items:flex-start}
-#mAsk.askHalf:not(.expanded) .askHeadStar{display:block;color:var(--accent);font-size:21px;line-height:1;flex:none;margin-top:-1px}
-#mAsk.askHalf:not(.expanded) .askTitleText{gap:1px}
-#mAsk.askHalf:not(.expanded) #askName{font-size:20px;line-height:1.1}
-#mAsk.askHalf:not(.expanded) .askBadge{display:block;font-size:10.5px;color:var(--mute);font-weight:600;line-height:1.25}
-#mAsk.askHalf:not(.expanded) .askHead .mClose{width:36px;height:36px;padding:6px;border-radius:50%;background:var(--bg);border:1px solid var(--line)}
-#mAsk.askHalf.expanded #askBadge{display:none!important}
-#mAsk.askHalf:not(.expanded) #askMain{gap:0;padding-top:0}
-#mAsk.askHalf:not(.expanded) #askTools{order:0;flex-direction:row;flex-wrap:wrap;margin:2px 14px 0;gap:6px}
-#mAsk.askHalf:not(.expanded) #askTools .askRow{width:auto;flex:none;min-height:34px;padding:4px 11px;border-radius:999px;font-size:12px;background:var(--bg)}
-#mAsk.askHalf:not(.expanded) #askTools .askRow::after{display:none}
-#mAsk.askHalf:not(.expanded) #askTools .askPanel{flex:0 0 100%;margin-top:0;max-height:32dvh;overflow-y:auto}
-#mAsk.askHalf:not(.expanded) #askTools .askRow.askSubRow{min-height:34px;font-size:12px}
-#mAsk.askHalf:not(.expanded) #askSugs{order:1;border-top:0;padding:6px 14px 4px;margin:0;gap:7px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none}
-#mAsk.askHalf:not(.expanded) #askSugs::-webkit-scrollbar{display:none}
-#mAsk.askHalf:not(.expanded) #askSugs .askSugsLabel{display:none}
-#mAsk.askHalf:not(.expanded) #askSugs button{flex:0 0 auto;min-height:36px;padding:6px 12px;font-size:12.5px;border-radius:999px;background:var(--bg);white-space:nowrap;text-align:left}
-#mAsk.askHalf:not(.expanded) #askSugs button.askOffer{background:var(--accentSoft);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent)}
-#mAsk.askHalf:not(.expanded) #askThread{order:2;padding:10px 16px 12px;gap:9px}
-#mAsk.askHalf:not(.expanded) #askThread .askQ{font-size:14.5px;padding:8px 12px}
-#mAsk.askHalf:not(.expanded) #askThread .askA{font-size:15px;line-height:1.55}
-#mAsk.askHalf:not(.expanded) #askThread .askHint{font-size:13.5px;line-height:1.5;color:var(--mute)}
-#mAsk.askHalf:not(.expanded) #askThread .askGreet::first-letter{color:var(--accent)}
-#mAsk.askHalf:not(.expanded) #askForm{padding:8px 14px calc(var(--sab) + 10px);gap:8px;background:var(--card)}
-#mAsk.askHalf:not(.expanded) #askIn{flex:1;min-height:46px;padding:11px 16px;border-radius:999px;background:var(--bg);font-size:15px}
-#mAsk.askHalf:not(.expanded) #askGo{width:46px;height:46px;min-height:44px;padding:0;border-radius:50%;font-size:17px;font-weight:700;line-height:1;display:grid;place-items:center;background:var(--accent);border-color:var(--accent);color:var(--bg)}
-
 .askSheet>.mHead{flex:none}
 .askHead{padding:6px 10px 4px 14px!important;gap:2px;align-items:center}
 .askBack{flex:none;width:40px;height:40px}
-.askTitle{min-width:0;flex:1;padding-left:2px;display:flex;align-items:center;gap:8px}
-.askTitleText{display:flex;flex-direction:column;min-width:0;flex:1}
-.askHeadStar{display:none;flex:none;color:var(--accent)}
-.askTitle h2{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
-.askBadge{min-width:0;font-family:var(--ui);font-size:10.5px;font-weight:600;line-height:1.25;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .askGrip{display:none;flex:none;width:40px;height:4px;border-radius:999px;background:var(--line);margin:8px auto 1px}
 .askLinkBtn{flex:none;background:none;border:0;color:var(--mute);font:inherit;font-size:12.5px;font-weight:600;min-height:44px;padding:0 7px;border-radius:10px;white-space:nowrap;cursor:pointer}
 .askLinkBtn:active{background:var(--soft);color:var(--fg)}
@@ -1514,11 +1464,6 @@ body[data-theme=eink] .askChapterHead::after{transition:none}
 .askErrActs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .askErrActs .askRetry{margin-top:0}
 .askRetry.askSetShortcut{border-color:var(--line);color:var(--fg)}
-#askClipNote{flex:none;margin:2px 12px 4px;padding:9px 11px;border:1px solid var(--accent);border-radius:12px;background:var(--bg);color:var(--fg);font-size:12.5px;line-height:1.4;display:flex;flex-direction:column;gap:7px}
-#askClipNote[hidden]{display:none}
-.askClipBody{display:flex;flex-direction:column;gap:7px;align-items:flex-start}
-.askClipBtn{align-self:flex-start;border-radius:999px;border:1px solid var(--accent);background:none;color:var(--accent);font-size:12px;font-weight:600;min-height:38px;padding:0 12px;cursor:pointer}
-.askClipBtn:disabled{opacity:.5}
 #askSugs{flex:none;display:flex;flex-wrap:wrap;gap:7px;padding:10px 16px 12px;border-top:1px solid var(--line);margin-top:4px}
 #askSugs[hidden]{display:none}
 .askSugsLabel{flex:0 0 100%;color:var(--mute);font-size:11.5px;font-weight:600;letter-spacing:.01em;margin:0 0 1px 2px}
@@ -1872,3 +1817,253 @@ body[data-theme=eink] #mAa .aaTabs button.on{color:var(--bg)}
   #mMore .bmBook{padding-left:12px;padding-right:12px}
   #mSaved .savedCard{padding-left:14px;padding-right:14px}
 }
+
+/* ================= Varak'a Sor yeni görünüm (v104.06) ================= */
+#mAsk{
+  --ask-rust:var(--accent);
+  --ask-rust2:color-mix(in srgb,var(--accent) 78%,#000);
+  --ask-on-rust:#fff;
+  --ask-ink:var(--fg);
+  --ask-on-ink:var(--bg);
+  --ask-line:var(--line);
+  --ask-mut:var(--mute);
+  --ask-card:color-mix(in srgb,var(--card) 82%,var(--accentSoft));
+  --ask-soft:color-mix(in srgb,var(--bg) 58%,var(--card));
+  --ask-sheet:linear-gradient(165deg,color-mix(in srgb,var(--accentSoft) 46%,var(--card)),var(--card) 46%);
+  --ask-book-font:'Literata',Georgia,serif;
+}
+body[data-theme=dark] #mAsk{--ask-ink:#3a322c;--ask-on-ink:#fffdf8;--ask-on-rust:var(--bg)}
+body[data-theme=black] #mAsk{--ask-ink:#262422;--ask-on-ink:#f5f1e8;--ask-on-rust:var(--bg)}
+body[data-theme=navy] #mAsk{--ask-ink:#243247;--ask-on-ink:#f3f7fc;--ask-on-rust:var(--bg)}
+body[data-theme=forest] #mAsk{--ask-ink:#293c31;--ask-on-ink:#f3f7f1;--ask-on-rust:var(--bg)}
+body[data-theme=eink] #mAsk{--ask-ink:var(--fg);--ask-on-ink:var(--bg);--ask-on-rust:var(--bg);--ask-card:var(--bg);--ask-soft:var(--soft);--ask-sheet:linear-gradient(180deg,var(--bg),var(--chrome))}
+
+#mAsk .card.askSheet{background:var(--ask-sheet);color:var(--fg)}
+#mAsk.askHalf:not(.expanded){--dim:rgba(0,0,0,.12);--blur:0px}
+#mAsk.askHalf:not(.expanded) .card.askSheet{
+  width:min(100%,720px);height:clamp(340px,72dvh,680px);max-height:calc(100dvh - var(--sat) - 36px);margin:0 auto;
+  padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);border:0;border-top:1px solid var(--ask-line);
+  border-radius:26px 26px 0 0;box-shadow:0 -14px 44px rgba(0,0,0,.28);animation:askHalfIn 240ms var(--ease-out);
+  transition:transform 180ms var(--ease-out);background:var(--ask-sheet)
+}
+#mAsk .askGrip{display:none;flex:none;width:44px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--fg) 22%,transparent);margin:8px auto 2px}
+#mAsk.askHalf:not(.expanded) .askGrip{display:block}
+
+/* Başlık bloğu */
+#mAsk .askHead{padding:8px 16px 6px!important;gap:12px;align-items:center}
+#mAsk.askHalf:not(.expanded) .askHead{padding:2px 16px 6px!important;align-items:flex-start}
+#mAsk .askTitle{gap:12px;align-items:center;min-width:0;flex:1;padding-left:0}
+#mAsk .askHeadStar{
+  display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:14px;flex:none;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--ask-rust) 84%,#fff),var(--ask-rust2));
+  color:var(--ask-on-rust);font-family:var(--ui);font-size:22px;line-height:1;box-shadow:0 4px 10px color-mix(in srgb,var(--ask-rust2) 30%,transparent)
+}
+#mAsk .askTitleText{display:flex;flex-direction:column;min-width:0;flex:1;gap:1px}
+#mAsk .askTitle h2{
+  margin:0;font-family:var(--disp);font-weight:700;font-size:clamp(27px,7.2vw,34px);line-height:1.04;letter-spacing:-.015em;
+  color:var(--fg);white-space:normal;overflow:visible;text-overflow:clip;min-width:0
+}
+#mAsk .askBack{flex:none;width:36px;height:36px;padding:6px}
+#mAsk .askBadge{display:none}
+#mAsk.askHalf:not(.expanded) .askBadge{
+  display:block;font-family:var(--ui);font-size:12px;font-weight:600;line-height:1.3;color:var(--ask-mut);
+  white-space:normal;overflow:visible;text-overflow:clip
+}
+#mAsk #askSub{display:none}
+#mAsk:not(.askHalf) #askSub,#mAsk.askHalf.expanded #askSub{
+  display:block;font-family:var(--ui);font-size:12px;font-weight:600;line-height:1.35;color:var(--ask-mut);
+  margin:1px 0 0;padding:0;white-space:normal;overflow:visible;text-overflow:clip
+}
+#mAsk .askHead .mClose{
+  width:38px;height:38px;padding:7px;border-radius:50%;flex:none;background:var(--ask-card);border:1px solid var(--ask-line);color:var(--fg)
+}
+#mAsk.askHalf:not(.expanded) .askHead .mClose{width:36px;height:36px;padding:6px}
+
+/* Üst hap sekmeleri (tam ekran) */
+#mAsk .askTabs{flex:none;display:flex;gap:7px;padding:4px 16px 8px;overflow-x:auto;scrollbar-width:none}
+#mAsk .askTabs::-webkit-scrollbar{display:none}
+#mAsk.askHalf:not(.expanded) .askTabs{display:none}
+#mAsk .askTabBtn{
+  flex:0 0 auto;border:1px solid var(--ask-line);border-radius:999px;background:var(--ask-card);color:var(--fg);
+  font:inherit;font-size:13px;font-weight:600;min-height:36px;padding:6px 13px;white-space:nowrap;cursor:pointer
+}
+#mAsk .askTabBtn.on{background:var(--ask-ink);border-color:var(--ask-ink);color:var(--ask-on-ink)}
+
+/* Tek satır bağlam bilgisi */
+#mAsk #askClipNote{
+  flex:none;margin:2px 16px 6px;padding:0;border:0;border-radius:0;background:none;color:var(--ask-mut);
+  font-family:var(--ui);font-size:12px;line-height:1.4;display:flex;flex-direction:column;gap:2px
+}
+#mAsk #askClipNote[hidden]{display:none}
+#mAsk .askClipLine{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;min-width:0}
+#mAsk .askClipIcon{flex:none;color:var(--ask-mut);font-size:12px;line-height:1.4}
+#mAsk .askClipLink{
+  border:0;background:none;padding:0;color:var(--ask-rust);font:inherit;font-size:12px;font-weight:700;
+  min-height:0;line-height:1.4;cursor:pointer;text-decoration:none
+}
+#mAsk .askClipLink:disabled{opacity:.55;cursor:default}
+
+/* Ana giriş panosu: yarım panelde ilerleme + ana düğme + 2x2; tam ekranda Kişiler/Olaylar + bölüm soruları */
+#mAsk #askMain{gap:0;padding-top:0}
+#mAsk .askHome{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:2px 16px 12px;align-items:stretch}
+#mAsk .askHome[hidden]{display:none}
+#mAsk .askTools{display:contents}
+#mAsk .askTools[hidden]{display:none!important}
+#mAsk .askProgress,#mAsk .askPrimary,#mAsk .askOfferBtn,#mAsk .askSectionTitle,#mAsk #askCast,#mAsk #askEvents{grid-column:1/-1}
+
+/* Tam ekran sırası */
+#mAsk #askProgress{display:none}
+#mAsk #askCastBtn{order:1;grid-column:1/-1}
+#mAsk #askCast{order:2}
+#mAsk #askEventsBtn{order:3;grid-column:1/-1}
+#mAsk #askEvents{order:4}
+#mAsk #askSectionTitle{order:5;display:block}
+#mAsk #askPrimary{order:6}
+#mAsk #askWhoBtn{order:7}
+#mAsk #askWhatBtn{order:8}
+#mAsk #askOffer{order:9}
+/* Yarım panel sırası */
+#mAsk.askHalf:not(.expanded) #askProgress{display:flex;order:1}
+#mAsk.askHalf:not(.expanded) #askPrimary{order:2}
+#mAsk.askHalf:not(.expanded) #askCastBtn{order:3;grid-column:auto}
+#mAsk.askHalf:not(.expanded) #askEventsBtn{order:4;grid-column:auto}
+#mAsk.askHalf:not(.expanded) #askWhoBtn{order:5}
+#mAsk.askHalf:not(.expanded) #askWhatBtn{order:6}
+#mAsk.askHalf:not(.expanded) #askCast{order:7;grid-column:1/-1}
+#mAsk.askHalf:not(.expanded) #askEvents{order:8;grid-column:1/-1}
+#mAsk.askHalf:not(.expanded) #askOffer{order:9}
+#mAsk.askHalf:not(.expanded) #askSectionTitle{display:none}
+
+#mAsk .askProgress{
+  align-items:center;gap:12px;border:1px solid var(--ask-line);border-radius:18px;background:var(--ask-card);padding:12px 14px;min-width:0
+}
+#mAsk .askRing{
+  width:52px;height:52px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+  background:conic-gradient(var(--ask-rust) 0 var(--ask-pct,0%),var(--ask-line) var(--ask-pct,0%) 100%)
+}
+#mAsk .askRing span{
+  width:42px;height:42px;border-radius:50%;background:var(--ask-card);display:flex;align-items:center;justify-content:center;
+  font-family:var(--ui);font-weight:700;font-size:12.5px;color:var(--fg)
+}
+#mAsk .askProgressText{min-width:0;display:flex;flex-direction:column;gap:1px;text-align:left}
+#mAsk .askProgressK{font-size:11.5px;font-weight:700;color:var(--ask-rust);line-height:1.2}
+#mAsk .askProgressV{font-family:var(--disp);font-size:21px;font-weight:600;line-height:1.15;color:var(--fg);overflow-wrap:anywhere}
+#mAsk .askProgressS{font-size:11px;color:var(--ask-mut);line-height:1.25}
+
+#mAsk .askSectionTitle{
+  font-family:var(--ui);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ask-mut);
+  margin:6px 0 0;padding:0 2px;line-height:1.3
+}
+#mAsk .askBigBtn{
+  position:relative;display:flex;align-items:center;gap:8px;width:100%;min-height:52px;padding:12px 14px;
+  border:1px solid var(--ask-line);border-radius:15px;background:var(--ask-card);color:var(--fg);
+  font:inherit;font-size:16px;font-weight:600;text-align:left;cursor:pointer
+}
+#mAsk .askBigBtn::after{content:none!important;display:none!important}
+#mAsk .askBigLbl{flex:none;min-width:0}
+#mAsk .askBigSub{font-family:var(--ui);font-size:12px;font-weight:500;color:var(--ask-mut);line-height:1.25}
+#mAsk .askBigChev{display:inline-block;margin-left:auto;color:var(--ask-mut);font-size:15px;line-height:1;transition:transform .15s}
+#mAsk .askBigBtn[aria-expanded=true] .askBigChev{transform:rotate(180deg)}
+#mAsk .askGridBtn{
+  display:flex;align-items:center;width:100%;min-height:52px;padding:12px 13px;border:1px solid var(--ask-line);border-radius:15px;
+  background:var(--ask-card);color:var(--fg);font:inherit;font-size:15px;font-weight:600;line-height:1.25;text-align:left;cursor:pointer
+}
+#mAsk.askHalf:not(.expanded) .askBigBtn{
+  flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:68px;padding:12px 13px;font-size:15px;line-height:1.25
+}
+#mAsk.askHalf:not(.expanded) .askBigSub{display:block}
+#mAsk.askHalf:not(.expanded) .askBigChev{display:none}
+#mAsk.askHalf:not(.expanded) .askGridBtn{align-items:flex-start;min-height:68px;padding:12px 13px}
+
+#mAsk .askPrimary{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:14px 16px;
+  border:0;border-radius:16px;background:linear-gradient(90deg,var(--ask-rust),var(--ask-rust2));color:var(--ask-on-rust);
+  font:inherit;font-size:17px;font-weight:700;line-height:1.2;text-align:left;cursor:pointer;
+  box-shadow:0 4px 12px color-mix(in srgb,var(--ask-rust2) 28%,transparent)
+}
+#mAsk .askPrimary:active{filter:brightness(.95)}
+#mAsk .askPrimaryArrow{flex:none;font-size:21px;line-height:1}
+#mAsk .askOfferBtn{
+  display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;padding:10px 14px;
+  border:1.5px solid var(--ask-rust);border-radius:15px;background:transparent;color:var(--ask-rust);
+  font:inherit;font-size:15px;font-weight:700;line-height:1.25;text-align:center;cursor:pointer
+}
+#mAsk .askOfferBtn[hidden]{display:none!important}
+
+#mAsk .askPanel{border:1px solid var(--ask-line);border-radius:15px;background:var(--ask-card);padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+#mAsk .askPanel[hidden]{display:none}
+#mAsk .askSubAcc{
+  width:100%;display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:8px 10px;
+  border:1px solid var(--ask-line);border-radius:11px;background:var(--bg);color:var(--fg);
+  font:inherit;font-size:13.5px;font-weight:600;text-align:left;cursor:pointer
+}
+#mAsk .askSubAcc::after{content:'⌄';color:var(--ask-mut);font-size:14px;line-height:1;flex:none;transition:transform .15s}
+#mAsk .askSubAcc[aria-expanded=true]::after{transform:rotate(180deg)}
+body[data-theme=eink] #mAsk .askSubAcc::after,body[data-theme=eink] #mAsk .askBigChev{transition:none}
+
+/* Sohbet: koyu soru balonu, kitap yazısıyla cevap, yatay hızlı çipler */
+#mAsk #askThread{display:flex;flex-direction:column;gap:13px;padding:10px 16px 14px;color:var(--fg);font-family:var(--ui);min-height:0}
+#mAsk #askThread>*{flex:none}
+#mAsk .askQ{
+  align-self:flex-end;max-width:92%;margin-left:40px;border:0;border-radius:18px 18px 4px 18px;padding:11px 14px;
+  background:var(--ask-ink);color:var(--ask-on-ink);font-family:var(--ui);font-size:15px;font-weight:600;line-height:1.4
+}
+#mAsk .askA{
+  position:relative;align-self:stretch;max-width:100%;margin-left:40px;border:1px solid var(--ask-line);border-left:1px solid var(--ask-line);
+  border-radius:4px 18px 18px 18px;background:var(--ask-card);padding:12px 14px;color:var(--fg);
+  font-family:var(--ask-book-font);font-size:clamp(16px,4.4vw,18.5px);line-height:1.55;
+  -webkit-user-select:text;user-select:text;overflow-wrap:anywhere
+}
+#mAsk .askA::before{
+  content:'✦';position:absolute;left:-40px;top:8px;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--ask-rust) 84%,#fff),var(--ask-rust2));
+  color:var(--ask-on-rust);font-family:var(--ui);font-size:14px;line-height:1
+}
+#mAsk .askA p{margin:0 0 8px}
+#mAsk .askA p:last-child,#mAsk .askA ul:last-child{margin-bottom:0}
+#mAsk .askA ul{margin:0 0 8px;padding-left:18px}
+#mAsk .askA.err{border-color:var(--ask-line);color:var(--ask-mut)}
+#mAsk .askA.wait{display:flex;align-items:center;gap:9px;color:var(--ask-mut)}
+#mAsk .askA.wait .askWaitLeaf{flex:none;width:18px;height:18px;display:block}
+#mAsk .askA.wait svg{width:18px;height:18px;fill:var(--ask-rust)}
+#mAsk #askThread .askFollows{display:flex;flex-wrap:wrap;gap:7px;padding:2px 0 0 40px}
+#mAsk #askThread .askFollows button{
+  border:1px solid var(--ask-line);border-radius:999px;background:var(--ask-card);color:var(--fg);
+  font-family:var(--ui);font-size:13px;font-weight:600;min-height:36px;padding:6px 13px;white-space:nowrap;cursor:pointer
+}
+#mAsk .askHint{font-family:var(--ui);font-size:14px;line-height:1.55;color:var(--ask-mut);margin:0}
+#mAsk .askHint.askGreet{color:var(--ask-mut)}
+#mAsk .askHint.askGreet::first-letter{color:var(--ask-rust)}
+
+#mAsk #askSugs{
+  flex:none;display:flex;flex-wrap:nowrap;gap:7px;padding:8px 16px 6px;border-top:0;margin:0;
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  position:sticky;bottom:0;z-index:2;background:var(--ask-sheet)
+}
+#mAsk #askSugs::-webkit-scrollbar{display:none}
+#mAsk #askSugs[hidden]{display:none}
+#mAsk #askSugs .askSugsLabel{display:none}
+#mAsk #askSugs button{
+  flex:0 0 auto;border:1px solid var(--ask-line);border-radius:999px;background:var(--ask-card);color:var(--fg);
+  font:inherit;font-size:13px;font-weight:600;min-height:36px;padding:6px 12px;white-space:nowrap;text-align:left;cursor:pointer
+}
+#mAsk #askSugs button.askOffer{border-color:var(--ask-rust);color:var(--ask-rust)}
+#mAsk #askSugs small:not(.askSugsLabel){flex:none;align-self:center;color:var(--ask-mut);font-size:12px;white-space:normal}
+
+/* Aynı soru kutusu: yuvarlak giriş + yuvarlak kiremit gönder */
+#mAsk #askForm{flex:none;display:flex;gap:9px;padding:8px 16px calc(var(--sab) + 12px);align-items:center;background:var(--ask-sheet);border-top:1px solid var(--ask-line)}
+#mAsk #askIn{
+  flex:1;min-width:0;margin:0;min-height:46px;padding:11px 16px;border:1px solid var(--ask-line);border-radius:999px;
+  background:var(--ask-card);color:var(--fg);font-family:var(--ui);font-size:15px
+}
+#mAsk #askIn::placeholder{color:var(--ask-mut)}
+#mAsk #askGo{
+  flex:none;width:46px;height:46px;min-height:44px;padding:0;border:0;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--ask-rust) 84%,#fff),var(--ask-rust2));color:var(--ask-on-rust);
+  font-size:18px;font-weight:700;line-height:1
+}
+#mAsk #askGo:disabled{opacity:.55}
+body[data-theme=eink] #mAsk .askHeadStar,body[data-theme=eink] #mAsk .askA::before,
+body[data-theme=eink] #mAsk .askPrimary,body[data-theme=eink] #mAsk #askGo{box-shadow:none;background:var(--fg);color:var(--bg)}
+body[data-theme=eink] #mAsk .askQ{background:var(--fg);color:var(--bg)}
+body[data-theme=eink] #mAsk .askA{border:1.5px solid var(--fg)}

@@ -247,68 +247,53 @@ const seedCast = (store, list, n = 1000, bookId = 'book-1') => {
 
 /* ================= Statik sözleşmeler ================= */
 
-test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/48px güvenli kenarda, yüzeyli ve metne binmeyen boşlukta', () => {
+test('sade Sor yüzeyi: eski kalıcı kontroller yok; okurken düğme yok, sağ üst perde ve overlay krom', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-  for (const gone of ['id="askBar"', 'id="askChips"', 'id="askWho"', 'id="askWhoNote"', 'id="askSpoil"', 'id="askMode"', 'id="askUsageBar"', 'id="askSmall"', 'id="askBig"', 'id="askClear"']) {
+  for (const gone of ['id="askBar"', 'id="askChips"', 'id="askWho"', 'id="askWhoNote"', 'id="askSpoil"', 'id="askMode"', 'id="askUsageBar"', 'id="askSmall"', 'id="askBig"', 'id="askClear"', 'id="askBtn"', 'id="footAsk"', 'askFab']) {
     assert.ok(!html.includes(gone), gone + ' ana yüzeyden kaldırılmalı');
   }
-  assert.ok(html.includes('id="askBtn"') && html.includes('aria-label="Varak\'a sor"'));
-  const btn = html.match(/<button[^>]*id="askBtn"[^>]*>([\s\S]*?)<\/button>/);
-  assert.ok(btn && btn[1].replace(/<[^>]+>/g, '').trim() === '', 'yaprak yazısız olmalı');
-  const icon = fs.readFileSync(path.join(ROOT, 'android/app/src/main/res/drawable/ic_stat_varak.xml'), 'utf8');
-  for (const [, d] of icon.matchAll(/pathData="([^"]+)"/g)) assert.ok(btn[1].includes(d));
-  const fab = css.slice(css.indexOf('#askBtn.askFab{'), css.indexOf('}', css.indexOf('#askBtn.askFab{')) + 1);
-  assert.match(fab, /width:48px/); assert.match(fab, /height:48px/);
-  assert.match(fab, /right:calc\(max\(env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\) \+ 16px\)/);
-  assert.match(fab, /bottom:calc\(max\(env\(safe-area-inset-bottom,0px\),var\(--native-safe-bottom,0px\)\) \+ 24px\)/);
-  assert.match(fab, /padding:0;/);
-  assert.match(fab, /border-radius:0/);
-  assert.match(fab, /opacity:\.94/);
-  assert.match(fab, /display:grid;place-items:center/);
-  assert.match(fab, /touch-action:manipulation/);
-  const fabBefore = css.slice(css.indexOf('#askBtn.askFab::before{'), css.indexOf('}', css.indexOf('#askBtn.askFab::before{')) + 1);
-  assert.match(fabBefore, /width:40px;height:40px/);
-  assert.match(fabBefore, /background:var\(--card\)/);
-  assert.match(fabBefore, /border:1px solid color-mix\(in srgb,var\(--fg\) 20%,transparent\)/);
-  assert.match(fabBefore, /box-shadow:0 2px 8px rgba\(0,0,0,\.16\)/);
-  assert.match(fabBefore, /pointer-events:none/);
+  assert.ok(!css.includes('#askBtn') && !css.includes('#footAsk') && !css.includes('askFab'));
+  assert.ok(html.includes('id="askPull"') && html.includes('class="askPull"') && html.includes(' hidden>'), 'sağ üst çekme perdesi gizli başlamalı');
+  const curtain = html.slice(html.indexOf('id="askPull"'), html.indexOf('</div>', html.indexOf('id="askPull"')));
+  assert.ok(!curtain.includes('<button'), 'perde bir düğme değil');
+  assert.ok(html.includes("Varak'a sor") && html.includes('Bırakınca açılır'));
+  const askCss = css.slice(css.indexOf('/* Varak\'a sor'));
+  assert.match(askCss, /\.askPull\{position:fixed;inset:0;z-index:59;pointer-events:none/);
+  assert.match(askCss, /transform:translateY\(calc\(-100% \+ var\(--askPull,0px\)\)\)/);
+  assert.match(askCss, /transition:transform 170ms/);
+  assert.ok(askCss.includes('.askPull.drag{transition:none}'));
+  assert.ok(askCss.includes('body:not(.hasBook) #askPull,body:not(.askOn) #askPull{display:none}'));
+  assert.ok(askCss.includes('body[data-theme=eink] #askPull') && askCss.includes('@media (prefers-reduced-motion:reduce){#askPull{transition:none!important}}'));
+  assert.ok(!css.includes('+ 38px') && !css.includes('+ 80px'), '38px/80px alt şerit veya yaprak rezervi kalmamalı');
+  assert.ok(!css.includes('body.hasBook.askOn'), 'krom açılıp kapanınca #reader boşluğu değişmemeli; sayfa zıplamamalı');
+  assert.ok(!/chromeOff[^\{]*#reader/.test(css) && !/focus[^\{]*#reader/.test(css), 'krom/odak sınıfı okuma alanı yerleşimini değiştirmemeli');
+  assert.ok(!css.includes('body.askOn #foot'), 'alt çubuk normal yüksekliğinde kalmalı');
+  assert.ok(css.includes('body.chromeOff #bar') && css.includes('body.chromeOff #foot'), 'üst/alt çubuklar metnin üstüne binen overlay olmalı');
+  assert.ok(css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
+  assert.ok(css.includes('prefers-reduced-motion:reduce') && css.includes('animation:none!important'));
   const askJs = fs.readFileSync(path.join(ROOT, 'ask.js'), 'utf8');
   assert.ok(askJs.includes("n.getSafeAreaInsets") && askJs.includes('--native-safe-bottom') && askJs.includes('--native-safe-right'));
   assert.ok(askJs.includes('syncSafeArea: syncNativeSafeArea'));
+  assert.ok(askJs.includes('ASK_LEAF_SVG') && askJs.includes('askWaitLeaf'), 'bekleme simgesi düğmeye bağlı olmadan çalışmalı');
+  assert.ok(!askJs.includes("$('#askBtn')") && !askJs.includes("$('#footAsk')"));
   const mainJava = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/io/github/lyldz/varak/MainActivity.java'), 'utf8');
   assert.ok(mainJava.includes('getSafeAreaInsets') && mainJava.includes('getInsets(WindowInsetsCompat.Type.navigationBars())'));
-  assert.ok(!mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())'), 'gizli gezinme çubuğu yaprağı sürekli metnin üstüne itmemeli');
+  assert.ok(!mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())'));
   assert.ok(mainJava.includes('getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())'));
   assert.ok(mainJava.includes('window.VarakAsk&&window.VarakAsk.syncSafeArea&&window.VarakAsk.syncSafeArea()'));
   assert.ok(mainJava.includes('imeWasVisible') && mainJava.includes('hideSystemBars()'));
-  assert.match(css, /#askBtn\.askFab svg\{position:relative;z-index:1;width:18px;height:18px/);
-  const askCss = css.slice(css.indexOf('/* Varak\'a sor — okuyucu yaprağı'));
-  assert.ok(!/\+ 38px/.test(askCss), '38px alt şerit/rezerv kalmamalı');
-  assert.ok(!css.includes('calc(max(20px,var(--pb)) + 38px)'));
-  assert.ok(!askCss.includes('#askBar') && !askCss.includes('#askChips'));
-  const reserveValue = 'padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}';
-  const reserveStates = ['chromeOff', 'noBot', 'focus'];
-  const reserveRule = reserveStates.map(st => `body.hasBook.askOn.${st} #reader`).join(',') + '{' + reserveValue;
-  const reserveFullRule = reserveStates.map(st => `body.hasBook.askOn.fullRead.${st} #reader`).join(',') + '{' + reserveValue;
-  assert.ok(css.includes(reserveRule), '80px alt boşluk yalnız serbest yaprak görünür durumlarda uygulanmalı');
-  assert.ok(css.includes(reserveFullRule), 'tam ekran okumada da 80px rezerv yalnız yaprak görünür durumlarda kalmalı');
-  assert.ok(!css.includes('body.hasBook.askOn #reader{'), 'alt çubuk görünürken #reader koşulsuz 80px alt boşluk almamalı');
-  assert.ok(!css.includes('body.hasBook.askOn.fullRead #reader{'), 'tam ekran okuma koşulsuz 80px alt boşluk almamalı');
-  assert.ok(css.includes('body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #askBtn{display:none}'), 'krom görünürken yaprak kendi menüsüyle çakışmamalı');
-  assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab'));
-  assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab::before{background:var(--bg);border:1.5px solid var(--fg);box-shadow:none}'));
-  assert.ok(css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
-  assert.ok(css.includes('prefers-reduced-motion:reduce') && css.includes('animation:none!important'));
-  // Yerleşim hesabı: her iki Android gezinme çubuğu durumunda da metin yüzeyin en az 8px üstünde kalır.
-  for (const nav of [0, 47.29]) {
-    const leafTop = nav + 24 + 48;
-    const textBottom = nav + 80;
-    assert.strictEqual(+(textBottom - leafTop).toFixed(2), 8, `nav=${nav}: metin/leaf arası 8px olmalı`);
-  }
+  // Sağ üst köşeden aşağı çekme: iki hedefte de (kitap iframe'i ve #reader) bağlı, parmağı izler, eşikle açar.
+  assert.ok(app.includes('isAskPullStart') && app.includes('askPullDistance') && app.includes('askPullCommit'));
+  assert.ok(app.includes('askPull.start(t, e.target)') && app.includes('askPull.move(t, e)'));
+  assert.ok(app.includes("const rd = $('#reader')") && app.includes('askPull.end(e.changedTouches[0])'));
+  assert.ok(app.includes('--askPull') && app.includes('window.VarakAsk.open()'));
+  assert.ok(app.includes('gx < window.innerWidth * 0.16') && app.includes('setAppBrightness(v)'), 'sol kenar parlaklık hareketi korunmalı');
+  assert.ok(app.includes("turn('p')") && app.includes("turn('n')"), 'sayfa çevirme korunmalı');
+  assert.ok(app.includes('askPull.reset()'), 'kitap kapanınca perde sıfırlanmalı');
   const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
-  assert.ok(foot.indexOf('footTitle') < foot.indexOf('id="footAsk"') && foot.indexOf('id="footAsk"') < foot.indexOf('footPage'));
+  assert.ok(!foot.includes('footAsk') && foot.indexOf('footTitle') < foot.indexOf('footPage'));
   assert.ok(html.includes('id="selBar"') && html.includes('id="btnAskSel"') && html.includes('✦ Sor'));
   // Ana yüzeyde model/roman-öykü/yazı boyutu/token yok; ayarlarda kitap türü var
   assert.ok(!html.slice(html.indexOf('id="mAsk"'), html.indexOf('id="dropZone"')).includes('sAskBookMode'));
@@ -317,7 +302,6 @@ test('sade Sor yüzeyi: eski kalıcı kontroller yok; okuyucu yaprağı 18px/48p
   // Android geri: açık modal önce kapanır, kitap kapanmaz
   const back = app.slice(app.indexOf('window.varakBack ='), app.indexOf('window.varakBack =') + 500);
   assert.ok(back.indexOf('anyModalOpen()') < back.indexOf('closeBook()'));
-  assert.ok(!app.includes('openBook') || true);
   // Tek kaydırma kabı ve dar düzen
   assert.ok(html.includes('<div id="askMain" class="askScroll">'));
   assert.ok(html.includes('id="askTools"') && html.indexOf('id="askTools"') > html.indexOf('id="askMain"'));

@@ -309,41 +309,60 @@ test('cevap üslubu: emin ve doğrudan; spoiler ve kitap dışı bilgi yasağı 
   assert.ok(!s.includes('çıkarım olduğunu belli ederek'));
 });
 
-test('okuyucu yaprağı yalnız logo: 18px görsel, 48px hedef, yüzeyli ve metne binmez; krom görünürken alt çubuktaki yere geçer', () => {
-  const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
-  const html = read('index.html'), css = read('style.css');
-  const btn = html.match(/<button[^>]*id="askBtn"[^>]*>([\s\S]*?)<\/button>/);
-  assert.ok(btn && btn[0].includes('aria-label="Varak\'a sor"'));
-  assert.strictEqual(btn[1].replace(/<[^>]+>/g, '').trim(), '');
-  const icon = read('android/app/src/main/res/drawable/ic_stat_varak.xml');
-  for (const [, d] of icon.matchAll(/pathData="([^"]+)"/g)) assert.ok(btn[1].includes(d));
-  const fab = css.slice(css.indexOf('#askBtn.askFab{'), css.indexOf('}', css.indexOf('#askBtn.askFab{')) + 1);
-  assert.match(fab, /width:48px/); assert.match(fab, /height:48px/);
-  assert.match(fab, /max\(env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\) \+ 16px/); assert.match(fab, /max\(env\(safe-area-inset-bottom,0px\),var\(--native-safe-bottom,0px\)\) \+ 24px/);
-  assert.match(fab, /display:grid;place-items:center/); assert.match(fab, /opacity:\.94/);
-  assert.match(css, /#askBtn\.askFab::before\{[^}]*width:40px;height:40px[^}]*background:var\(--card\)/);
-  assert.match(css, /#askBtn\.askFab svg\{position:relative;z-index:1;width:18px;height:18px/);
-  assert.ok(css.includes('body.hasBook.askOn.chromeOff #reader,body.hasBook.askOn.noBot #reader,body.hasBook.askOn.focus #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}'));
-  assert.ok(!css.includes('body.hasBook.askOn #reader{'));
-  assert.ok(css.includes('body.hasBook.askOn:not(.chromeOff):not(.noBot):not(.focus) #askBtn{display:none}'));
-  const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
-  assert.ok(foot.indexOf('footTitle') < foot.indexOf('id="footAsk"') && foot.indexOf('id="footAsk"') < foot.indexOf('footPage'));
-  assert.match(css, /#footAsk\{[^}]*width:44px;height:44px/);
-  assert.match(css, /#footAsk svg\{width:18px;height:18px/);
+test('sağ üst köşe çekme hareketi: yalnız köşe başlangıcı, mesafe sınırı ve açma eşiği', () => {
+  const w = 390, h = 844;
+  assert.strictEqual(A.isAskPullStart(360, 50, w, h), true);
+  assert.strictEqual(A.isAskPullStart(300, 100, w, h), true, 'sağ üst köşe bölgesi');
+  assert.strictEqual(A.isAskPullStart(250, 50, w, h), false, 'orta/üst kenar tetiklememeli');
+  assert.strictEqual(A.isAskPullStart(10, 50, w, h), false, 'sol kenar parlaklık hareketiyle çakışmamalı');
+  assert.strictEqual(A.isAskPullStart(360, 150, w, h), false, 'üst bölgenin altı başlatmamalı');
+  assert.strictEqual(A.isAskPullStart(360, -1, w, h), false);
+  assert.strictEqual(A.isAskPullStart(360, 50, 0, h), false);
+  assert.strictEqual(A.askPullDistance(-20, h), 0);
+  assert.strictEqual(A.askPullDistance(2000, h), h);
+  assert.strictEqual(A.askPullThreshold(h), 127);
+  assert.strictEqual(A.askPullCommit(126, h), false);
+  assert.strictEqual(A.askPullCommit(127, h), true);
+  assert.strictEqual(A.askPullThreshold(400), 84);
+  assert.strictEqual(A.askPullThreshold(2000), 132);
 });
 
-test('okuma alanı tam ekran: 38px alt şerit/rezerv yok; E-Ink ve azaltılmış harekette sakin', () => {
+test('okurken düğme yok: sağ üst köşe perdesi metni itmez, krom üstte biner; sol kenar ve sayfa çevirme korunur', () => {
+  const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
+  const html = read('index.html'), css = read('style.css'), app = read('app.js');
+  assert.ok(!html.includes('id="askBtn"') && !html.includes('id="footAsk"') && !html.includes('askFab'), 'okuyucu V düğmeleri tamamen kalkmalı');
+  assert.ok(html.includes('id="askPull"') && html.includes('hidden') && html.includes("Varak'a sor"));
+  const curtain = html.slice(html.indexOf('id="askPull"'), html.indexOf('</div>', html.indexOf('id="askPull"')));
+  assert.ok(!curtain.includes('<button'), 'perde bir düğme değil');
+  assert.ok(!css.includes('#askBtn') && !css.includes('#footAsk') && !css.includes('askFab'));
+  assert.ok(css.includes('.askPull{') && css.includes('transform:translateY(calc(-100% + var(--askPull,0px)))'));
+  assert.ok(css.includes('pointer-events:none') && css.includes('body:not(.hasBook) #askPull,body:not(.askOn) #askPull{display:none}'));
+  assert.ok(css.includes('body[data-theme=eink] #askPull') && css.includes('prefers-reduced-motion:reduce'));
+  assert.ok(!css.includes('body.hasBook.askOn'), 'krom açılınca #reader alt boşluğu değişmemeli');
+  assert.ok(!/chromeOff[^\{]*#reader/.test(css) && !/focus[^\{]*#reader/.test(css), 'krom/odak sınıfı okuma alanı yerleşimini değiştirmemeli');
+  assert.ok(!css.includes('+ 80px') && !css.includes('+ 38px'), 'yaprak için metin rezervi kalmamalı');
+  assert.ok(css.includes('body.chromeOff #bar') && css.includes('body.chromeOff #foot'), 'üst/alt çubuk metnin üstüne binen overlay olarak kalmalı');
+  assert.ok(app.includes('isAskPullStart') && app.includes('askPullDistance') && app.includes('askPullCommit'));
+  assert.ok(app.includes('--askPull') && app.includes("getElementById('askPull')") && app.includes('window.VarakAsk.open()'));
+  assert.ok(app.includes('gx < window.innerWidth * 0.16') && app.includes('setAppBrightness(v)'), 'sol kenar parlaklık hareketi korunmalı');
+  assert.ok(app.includes("turn('p')") && app.includes("turn('n')"), 'sayfa çevirme korunmalı');
+  assert.ok(html.includes('id="btnAskSel"') && html.includes('✦ Sor'), 'seçili metinden Sor korunmalı');
+  const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
+  assert.ok(!foot.includes('footAsk') && foot.indexOf('footTitle') < foot.indexOf('footPage'));
+});
+
+test('okuma alanı tam ekran: 38px/80px alt şerit veya rezerv yok; E-Ink ve azaltılmış harekette sakin', () => {
   const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
   const html = read('index.html'), css = read('style.css');
   assert.ok(!html.includes('id="askBar"') && !html.includes('id="askChips"'));
+  assert.ok(!html.includes('id="askBtn"') && !html.includes('id="footAsk"'));
   assert.ok(!css.includes('calc(max(20px,var(--pb)) + 38px)'));
-  assert.ok(!css.includes('+ 38px'));
-  assert.ok(css.includes('body.hasBook.askOn.chromeOff #reader,body.hasBook.askOn.noBot #reader,body.hasBook.askOn.focus #reader{padding-bottom:max(calc(max(env(safe-area-inset-bottom,0px),var(--native-safe-bottom,0px)) + 80px),var(--pb))}'));
-  assert.ok(!css.includes('body.hasBook.askOn #reader{'));
-  assert.ok(css.includes('body[data-theme=eink] #askBtn.askFab'));
+  assert.ok(!css.includes('+ 38px') && !css.includes('+ 80px'));
+  assert.ok(!css.includes('body.hasBook.askOn'));
+  assert.ok(!css.includes('body.askOn #foot'));
+  assert.ok(css.includes('body[data-theme=eink] #askPull'));
   assert.ok(css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
   assert.ok(css.includes('@media (prefers-reduced-motion:reduce)') && css.includes('animation:none!important'));
-  assert.ok(css.includes('body.askOn #foot{height:calc(var(--sab) + 44px)'));
   assert.ok(html.includes('id="selBar"') && html.includes('id="btnAskSel"') && html.includes('✦ Sor'));
 });
 
@@ -2203,10 +2222,13 @@ test('CSS sözleşmesi: tek kaydırma #askMain, sabit form, taşmayan dar kartla
   const form = rule('#askForm');
   assert.match(form, /flex:none/);
   assert.match(rule('#askSugs'), /flex:none/);
-  assert.match(rule('#askBtn.askFab'), /width:48px/);
-  assert.ok(cssSrc.includes('#askBtn.askFab svg{position:relative;z-index:1;width:18px;height:18px'));
+  const curtain = rule('.askPull');
+  assert.match(curtain, /position:fixed/); assert.match(curtain, /pointer-events:none/); assert.match(curtain, /transform:translateY\(calc\(-100% \+ var\(--askPull,0px\)\)\)/);
+  assert.match(rule('.askPull.drag'), /transition:none/);
   assert.ok(askSrc.includes("const scrollTarget = $('#askMain') || $('#askThread')"));
-  assert.ok(askSrc.includes('body[data-theme=eink] #askBtn') || cssSrc.includes('body[data-theme=eink] #askBtn.askFab'));
+  assert.ok(askSrc.includes('askWaitLeaf') && askSrc.includes('ASK_LEAF_SVG'));
+  assert.ok(!cssSrc.includes('#askBtn') && !cssSrc.includes('#footAsk'));
+  assert.ok(cssSrc.includes('body[data-theme=eink] #askPull'));
 });
 
 test('HTML sözleşmesi: sade Sor düzeni; Kişiler/Olaylar satır içi, Geçmiş alt sayfası, form altta', () => {

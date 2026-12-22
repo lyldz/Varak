@@ -392,6 +392,105 @@ function resetHeader() {
   $('#scrubMarks')?.replaceChildren();
   setPageMarked(false);
 }
+/* Varak'a sor — sağ üst köşeden parmakla aşağı çekilen perde. Okuma ekranında düğme yok; hareket
+   yalnız sağ üst köşe bölgesinden başlar, parmağı izler, yeterince çekilmezse geri toplanır. */
+const askPull = {
+  candidate: false, dragging: false, finishing: false, sx: 0, sy: 0, id: null, dy: 0, timer: 0,
+  el() { return document.getElementById('askPull'); },
+  allowed() {
+    return !!(cur && fv && window.VarakAsk && typeof window.VarakAsk.open === 'function'
+      && document.body.classList.contains('hasBook') && document.body.classList.contains('askOn')
+      && !anyModalOpen() && !($('#drawer') && $('#drawer').classList.contains('on')));
+  },
+  busy() { return this.candidate || this.dragging || this.finishing; },
+  start(t, target) {
+    if (this.finishing) return;
+    this.candidate = false; this.dragging = false; this.id = null;
+    if (!t || !this.allowed()) return;
+    if (target && target.closest && target.closest('a,button,input,textarea,select,label')) return;
+    const c = window.VarakAskCore;
+    if (!c || typeof c.isAskPullStart !== 'function') return;
+    const x = t.screenX - (window.screenX || 0);
+    const y = t.screenY - (window.screenY || 0);
+    if (!c.isAskPullStart(x, y, window.innerWidth, window.innerHeight)) return;
+    this.candidate = true; this.id = t.identifier; this.sx = x; this.sy = y; this.dy = 0;
+  },
+  move(t, e) {
+    if (!t || (this.id != null && t.identifier !== this.id)) return false;
+    if (!this.candidate && !this.dragging) return false;
+    const x = t.screenX - (window.screenX || 0);
+    const y = t.screenY - (window.screenY || 0);
+    const dx = x - this.sx, dy = y - this.sy;
+    if (!this.dragging) {
+      if (dy > 10 && dy > Math.abs(dx) * 1.25) {
+        this.candidate = false; this.dragging = true; this.begin();
+      } else if (Math.abs(dx) > 12 || dy < -12) {
+        this.candidate = false; this.id = null; return false;
+      } else {
+        return false;
+      }
+    }
+    if (e) {
+      if (e.preventDefault) e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+    }
+    const c = window.VarakAskCore;
+    this.dy = c && typeof c.askPullDistance === 'function'
+      ? c.askPullDistance(dy, window.innerHeight)
+      : Math.max(0, Math.min(window.innerHeight, dy));
+    const el = this.el();
+    if (el) el.style.setProperty('--askPull', this.dy + 'px');
+    return true;
+  },
+  end(t) {
+    if (this.id != null && t && t.identifier !== this.id) return false;
+    const dragged = this.dragging;
+    this.candidate = false; this.dragging = false; this.id = null;
+    if (!dragged) return false;
+    const c = window.VarakAskCore;
+    const commit = c && typeof c.askPullCommit === 'function' ? c.askPullCommit(this.dy, window.innerHeight) : this.dy > 110;
+    this.finish(commit);
+    return true;
+  },
+  cancel() {
+    const dragged = this.dragging;
+    this.candidate = false; this.dragging = false; this.id = null;
+    if (dragged) this.finish(false);
+    return dragged;
+  },
+  begin() {
+    const el = this.el(); if (!el) return;
+    clearTimeout(this.timer);
+    el.hidden = false;
+    el.classList.add('drag');
+    el.style.setProperty('--askPull', '0px');
+  },
+  finish(commit) {
+    const el = this.el(); clearTimeout(this.timer);
+    this.finishing = true;
+    const done = () => {
+      this.finishing = false; this.hide();
+      if (commit) { try { window.VarakAsk && window.VarakAsk.open(); } catch {} }
+    };
+    if (!el) { done(); return; }
+    el.classList.remove('drag');
+    const reduce = (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      || (document.body && document.body.dataset.theme === 'eink');
+    if (reduce) { done(); return; }
+    el.style.setProperty('--askPull', (commit ? window.innerHeight : 0) + 'px');
+    this.timer = setTimeout(done, 170);
+  },
+  hide() {
+    const el = this.el(); if (!el) return;
+    el.hidden = true; el.classList.remove('drag'); el.style.setProperty('--askPull', '0px');
+  },
+  reset() {
+    clearTimeout(this.timer); this.timer = 0;
+    this.candidate = false; this.dragging = false; this.finishing = false; this.id = null; this.dy = 0;
+    this.hide();
+  },
+};
+
 function closeBook(keepHome) {
   window.Pace && Pace.onBookClose();
   window.VarakAsk && VarakAsk.onBookClose();
@@ -408,6 +507,7 @@ function closeBook(keepHome) {
   hideScrubTip();
   if ($('#mImg')) $('#mImg').hidden = true;
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
+  askPull.reset();
   document.body.classList.remove('hasBook', 'focus', 'chromeOff');
   resetHeader(); applyLayout();
   if (!keepHome) renderHome();
@@ -1109,7 +1209,20 @@ function book3dHookDoc(doc, isOuter = false) {
   doc.addEventListener('touchend', finish, { capture: true });
   doc.addEventListener('touchcancel', finish, { capture: true });
 }
-if ($('#reader')) book3dHookDoc($('#reader'), true);
+if ($('#reader')) {
+  book3dHookDoc($('#reader'), true);
+  const rd = $('#reader');
+  rd.addEventListener('touchstart', e => {
+    if (e.changedTouches && e.changedTouches.length) askPull.start(e.changedTouches[0], e.target);
+  }, { passive: true });
+  rd.addEventListener('touchmove', e => {
+    if (e.changedTouches && e.changedTouches.length) askPull.move(e.changedTouches[0], e);
+  }, { passive: false });
+  rd.addEventListener('touchend', e => {
+    if (e.changedTouches && e.changedTouches.length) askPull.end(e.changedTouches[0]);
+  }, { passive: true });
+  rd.addEventListener('touchcancel', () => { askPull.cancel(); }, { passive: true });
+}
 async function turn(dir) {
   if (!fv || turning) return;
   document.body.classList.add('chromeOff');
@@ -1174,22 +1287,27 @@ function hookFoliateDoc(doc, index) {
     sx = t.screenX; sy = t.screenY; lastTouchX = gx; lastTouchY = gy;
     swiped = false; tStart = Date.now();
     brDrag = false;
+    askPull.start(t, e.target);
     brStart = (window.VarakNative && window.VarakNative.setBrightness && gx < window.innerWidth * 0.16 && gy > 56 && gy < window.innerHeight - 64) ? (curBright ?? 0.6) : -1;
     lastTapFrac = gy / Math.max(1, window.innerHeight);
     edgeG = gy > window.innerHeight - 52 || gy < 28;
   }, { passive: true });
   doc.addEventListener('touchmove', e => {
-    if (brStart < 0 || !e.changedTouches.length) return;
-    const t = e.changedTouches[0], dx = t.screenX - sx, dy = t.screenY - sy;
+    if (!e.changedTouches.length) return;
+    const t = e.changedTouches[0];
+    if (askPull.move(t, e)) { swiped = true; brDrag = false; return; }
+    if (brStart < 0) return;
+    const dx = t.screenX - sx, dy = t.screenY - sy;
     if (!brDrag && Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.6) brDrag = true;
     if (brDrag) {
       swiped = true;
       const v = Math.max(0.04, Math.min(1, brStart - dy / Math.max(220, window.innerHeight * 0.45)));
       setAppBrightness(v);
     }
-  }, { passive: true });
-  doc.addEventListener('touchcancel', () => { swiped = true; edgeG = true; brDrag = false; }, { passive: true });
+  }, { passive: false });
+  doc.addEventListener('touchcancel', () => { askPull.cancel(); swiped = true; edgeG = true; brDrag = false; }, { passive: true });
   doc.addEventListener('touchend', e => {
+    if (e.changedTouches.length && askPull.end(e.changedTouches[0])) { swiped = true; brDrag = false; return; }
     if (brDrag) { brDrag = false; swiped = true; return; }
     const dx = e.changedTouches[0].screenX - sx, dy = e.changedTouches[0].screenY - sy;
     if (Math.abs(dx) > 12 || Math.abs(dy) > 12) swiped = true;
@@ -1209,7 +1327,7 @@ function hookFoliateDoc(doc, index) {
     const gx = lastTouchX >= 0 ? lastTouchX : (e.screenX - (window.screenX || 0));
     const gy = lastTouchY >= 0 ? lastTouchY : (e.screenY - (window.screenY || 0));
     lastTouchX = -1; lastTouchY = -1;
-    if (swiped || edgeG || b3.active || turning || Date.now() - (b3.lastDragEnd || 0) < 450 || Date.now() - lastResizeAt < 600 || gy > window.innerHeight - 52) return;
+    if (swiped || edgeG || askPull.busy() || b3.active || turning || Date.now() - (b3.lastDragEnd || 0) < 450 || Date.now() - lastResizeAt < 600 || gy > window.innerHeight - 52) return;
     $('#selBar').hidden = true;
     if (String(win && win.getSelection()).length) return;
     const r = Math.max(0, Math.min(1, (gx - vr.left) / Math.max(1, vr.width)));

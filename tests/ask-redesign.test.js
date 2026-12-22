@@ -262,7 +262,7 @@ test('sağ kulakçık yarım paneli açar: büyük başlık, bölüm rozeti, ile
   assert.ok(modal.classList.contains('askHalf'));
   assert.ok(!modal.classList.contains('expanded'));
   assert.strictEqual(m.els.get('askName').textContent, "Varak'a Sor");
-  assert.strictEqual(m.els.get('askBadge').textContent, 'Spoiler korumalı · Birinci Bölüm');
+  assert.strictEqual(m.els.get('askBadge').textContent, 'Spoiler korumalı · Okuduğun yer: Birinci Bölüm');
   assert.strictEqual(m.els.get('askBadge').hidden, false);
   assert.strictEqual(m.els.get('askIn').placeholder, 'Kitapla ilgili bir şey sor...');
   assert.strictEqual(m.els.get('askGo').textContent, '➤');
@@ -542,7 +542,7 @@ test('açılışta sıfır sağlayıcı isteği: Kişiler/Olaylar kapalı, metin
   await m.sandbox.VarakAsk.open();
   assert.strictEqual(m.calls.length, 0, 'açılışta API isteği olmamalı');
   assert.strictEqual(m.els.get('askName').textContent, "Varak'a Sor");
-  assert.strictEqual(m.els.get('askSub').textContent, 'Birinci Bölüm · Yalnız okuduğun yere kadar');
+  assert.strictEqual(m.els.get('askSub').textContent, 'Yalnız okuduğun yere kadar (Birinci Bölüm)');
   assert.strictEqual(m.els.get('askHome').hidden, false, 'boş sohbette ana pano görünür');
   assert.strictEqual(m.els.get('askSugs').hidden, true, 'boş panoda alttaki çipler gizli');
   assert.strictEqual(m.els.get('askCast').hidden, true);
@@ -816,7 +816,7 @@ test('Baştakileri özetle yalnız gerçek kırpılmada tek yerde; özet kartın
 
 /* ================= Kişiler ve karakter sohbeti ================= */
 
-test('Kişiler tek yüzey: kapalı açılır, arama; Varak’a sorma ile karakter sohbeti ayrı; açık dönüş', async () => {
+test('Kişiler tek yüzey: kapalı açılır, arama; kartta yalnız karakter sohbeti; açık dönüş', async () => {
   const store = {};
   seedCast(store, [
     { name: 'Maximilian Kohler', aliases: ['Bay Kohler'], greet: 'CERN direktörüyüm.', qs: ['Ne oldu?'] },
@@ -835,24 +835,13 @@ test('Kişiler tek yüzey: kapalı açılır, arama; Varak’a sorma ile karakte
   assert.strictEqual(m.calls.length, 0, 'listeyi açmak sıfır istek');
   const cards = m.els.get('askCastList').children.filter(c => c.className === 'askCastItem');
   assert.strictEqual(cards.length, 2);
-  assert.ok(cards[0].textContent.includes('Varak’a sor') && cards[0].textContent.includes('Maximilian Kohler ile konuş'));
+  assert.ok(!cards[0].textContent.includes('Varak’a sor') && cards[0].textContent.includes('Maximilian Kohler ile konuş'));
   // Arama sıfır istek
   m.els.get('askCastSearch').value = 'vittoria';
   m.els.get('askCastSearch').oninput({ target: { value: 'vittoria' } });
   assert.strictEqual(m.els.get('askCastList').children.filter(c => c.className === 'askCastItem').length, 1);
   assert.strictEqual(m.calls.length, 0);
-  // Varak'a sor: rol yok, tek istek
-  const askVarak = findBtn(m.els.get('askCastList'), 'Varak’a sor');
-  askVarak.onclick();
-  await flush(12);
-  assert.strictEqual(m.calls.length, 1);
-  assert.ok(m.calls[0].text.includes('“Vittoria Vetra” kim?'));
-  assert.ok(!m.calls[0].text.includes('ROL:'));
-  assert.strictEqual(m.els.get('askCast').hidden, true);
-
   // Karakter sohbeti: açık rol çubuğu ve dönüş; sıfır yeni istek
-  await m.sandbox.VarakAsk.open();
-  m.els.get('askCastBtn').onclick();
   m.els.get('askCastSearch').value = '';
   m.els.get('askCastSearch').oninput({ target: { value: '' } });
   const chatBtn = findBtn(m.els.get('askCastList'), 'Maximilian Kohler ile konuş');
@@ -865,11 +854,11 @@ test('Kişiler tek yüzey: kapalı açılır, arama; Varak’a sorma ile karakte
   assert.ok(m.els.get('askThread').textContent.includes('CERN direktörüyüm.'));
   const charQs = m.els.get('askSugs').children.filter(c => c.tagName === 'BUTTON').map(c => c.textContent);
   assert.deepStrictEqual(charQs, ['✦ Ne oldu?']);
-  assert.strictEqual(m.calls.length, 1, 'kişiye geçmek yeni istek yapmamalı');
+  assert.strictEqual(m.calls.length, 0, 'kişiye geçmek istek yapmamalı');
   m.els.get('askBackVarak').onclick();
   assert.strictEqual(m.els.get('askName').textContent, "Varak'a Sor");
   assert.strictEqual(m.els.get('askPersonBar').hidden, true);
-  assert.strictEqual(m.els.get('askTools').hidden, true, 'sohbet görünümünde pano araçları gizli');
+  assert.strictEqual(m.els.get('askHome').hidden, false, 'geri dönüş ana ekrana');
   // Yeni açılış daima Varak'a döner
   m.els.get('askCastBtn').onclick();
   findBtn(m.els.get('askCastList'), 'Maximilian Kohler ile konuş').onclick();
@@ -1063,4 +1052,74 @@ test('soru cevabı: takip çipleri, hata kısayolu, kaydetme ve sohbetin korunma
   // Ayarlar düğmesi de aynı yolu açar
   m.els.get('askSettingsBtn').onclick();
   assert.strictEqual(m.settingsOpened, 2);
+});
+
+/* ================= v104.07: ana ekrana dönüş, kişi soruları, okuma yeri ================= */
+
+test('cevap ekranından Ana ekran düğmesiyle kartlara dönülür; yeni soru sohbete geri götürür (yarım ve tam)', async () => {
+  for (const half of [true, false]) {
+    const m = mountAsk({});
+    await m.sandbox.VarakAsk.open(undefined, { half });
+    assert.strictEqual(m.els.get('askPersonBar').hidden, true, 'ana ekranda geri düğmesi yok');
+    m.els.get('askWhoBtn').onclick();
+    await flush(12);
+    assert.strictEqual(m.els.get('askHome').hidden, true);
+    assert.strictEqual(m.els.get('askPersonBar').hidden, false, 'Varak sohbetinde geri düğmesi görünür');
+    assert.strictEqual(m.els.get('askPersonNote').textContent, '');
+    m.els.get('askBackVarak').onclick();
+    assert.strictEqual(m.els.get('askHome').hidden, false);
+    assert.strictEqual(m.els.get('askTools').hidden, false);
+    assert.strictEqual(m.els.get('askThread').hidden, true);
+    assert.strictEqual(m.els.get('askSugs').hidden, true);
+    assert.strictEqual(m.els.get('askPersonBar').hidden, true);
+    m.els.get('askWhatBtn').onclick();
+    await flush(12);
+    assert.strictEqual(m.els.get('askHome').hidden, true);
+    assert.ok(m.els.get('askThread').textContent.includes('Kimler vardı?'), 'eski sohbet silinmez');
+  }
+});
+
+test('kişi sohbetinde yalnız o kişiye sorular: kayıtlı soru yoksa da genel bölüm çipleri çıkmaz', async () => {
+  const store = {};
+  seedCast(store, [{ name: 'Ali', aliases: [], greet: 'Ben Ali.', qs: [] }, { name: 'Veli', aliases: [], greet: 'Ben Veli.', qs: [] }], 100);
+  const m = mountAsk({ store });
+  await m.sandbox.VarakAsk.open();
+  m.els.get('askCastBtn').onclick();
+  findBtn(m.els.get('askCastList'), 'Ali ile konuş').onclick();
+  const chips = () => m.els.get('askSugs').children.filter(c => c.tagName === 'BUTTON').map(c => c.textContent);
+  assert.deepStrictEqual(chips(), ['✦ Şu an neredesin?', '✦ Veli hakkında ne düşünüyorsun?', '✦ Şu an ne hissediyorsun?']);
+  // kişi listesi sonradan değişse de genel çipler gelmez
+  m.lsMap.delete('varak.askWho.book-1');
+  m.els.get('askChatTab').onclick();
+  assert.ok(!chips().some(c => /bölümde|Kimler vardı/.test(c)), chips().join(' | '));
+});
+
+test('uyarı, ekrandaki bölümü ve kayıtlı okuma yerini birlikte söyler', async () => {
+  const sections = [64, 79].map(n => ({ text: 'Metin '.repeat(2000), marks: [{ offset: 0, label: n + '.' }] }));
+  const m = mountAsk({ sections, idx: 1, end: 6000, cfg: { warn: true }, store: { 'varak.askRead2.book-1': JSON.stringify({ s: 0, o: 6000 }) } });
+  await m.sandbox.VarakAsk.open();
+  await flush(12);
+  const warn = m.els.get('askWarn').textContent;
+  assert.ok(warn.includes('Ekranda 79. bölüm açık') && warn.includes('kayıtlı okuma yerin 64. bölüm'), warn);
+  assert.strictEqual(m.els.get('askSub').textContent, 'Yalnız okuduğun yere kadar (64. bölüm)');
+  // "Evet" denince kayıtlı yer ekrana yetişir; panel kapatılmadan başlık güncellenir
+  findBtn(m.els.get('askWarn'), 'Evet, buraya kadar anlat').onclick();
+  await flush(20);
+  assert.strictEqual(m.els.get('askWarn').hidden, true);
+  assert.strictEqual(m.els.get('askSub').textContent, 'Yalnız okuduğun yere kadar (79. bölüm)');
+});
+
+test('cevap beklenirken ana ekrandan kart basılırsa süren sohbete dönülür, ikinci istek atılmaz', async () => {
+  let release;
+  const m = mountAsk({ fetchHandler: () => new Promise(r => { release = r; }) });
+  await m.sandbox.VarakAsk.open();
+  m.els.get('askWhoBtn').onclick();
+  await flush(12);
+  m.els.get('askBackVarak').onclick();
+  assert.strictEqual(m.els.get('askHome').hidden, false);
+  m.els.get('askWhatBtn').onclick();
+  assert.strictEqual(m.els.get('askHome').hidden, true);
+  assert.strictEqual(m.calls.length, 1);
+  release({ ok: true, status: 200, json: async () => okJson('Bitti.') }); // bekleyen istek ve zamanlayıcı kapansın
+  await flush(12);
 });

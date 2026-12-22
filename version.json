@@ -1,9 +1,9 @@
 {
-  "version": "104.06",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.06.apk",
+  "version": "104.07",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.07.apk",
   "notes": [
-    "Varak'a Sor yeni görünüm: büyük başlık, ilerleme kartı (okuma yüzdesi, kişi ve olay sayısı), ana düğme ve 2x2 hızlı seçenekler.",
-    "Bağlam sınırı uyarısı tek satıra indi. Tam ekranda Sohbet, Notlar, Geçmiş ve Ayarlar sekmeleriyle daha rahat gezinme.",
-    "Cevaplar kitap yazı tipiyle daha büyük; soru kutusu yarım panel ve tam ekranda aynı."
+    "Cevap ekranına \"Ana ekran\" düğmesi eklendi; Kişiler, Olaylar ve hazır soru kartlarına her zaman dönebilirsin.",
+    "Kişi kartında yalnız \"… ile konuş\" kaldı; kişiyle konuşurken alttaki hazır sorular o kişiye özel.",
+    "Spoiler uyarısı ekrandaki bölümü ve kayıtlı okuma yerini birlikte söylüyor; onay düğmeleri yarım panelde artık gizlenmiyor."
   ]
 }

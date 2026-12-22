@@ -366,7 +366,7 @@ test('Varak\'a Sor görünümü: başlık, grup kartları, sohbet, aynı soru ku
   assert.ok(css.includes('#mAsk .askHeadStar{') && css.includes('#mAsk .askGroupCard{') && css.includes('#mAsk .askQRow{'));
   assert.ok(css.includes('#mAsk .askGrid{display:grid;grid-template-columns:1fr 1fr'));
   assert.ok(/#mAsk \.askTitle h2\{[^}]*white-space:normal;overflow:visible;text-overflow:clip/.test(css), 'başlık kesilmemeli');
-  assert.ok(askJs.includes('Kitabın son ~200 bin karakteri okunuyor') && askJs.includes("'Baştakileri özetle'") && !askJs.includes('C.clipNote('));
+  assert.ok(askJs.includes('karakteri okunuyor') && !askJs.includes('200 bin') && askJs.includes("'Baştakileri özetle'") && !askJs.includes('C.clipNote('));
   assert.ok(css.includes('#mAsk .askA{') && css.includes('font-family:var(--ask-book-font)'));
   assert.ok(html.includes('placeholder="Kitapla ilgili bir şey sor..."') && html.includes('aria-label="Gönder">➤<'));
   for (const th of ['dark', 'black', 'navy', 'forest', 'eink']) assert.ok(css.includes(`body[data-theme=${th}] #mAsk{`), th);
@@ -670,6 +670,134 @@ test('Baştakileri özetle yalnız gerçek kırpılmada tek yerde; özet kartın
   await m2.sandbox.VarakAsk.open();
   assert.strictEqual(m2.els.get('askClipNote').hidden, true);
   assert.strictEqual(findButtons(m2.els.get('mAsk'), b => b.textContent.includes('Baştakileri özetle')).length, 0);
+});
+
+/* ================= Bölüm yazısı tek biçim (v104.11) ================= */
+
+test('chapterName: yalnız salt sayısal bölüm yazıları "N. bölüm" olur, gerisi aynen kalır', () => {
+  for (const [raw, want] of [
+    ['27', '27. bölüm'], ['027', '27. bölüm'], ['65.', '65. bölüm'], ['27. bölüm', '27. bölüm'],
+    ['Bölüm 33', '33. bölüm'], ['BÖLÜM 33', '33. bölüm'], ['bölüm 33.', '33. bölüm'], ['33. Bölüm', '33. bölüm'], ['33 BÖLÜM', '33. bölüm'],
+    ['Bölüm 33 – Roma', 'Bölüm 33 – Roma'], ['33. Bölüm: Roma', '33. Bölüm: Roma'], ['İkinci Bölüm', 'İkinci Bölüm'],
+    ['Bölüm', 'Bölüm'], ['Önsöz', 'Önsöz'], ['Bölüm 3 / 3', 'Bölüm 3 / 3'], ['', ''], ['   ', ''], [null, ''],
+  ]) assert.strictEqual(A.chapterName(raw), want, JSON.stringify(raw));
+  assert.strictEqual(A.chapterName('1984', true), '1984', 'öykü adı sayı olsa da değişmez');
+});
+
+const bookWith = (...labels) => labels.map(label => ({ text: 'Metin '.repeat(2000), marks: [{ offset: 0, label }] }));
+
+test('başlık altı, Olaylar kartı ve bölüm listesi aynı biçimi yazar; geri atlamada da', async () => {
+  const m = mountAsk({ sections: bookWith('BÖLÜM 027', 'Bölüm 33', 'Bölüm 34 – Roma'), idx: 1, end: 12000 });
+  const sub = () => m.els.get('askSub').textContent;
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(sub(), 'Yalnız okuduğun yere kadar (33. bölüm)');
+  m.els.get('askEventsBtn').onclick();
+  m.els.get('askChaptersBtn').onclick();
+  assert.ok(m.els.get('askRecapCard').textContent.includes('33. bölüm'));
+  assert.ok(!m.els.get('askRecapCard').textContent.includes('Bölüm 33'));
+  const titles = () => findAll(m.els.get('askChapters'), c => c.className === 'askChapterTitle').map(c => c.textContent);
+  assert.deepStrictEqual(titles(), ['27. bölüm', '33. bölüm']);
+
+  m.state.idx = 0;
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(sub(), 'Yalnız okuduğun yere kadar (27. bölüm)', 'geri atlama');
+
+  m.state.idx = 2;
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(sub(), 'Yalnız okuduğun yere kadar (Bölüm 34 – Roma)');
+});
+
+test('spoiler uyarısı ekrandaki ve kayıtlı bölümü aynı biçimde yazar', async () => {
+  const m = mountAsk({
+    sections: bookWith('BÖLÜM 33', '079. Bölüm'), idx: 1, end: 12000, cfg: { warn: true },
+    store: { 'varak.askRead2.book-1': JSON.stringify({ s: 0, o: 6000 }) },
+  });
+  await m.sandbox.VarakAsk.open();
+  await flush(12);
+  const warn = m.els.get('askWarn').textContent;
+  assert.ok(warn.includes('Ekranda 79. bölüm açık') && warn.includes('kayıtlı okuma yerin 33. bölüm'), warn);
+});
+
+test('öykü adı sayıyla yazılsa da başlıkta aynen kalır', async () => {
+  const m = mountAsk({ book: { genres: ['Öykü'] }, sections: bookWith('1984') });
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(m.els.get('askSub').textContent, 'Yalnız bu öyküde okuduğun yere kadar (1984)');
+});
+
+/* ================= Kısaltma satırı gerçek miktarı söyler (v104.11) ================= */
+
+const LIMITS = { deepseek: A.DEEPSEEK_MAX_CHARS, gemini: A.MAX_CHARS };
+const bigSummary = (endPos, length = 1000) => ({ startPos: 0, endPos, text: 'S'.repeat(length) });
+
+test('clipInfo: iki sağlayıcı sınırında -1, eşit, +1 ve gönderilen metin miktarı', () => {
+  for (const [provider, limit] of Object.entries(LIMITS)) {
+    for (const d of [-1, 0, 1]) {
+      const info = A.clipInfo('x'.repeat(limit + d), provider);
+      assert.strictEqual(info.clipped, d === 1, provider + ' ' + d);
+      assert.strictEqual(info.sent, Math.min(limit, limit + d), provider + ' ' + d);
+    }
+  }
+});
+
+test('clipInfo: özetli öykü gerçek istekle aynı bütçeyi kullanır', () => {
+  const text = 'x'.repeat(LIMITS.deepseek + 5000), summaries = [bigSummary(1000)];
+  for (const story of [false, true]) {
+    const real = A.composeBookPrefix({ bookText: text, summaries, provider: 'deepseek', story });
+    const info = A.clipInfo(text, 'deepseek', summaries, story);
+    assert.strictEqual(info.recentLen, real.recentLen);
+    assert.strictEqual(info.sent, real.prefix.length);
+    assert.strictEqual(info.clipped, true);
+  }
+});
+
+test('özet bütçeyi doldurursa son metin boştur, tamamı yeniden eklenmez', () => {
+  // en fazla 50 parça × 4000 harf: DeepSeek bütçesinin tamamı
+  const summaries = Array.from({ length: 50 }, (_, i) => ({ startPos: i, endPos: i + 1, text: 'S'.repeat(4000) }));
+  const comp = A.composeBookPrefix({ bookText: 'a'.repeat(80) + 'Ω'.repeat(5000), summaries, provider: 'deepseek' });
+  assert.ok(comp.prefix.length > LIMITS.deepseek, 'deneme verisi bütçeyi doldurmalı');
+  assert.strictEqual(comp.recentLen, 0);
+  assert.strictEqual(comp.clipped, true);
+  assert.ok(!comp.prefix.includes('Ω'));
+});
+
+const clipText = m => (m.els.get('askClipNote').hidden ? '' : findAll(m.els.get('askClipNote'), c => c.className === 'askClipTxt')[0].textContent);
+// başlık işareti verilmezse okunan metin tam n harftir (sınır denemesi için)
+const longBook = (n, label) => [{ text: 'M'.repeat(n), marks: label ? [{ offset: 0, label }] : [] }];
+
+test('kısaltma satırı: gerçek miktar, sağlayıcı sınırı, geçmiş, yeniden açma ve anahtarsız', async () => {
+  for (const [provider, limit] of Object.entries(LIMITS)) {
+    const k = (limit / 1000).toLocaleString('tr-TR');
+    for (const d of [-1, 0, 1]) {
+      const m = mountAsk({ cfg: { provider }, sections: longBook(limit + d) });
+      await m.sandbox.VarakAsk.open();
+      assert.strictEqual(clipText(m), d === 1 ? `Okuduğun kısmın son ~${k} bin karakteri okunuyor` : '', provider + ' ' + d);
+    }
+  }
+  const m = mountAsk({ cfg: { provider: 'deepseek' }, sections: longBook(210000) });
+  await m.sandbox.VarakAsk.open();
+  const line = clipText(m);
+  assert.ok(line.startsWith('Okuduğun kısmın'), line);
+  m.els.get('askHistBtn').onclick();
+  assert.strictEqual(m.els.get('askClipNote').hidden, true, 'geçmiş ekranında satır yok');
+  await m.sandbox.VarakAsk.open();
+  assert.strictEqual(clipText(m), line, 'yeniden açınca aynı satır');
+  const noKey = mountAsk({ cfg: { provider: 'deepseek', key: '' }, sections: longBook(210000) });
+  await noKey.sandbox.VarakAsk.open();
+  assert.strictEqual(noKey.els.get('askClipNote').hidden, true);
+});
+
+test('kısaltma satırı: özetten sonra kalan miktar ve öyküde öykü ifadesi', async () => {
+  const sum = JSON.stringify({ v: 1, novel: [bigSummary(1000, 4000)], stories: { '0:0': [bigSummary(1000, 4000)] } });
+  for (const [genres, head] of [[[], 'Okuduğun kısmın'], [['Öykü'], 'Bu öyküde okuduğun kısmın']]) {
+    const story = genres.length > 0;
+    const sections = longBook(260000, story ? 'Deniz' : '12');
+    const m = mountAsk({ book: { genres }, cfg: { provider: 'deepseek' }, sections, store: { 'varak.askSum.book-1': sum } });
+    await m.sandbox.VarakAsk.open();
+    const info = clipText(m);
+    const n = Number((/~(\d+) bin/.exec(info) || [])[1]);
+    assert.ok(info.startsWith(head), info);
+    assert.ok(n >= 195 && n <= 196, 'özet düşülünce ~196 bin kalır: ' + info);
+  }
 });
 
 /* ================= Kişiler ve karakter sohbeti ================= */

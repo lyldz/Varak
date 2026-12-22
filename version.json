@@ -1,9 +1,8 @@
 {
-  "version": "104.10",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.10.apk",
+  "version": "104.11",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.11.apk",
   "notes": [
-    "Varak'a Sor'da kitaba özel 4–6 soru grubu ve çizgi simgeler var.",
-    "KİTAP altında Mekânlar, Gizemler, Temalar gibi bölümler okudukça kendiliğinden doluyor; yalnız okuduğun yere kadar.",
-    "Kayıtlı soruların ve sohbet geçmişin artık yedek dosyasına giriyor."
+    "Varak'a Sor'da bölüm yazısı her yerde aynı biçimde: \"33. bölüm\".",
+    "Uzun kitaplardaki kısaltma satırı artık gerçekten okunan miktarı söylüyor; öykü kitaplarında öyküyü belirtiyor."
   ]
 }

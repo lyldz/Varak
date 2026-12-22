@@ -105,11 +105,19 @@
   }
   const FOLLOWUPS = ['Kısaca anlat', 'Daha basit anlat', 'Örnek ver'];
 
+  /* Bölüm yazısının tek biçimi: salt sayısal olanlar ("027", "BÖLÜM 33", "33. Bölüm") "33. bölüm" olur.
+     Ek başlıklı ya da sayısız yazılar ve öykü adları aynen kalır. */
+  function chapterName(label, story) {
+    const c = String(label || '').trim();
+    if (story) return c;
+    const m = /^(?:bölüm\s*(\d+)\.?|(\d+)\.?\s*(?:bölüm)?)$/.exec(c.toLocaleLowerCase('tr-TR'));
+    return m ? `${parseInt(m[1] || m[2], 10)}. bölüm` : c;
+  }
+
   // başlık altı tek satır: "35. bölüm · 25 bin kelime okundu" (kısaltıldıysa sınır notuyla)
   function subLine(chapter, words, clip) {
-    const c = String(chapter || '').trim();
     const parts = [
-      /^\d+\.?$/.test(c) ? parseInt(c, 10) + '. bölüm' : c,
+      chapterName(chapter),
       words >= 1000 ? `${Math.round(words / 1000)} bin kelime okundu` : `${words} kelime okundu`,
     ];
     if (clip && clip.clipped) {
@@ -119,17 +127,18 @@
     return parts.filter(Boolean).join(' · ');
   }
 
-  function clipInfo(text, provider, summaries) {
+  function clipInfo(text, provider, summaries, story) {
     const prov = normalizeProvider(provider);
     const limit = maxCharsFor(prov);
     if (typeof text === 'string' && Array.isArray(summaries) && summaries.length) {
-      const comp = composeBookPrefix({ bookText: text, summaries, provider: prov });
+      const comp = composeBookPrefix({ bookText: text, summaries, provider: prov, story: !!story });
       return {
         provider: prov,
         total: text.length,
         limit,
         sent: comp.prefix.length,
         clipped: comp.clipped,
+        recentLen: comp.recentLen, // özet dışında aynen gönderilen metin
         coveredEnd: comp.coveredEnd,
         summaryCount: comp.usedSummaries.length,
       };
@@ -1532,7 +1541,7 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     const rHead = story ? storyRecentHeadText : recentHeadText;
     const budget = Math.max(0, limit - block.length - rHead.length - 2);
     const clipped = recentRaw.length > budget;
-    const recentPart = clipped ? recentRaw.slice(-budget) : recentRaw;
+    const recentPart = !clipped ? recentRaw : budget ? recentRaw.slice(-budget) : ''; // slice(-0) metnin tamamını verir
     const prefix = recentPart ? `${block}\n\n${rHead}${recentPart}` : block;
     return {
       prefix,
@@ -1811,5 +1820,5 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
 
   return {
     AI_MIN_CHARS, AI_REFRESH_CHAPTERS, buildGroupsRequest, buildGroupQuestionsRequest, registry: R, aiRequest: buildAiRequest, send, parseClassification, askBackup, restoreAskFavs, mergeThread, parseGroups, parseGroupQuestions, aiGroups, aiGroupQuestions, sanitizeAiStore, aiVisible, aiGroupsStale, visibleBookFavs, nextIn, isGeneric,
-    questionGroups, groupOf, nextQuestion, favKey, favText, DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
+    chapterName, questionGroups, groupOf, nextQuestion, favKey, favText, DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
 });

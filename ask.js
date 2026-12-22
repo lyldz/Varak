@@ -25,7 +25,6 @@
   const SO_FAR = 'Neyi unutmamalıyım?';
   const STORY_RECAP = 'Bu öyküde ne oldu?';
   const STORY_THEME = 'Ana tema / fikir ne?';
-  const HALF_GREET = '✦ Merhaba! Okuduğunuz sayfa ve karakterler hakkında merak ettiklerinizi sorabilirsiniz.';
 
   const threads = new Map(); // id (bookId|threadKey) → { id, bookId, threadKey, kind, who, nick, storyKey, displayName, updatedAt, turns }
   const loadedBooks = new Set();
@@ -346,23 +345,25 @@
     const box = $('#askClipNote');
     if (!box) return;
     const cfg = host().cfg(), cur = host().getCur();
-    // Yalnız gerçekten metin kırpıldığında, tek ve kalıcı erişilebilir yerde göster.
+    // Yalnız gerçekten metin kırpıldığında tek satır küçük bilgi; uzun uyarı kutusu yok.
     const clipped = !!(cfg.key && cur && clipState && clipState.clipped);
     box.innerHTML = '';
     box.hidden = histOpen || !clipped;
     if (box.hidden) return;
-    const body = el('div', 'askClipBody');
-    body.append(el('span', '', C.clipNote(clipState.total, clipState.provider)));
+    const line = el('div', 'askClipLine');
+    line.append(el('span', 'askClipIcon', 'ⓘ'), el('span', 'askClipTxt', 'Kitabın son ~200 bin karakteri okunuyor'));
     if (chunkPlan && chunkPlan.canSummarize) {
       const scope = currentSummaryScope(cur);
       const flight = cur.id + '|chunk|' + C.summaryScopeKey(scope);
-      const sumBtn = el('button', 'askClipBtn', summarizing.has(flight) ? 'Özetleniyor…' : 'Baştakileri özetle (1 istek)');
+      const running = summarizing.has(flight);
+      line.append(el('span', 'askClipSep', '·'));
+      const sumBtn = el('button', 'askClipLink', running ? 'Özetleniyor…' : 'Baştakileri özetle');
       sumBtn.type = 'button';
-      sumBtn.disabled = !!busy || summarizing.has(flight);
+      sumBtn.disabled = !!busy || running;
       sumBtn.onclick = () => makeSummaryChunk();
-      body.append(sumBtn);
+      line.append(sumBtn);
     }
-    box.append(body);
+    box.append(line);
     if (clipError) box.append(el('small', 'askRecapNote', clipError));
   }
 
@@ -471,15 +472,15 @@
     const rawKey = ctx.story ? ctx.storyKey : (from.sec + ':' + from.offset);
     const key = (ctx.story ? 's:' : '') + rawKey;
     const read = C.chapterSlice(ctx.secs, from, ctx.end);
-    const show = (list, note = '') => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = note; offer = null; renderSugs(); } };
+    const show = (list, note = '') => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = note; offer = null; renderSugs(); renderHome(); } };
     const hit = sugStore(id)[key];
     if (hit) return show(read.length + 40 >= hit.n ? hit.q : []); // daha geride: saklanan soru ileriyi ele verebilir
     const flight = id + '/' + key;
     if (read.length < 1500 || suggesting.has(flight)) return show([]);
-    if (!generate) { sugs = []; sugNote = ''; offer = () => loadSugs(ctx, id, true); return renderSugs(); }
+    if (!generate) { sugs = []; sugNote = ''; offer = () => loadSugs(ctx, id, true); renderSugs(); return renderHome(); }
     offer = null;
     suggesting.add(flight);
-    sugNote = ctx.story ? 'Öykü soruları hazırlanıyor…' : 'Bölüm soruları hazırlanıyor…'; renderSugs();
+    sugNote = ctx.story ? 'Öykü soruları hazırlanıyor…' : 'Bölüm soruları hazırlanıyor…'; renderSugs(); renderHome();
     try {
       const q = await C.suggest({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, text: read, story: !!ctx.story, signal: AbortSignal.timeout(60000), onUsage: u => recordUsage(id, u, cfg.provider) });
       const all = sugStore(id);
@@ -487,7 +488,10 @@
       try { localStorage.setItem('varak.askQs.' + id, JSON.stringify(all)); } catch {}
       show(q);
     } catch (e) { show([], e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : ''); }
-    finally { suggesting.delete(flight); }
+    finally {
+      suggesting.delete(flight);
+      if (host().getCur() && host().getCur().id === id) { renderSugs(); renderHome(); }
+    }
   }
 
   /* ---------- Sohbet & kalıcı geçmiş (IndexedDB v4 askThreads) ---------- */
@@ -715,6 +719,20 @@
     }
   }
 
+  function setBigBtn(btn, label, sub) {
+    if (!btn) return;
+    const l = btn.querySelector ? btn.querySelector('.askBigLbl') : null;
+    const sm = btn.querySelector ? btn.querySelector('.askBigSub') : null;
+    if (l && sm) { l.textContent = label; sm.textContent = sub || ''; }
+    else btn.textContent = sub ? `${label} ${sub}` : label;
+  }
+
+  function validCastCount(cur) {
+    if (!cur || isStory(cur)) return 0;
+    const c = rawCastStore();
+    return c && c.v === C.CAST_VERSION && Array.isArray(c.list) && readLen + C.SPOILER_SLACK >= c.n ? c.list.length : 0;
+  }
+
   /* ---------- API'siz Kişiler / sözlük paneli (tek kişi yüzeyi, kapalı satır) ---------- */
   function renderCast() {
     const cur = host().getCur(), story = isStory(cur), cfg = host().cfg();
@@ -726,7 +744,8 @@
     const cached = !!(raw && raw.v === C.CAST_VERSION && Array.isArray(raw.list));
     if (btn) {
       btn.hidden = !cur || story;
-      btn.textContent = glossary.status === 'ready' && glossary.total ? `Kişiler (${glossary.total})` : 'Kişiler';
+      const castN = glossary.status === 'ready' && glossary.total ? glossary.total : 0;
+      setBigBtn(btn, 'Kişiler', castN ? `${castN} kişi` : '');
       btn.classList.toggle('on', castOpen);
       btn.setAttribute('aria-expanded', castOpen ? 'true' : 'false');
       btn.setAttribute('aria-pressed', castOpen ? 'true' : 'false');
@@ -1220,7 +1239,7 @@
     const records = histRecords(cur, story);
     const allInMode = records.length ? C.searchThreads(records, '', { story, readLen, activeStoryKey: curStoryKey }) : [];
     if (btn) {
-      btn.hidden = !cur || histOpen;
+      btn.hidden = !cur;
       btn.textContent = allInMode.length ? `Geçmiş (${allInMode.length})` : 'Geçmiş';
       btn.classList.toggle('on', histOpen);
       btn.setAttribute('aria-pressed', histOpen ? 'true' : 'false');
@@ -1275,9 +1294,14 @@
     return e;
   };
 
-  function scopeLine(cur, story) {
+  function chapterLabel(cur, story) {
     const c = String(curChapter || (story ? curStoryLabel : '') || '').trim();
-    const chap = /^\d+\.?$/.test(c) ? `${parseInt(c, 10)}. bölüm` : c;
+    const m = /^(\d+)\.?\s*(?:bölüm)?$/i.exec(c);
+    return m ? `${parseInt(m[1], 10)}. bölüm` : c;
+  }
+
+  function scopeLine(cur, story) {
+    const chap = chapterLabel(cur, story);
     const base = story ? 'Yalnız bu öyküde okuduğun yere kadar' : 'Yalnız okuduğun yere kadar';
     return chap ? `${chap} · ${base}` : base;
   }
@@ -1290,9 +1314,12 @@
   function syncAskBadge() {
     const b = $('#askBadge');
     if (!b) return;
+    const cur = host().getCur();
+    const story = isStory(cur);
     const pct = Number.isFinite(curPct) ? Math.max(0, Math.min(100, Math.round(curPct * 100))) : 0;
-    b.textContent = `Spoiler Korumalı · %${pct}`;
-    b.hidden = !(halfOpen && !halfExpanded && host().getCur());
+    const chap = chapterLabel(cur, story);
+    b.textContent = 'Spoiler korumalı' + (chap ? ` · ${chap}` : ` · %${pct}`);
+    b.hidden = !(halfOpen && !halfExpanded && cur);
   }
 
   function setAskHalf(half, expanded) {
@@ -1306,7 +1333,7 @@
       if (card) { card.style.transform = ''; card.style.height = ''; card.classList.remove('drag'); }
     }
     const inp = $('#askIn');
-    if (inp) inp.placeholder = halfOpen && !halfExpanded ? 'Kitapla ilgili bir şey sor...' : 'Bir soru yaz…';
+    if (inp) inp.placeholder = 'Kitapla ilgili bir şey sor...';
     syncAskBadge();
   }
 
@@ -1318,8 +1345,6 @@
       const card = modal.querySelector ? modal.querySelector('.card.askSheet') : null;
       if (card) { card.style.transform = ''; card.style.height = ''; card.classList.remove('drag'); }
     }
-    const inp = $('#askIn');
-    if (inp) inp.placeholder = halfOpen && !halfExpanded ? 'Kitapla ilgili bir şey sor...' : 'Bir soru yaz…';
     render();
   }
 
@@ -1416,6 +1441,58 @@
     card.addEventListener('touchcancel', end, { passive: true });
   }
 
+  function primaryQuestion() {
+    const story = isStory(host().getCur());
+    const half = halfOpen && !halfExpanded;
+    if (story) return 'Bu öyküyü özetle';
+    return half ? 'Bu bölümü özetle' : 'Bu bölümde ne oldu?';
+  }
+
+  function renderHome(cur, story, cfg, p, otherStory, panelOpen, visible, homeVisible) {
+    if (cur === undefined) {
+      cur = host().getCur(); story = isStory(cur); cfg = host().cfg();
+      p = story ? null : person(); otherStory = isViewingOtherStory(); panelOpen = histOpen;
+      visible = shown();
+      homeVisible = !!cur && !panelOpen && !who && !otherStory && !visible.length && !(storyLoading && storyPending()) && !!cfg.key;
+    }
+    const home = $('#askHome');
+    if (home) home.hidden = !homeVisible;
+    const pct = Number.isFinite(curPct) ? Math.max(0, Math.min(100, Math.round(curPct * 100))) : 0;
+    const ring = $('#askRing');
+    if (ring) ring.style.setProperty('--ask-pct', pct + '%');
+    const ringPct = $('#askRingPct');
+    if (ringPct) ringPct.textContent = `%${pct}`;
+    const people = validCastCount(cur);
+    const events = curChapters.length;
+    const counts = people && events ? `${people} kişi · ${events} olay` : people ? `${people} kişi` : events ? `${events} olay` : 'Okunan kısım';
+    const countsEl = $('#askCounts');
+    if (countsEl) countsEl.textContent = counts;
+    const half = halfOpen && !halfExpanded;
+    const primaryLabel = story
+      ? '✦ Bu öyküyü özetle'
+      : (half ? '✦ Bu bölümü özetle' : '✦ Bu bölümde ne oldu?');
+    const pTxt = $('#askPrimaryTxt');
+    if (pTxt) pTxt.textContent = primaryLabel;
+    const primary = $('#askPrimary');
+    if (primary && !pTxt) primary.textContent = primaryLabel + ' ›';
+    const whoBtn = $('#askWhoBtn'), whatBtn = $('#askWhatBtn');
+    if (whoBtn) whoBtn.textContent = story ? 'Bu öyküde ne oldu?' : 'Kimler vardı?';
+    if (whatBtn) whatBtn.textContent = story ? 'Ana tema / fikir ne?' : 'Neyi unutmamalıyım?';
+    const offerBtn = $('#askOffer');
+    if (offerBtn) {
+      const showOffer = !!(homeVisible && cfg.key && !p && !otherStory);
+      const busySug = [...suggesting].some(k => cur && k.startsWith(cur.id + '/'));
+      offerBtn.hidden = !showOffer;
+      offerBtn.disabled = showOffer && busySug;
+      offerBtn.textContent = busySug ? '✦ Sorular hazırlanıyor…' : (story ? '✦ Bu öyküye özel sorular' : '✦ Bu bölüme özel sorular');
+      offerBtn.onclick = () => {
+        if (busySug) return;
+        if (offer) { offer(); return; }
+        if (curCtx && cur) loadSugs(curCtx, cur.id, true);
+      };
+    }
+  }
+
   function render() {
     const cur = host().getCur(), story = isStory(cur);
     if (story) { who = ''; castOpen = false; }
@@ -1428,21 +1505,25 @@
     const rec = activeRecord();
     const otherStory = isViewingOtherStory();
     const p = story ? null : person();
-    const halfCollapsed = halfOpen && !halfExpanded;
+    const visible = shown();
+    const pendingStory = storyLoading && storyPending();
+    const homeVisible = !!cur && !panelOpen && !who && !otherStory && !visible.length && !pendingStory && !!key;
     const title = histOpen
       ? 'Sohbet geçmişi'
       : otherStory && rec
         ? rec.displayName
         : p
           ? p.name
-          : (who ? (activeDisplayName || (rec && rec.displayName) || who) : (halfCollapsed ? "Varak'a Sor" : "Varak'a sor"));
+          : (who ? (activeDisplayName || (rec && rec.displayName) || who) : "Varak'a Sor");
     const nameEl = $('#askName');
     if (nameEl) nameEl.textContent = title;
     syncAskBadge();
     const backBtn = $('#askHistBack');
     if (backBtn) backBtn.hidden = !histOpen;
+    const chatTab = $('#askChatTab');
+    if (chatTab) chatTab.classList.toggle('on', !histOpen);
     const histBtn = $('#askHistBtn');
-    if (histBtn) histBtn.hidden = histOpen || !cur;
+    if (histBtn) histBtn.classList.toggle('on', histOpen);
     const setBtn = $('#askSettingsBtn');
     if (setBtn) setBtn.hidden = false;
 
@@ -1454,17 +1535,17 @@
       if (pn) pn.textContent = (p ? p.name : (activeDisplayName || who)) + ' rolünde';
     }
     const tools = $('#askTools');
-    if (tools) tools.hidden = panelOpen || !!who || otherStory || !cur;
+    if (tools) tools.hidden = panelOpen || !!who || otherStory || !cur || !homeVisible;
     const eventsBtn = $('#askEventsBtn');
     if (eventsBtn) {
-      eventsBtn.hidden = !cur || panelOpen || !!who || otherStory;
+      eventsBtn.hidden = !cur || panelOpen || !!who || otherStory || !homeVisible;
       eventsBtn.classList.toggle('on', eventsOpen);
       eventsBtn.setAttribute('aria-expanded', eventsOpen ? 'true' : 'false');
     }
 
     if (main) main.hidden = panelOpen;
     if (hist) hist.hidden = !histOpen;
-    if (box) box.hidden = panelOpen;
+    if (box) box.hidden = panelOpen || homeVisible;
     if (!panelOpen && box) {
       box.innerHTML = '';
       if (otherStory && rec) {
@@ -1477,9 +1558,7 @@
         box.append(ro);
       }
       if (p && p.greet) box.append(el('div', 'askA', p.greet));
-      const visible = shown();
       if (!key && !visible.length) {
-        if (halfCollapsed) box.append(el('p', 'askHint askGreet', HALF_GREET));
         box.append(el('p', 'askHint', cfg.provider === 'deepseek'
           ? 'Sorabilmek için sunucu bağlantısını kurman veya ayarlardan kendi DeepSeek API anahtarını girmen gerekiyor.'
           : 'Sorabilmek için sunucu bağlantısını kurman veya ayarlardan kendi Gemini API anahtarını girmen gerekiyor.'));
@@ -1487,14 +1566,8 @@
         b.type = 'button';
         b.onclick = () => host().openSettings();
         box.append(b);
-      } else if (storyLoading && storyPending()) {
+      } else if (pendingStory) {
         box.append(el('p', 'askHint', 'Öykü hazırlanıyor…'));
-      } else if (!visible.length && !p) {
-        box.append(el('p', halfCollapsed && !story ? 'askHint askGreet' : 'askHint', story
-          ? 'Bu öyküyü, olayları ya da temasını sor. Yalnız aktif öyküye bakar; başka öyküleri karıştırmaz.'
-          : (halfCollapsed
-            ? HALF_GREET
-            : 'Bölümü, olayları ya da kişileri sor. Yalnız okuduğun yere kadarki metne bakar; ilerisini söylemez.')));
       }
       const lastIdx = visible.length - 1;
       visible.forEach((t, idx) => {
@@ -1549,24 +1622,24 @@
         else { const leaf = el('span', 'askWaitLeaf'); leaf.innerHTML = ASK_LEAF_SVG; const w = el('div', 'askA wait'); w.append(leaf, el('span', '', casting.size ? 'Önce kişi listesi bitiyor…' : t.wait)); box.append(w); }
       });
     }
-    const visible = shown();
     $('#askForm').hidden = panelOpen || !key || otherStory;
     if ($('#askClear')) $('#askClear').hidden = true;
     const go = $('#askGo');
     if (go) {
-      go.textContent = halfCollapsed ? (busy ? '■' : '➤') : (busy ? 'Durdur' : 'Sor');
-      if (go.setAttribute) go.setAttribute('aria-label', busy ? 'Durdur' : 'Sor');
+      go.textContent = busy ? '■' : '➤';
+      if (go.setAttribute) go.setAttribute('aria-label', busy ? 'Durdur' : 'Gönder');
       go.disabled = !busy && storyLoading && storyPending();
     }
     updateSubLine();
     renderWarn();
     renderClipNote();
     renderOffline();
+    renderHome(cur, story, cfg, p, otherStory, panelOpen, visible, homeVisible);
     renderSugs();
     renderHist();
     renderCast();
     renderRecapCard();
-    if (!panelOpen) showLastQuestion(box); // en son: öbür parçalar yerini aldıktan sonra
+    if (!panelOpen && !homeVisible) showLastQuestion(box); // en son: öbür parçalar yerini aldıktan sonra
   }
 
   // son soru üstte durur; uzun cevabın başı kaçmaz
@@ -1585,28 +1658,21 @@
     const box = $('#askSugs');
     if (!box) return;
     box.innerHTML = '';
-    box.hidden = histOpen || isViewingOtherStory() || !host().cfg().key || !!shown().length || (storyLoading && storyPending()); // yalnız boş sohbette, en fazla 3 düğme
+    const cur = host().getCur(), cfg = host().cfg(), key = cfg.key;
+    const story = isStory(cur), p = story ? null : person();
+    const visible = shown();
+    const pending = storyLoading && storyPending();
+    const showChar = !!who;
+    const showChat = !who && visible.length > 0 && !isViewingOtherStory();
+    box.hidden = !cur || !key || histOpen || isViewingOtherStory() || pending || !(showChar || showChat);
     if (box.hidden) return;
-    const story = isStory(host().getCur()), p = story ? null : person();
-    const halfCollapsed = halfOpen && !halfExpanded;
-    const defaults = story ? [STORY_RECAP, STORY_THEME] : (halfCollapsed ? ['Bu bölümü özetle', 'Kimler vardı?', 'Neyi unutmamalıyım?'] : [RECAP, PEOPLE, SO_FAR]);
-    const questions = p ? p.qs.slice(0, 3) : sugs.length ? sugs.slice(0, 3) : defaults;
-    const label = p ? 'Hazır sorular' : sugs.length ? (story ? 'Bu öyküye özel sorular' : 'Bu bölüme özel sorular') : (story ? 'Bu öykü hakkında' : 'Bölüm soruları');
-    box.append(el('small', 'askSugsLabel', label));
-    const idFor = q => q === RECAP || q === STORY_RECAP ? 'askRecap' : q === PEOPLE || q === STORY_THEME ? 'askPeople' : q === SO_FAR ? 'askSoFar' : '';
+    const defaults = story ? [STORY_RECAP, STORY_THEME] : [RECAP, PEOPLE, SO_FAR];
+    const questions = (p ? p.qs : (sugs.length ? sugs : defaults)).slice(0, 3);
     for (const q of questions) {
-      const labelTxt = halfCollapsed && !String(q).trim().startsWith('✦') ? '✦ ' + q : q;
-      const b = el('button', '', labelTxt);
+      const label = String(q).trim().startsWith('✦') ? q : '✦ ' + q;
+      const b = el('button', '', label);
       b.type = 'button';
-      const id = (!p && !sugs.length) ? idFor(q) : '';
-      if (id) b.id = id;
       b.onclick = () => send(q);
-      box.append(b);
-    }
-    if (offer && !p) {
-      const b = el('button', 'askOffer', story ? '✦ Bu öyküye özel sorular' : '✦ Bu bölüme özel sorular');
-      b.type = 'button';
-      b.onclick = () => offer && offer();
       box.append(b);
     }
     if (sugNote && !p) box.append(el('small', '', sugNote));
@@ -1898,6 +1964,10 @@
     const q = C.selQuestion(host().takeSelection(), { story: isStory(host().getCur()) });
     if (q) open(q);
   };
+  if ($('#askChatTab')) $('#askChatTab').onclick = () => { histOpen = false; render(); };
+  if ($('#askWhoBtn')) $('#askWhoBtn').onclick = () => send(isStory(host().getCur()) ? STORY_RECAP : PEOPLE);
+  if ($('#askWhatBtn')) $('#askWhatBtn').onclick = () => send(isStory(host().getCur()) ? STORY_THEME : SO_FAR);
+  if ($('#askPrimary')) $('#askPrimary').onclick = () => send(primaryQuestion());
   bindSheetDrag();
 
   /* Kitap türü (roman/öykü) Ayarlar'dan yönetilir; ana sohbet yüzeyini doldurmaz. */

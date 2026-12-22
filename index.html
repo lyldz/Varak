@@ -633,13 +633,22 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
     <div id="askGrip" class="askGrip" aria-hidden="true"></div>
     <div class="mHead askHead">
       <button type="button" id="askHistBack" class="ib askBack" aria-label="Konuşmaya dön" data-ic="back" hidden></button>
-      <div class="askTitle"><span class="askHeadStar" aria-hidden="true">✦</span><div class="askTitleText"><h2 id="askName">Varak'a sor</h2><span id="askBadge" class="askBadge" hidden></span></div></div>
-      <button type="button" id="askSavedBtn" class="askLinkBtn" aria-label="Notlar ve Kaydedilenler">Notlar</button>
-      <button type="button" id="askHistBtn" class="askLinkBtn" aria-label="Sohbet geçmişi">Geçmiş</button>
-      <button type="button" id="askSettingsBtn" class="askLinkBtn" aria-label="Varak'a sor ayarları">Ayarlar</button>
+      <div class="askTitle">
+        <span class="askHeadStar" aria-hidden="true">✦</span>
+        <div class="askTitleText">
+          <h2 id="askName">Varak'a Sor</h2>
+          <span id="askBadge" class="askBadge" hidden></span>
+          <small id="askSub"></small>
+        </div>
+      </div>
       <button type="button" id="askClose" class="ib mClose" aria-label="Kapat" data-ic="close"></button>
     </div>
-    <small id="askSub"></small>
+    <nav id="askTabs" class="askTabs" aria-label="Varak'a Sor sekmeleri">
+      <button type="button" id="askChatTab" class="askTabBtn on">Sohbet</button>
+      <button type="button" id="askSavedBtn" class="askTabBtn" aria-label="Notlar ve Kaydedilenler">Notlar</button>
+      <button type="button" id="askHistBtn" class="askTabBtn" aria-label="Sohbet geçmişi">Geçmiş</button>
+      <button type="button" id="askSettingsBtn" class="askTabBtn" aria-label="Varak'a sor ayarları">Ayarlar</button>
+    </nav>
     <div id="askWarn" role="alert" hidden></div>
     <div id="askClipNote" role="note" hidden></div>
     <div id="askPersonBar" class="askPersonBar" hidden>
@@ -647,18 +656,33 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
       <small id="askPersonNote"></small>
     </div>
     <div id="askMain" class="askScroll">
-      <div id="askTools" class="askTools">
-        <button type="button" id="askCastBtn" class="askRow" aria-expanded="false" aria-controls="askCast">Kişiler</button>
-        <div id="askCast" class="askPanel" hidden>
-          <div id="askCastSearchWrap" class="askPanelSearch" hidden><input id="askCastSearch" type="search" placeholder="Kişi veya lakap ara…" autocomplete="off" aria-label="Kişilerde ara"></div>
-          <div id="askCastList" class="askCastList"></div>
+      <div id="askHome" class="askHome" hidden>
+        <div id="askProgress" class="askProgress">
+          <div id="askRing" class="askRing"><span id="askRingPct">%0</span></div>
+          <div class="askProgressText">
+            <div class="askProgressK">Okuduğun yere kadar</div>
+            <div id="askCounts" class="askProgressV">Okunan kısım</div>
+            <div class="askProgressS">İlerisini söylemez</div>
+          </div>
         </div>
-        <button type="button" id="askEventsBtn" class="askRow" aria-expanded="false" aria-controls="askEvents">Olaylar</button>
-        <div id="askEvents" class="askPanel askEventsPanel" hidden>
-          <div id="askRecapCard" class="askRecapCard"></div>
-          <button type="button" id="askChaptersBtn" class="askRow askSubRow" aria-expanded="false" aria-controls="askChapters" hidden>Bölüm bölüm bak</button>
-          <div id="askChapters" class="askChapterList" hidden></div>
+        <div id="askTools" class="askTools">
+          <button type="button" id="askCastBtn" class="askRow askBigBtn" aria-expanded="false" aria-controls="askCast"><span class="askBigLbl">Kişiler</span><small class="askBigSub" id="askCastSub"></small><span class="askBigChev" aria-hidden="true">⌄</span></button>
+          <div id="askCast" class="askPanel" hidden>
+            <div id="askCastSearchWrap" class="askPanelSearch" hidden><input id="askCastSearch" type="search" placeholder="Kişi veya lakap ara…" autocomplete="off" aria-label="Kişilerde ara"></div>
+            <div id="askCastList" class="askCastList"></div>
+          </div>
+          <button type="button" id="askEventsBtn" class="askRow askBigBtn" aria-expanded="false" aria-controls="askEvents"><span class="askBigLbl">Olaylar</span><small class="askBigSub">Zaman çizelgesi</small><span class="askBigChev" aria-hidden="true">⌄</span></button>
+          <div id="askEvents" class="askPanel askEventsPanel" hidden>
+            <div id="askRecapCard" class="askRecapCard"></div>
+            <button type="button" id="askChaptersBtn" class="askSubAcc" aria-expanded="false" aria-controls="askChapters" hidden>Bölüm bölüm bak</button>
+            <div id="askChapters" class="askChapterList" hidden></div>
+          </div>
+          <div id="askSectionTitle" class="askSectionTitle">Bölüm soruları</div>
+          <button type="button" id="askWhoBtn" class="askGridBtn">Kimler vardı?</button>
+          <button type="button" id="askWhatBtn" class="askGridBtn">Neyi unutmamalıyım?</button>
         </div>
+        <button type="button" id="askPrimary" class="askPrimary"><span id="askPrimaryTxt">✦ Bu bölümü özetle</span><span class="askPrimaryArrow" aria-hidden="true">›</span></button>
+        <button type="button" id="askOffer" class="askOfferBtn" hidden>✦ Bu bölüme özel sorular</button>
       </div>
       <div class="mBody" id="askThread" aria-live="polite"></div>
       <div id="askSugs"></div>
@@ -668,7 +692,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
       <div id="askHistList" class="askHistList"></div>
     </div>
     <div id="askOffline" class="askOfflineNote" role="status" hidden>Çevrimdışısın — soru sorabilmek için internet bağlantısı gerekir.</div>
-    <form id="askForm"><input id="askIn" placeholder="Bir soru yaz…" maxlength="500" autocomplete="off" enterkeyhint="send"><button id="askGo" class="primary" type="submit">Sor</button></form>
+    <form id="askForm"><input id="askIn" placeholder="Kitapla ilgili bir şey sor..." maxlength="500" autocomplete="off" enterkeyhint="send"><button id="askGo" class="primary" type="submit" aria-label="Gönder">➤</button></form>
   </div>
 </section>
 <div id="dropZone" hidden><div><b>Bırakarak ekle</b><span>EPUB doğrudan kitaplığa eklenir, PDF dönüştürücüye gönderilir.</span></div></div>

@@ -1,9 +1,9 @@
 {
-  "version": "104.05",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.05.apk",
+  "version": "104.06",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.06.apk",
   "notes": [
-    "Okuma ekranının sağ kenarına küçük, sönük bir ✦ SOR kulakçığı eklendi. Dokununca ya da sola çekince Varak'a Sor alttan yarım panel olarak açılır; üstte metin görünmeye devam eder.",
-    "Yarım panelde başlık, spoiler/okuma yüzdesi, yatay hızlı sorular, karşılama ve soru kutusu var. Yukarı çekince tam ekrana büyür, aşağı çekince ya da X ile kapanır.",
-    "Sağ üstten aşağı çekme perdesi kaldırıldı; sağ tarafta sayfa çevirme eski hâline döndü."
+    "Varak'a Sor yeni görünüm: büyük başlık, ilerleme kartı (okuma yüzdesi, kişi ve olay sayısı), ana düğme ve 2x2 hızlı seçenekler.",
+    "Bağlam sınırı uyarısı tek satıra indi. Tam ekranda Sohbet, Notlar, Geçmiş ve Ayarlar sekmeleriyle daha rahat gezinme.",
+    "Cevaplar kitap yazı tipiyle daha büyük; soru kutusu yarım panel ve tam ekranda aynı."
   ]
 }

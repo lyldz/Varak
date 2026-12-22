@@ -248,6 +248,7 @@ function applyLayout() {
   root.setProperty('--pl', p.marginL + 'px'); root.setProperty('--pr', p.marginL + 'px');
   root.setProperty('--pt', (p.marginV || 0) + 'px'); root.setProperty('--pb', (p.marginV || 0) + 'px');
   root.setProperty('--mw', (p.view === 'spread' ? Math.max(p.maxw, 1080) : p.maxw) + 'px');
+  root.setProperty('--ask-book-font', (p.font === 'book' ? null : fontStack(p)) || "'Literata',Georgia,serif");
   const bg = themeColors().bg;
   if (window.VarakPaperInk) {
     window.VarakPaperInk.applyPaperLayer($('#paperTexLayer'), {
@@ -5983,7 +5984,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.05';
+const APP_VERSION = '104.06';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

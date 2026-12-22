@@ -309,82 +309,6 @@ test('cevap üslubu: emin ve doğrudan; spoiler ve kitap dışı bilgi yasağı 
   assert.ok(!s.includes('çıkarım olduğunu belli ederek'));
 });
 
-test('Varak\'a Sor yeni görünüm sözleşmesi: büyük başlık, tek satır bağlam, ilerleme kartı, ana düğme, sekmeler ve aynı giriş', () => {
-  const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
-  const html = read('index.html'), css = read('style.css'), app = read('app.js'), ask = read('ask.js');
-  for (const gone of ['id="askBtn"', 'id="footAsk"', 'askFab', 'id="askPull"', 'id="askHint"', 'askPullHint', 'askPull', '.askPull', 'askHintArrow', 'askHintDown', 'isAskPullStart', 'askPullDirection', 'askPullCommit', 'askPullTopGuard']) {
-    assert.ok(!html.includes(gone) && !css.includes(gone) && !app.includes(gone) && !ask.includes(gone), gone + ' tamamen kaldırılmalı');
-  }
-  // Sayfa çevirme ve sol kenar parlaklık eski hâlinde
-  assert.ok(app.includes("else if (P().edgeTap && r > 1 - zn) turn('n');"));
-  assert.ok(!app.includes('isZoneTouch') && !app.includes('askPull.start'));
-  assert.ok(app.includes("if ($('#reader')) book3dHookDoc($('#reader'), true);"));
-  assert.ok(app.includes('gx < window.innerWidth * 0.16') && app.includes('setAppBrightness(v)'));
-  assert.ok(app.includes("turn('p')") && app.includes("turn('n')"));
-  // Sağ kenar kulakçığı ve açılış hareketi aynen kalır (✦ SOR, %25 sönük)
-  assert.ok(html.includes('id="askTab"') && html.includes('class="askTab"') && html.includes('aria-label="Varak\'a Sor\'u aç"'));
-  const tab = html.slice(html.indexOf('id="askTab"'), html.indexOf('</button>', html.indexOf('id="askTab"')));
-  assert.ok(tab.includes('askTabFace') && tab.includes('✦') && tab.includes('>SOR<') && !tab.includes('<button'));
-  assert.ok(css.includes('.askTab{position:fixed;right:0;top:40%;') && css.includes('width:46px;height:88px') && css.includes('opacity:.25'));
-  assert.ok(css.includes('width:min(24px,var(--pr,12px))') && css.includes('writing-mode:vertical-rl') && css.includes('text-orientation:upright'));
-  assert.ok(css.includes('body[data-theme=eink] .askTabFace{background:var(--bg);border:1.5px solid var(--fg)'));
-  assert.ok(app.includes("tab.addEventListener('click', openAskTab)") && app.includes('askTabSlide') && app.includes('dx < -24'));
-  // Başlık bloğu, kare ✦, büyük serif başlık, rozet/alt başlık, yuvarlak X, tam ekran sekmeler
-  for (const id of ['askHeadStar', 'askTitleText', 'askName', 'askBadge', 'askSub', 'askClose', 'askTabs', 'askChatTab', 'askSavedBtn', 'askHistBtn', 'askSettingsBtn', 'askHome', 'askProgress', 'askRing', 'askRingPct', 'askCounts', 'askCastSub', 'askSectionTitle', 'askWhoBtn', 'askWhatBtn', 'askPrimary', 'askPrimaryTxt', 'askOffer']) {
-    assert.ok(html.includes(id), id + ' HTML’de olmalı');
-  }
-  const head = html.slice(html.indexOf('class="mHead askHead"'), html.indexOf('id="askWarn"'));
-  assert.ok(head.indexOf('askName') < head.indexOf('askBadge') && head.indexOf('askBadge') < head.indexOf('askSub'));
-  assert.ok(head.includes('>Sohbet<') && head.includes('>Notlar<') && head.includes('>Geçmiş<') && head.includes('>Ayarlar<'));
-  assert.ok(css.includes('#mAsk .askHeadStar{') && css.includes('width:46px;height:46px;border-radius:14px'));
-  assert.ok(css.includes('#mAsk .askTitle h2{') && css.includes('white-space:normal;overflow:visible;text-overflow:clip'));
-  assert.ok(css.includes('#mAsk .askHead .mClose{') && css.includes('width:38px;height:38px;padding:7px;border-radius:50%'));
-  assert.ok(css.includes('#mAsk .askTabs{') && css.includes('#mAsk .askTabBtn.on{background:var(--ask-ink)'));
-  assert.ok(css.includes('#mAsk.askHalf:not(.expanded) .askTabs{display:none}'));
-  // Tek satır bağlam bilgisi; uzun kutu kalktı
-  assert.ok(ask.includes('Kitabın son ~200 bin karakteri okunuyor') && ask.includes("'Baştakileri özetle'") && ask.includes("'askClipLink'"));
-  assert.ok(!ask.includes('C.clipNote(') && !css.includes('.askClipBody'));
-  // İlerleme kartı + ana düğme + 2×2 + özel sorular
-  assert.ok(html.includes('Okuduğun yere kadar') && html.includes('İlerisini söylemez') && html.includes('>Bölüm soruları<'));
-  assert.ok(ask.includes('validCastCount') && ask.includes('curChapters.length') && ask.includes("'Okunan kısım'"));
-  assert.ok(css.includes('#mAsk .askRing{') && css.includes('conic-gradient(var(--ask-rust) 0 var(--ask-pct,0%)'));
-  assert.ok(css.includes('#mAsk .askPrimary{') && css.includes('background:linear-gradient(90deg,var(--ask-rust),var(--ask-rust2))') && css.includes('min-height:52px'));
-  assert.ok(css.includes('#mAsk .askBigBtn{') && css.includes('#mAsk .askGridBtn{'));
-  assert.ok(css.includes('#mAsk .askOfferBtn{') && css.includes('border:1.5px solid var(--ask-rust)'));
-  assert.ok(css.includes('#mAsk #askCastBtn{order:1;grid-column:1/-1}') && css.includes('#mAsk #askEventsBtn{order:3;grid-column:1/-1}'));
-  assert.ok(css.includes('#mAsk.askHalf:not(.expanded) #askCastBtn{order:3;grid-column:auto}') && css.includes('#mAsk.askHalf:not(.expanded) #askEventsBtn{order:4;grid-column:auto}'));
-  assert.ok(ask.includes("whoBtn.textContent = story ? 'Bu öyküde ne oldu?' : 'Kimler vardı?'"));
-  assert.ok(ask.includes("whatBtn.textContent = story ? 'Ana tema / fikir ne?' : 'Neyi unutmamalıyım?'"));
-  assert.ok(ask.includes('primaryQuestion') && ask.includes("'✦ Bu bölümü özetle'") && ask.includes("'✦ Bu bölümde ne oldu?'"));
-  assert.ok(ask.includes("$('#askWhoBtn').onclick") && ask.includes("$('#askWhatBtn').onclick") && ask.includes("$('#askPrimary').onclick"));
-  // Sohbet: koyu soru balonu, kitap yazı tipli büyük cevap, yatay çipler
-  assert.ok(css.includes('#mAsk .askQ{') && css.includes('background:var(--ask-ink);color:var(--ask-on-ink)'));
-  assert.ok(css.includes('#mAsk .askA{') && css.includes('font-family:var(--ask-book-font)') && css.includes('font-size:clamp(16px,4.4vw,18.5px)'));
-  assert.ok(app.includes("root.setProperty('--ask-book-font'") && app.includes('fontStack(p)'));
-  assert.ok(css.includes('#mAsk #askSugs{') && css.includes('flex-wrap:nowrap') && css.includes('overflow-x:auto'));
-  assert.ok(ask.includes('const showChat = !who && visible.length > 0') && ask.includes("'✦ ' + q"));
-  // Aynı soru kutusu, yuvarlak giriş ve kiremit gönder düğmesi; siyah Sor yok
-  assert.ok(html.includes('placeholder="Kitapla ilgili bir şey sor..."') && html.includes('aria-label="Gönder">➤<'));
-  assert.ok(css.includes('#mAsk #askForm{') && css.includes('#mAsk #askIn{') && css.includes('border-radius:999px'));
-  assert.ok(css.includes('#mAsk #askGo{') && css.includes('border-radius:50%') && css.includes('background:linear-gradient(145deg'));
-  assert.ok(ask.includes("go.textContent = busy ? '■' : '➤'") && !ask.includes("'Durdur' : 'Sor'"));
-  // Tema uyumları ve E-Ink
-  for (const th of ['dark', 'black', 'navy', 'forest', 'eink']) assert.ok(css.includes(`body[data-theme=${th}] #mAsk{`), th);
-  assert.ok(css.includes('body[data-theme=eink] #mAsk .askQ{background:var(--fg);color:var(--bg)}'));
-  assert.ok(css.includes('body[data-theme=eink] #mAsk .askPrimary') && css.includes('background:var(--fg);color:var(--bg)'));
-  // Eski işlevler ve seçimden Sor korunur
-  assert.ok(ask.includes('askCastBtn') && ask.includes('askEventsBtn') && ask.includes('askRecapBtn') && ask.includes('askOffer'));
-  assert.ok(ask.includes("$('#btnAskSel')") && ask.includes('if (q) open(q);'));
-  assert.ok(ask.includes('openHalf: (question) => open(question, { half: true })') && ask.includes('setAskHalf') && ask.includes('setHalfExpanded') && ask.includes('bindSheetDrag'));
-  assert.ok(ask.includes("drag.dir = 'expand'") && ask.includes("expandedNow ? 'collapse' : 'close'") && ask.includes("drag.dir = 'close'"));
-  assert.ok(ask.includes('setHalfExpanded(true)') && ask.includes('setHalfExpanded(false)') && ask.includes('closeAskSheet()'));
-  assert.ok(css.includes('body.chromeOff #bar') && css.includes('body.chromeOff #foot'));
-  assert.ok(!css.includes('body.hasBook.askOn') && !css.includes('body.askOn #foot'));
-  assert.ok(html.includes('id="btnAskSel"') && html.includes('✦ Sor'));
-  const foot = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>'));
-  assert.ok(!foot.includes('footAsk') && foot.indexOf('footTitle') < foot.indexOf('footPage'));
-});
-
 test('okuma alanı tam ekran: 38px/80px alt şerit veya rezerv yok; E-Ink ve azaltılmış harekette sakin', () => {
   const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
   const html = read('index.html'), css = read('style.css');
@@ -566,7 +490,7 @@ test('öykü modu arayüz ve akış bağları: sade yüzey, kitap türü ayarı 
   assert.ok(html.indexOf('id="askSub"') < html.indexOf('id="askWarn"') && html.indexOf('id="askWarn"') < html.indexOf('id="askThread"'));
   assert.ok(!html.includes('id="askMode"') && !html.includes('id="askSpoil"'));
   assert.ok(html.includes('id="sAskBookMode"') && app.includes('window.VarakAsk.getMode()') && app.includes('window.VarakAsk.setMode(bookMode)'));
-  assert.ok(css.includes('.askRecapBtn{') && css.includes('.askRow{'));
+  assert.ok(css.includes('.askRecapBtn{') && css.includes('#mAsk .askGroupCard{'));
   for (const s of ['varak.askMode.', 'varak.askStoryRead.', 'STORY_RECAP', 'STORY_THEME', 'isFarStory', 'storyBounds', "isStory(cur)", "'s:'"]) {
     assert.ok(ask.includes(s), s);
   }
@@ -1033,7 +957,7 @@ test('öykü modu open(): collect() çözülene kadar önceki öykü sohbeti gö
   };
 
   const ids = [
-    'mAsk', 'askName', 'askSub', 'askHome', 'askProgress', 'askRing', 'askRingPct', 'askCounts', 'askTabs', 'askChatTab', 'askSavedBtn', 'askWhoBtn', 'askWhatBtn', 'askPrimary', 'askPrimaryTxt', 'askOffer', 'askSectionTitle', 'askHistBack', 'askHistBtn', 'askSettingsBtn', 'askWarn', 'askClipNote', 'askPersonBar',
+    'mAsk', 'askName', 'askSub', 'askHome', 'askBackBook', 'askGroups', 'askGroup', 'askGroupList', 'askGroupSugs', 'askTabs', 'askChatTab', 'askSavedBtn', 'askPrimary', 'askPrimaryTxt', 'askOffer', 'askHistBtn', 'askSettingsBtn', 'askWarn', 'askClipNote', 
     'askBackVarak', 'askPersonNote', 'askMain', 'askTools', 'askCastBtn', 'askCast', 'askCastSearchWrap', 'askCastSearch',
     'askCastList', 'askEventsBtn', 'askEvents', 'askRecapCard', 'askChaptersBtn', 'askChapters',
     'askThread', 'askSugs', 'askHist', 'askSearch', 'askHistList', 'askOffline', 'askForm', 'askIn', 'askGo',
@@ -1164,6 +1088,7 @@ test('öykü modu open(): collect() çözülene kadar önceki öykü sohbeti gö
   // 3) Öykü A'ya geri dönülünce Öykü A'nın sohbeti korunmuş olur
   activeSecIdx = 0;
   await sandbox.VarakAsk.open();
+  els.get('askChatTab').onclick();
   assert.ok(els.get('askThread').textContent.includes('Öykü A sorusu?'));
 });
 
@@ -1400,14 +1325,14 @@ test('sohbet akışı: takip çipleri, hata ayar kısayolu, geçmişten temizlem
   };
 
   const ids = [
-    'mAsk', 'askName', 'askSub', 'askHome', 'askProgress', 'askRing', 'askRingPct', 'askCounts', 'askTabs', 'askChatTab', 'askSavedBtn', 'askWhoBtn', 'askWhatBtn', 'askPrimary', 'askPrimaryTxt', 'askOffer', 'askSectionTitle', 'askHistBack', 'askHistBtn', 'askSettingsBtn', 'askWarn', 'askClipNote', 'askPersonBar',
+    'mAsk', 'askName', 'askSub', 'askHome', 'askBackBook', 'askGroups', 'askGroup', 'askGroupList', 'askGroupSugs', 'askTabs', 'askChatTab', 'askSavedBtn', 'askPrimary', 'askPrimaryTxt', 'askOffer', 'askHistBtn', 'askSettingsBtn', 'askWarn', 'askClipNote', 
     'askBackVarak', 'askPersonNote', 'askMain', 'askTools', 'askCastBtn', 'askCast', 'askCastSearchWrap', 'askCastSearch',
     'askCastList', 'askEventsBtn', 'askEvents', 'askRecapCard', 'askChaptersBtn', 'askChapters',
     'askThread', 'askSugs', 'askHist', 'askSearch', 'askHistList', 'askOffline', 'askForm', 'askIn', 'askGo',
     'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll', 'askBtn', 'footAsk', 'btnAskSel',
   ];
   const els = new Map(ids.map(id => [id, makeEl('div', id)]));
-  for (const id of ['mAsk', 'askHome', 'askHistBack', 'askWarn', 'askClipNote', 'askPersonBar', 'askCast', 'askCastSearchWrap', 'askEvents', 'askChapters', 'askChaptersBtn', 'askHist', 'askOffline']) els.get(id).hidden = true;
+  for (const id of ['mAsk', 'askHome', 'askBackVarak', 'askGroup', 'askWarn', 'askClipNote', 'askCast', 'askCastSearchWrap', 'askEvents', 'askChapters', 'askChaptersBtn', 'askHist', 'askOffline']) els.get(id).hidden = true;
   const svg = makeEl('svg');
   const store = new Map([
     ['varak.askQs.book-1', '{"0:0":{"q":["?"],"n":2000}}'],
@@ -1545,7 +1470,7 @@ test('sohbet akışı: takip çipleri, hata ayar kısayolu, geçmişten temizlem
   confirmAnswer = true;
   delBtn.onclick();
   assert.strictEqual(els.get('askHistList').children.filter(c => c.className.includes('askHistItem')).length, 0);
-  els.get('askHistBack').onclick();
+  els.get('askBackVarak').onclick();
   assert.ok(!els.get('askThread').children.some(c => c.className === 'askQ'));
 
   // 5) #sAskClearAll: onaylanırsa önbellekleri temizler ama spoiler yer işaretlerini ASLA silmez
@@ -1566,9 +1491,7 @@ test('sohbet akışı: takip çipleri, hata ayar kısayolu, geçmişten temizlem
   assert.strictEqual(els.get('askName').textContent, "Varak'a Sor");
   assert.strictEqual(els.get('askCastBtn').hidden, true, 'öykü modunda Kişiler satırı gizli');
   assert.ok(els.get('askSub').textContent.includes('Yalnız bu öyküde okuduğun yere kadar'));
-  assert.strictEqual(els.get('askWhoBtn').textContent, 'Bu öyküde ne oldu?');
-  assert.strictEqual(els.get('askWhatBtn').textContent, 'Ana tema / fikir ne?');
-  assert.strictEqual(els.get('askPrimaryTxt').textContent, '✦ Bu öyküyü özetle');
+  assert.strictEqual(els.get('askPrimaryTxt').textContent, '✦ Bu öyküde ne oldu?');
 
   // 7) HTML/CSS mikrokopya ve E-Ink dokunma alanı sözleşmesi
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -1576,7 +1499,7 @@ test('sohbet akışı: takip çipleri, hata ayar kısayolu, geçmişten temizlem
   assert.ok(html.includes('placeholder="Kitapla ilgili bir şey sor..."') && !html.includes('placeholder="Sorunu yaz…"'));
   assert.ok(html.includes('id="askOffline"') && !html.includes('id="askSoFar"'));
   assert.ok(html.includes('Tüm sohbetleri ve soru önbelleklerini temizle'));
-  assert.ok(css.includes('#askSugs button{') && css.includes('.askFollows button{') && css.includes('.askRow{'));
+  assert.ok(css.includes('#askSugs button{') && css.includes('.askFollows button{') && css.includes('#mAsk .askQRow{'));
 });
 
 /* ---------- Madde 44: Kalıcı kitap bazlı sohbet geçmişi, arama (IDB v4) ve Kaydedilenler ---------- */
@@ -1829,14 +1752,14 @@ test('kalıcı sohbet akışı: yeniden açılışta yükleme, Geçmiş arama, k
 
   function mountAsk(readCharsRef) {
     const ids = [
-      'mAsk', 'askName', 'askSub', 'askHome', 'askProgress', 'askRing', 'askRingPct', 'askCounts', 'askTabs', 'askChatTab', 'askSavedBtn', 'askWhoBtn', 'askWhatBtn', 'askPrimary', 'askPrimaryTxt', 'askOffer', 'askSectionTitle', 'askHistBack', 'askHistBtn', 'askSettingsBtn', 'askWarn', 'askClipNote', 'askPersonBar',
+      'mAsk', 'askName', 'askSub', 'askHome', 'askBackBook', 'askGroups', 'askGroup', 'askGroupList', 'askGroupSugs', 'askTabs', 'askChatTab', 'askSavedBtn', 'askPrimary', 'askPrimaryTxt', 'askOffer', 'askHistBtn', 'askSettingsBtn', 'askWarn', 'askClipNote', 
       'askBackVarak', 'askPersonNote', 'askMain', 'askTools', 'askCastBtn', 'askCast', 'askCastSearchWrap', 'askCastSearch',
       'askCastList', 'askEventsBtn', 'askEvents', 'askRecapCard', 'askChaptersBtn', 'askChapters',
       'askThread', 'askSugs', 'askHist', 'askSearch', 'askHistList', 'askOffline', 'askForm', 'askIn', 'askGo',
       'sAskSize', 'sAskSmall', 'sAskBig', 'sAskClearAll', 'askBtn', 'footAsk', 'btnAskSel',
     ];
     const els = new Map(ids.map(id => [id, makeEl('div', id)]));
-    for (const id of ['mAsk', 'askHome', 'askHistBack', 'askWarn', 'askClipNote', 'askPersonBar', 'askCast', 'askCastSearchWrap', 'askEvents', 'askChapters', 'askChaptersBtn', 'askHist', 'askOffline']) els.get(id).hidden = true;
+    for (const id of ['mAsk', 'askHome', 'askBackVarak', 'askGroup', 'askWarn', 'askClipNote', 'askCast', 'askCastSearchWrap', 'askEvents', 'askChapters', 'askChaptersBtn', 'askHist', 'askOffline']) els.get(id).hidden = true;
     const svg = makeEl('svg');
     const curBook = { id: 'book-p', title: 'Melekler ve Şeytanlar', cfi: 'epubcfi(/6/6!/4/2)', pct: 0.42, genres: ['Roman'] };
     const sent = [];
@@ -1919,7 +1842,7 @@ test('kalıcı sohbet akışı: yeniden açılışta yükleme, Geçmiş arama, k
   const kohlerBtn = findBtn(s1.els.get('askCastList'), b => b.textContent.includes('Kohler ile konuş'));
   assert.ok(kohlerBtn);
   kohlerBtn.onclick();
-  assert.strictEqual(s1.els.get('askPersonBar').hidden, false);
+  assert.strictEqual(s1.els.get('askBackVarak').hidden, false);
   s1.els.get('askIn').value = 'Neden beni çağırdın?';
   s1.els.get('askForm').onsubmit({ preventDefault() {} });
   for (let i = 0; i < 15 && !idbAskThreads.has('book-p|char|kohler'); i++) await new Promise(r => setImmediate(r));
@@ -1946,6 +1869,7 @@ test('kalıcı sohbet akışı: yeniden açılışta yükleme, Geçmiş arama, k
   const s2 = mountAsk(readRef);
   s2.sandbox.VarakAsk.onBookOpen('book-p');
   await s2.sandbox.VarakAsk.open();
+  s2.els.get('askChatTab').onclick();
   // Kalıcı Varak sohbeti yüklendi; açılış daima Varak'tır
   assert.ok(s2.els.get('askThread').textContent.includes('Antimadde nedir?'));
   assert.strictEqual(s2.els.get('askHistBtn').textContent, 'Geçmiş (2)');
@@ -1965,13 +1889,14 @@ test('kalıcı sohbet akışı: yeniden açılışta yükleme, Geçmiş arama, k
   rows[0].children[0].onclick();
   assert.strictEqual(s2.els.get('askHist').hidden, true);
   assert.strictEqual(s2.els.get('askName').textContent, 'Kohler');
-  assert.strictEqual(s2.els.get('askPersonBar').hidden, false);
+  assert.strictEqual(s2.els.get('askBackVarak').hidden, false);
   assert.ok(s2.els.get('askThread').textContent.includes('Neden beni çağırdın?'));
 
   // Geriye dönüldüğünde (readLen = 2000): n=20000 olan turlar shown() tarafından gizlenir ama IDB'den silinmez
   readRef.len = 2000;
   const s3 = mountAsk(readRef);
   await s3.sandbox.VarakAsk.open();
+  s3.els.get('askChatTab').onclick();
   assert.ok(!s3.els.get('askThread').textContent.includes('Antimadde nedir?'));
   assert.strictEqual(idbAskThreads.size, 2);
 
@@ -1979,6 +1904,7 @@ test('kalıcı sohbet akışı: yeniden açılışta yükleme, Geçmiş arama, k
   readRef.len = 20000;
   const s4 = mountAsk(readRef);
   await s4.sandbox.VarakAsk.open();
+  s4.els.get('askChatTab').onclick();
   assert.ok(s4.els.get('askThread').textContent.includes('Antimadde nedir?'));
   s4.els.get('askHistBtn').onclick();
   const activeRow = s4.els.get('askHistList').children.find(c => c.className.includes('cur'));
@@ -2231,7 +2157,7 @@ test('kullanım takibi ve özeti: Gemini (usageMetadata + thoughtsTokenCount) ve
   assert.ok(A.formatTurnUsage({ provider: 'gemini', usage: g1 }, { allProviders: true }).includes('Düşünme: 220 token'));
 });
 
-test('CSS sözleşmesi: tek kaydırma #askMain, sabit form, taşmayan dar kartlar, kulakçık ve yarım panel', () => {
+test('CSS sözleşmesi: tek kaydırma #askMain, sabit form, taşmayan dar kartlar, kulakçık ve tam ekran', () => {
   const fs = require('node:fs'), path = require('node:path');
   const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
   const askSrc = fs.readFileSync(path.join(__dirname, '..', 'ask.js'), 'utf8');
@@ -2259,7 +2185,7 @@ test('CSS sözleşmesi: tek kaydırma #askMain, sabit form, taşmayan dar kartla
   const tab = rule('.askTab');
   assert.match(tab, /position:fixed;right:0;top:40%/); assert.match(tab, /width:46px;height:88px/); assert.match(tab, /opacity:\.25/);
   assert.ok(cssSrc.includes('.askTab:active,.askTab:focus-visible,.askTab.on{opacity:1}'));
-  assert.ok(cssSrc.includes('#mAsk.askHalf:not(.expanded) .card.askSheet{'));
+  assert.ok(!cssSrc.includes('askHalf'));
   assert.ok(cssSrc.includes('body[data-theme=eink] .askTabFace'));
   assert.ok(cssSrc.includes('body[data-theme=eink] .askTabFace{background:var(--bg);border:1.5px solid var(--fg)'));
   assert.ok(askSrc.includes("const scrollTarget = $('#askMain') || $('#askThread')"));
@@ -2279,7 +2205,7 @@ test('HTML sözleşmesi: sade Sor düzeni; Kişiler/Olaylar satır içi, Geçmi�
   const histIdx = sheet.indexOf('id="askHist"');
   const formIdx = sheet.indexOf('id="askForm"');
   assert.ok(mainOpen > 0 && mainOpen < histIdx && histIdx < formIdx);
-  for (const fixedTop of ['class="mHead askHead"', 'id="askSub"', 'id="askWarn"', 'id="askClipNote"', 'id="askPersonBar"']) {
+  for (const fixedTop of ['id="askNav"', 'class="mHead askHead"', 'id="askSub"', 'id="askWarn"', 'id="askClipNote"']) {
     const idx = sheet.indexOf(fixedTop);
     assert.ok(idx > 0 && idx < mainOpen, `${fixedTop} sabit üstte (#askMain öncesinde) olmalı`);
   }
@@ -2295,7 +2221,7 @@ test('HTML sözleşmesi: sade Sor düzeni; Kişiler/Olaylar satır içi, Geçmi�
     '#askMain içinde Kişiler/Olaylar satırları ve panel, ardından sohbet ve boş durum soruları gelmeli');
   assert.ok(mainBlock.includes('id="askCastSearch"') && mainBlock.includes('id="askChapters"'));
   assert.ok(!sheet.includes('id="askWho"') && !sheet.includes('id="askBar"') && !sheet.includes('id="askSpoil"') && !sheet.includes('id="askMode"') && !sheet.includes('id="askUsageBar"'));
-  assert.ok(sheet.includes('id="askHistBack"') && sheet.indexOf('id="askHistBack"') < mainOpen);
+  assert.ok(sheet.includes('id="askBackBook"') && sheet.indexOf('id="askBackBook"') < mainOpen);
   assert.ok(sheet.includes('id="askSettingsBtn"') && sheet.includes('id="askHistBtn"'));
   assert.ok(sheet.includes('id="askBackVarak"') && sheet.includes('Ana ekran'));
 });

@@ -1,9 +1,9 @@
 {
-  "version": "104.07",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.07.apk",
+  "version": "104.08",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.08.apk",
   "notes": [
-    "Cevap ekranına \"Ana ekran\" düğmesi eklendi; Kişiler, Olaylar ve hazır soru kartlarına her zaman dönebilirsin.",
-    "Kişi kartında yalnız \"… ile konuş\" kaldı; kişiyle konuşurken alttaki hazır sorular o kişiye özel.",
-    "Spoiler uyarısı ekrandaki bölümü ve kayıtlı okuma yerini birlikte söylüyor; onay düğmeleri yarım panelde artık gizlenmiyor."
+    "Varak'a Sor artık sağ kenardan doğrudan tam ekran açılıyor; \"Kitaba dön\" ile okuduğun yere dönersin.",
+    "Sorular 6 grupta toplandı; ☆ ile sevdiğin soruları \"Kayıtlı sorularım\"a ekleyebilirsin.",
+    "Her alt ekranda \"Ana ekran\" düğmesi var; geri tuşu da bir üst ekrana döner."
   ]
 }

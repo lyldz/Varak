@@ -305,6 +305,11 @@ body.hasBook #barMid{cursor:pointer}
 body[data-theme=dark] .connFootActs .primary,body[data-theme=black] .connFootActs .primary,body[data-theme=navy] .connFootActs .primary,body[data-theme=forest] .connFootActs .primary{background:var(--fg);color:var(--bg)}
 /* Varak'a sor ayarları (sheet) */
 #mAskSet .askSetCard{width:min(100%,560px);height:auto;max-height:min(90dvh,820px);border-radius:26px 26px 0 0;border-bottom:0;box-shadow:0 -14px 44px #0003}
+#mAskSet #askSetBack{display:none}
+#mAskSet.fromAsk{padding:0}
+#mAskSet.fromAsk .askSetCard{width:100%;height:100%;max-height:100%;border:0;border-radius:0;box-shadow:none;padding-top:var(--sat)}
+#mAskSet.fromAsk .aaGrab{display:none}
+#mAskSet.fromAsk #askSetBack{display:block;align-self:flex-start;margin:2px 16px 0}
 .askSetBody{overflow-y:auto}
 .aaGroupLabelFirst{margin-top:2px}
 .connHelp{font-size:11px;color:var(--mute);line-height:1.35;margin-top:5px}
@@ -1342,7 +1347,6 @@ body[data-theme=eink] .modal.sheet .card.askSheet,body[data-theme=eink] .modal.s
 .askSheet>.mHead{flex:none}
 .askHead{padding:6px 10px 4px 14px!important;gap:2px;align-items:center}
 .askBack{flex:none;width:40px;height:40px}
-.askGrip{display:none;flex:none;width:40px;height:4px;border-radius:999px;background:var(--line);margin:8px auto 1px}
 .askLinkBtn{flex:none;background:none;border:0;color:var(--mute);font:inherit;font-size:12.5px;font-weight:600;min-height:44px;padding:0 7px;border-radius:10px;white-space:nowrap;cursor:pointer}
 .askLinkBtn:active{background:var(--soft);color:var(--fg)}
 .askLinkBtn.on{color:var(--fg)}
@@ -1368,14 +1372,6 @@ body[data-theme=eink] .modal.sheet .card.askSheet,body[data-theme=eink] .modal.s
 body[data-theme=eink] .askA.wait svg{animation:none!important}
 
 /* Kişiler / Olaylar: ilk girişte kapalı, sakin satırlar; açılınca içerik satırın altında */
-.askTools{flex:none;margin:6px 12px 0;display:flex;flex-direction:column;gap:6px}
-.askTools[hidden]{display:none}
-.askRow{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font:inherit;font-size:14px;font-weight:600;text-align:left;padding:8px 12px;cursor:pointer}
-.askRow::after{content:'⌄';font-size:16px;line-height:1;color:var(--mute);flex:none;transition:transform .15s}
-.askRow[aria-expanded=true]::after{transform:rotate(180deg)}
-.askRow.on{background:var(--soft)}
-body[data-theme=eink] .askRow::after{transition:none}
-.askRow.askSubRow{margin-top:0;border-radius:10px;font-size:13px;font-weight:600;min-height:42px;background:var(--bg)}
 .askPanel{flex:none;margin-top:-2px;padding:10px 11px;border:1px solid var(--line);border-radius:12px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
 .askPanel[hidden]{display:none}
 .askPanelSearch input{margin:0;min-height:42px;font-size:13.5px}
@@ -1450,10 +1446,7 @@ body[data-theme=eink] .askChapterHead::after{transition:none}
 .askModeBtn:disabled{opacity:.45}
 
 /* Karakter sohbeti: açık dönüş çubuğu */
-.askPersonBar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 14px 6px;border-bottom:1px solid var(--line);background:var(--soft)}
-.askPersonBar[hidden]{display:none}
 .askBackVarak{border:0;background:none;color:var(--accent);font:inherit;font-size:13.5px;font-weight:700;min-height:40px;padding:0 8px 0 2px;cursor:pointer;white-space:nowrap}
-.askPersonBar small{color:var(--mute);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
 
 /* Uyarılar, soru önerileri, form */
 #askWarn{flex:0 1 auto;min-height:0;overflow-y:auto;margin:0 12px 6px;padding:11px 12px;border:2px solid var(--accent);border-radius:14px;background:var(--accentSoft);color:var(--fg);font-size:14px;line-height:1.45;display:flex;flex-direction:column;gap:8px}
@@ -1839,55 +1832,43 @@ body[data-theme=forest] #mAsk{--ask-ink:#293c31;--ask-on-ink:#f3f7f1;--ask-on-ru
 body[data-theme=eink] #mAsk{--ask-ink:var(--fg);--ask-on-ink:var(--bg);--ask-on-rust:var(--bg);--ask-card:var(--bg);--ask-soft:var(--soft);--ask-sheet:linear-gradient(180deg,var(--bg),var(--chrome))}
 
 #mAsk .card.askSheet{background:var(--ask-sheet);color:var(--fg)}
-#mAsk.askHalf:not(.expanded){--dim:rgba(0,0,0,.12);--blur:0px}
-#mAsk.askHalf:not(.expanded) .card.askSheet{
-  width:min(100%,720px);height:clamp(340px,72dvh,680px);max-height:calc(100dvh - var(--sat) - 36px);margin:0 auto;
-  padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);border:0;border-top:1px solid var(--ask-line);
-  border-radius:26px 26px 0 0;box-shadow:0 -14px 44px rgba(0,0,0,.28);animation:askHalfIn 240ms var(--ease-out);
-  transition:transform 180ms var(--ease-out);background:var(--ask-sheet)
-}
-#mAsk .askGrip{display:none;flex:none;width:44px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--fg) 22%,transparent);margin:8px auto 2px}
-#mAsk.askHalf:not(.expanded) .askGrip{display:block}
+
+/* Üst gezinme: ana ekranda "← Kitaba dön", alt ekranlarda "← Ana ekran" */
+#mAsk .askNav{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 16px 0}
+#mAsk .askNav small{color:var(--ask-mut);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+#mAsk .askBackVarak[hidden]{display:none}
 
 /* Başlık bloğu */
-#mAsk .askHead{padding:8px 16px 6px!important;gap:12px;align-items:center}
-#mAsk.askHalf:not(.expanded) .askHead{padding:2px 16px 6px!important;align-items:flex-start}
+#mAsk .askHead{padding:4px 16px 6px!important;gap:12px;align-items:center}
 #mAsk .askTitle{gap:12px;align-items:center;min-width:0;flex:1;padding-left:0}
 #mAsk .askHeadStar{
   display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:14px;flex:none;
   background:linear-gradient(145deg,color-mix(in srgb,var(--ask-rust) 84%,#fff),var(--ask-rust2));
   color:var(--ask-on-rust);font-family:var(--ui);font-size:22px;line-height:1;box-shadow:0 4px 10px color-mix(in srgb,var(--ask-rust2) 30%,transparent)
 }
+#mAsk.askDeep .askHeadStar{display:none}
+#mAsk.askDeep .askTitle h2{font-size:clamp(22px,6vw,27px)}
 #mAsk .askTitleText{display:flex;flex-direction:column;min-width:0;flex:1;gap:1px}
 #mAsk .askTitle h2{
   margin:0;font-family:var(--disp);font-weight:700;font-size:clamp(27px,7.2vw,34px);line-height:1.04;letter-spacing:-.015em;
   color:var(--fg);white-space:normal;overflow:visible;text-overflow:clip;min-width:0
 }
-#mAsk .askBack{flex:none;width:36px;height:36px;padding:6px}
-#mAsk .askBadge{display:none}
-#mAsk.askHalf:not(.expanded) .askBadge{
-  display:block;font-family:var(--ui);font-size:12px;font-weight:600;line-height:1.3;color:var(--ask-mut);
-  white-space:normal;overflow:visible;text-overflow:clip
-}
-#mAsk #askSub{display:none}
-#mAsk:not(.askHalf) #askSub,#mAsk.askHalf.expanded #askSub{
+#mAsk #askSub{
   display:block;font-family:var(--ui);font-size:12px;font-weight:600;line-height:1.35;color:var(--ask-mut);
   margin:1px 0 0;padding:0;white-space:normal;overflow:visible;text-overflow:clip
 }
 #mAsk .askHead .mClose{
   width:38px;height:38px;padding:7px;border-radius:50%;flex:none;background:var(--ask-card);border:1px solid var(--ask-line);color:var(--fg)
 }
-#mAsk.askHalf:not(.expanded) .askHead .mClose{width:36px;height:36px;padding:6px}
 
-/* Üst hap sekmeleri (tam ekran) */
+/* Ana ekrandaki hap düğmeler: Sohbet / Notlar / Geçmiş / Ayarlar */
 #mAsk .askTabs{flex:none;display:flex;gap:7px;padding:4px 16px 8px;overflow-x:auto;scrollbar-width:none}
 #mAsk .askTabs::-webkit-scrollbar{display:none}
-#mAsk.askHalf:not(.expanded) .askTabs{display:none}
+#mAsk .askTabs[hidden]{display:none}
 #mAsk .askTabBtn{
   flex:0 0 auto;border:1px solid var(--ask-line);border-radius:999px;background:var(--ask-card);color:var(--fg);
   font:inherit;font-size:13px;font-weight:600;min-height:36px;padding:6px 13px;white-space:nowrap;cursor:pointer
 }
-#mAsk .askTabBtn.on{background:var(--ask-ink);border-color:var(--ask-ink);color:var(--ask-on-ink)}
 
 /* Tek satır bağlam bilgisi */
 #mAsk #askClipNote{
@@ -1903,77 +1884,38 @@ body[data-theme=eink] #mAsk{--ask-ink:var(--fg);--ask-on-ink:var(--bg);--ask-on-
 }
 #mAsk .askClipLink:disabled{opacity:.55;cursor:default}
 
-/* Ana giriş panosu: yarım panelde ilerleme + ana düğme + 2x2; tam ekranda Kişiler/Olaylar + bölüm soruları */
+/* Ana ekran: büyük soru, 2 sütun grup kartları, Kitap kartları. Alt ekranlar tek sütun. */
 #mAsk #askMain{gap:0;padding-top:0}
-#mAsk .askHome{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:2px 16px 12px;align-items:stretch}
-#mAsk .askHome[hidden]{display:none}
-#mAsk .askTools{display:contents}
-#mAsk .askTools[hidden]{display:none!important}
-#mAsk .askProgress,#mAsk .askPrimary,#mAsk .askOfferBtn,#mAsk .askSectionTitle,#mAsk #askCast,#mAsk #askEvents{grid-column:1/-1}
-
-/* Tam ekran sırası */
-#mAsk #askProgress{display:none}
-#mAsk #askCastBtn{order:1;grid-column:1/-1}
-#mAsk #askCast{order:2}
-#mAsk #askEventsBtn{order:3;grid-column:1/-1}
-#mAsk #askEvents{order:4}
-#mAsk #askSectionTitle{order:5;display:block}
-#mAsk #askPrimary{order:6}
-#mAsk #askWhoBtn{order:7}
-#mAsk #askWhatBtn{order:8}
-#mAsk #askOffer{order:9}
-/* Yarım panel sırası */
-#mAsk.askHalf:not(.expanded) #askProgress{display:flex;order:1}
-#mAsk.askHalf:not(.expanded) #askPrimary{order:2}
-#mAsk.askHalf:not(.expanded) #askCastBtn{order:3;grid-column:auto}
-#mAsk.askHalf:not(.expanded) #askEventsBtn{order:4;grid-column:auto}
-#mAsk.askHalf:not(.expanded) #askWhoBtn{order:5}
-#mAsk.askHalf:not(.expanded) #askWhatBtn{order:6}
-#mAsk.askHalf:not(.expanded) #askCast{order:7;grid-column:1/-1}
-#mAsk.askHalf:not(.expanded) #askEvents{order:8;grid-column:1/-1}
-#mAsk.askHalf:not(.expanded) #askOffer{order:9}
-#mAsk.askHalf:not(.expanded) #askSectionTitle{display:none}
-
-#mAsk .askProgress{
-  align-items:center;gap:12px;border:1px solid var(--ask-line);border-radius:18px;background:var(--ask-card);padding:12px 14px;min-width:0
-}
-#mAsk .askRing{
-  width:52px;height:52px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
-  background:conic-gradient(var(--ask-rust) 0 var(--ask-pct,0%),var(--ask-line) var(--ask-pct,0%) 100%)
-}
-#mAsk .askRing span{
-  width:42px;height:42px;border-radius:50%;background:var(--ask-card);display:flex;align-items:center;justify-content:center;
-  font-family:var(--ui);font-weight:700;font-size:12.5px;color:var(--fg)
-}
-#mAsk .askProgressText{min-width:0;display:flex;flex-direction:column;gap:1px;text-align:left}
-#mAsk .askProgressK{font-size:11.5px;font-weight:700;color:var(--ask-rust);line-height:1.2}
-#mAsk .askProgressV{font-family:var(--disp);font-size:21px;font-weight:600;line-height:1.15;color:var(--fg);overflow-wrap:anywhere}
-#mAsk .askProgressS{font-size:11px;color:var(--ask-mut);line-height:1.25}
-
+#mAsk .askHome,#mAsk .askPage{display:flex;flex-direction:column;gap:9px;padding:2px 16px 14px;flex:none}
+#mAsk .askHome[hidden],#mAsk .askPage[hidden]{display:none}
+#mAsk .askGrid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 #mAsk .askSectionTitle{
-  font-family:var(--ui);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ask-mut);
-  margin:6px 0 0;padding:0 2px;line-height:1.3
+  font-family:var(--ui);font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ask-mut);
+  margin:8px 0 0;padding:0 2px;line-height:1.3
 }
-#mAsk .askBigBtn{
-  position:relative;display:flex;align-items:center;gap:8px;width:100%;min-height:52px;padding:12px 14px;
+#mAsk .askGroupCard{
+  display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;min-width:0;min-height:64px;padding:11px 12px;
   border:1px solid var(--ask-line);border-radius:15px;background:var(--ask-card);color:var(--fg);
-  font:inherit;font-size:16px;font-weight:600;text-align:left;cursor:pointer
+  font:inherit;font-size:14.5px;font-weight:600;line-height:1.22;text-align:left;cursor:pointer
 }
-#mAsk .askBigBtn::after{content:none!important;display:none!important}
-#mAsk .askBigLbl{flex:none;min-width:0}
+#mAsk .askGroupCard[hidden]{display:none}
+#mAsk .askGroupIc{font-size:19px;line-height:1.15}
 #mAsk .askBigSub{font-family:var(--ui);font-size:12px;font-weight:500;color:var(--ask-mut);line-height:1.25}
-#mAsk .askBigChev{display:inline-block;margin-left:auto;color:var(--ask-mut);font-size:15px;line-height:1;transition:transform .15s}
-#mAsk .askBigBtn[aria-expanded=true] .askBigChev{transform:rotate(180deg)}
-#mAsk .askGridBtn{
-  display:flex;align-items:center;width:100%;min-height:52px;padding:12px 13px;border:1px solid var(--ask-line);border-radius:15px;
-  background:var(--ask-card);color:var(--fg);font:inherit;font-size:15px;font-weight:600;line-height:1.25;text-align:left;cursor:pointer
+#mAsk .askQList{display:flex;flex-direction:column;gap:8px}
+#mAsk .askQList:empty{display:none}
+#mAsk .askQRow{display:flex;align-items:stretch;border:1px solid var(--ask-line);border-radius:15px;background:var(--ask-card);overflow:hidden}
+#mAsk .askQBtn{
+  flex:1;min-width:0;min-height:52px;padding:12px 6px 12px 14px;border:0;background:none;color:var(--fg);
+  font:inherit;font-size:15px;line-height:1.35;text-align:left;cursor:pointer
 }
-#mAsk.askHalf:not(.expanded) .askBigBtn{
-  flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:68px;padding:12px 13px;font-size:15px;line-height:1.25
+#mAsk .askStar{flex:none;width:50px;border:0;background:none;color:var(--ask-mut);font-size:20px;line-height:1;cursor:pointer}
+#mAsk .askStar.on{color:var(--ask-rust)}
+#mAsk #askThread .askSectionTitle{margin:4px 0 -5px 40px}
+#mAsk .askNext{
+  margin-left:40px;min-height:48px;padding:11px 14px;border:1px solid var(--ask-line);border-radius:15px;background:var(--ask-card);
+  color:var(--fg);font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer
 }
-#mAsk.askHalf:not(.expanded) .askBigSub{display:block}
-#mAsk.askHalf:not(.expanded) .askBigChev{display:none}
-#mAsk.askHalf:not(.expanded) .askGridBtn{align-items:flex-start;min-height:68px;padding:12px 13px}
+#mAsk .askAFoot{flex-wrap:wrap;gap:7px}
 
 #mAsk .askPrimary{
   display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:14px 16px;
@@ -1990,8 +1932,6 @@ body[data-theme=eink] #mAsk{--ask-ink:var(--fg);--ask-on-ink:var(--bg);--ask-on-
 }
 #mAsk .askOfferBtn[hidden]{display:none!important}
 
-#mAsk .askPanel{border:1px solid var(--ask-line);border-radius:15px;background:var(--ask-card);padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
-#mAsk .askPanel[hidden]{display:none}
 #mAsk .askSubAcc{
   width:100%;display:flex;align-items:center;justify-content:space-between;min-height:40px;padding:8px 10px;
   border:1px solid var(--ask-line);border-radius:11px;background:var(--bg);color:var(--fg);
@@ -1999,7 +1939,7 @@ body[data-theme=eink] #mAsk{--ask-ink:var(--fg);--ask-on-ink:var(--bg);--ask-on-
 }
 #mAsk .askSubAcc::after{content:'⌄';color:var(--ask-mut);font-size:14px;line-height:1;flex:none;transition:transform .15s}
 #mAsk .askSubAcc[aria-expanded=true]::after{transform:rotate(180deg)}
-body[data-theme=eink] #mAsk .askSubAcc::after,body[data-theme=eink] #mAsk .askBigChev{transition:none}
+body[data-theme=eink] #mAsk .askSubAcc::after{transition:none}
 
 /* Sohbet: koyu soru balonu, kitap yazısıyla cevap, yatay hızlı çipler */
 #mAsk #askThread{display:flex;flex-direction:column;gap:13px;padding:10px 16px 14px;color:var(--fg);font-family:var(--ui);min-height:0}
@@ -2068,9 +2008,6 @@ body[data-theme=eink] #mAsk .askPrimary,body[data-theme=eink] #mAsk #askGo{box-s
 body[data-theme=eink] #mAsk .askQ{background:var(--fg);color:var(--bg)}
 body[data-theme=eink] #mAsk .askA{border:1.5px solid var(--fg)}
 
-/* v104.07: onay düğmeleri hep görünür (kutu sıkışmaz); sohbet üstte yumuşak solarak kayar */
+/* uyarı kutusu sıkışmaz; sohbet üstte yumuşak solarak kayar */
 #mAsk #askWarn{flex:none;gap:6px;padding:9px 11px}
-#mAsk.askHalf:not(.expanded) #askWarn{flex-direction:row;flex-wrap:wrap}
-#mAsk.askHalf:not(.expanded) #askWarn>b,#mAsk.askHalf:not(.expanded) #askWarn>span{width:100%}
-#mAsk.askHalf:not(.expanded) #askWarn button{flex:1 1 0;width:auto;margin:0;padding:6px 8px;min-height:40px;font-size:12.5px;line-height:1.25}
 #mAsk #askMain.scrolled{-webkit-mask-image:linear-gradient(180deg,transparent,#000 28px);mask-image:linear-gradient(180deg,transparent,#000 28px)}

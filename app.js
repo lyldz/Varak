@@ -392,48 +392,94 @@ function resetHeader() {
   $('#scrubMarks')?.replaceChildren();
   setPageMarked(false);
 }
+/* Varak'a sor ilk açılış ipucu: her kitapta bir kez, sağ üstte aşağı inen ok. Kalıcı düğme değil. */
+let askHintShowT = 0, askHintHideT = 0, askHintAutoT = 0;
+function clearAskHintTimers() { clearTimeout(askHintShowT); clearTimeout(askHintHideT); clearTimeout(askHintAutoT); askHintShowT = askHintHideT = askHintAutoT = 0; }
+function hideAskHint() {
+  clearAskHintTimers();
+  const el = document.getElementById('askHint');
+  if (!el || el.hidden) return;
+  el.classList.remove('on');
+  askHintHideT = setTimeout(() => { el.hidden = true; }, 220);
+}
+function showAskHintFor(bookId) {
+  clearAskHintTimers();
+  const el = document.getElementById('askHint');
+  if (!el || !bookId || !document.body.classList.contains('askOn')) return;
+  let seen = false;
+  try { seen = localStorage.getItem('varak.askPullHint.' + bookId) === '1'; } catch {}
+  if (seen) return;
+  askHintShowT = setTimeout(() => {
+    if (!cur || cur.id !== bookId || !document.body.classList.contains('askOn')) return;
+    try { localStorage.setItem('varak.askPullHint.' + bookId, '1'); } catch {}
+    el.hidden = false;
+    void el.offsetWidth;
+    el.classList.add('on');
+    askHintAutoT = setTimeout(hideAskHint, 4500);
+  }, 420);
+}
+document.addEventListener('pointerdown', hideAskHint, { capture: true, passive: true });
+
 /* Varak'a sor — sağ üst köşeden parmakla aşağı çekilen perde. Okuma ekranında düğme yok; hareket
-   yalnız sağ üst köşe bölgesinden başlar, parmağı izler, yeterince çekilmezse geri toplanır. */
+   yalnız güvenli üst şeridin altındaki sağ üst alandan başlar, ilk yön aşağıysa perdeye kilitlenir. */
 const askPull = {
-  candidate: false, dragging: false, finishing: false, sx: 0, sy: 0, id: null, dy: 0, timer: 0,
+  candidate: false, dragging: false, blocked: false, finishing: false, zoneStart: false,
+  sx: 0, sy: 0, id: null, dy: 0, timer: 0,
   el() { return document.getElementById('askPull'); },
+  dismissHint() { hideAskHint(); },
+  safeTop() {
+    const rd = document.getElementById('reader');
+    if (!rd || !rd.getBoundingClientRect) return 0;
+    try { return Math.max(0, rd.getBoundingClientRect().top || 0); } catch { return 0; }
+  },
   allowed() {
     return !!(cur && fv && window.VarakAsk && typeof window.VarakAsk.open === 'function'
       && document.body.classList.contains('hasBook') && document.body.classList.contains('askOn')
       && !anyModalOpen() && !($('#drawer') && $('#drawer').classList.contains('on')));
   },
-  busy() { return this.candidate || this.dragging || this.finishing; },
-  start(t, target) {
-    if (this.finishing) return;
-    this.candidate = false; this.dragging = false; this.id = null;
-    if (!t || !this.allowed()) return;
-    if (target && target.closest && target.closest('a,button,input,textarea,select,label')) return;
+  isZoneTouch(t, target) {
+    if (!t || !this.allowed()) return false;
+    if (target && target.closest && target.closest('a,button,input,textarea,select,label')) return false;
     const c = window.VarakAskCore;
-    if (!c || typeof c.isAskPullStart !== 'function') return;
+    if (!c || typeof c.isAskPullStart !== 'function') return false;
     const x = t.screenX - (window.screenX || 0);
     const y = t.screenY - (window.screenY || 0);
-    if (!c.isAskPullStart(x, y, window.innerWidth, window.innerHeight)) return;
-    this.candidate = true; this.id = t.identifier; this.sx = x; this.sy = y; this.dy = 0;
+    return !!c.isAskPullStart(x, y, window.innerWidth, window.innerHeight, this.safeTop());
+  },
+  busy() { return this.candidate || this.dragging || this.blocked || this.finishing; },
+  prevent(e) {
+    if (!e) return;
+    if (e.preventDefault) e.preventDefault();
+    if (e.stopPropagation) e.stopPropagation();
+  },
+  start(t, target) {
+    this.dismissHint();
+    this.candidate = false; this.dragging = false; this.blocked = false; this.zoneStart = false; this.id = null;
+    if (!t || this.finishing) return;
+    if (!this.isZoneTouch(t, target)) return;
+    this.zoneStart = true; this.candidate = true; this.id = t.identifier;
+    this.sx = t.screenX - (window.screenX || 0);
+    this.sy = t.screenY - (window.screenY || 0);
+    this.dy = 0;
   },
   move(t, e) {
     if (!t || (this.id != null && t.identifier !== this.id)) return false;
-    if (!this.candidate && !this.dragging) return false;
+    if (!this.candidate && !this.dragging && !this.blocked) return false;
+    if (this.blocked) { this.prevent(e); return true; } // yön kilidi: sağ üst alanda yatay/ters hareket sayfa çevirmez
     const x = t.screenX - (window.screenX || 0);
     const y = t.screenY - (window.screenY || 0);
     const dx = x - this.sx, dy = y - this.sy;
     if (!this.dragging) {
-      if (dy > 10 && dy > Math.abs(dx) * 1.25) {
+      const c = window.VarakAskCore;
+      const dir = c && typeof c.askPullDirection === 'function' ? c.askPullDirection(dx, dy) : null;
+      if (!dir) return false;
+      if (dir === 'pull') {
         this.candidate = false; this.dragging = true; this.begin();
-      } else if (Math.abs(dx) > 12 || dy < -12) {
-        this.candidate = false; this.id = null; return false;
       } else {
-        return false;
+        this.candidate = false; this.blocked = true; this.prevent(e); return true;
       }
     }
-    if (e) {
-      if (e.preventDefault) e.preventDefault();
-      if (e.stopPropagation) e.stopPropagation();
-    }
+    this.prevent(e);
     const c = window.VarakAskCore;
     this.dy = c && typeof c.askPullDistance === 'function'
       ? c.askPullDistance(dy, window.innerHeight)
@@ -444,19 +490,19 @@ const askPull = {
   },
   end(t) {
     if (this.id != null && t && t.identifier !== this.id) return false;
-    const dragged = this.dragging;
-    this.candidate = false; this.dragging = false; this.id = null;
-    if (!dragged) return false;
+    const dragged = this.dragging, blocked = this.blocked;
+    this.candidate = false; this.dragging = false; this.blocked = false; this.id = null;
+    if (!dragged) return blocked;
     const c = window.VarakAskCore;
     const commit = c && typeof c.askPullCommit === 'function' ? c.askPullCommit(this.dy, window.innerHeight) : this.dy > 110;
     this.finish(commit);
     return true;
   },
   cancel() {
-    const dragged = this.dragging;
-    this.candidate = false; this.dragging = false; this.id = null;
+    const dragged = this.dragging, blocked = this.blocked;
+    this.candidate = false; this.dragging = false; this.blocked = false; this.id = null;
     if (dragged) this.finish(false);
-    return dragged;
+    return dragged || blocked;
   },
   begin() {
     const el = this.el(); if (!el) return;
@@ -486,8 +532,8 @@ const askPull = {
   },
   reset() {
     clearTimeout(this.timer); this.timer = 0;
-    this.candidate = false; this.dragging = false; this.finishing = false; this.id = null; this.dy = 0;
-    this.hide();
+    this.candidate = false; this.dragging = false; this.blocked = false; this.finishing = false; this.zoneStart = false; this.id = null; this.dy = 0;
+    this.hide(); this.dismissHint();
   },
 };
 
@@ -634,6 +680,7 @@ async function openBook(id) {
     await restoreHighlights();
     renderScrubMarks();
     $('#readerLoad').hidden = true;
+    showAskHintFor(meta.id);
     meta.last = Date.now(); queueMeta();
     syncPull();
     window.Pace && Pace.onBookOpen();
@@ -1135,6 +1182,7 @@ function book3dHookDoc(doc, isOuter = false) {
     if (!book3dOn() || b3.active || e.touches.length > 1) { b3.drag = null; return; }
     if (isOuter && e.target && e.target.closest && e.target.closest('#bar,#foot,.modal,#drawer,#selBar,button,input,a')) return;
     const t = e.changedTouches[0];
+    if (askPull.isZoneTouch(t, e.target)) { b3.drag = null; return; } // sağ üst alanda sayfa çevirme kapalı
     b3.drag = { sx: (t.clientX + ox()), sx0: t.screenX, sy: (t.clientY + oy()), dir: null, s: null, hist: [[(t.clientX + ox()), e.timeStamp]], nav: null };
     if (!(b3.img && b3.key === book3dKey())) book3dCapture();
   }, { capture: true, passive: true });
@@ -1333,7 +1381,7 @@ function hookFoliateDoc(doc, index) {
     const r = Math.max(0, Math.min(1, (gx - vr.left) / Math.max(1, vr.width)));
     const zn = (P().zone || 28) / 100;
     if (P().edgeTap && r < zn) turn('p');
-    else if (P().edgeTap && r > 1 - zn) turn('n');
+    else if (P().edgeTap && r > 1 - zn && !askPull.zoneStart) turn('n');
     else if (document.body.classList.contains('focus')) setFocus(false);
     else {
       const hidden = document.body.classList.toggle('chromeOff');

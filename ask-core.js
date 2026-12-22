@@ -1583,20 +1583,33 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return parts.join(' · ') + ' (tahmini)';
   }
 
-  /* "Varak'a sor" sağ üst köşe çekme perdesi: köşe alanı, çekme mesafesi ve açma eşiği (saf). */
-  const PULL_EDGE_RATIO = 0.26;
-  const PULL_EDGE_MIN = 72;
-  const PULL_TOP = 110;
+  /* "Varak'a sor" sağ üst köşe çekme perdesi: köşe alanı, çekme mesafesi, yön kilidi ve açma eşiği (saf). */
+  const PULL_EDGE_RATIO = 0.30;
+  const PULL_EDGE_MIN = 96;
+  const PULL_EDGE_MAX = 280;
+  const PULL_TOP_GUARD = 28;
+  const PULL_TOP_MIN = 56;
+  const PULL_HEIGHT = 150;
+  const PULL_LOCK_PX = 4;
   const PULL_REVEAL_RATIO = 0.15;
   const PULL_REVEAL_MIN = 84;
   const PULL_REVEAL_MAX = 132;
-  function isAskPullStart(x, y, w, h) {
+  function askPullTopGuard(safeTop) {
+    return Math.max(PULL_TOP_MIN, Math.max(0, Number(safeTop) || 0) + PULL_TOP_GUARD);
+  }
+  function isAskPullStart(x, y, w, h, safeTop = 0) {
     const width = Number(w) || 0, height = Number(h) || 0;
     const xx = Number(x), yy = Number(y);
     if (!(width > 0) || !(height > 0) || !Number.isFinite(xx) || !Number.isFinite(yy)) return false;
-    const zone = Math.max(PULL_EDGE_MIN, width * PULL_EDGE_RATIO);
-    const top = Math.min(PULL_TOP, height * 0.2);
-    return xx >= width - zone && xx <= width && yy >= 0 && yy <= top;
+    const zone = Math.min(PULL_EDGE_MAX, Math.max(PULL_EDGE_MIN, width * PULL_EDGE_RATIO));
+    const top = askPullTopGuard(safeTop);
+    const bottom = Math.min(height, top + PULL_HEIGHT);
+    return xx >= width - zone && xx <= width && yy >= top && yy <= bottom;
+  }
+  function askPullDirection(dx, dy) {
+    const x = Number(dx) || 0, y = Number(dy) || 0;
+    if (Math.abs(x) < PULL_LOCK_PX && Math.abs(y) < PULL_LOCK_PX) return null;
+    return y >= PULL_LOCK_PX && y >= Math.abs(x) ? 'pull' : 'block';
   }
   function askPullDistance(dy, h) {
     const height = Number(h) > 0 ? Number(h) : 0;
@@ -1610,5 +1623,5 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return askPullDistance(dy, h) >= askPullThreshold(h);
   }
 
-  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary, PULL_EDGE_RATIO, PULL_EDGE_MIN, PULL_TOP, PULL_REVEAL_RATIO, PULL_REVEAL_MIN, PULL_REVEAL_MAX, isAskPullStart, askPullDistance, askPullThreshold, askPullCommit };
+  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary, PULL_EDGE_RATIO, PULL_EDGE_MIN, PULL_EDGE_MAX, PULL_TOP_GUARD, PULL_TOP_MIN, PULL_HEIGHT, PULL_LOCK_PX, PULL_REVEAL_RATIO, PULL_REVEAL_MIN, PULL_REVEAL_MAX, askPullTopGuard, isAskPullStart, askPullDirection, askPullDistance, askPullThreshold, askPullCommit };
 });

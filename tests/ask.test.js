@@ -309,15 +309,40 @@ test('cevap üslubu: emin ve doğrudan; spoiler ve kitap dışı bilgi yasağı 
   assert.ok(!s.includes('çıkarım olduğunu belli ederek'));
 });
 
-test('sağ üst köşe çekme hareketi: yalnız köşe başlangıcı, mesafe sınırı ve açma eşiği', () => {
+test('sağ üst çekme alanı güvenli üst şeridin altında; yön kilidi, mesafe ve eşik', () => {
   const w = 390, h = 844;
-  assert.strictEqual(A.isAskPullStart(360, 50, w, h), true);
-  assert.strictEqual(A.isAskPullStart(300, 100, w, h), true, 'sağ üst köşe bölgesi');
-  assert.strictEqual(A.isAskPullStart(250, 50, w, h), false, 'orta/üst kenar tetiklememeli');
-  assert.strictEqual(A.isAskPullStart(10, 50, w, h), false, 'sol kenar parlaklık hareketiyle çakışmamalı');
-  assert.strictEqual(A.isAskPullStart(360, 150, w, h), false, 'üst bölgenin altı başlatmamalı');
-  assert.strictEqual(A.isAskPullStart(360, -1, w, h), false);
-  assert.strictEqual(A.isAskPullStart(360, 50, 0, h), false);
+  assert.strictEqual(A.askPullTopGuard(0), 56);
+  assert.strictEqual(A.askPullTopGuard(32), 60);
+  assert.strictEqual(A.askPullTopGuard(-10), 56);
+  assert.strictEqual(A.isAskPullStart(360, 20, w, h, 0), false, 'bildirim paneli şeridi perde için kullanılmamalı');
+  assert.strictEqual(A.isAskPullStart(360, 55, w, h, 0), false);
+  assert.strictEqual(A.isAskPullStart(360, 56, w, h, 0), true, 'alan güvenli payın hemen altından başlar');
+  assert.strictEqual(A.isAskPullStart(360, 80, w, h, 0), true);
+  assert.strictEqual(A.isAskPullStart(300, 120, w, h, 0), true, 'sağ üst alan geniş');
+  assert.strictEqual(A.isAskPullStart(273, 80, w, h, 0), true, 'genişlik %30');
+  assert.strictEqual(A.isAskPullStart(272, 80, w, h, 0), false);
+  assert.strictEqual(A.isAskPullStart(250, 80, w, h, 0), false, 'orta/üst kenar tetiklememeli');
+  assert.strictEqual(A.isAskPullStart(10, 80, w, h, 0), false, 'sol kenar parlaklık hareketiyle çakışmamalı');
+  assert.strictEqual(A.isAskPullStart(360, 205, w, h, 0), true, 'alan ~150px yüksek');
+  assert.strictEqual(A.isAskPullStart(360, 207, w, h, 0), false, 'üst alanın altı başlatmamalı');
+  assert.strictEqual(A.isAskPullStart(360, 59, w, h, 32), false, 'çentik payı + güvenli pay');
+  assert.strictEqual(A.isAskPullStart(360, 60, w, h, 32), true);
+  assert.strictEqual(A.isAskPullStart(290, 80, 300, h, 0), true);
+  assert.strictEqual(A.isAskPullStart(203, 80, 300, h, 0), false, 'dar ekranda en az 96px');
+  assert.strictEqual(A.isAskPullStart(204, 80, 300, h, 0), true);
+  assert.strictEqual(A.isAskPullStart(999, 80, 1280, h, 0), false, 'geniş ekranda en fazla 280px');
+  assert.strictEqual(A.isAskPullStart(1000, 80, 1280, h, 0), true);
+  assert.strictEqual(A.isAskPullStart(360, -1, w, h, 0), false);
+  assert.strictEqual(A.isAskPullStart(360, 80, 0, h, 0), false);
+  // Yön kilidi: ilk birkaç piksel aşağıysa perde; yatay ya da yukarıysa sağ üstte sayfa çevrilmeden yutulur.
+  assert.strictEqual(A.askPullDirection(0, 0), null);
+  assert.strictEqual(A.askPullDirection(2, -3), null);
+  assert.strictEqual(A.askPullDirection(2, 4), 'pull');
+  assert.strictEqual(A.askPullDirection(4, 4), 'pull');
+  assert.strictEqual(A.askPullDirection(-3, 6), 'pull');
+  assert.strictEqual(A.askPullDirection(5, 2), 'block');
+  assert.strictEqual(A.askPullDirection(-5, 3), 'block');
+  assert.strictEqual(A.askPullDirection(0, -4), 'block');
   assert.strictEqual(A.askPullDistance(-20, h), 0);
   assert.strictEqual(A.askPullDistance(2000, h), h);
   assert.strictEqual(A.askPullThreshold(h), 127);
@@ -343,7 +368,19 @@ test('okurken düğme yok: sağ üst köşe perdesi metni itmez, krom üstte bin
   assert.ok(!css.includes('+ 80px') && !css.includes('+ 38px'), 'yaprak için metin rezervi kalmamalı');
   assert.ok(css.includes('body.chromeOff #bar') && css.includes('body.chromeOff #foot'), 'üst/alt çubuk metnin üstüne binen overlay olarak kalmalı');
   assert.ok(app.includes('isAskPullStart') && app.includes('askPullDistance') && app.includes('askPullCommit'));
+  assert.ok(app.includes('askPullTopGuard') || app.includes('safeTop()'), 'güvenli üst pay hesaba katılmalı');
+  assert.ok(app.includes('askPullDirection') && app.includes('this.blocked'), 'yön kilidi sağ üstte yatay hareketi yutmalı');
+  assert.ok(app.includes('if (askPull.isZoneTouch(t, e.target)) { b3.drag = null; return; }'), 'sağ üst alanda sayfa sürükleyerek çevirme kapalı olmalı');
+  assert.ok(app.includes('r > 1 - zn && !askPull.zoneStart'), 'sağ üstte tek dokunuş sayfa çevirmemeli');
   assert.ok(app.includes('--askPull') && app.includes("getElementById('askPull')") && app.includes('window.VarakAsk.open()'));
+  assert.ok(html.includes('id="askHint"') && html.includes('role="status"') && html.includes('hidden') && html.includes("Varak'a sor burada — aşağı çek"));
+  const hintMarkup = html.slice(html.indexOf('id="askHint"'), html.indexOf('</div>', html.indexOf('id="askHint"')));
+  assert.ok(!hintMarkup.includes('<button') && hintMarkup.includes('<svg'), 'ipucu düğme değil, aşağı ok içeren kısa ömürlü yazı');
+  assert.ok(css.includes('.askHint{') && css.includes('pointer-events:none') && css.includes('@keyframes askHintDown'));
+  assert.ok(css.includes('body:not(.hasBook) #askHint,body:not(.askOn) #askHint{display:none}'));
+  assert.ok(css.includes('body[data-theme=eink] .askHint') && css.includes('@media (prefers-reduced-motion:reduce){.askHint{transition:none}}'));
+  assert.ok(app.includes('showAskHintFor(meta.id)') && app.includes('varak.askPullHint.') && app.includes('setTimeout(hideAskHint, 4500)'));
+  assert.ok(app.includes("document.addEventListener('pointerdown', hideAskHint") && app.includes('this.dismissHint()'));
   assert.ok(app.includes('gx < window.innerWidth * 0.16') && app.includes('setAppBrightness(v)'), 'sol kenar parlaklık hareketi korunmalı');
   assert.ok(app.includes("turn('p')") && app.includes("turn('n')"), 'sayfa çevirme korunmalı');
   assert.ok(html.includes('id="btnAskSel"') && html.includes('✦ Sor'), 'seçili metinden Sor korunmalı');

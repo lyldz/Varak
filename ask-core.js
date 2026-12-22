@@ -105,13 +105,14 @@
   }
   const FOLLOWUPS = ['Kısaca anlat', 'Daha basit anlat', 'Örnek ver'];
 
-  /* Bölüm yazısının tek biçimi: salt sayısal olanlar ("027", "BÖLÜM 33", "33. Bölüm") "33. bölüm" olur.
-     Ek başlıklı ya da sayısız yazılar ve öykü adları aynen kalır. */
+  /* Bölüm yazısının tek biçimi: salt sayısal olanlar "N. bölüm" olur ("027" → "27. bölüm", "BÖLÜM 33" → "33. bölüm").
+     Ek başlıklı ya da sayısız yazılar, güvenli tam sayıyı aşan numaralar ve öykü adları aynen kalır. */
   function chapterName(label, story) {
     const c = String(label || '').trim();
     if (story) return c;
     const m = /^(?:bölüm\s*(\d+)\.?|(\d+)\.?\s*(?:bölüm)?)$/.exec(c.toLocaleLowerCase('tr-TR'));
-    return m ? `${parseInt(m[1] || m[2], 10)}. bölüm` : c;
+    const n = m ? Number(m[1] || m[2]) : NaN;
+    return Number.isSafeInteger(n) ? `${n}. bölüm` : c;
   }
 
   // başlık altı tek satır: "35. bölüm · 25 bin kelime okundu" (kısaltıldıysa sınır notuyla)
@@ -876,12 +877,22 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     }).filter(Boolean).join('\n');
   }
 
+  // Kesim noktası UTF-16 vekil çiftinin (ör. emoji) ortasına düşmesin
+  const splitsPair = (str, i) => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(str.slice(Math.max(0, i - 1), i + 1));
+  // metnin en fazla n birimlik sonu
+  function tailOf(str, n) {
+    if (n >= str.length) return str;
+    if (n <= 0) return '';
+    const at = str.length - n;
+    return str.slice(splitsPair(str, at) ? at + 1 : at);
+  }
+
   function clipBook(text, maxOrProvider, provider) {
     const str = String(text || '');
     const limit = typeof maxOrProvider === 'number'
       ? Math.min(maxOrProvider, provider ? maxCharsFor(provider) : maxOrProvider)
       : maxCharsFor(typeof maxOrProvider === 'string' ? maxOrProvider : provider);
-    return str.length > limit ? str.slice(-limit) : str;
+    return tailOf(str, limit);
   }
 
   // sections[idx] içindeki `offset` konumunda geçerli olan bölüm başlığı
@@ -1510,43 +1521,68 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     return clean;
   }
 
+  const summaryPart = e => (e.chapter ? `[${e.chapter}]\n` : '') + e.text;
+  const gapHeadText = '[Özetlenmemiş metin]\n';
+
   // Önbellek uyumu için zaman damgası veya değişken alan içermez; yalnız sabit sıra ve metin.
   function formatSummaryBlock(entries, { story = false } = {}) {
     const list = (Array.isArray(entries) ? entries : []).map(sanitizeSummaryEntry).filter(Boolean);
     if (!list.length) return '';
     const head = story ? storySummaryHeadText : summaryHeadText;
-    const body = list.map(e => (e.chapter ? `[${e.chapter}]\n` : '') + e.text).join('\n\n');
+    const body = list.map(summaryPart).join('\n\n');
     return head + body;
   }
 
   // Sabit önbellek sırası: sistem -> sabit eski özet bloğu -> son tam metin -> geçmiş -> soru
+  /* Sağlayıcı sınırı özetli yolda kesin üst sınırdır. Son okunan metne en az dörtte bir pay ayrılır;
+     sığmazsa en eski özetler düşer. Özetlerin kapsamadığı aralıklar, yer kaldıkça (yeniden eskiye) ham metinle dolar. */
   function composeBookPrefix({ bookText, summaries, provider, story = false } = {}) {
     const raw = String(bookText || '');
     const prov = normalizeProvider(provider);
     const limit = maxCharsFor(prov);
-    const valid = selectSummariesForPosition(summaries, raw.length);
-    if (!valid.length) {
-      const clipped = raw.length > limit;
+    let kept = selectSummariesForPosition(summaries, raw.length);
+    const rHead = story ? storyRecentHeadText : recentHeadText;
+    // parça sınırı emojiyi bölmüşse çift bütün alınır
+    const from = pos => (splitsPair(raw, pos) ? pos - 1 : pos);
+    const to = pos => (splitsPair(raw, pos) ? pos + 1 : pos);
+    let tail = '', block = '';
+    while (kept.length) {
+      tail = raw.slice(from(kept[kept.length - 1].endPos));
+      block = formatSummaryBlock(kept, { story });
+      const reserve = Math.min(tail.length, Math.floor(limit / 4));
+      if (block.length + (reserve ? rHead.length + 2 + reserve : 0) <= limit) break;
+      kept = kept.slice(1);
+    }
+    if (!kept.length) {
+      const sent = clipBook(raw, prov);
       return {
-        prefix: (story ? storyHeadText : headText) + clipBook(raw, prov),
+        prefix: (story ? storyHeadText : headText) + sent,
         usedSummaries: [],
         coveredEnd: 0,
-        clipped,
-        recentLen: clipped ? limit : raw.length,
+        clipped: sent.length < raw.length,
+        recentLen: sent.length,
       };
     }
-    const block = formatSummaryBlock(valid, { story });
-    const coveredEnd = valid[valid.length - 1].endPos;
-    const recentRaw = raw.slice(coveredEnd);
-    const rHead = story ? storyRecentHeadText : recentHeadText;
-    const budget = Math.max(0, limit - block.length - rHead.length - 2);
-    const clipped = recentRaw.length > budget;
-    const recentPart = !clipped ? recentRaw : budget ? recentRaw.slice(-budget) : ''; // slice(-0) metnin tamamını verir
-    const prefix = recentPart ? `${block}\n\n${rHead}${recentPart}` : block;
+    const recentPart = tailOf(tail, limit - block.length - rHead.length - 2);
+    const recent = recentPart ? `\n\n${rHead}${recentPart}` : '';
+    let clipped = recentPart.length < tail.length;
+    let left = limit - block.length - recent.length;
+    const parts = kept.map(summaryPart);
+    const overhead = gapHeadText.length + 2;
+    for (let i = kept.length - 1; i >= 0; i--) {
+      const start = i ? kept[i - 1].endPos : 0;
+      if (kept[i].startPos <= start) continue;
+      const gap = raw.slice(from(start), to(kept[i].startPos));
+      const piece = tailOf(gap, left - overhead);
+      if (piece.length < gap.length) clipped = true;
+      if (!piece) continue;
+      parts[i] = `${gapHeadText}${piece}\n\n${parts[i]}`;
+      left -= piece.length + overhead;
+    }
     return {
-      prefix,
-      usedSummaries: valid,
-      coveredEnd,
+      prefix: (story ? storySummaryHeadText : summaryHeadText) + parts.join('\n\n') + recent,
+      usedSummaries: kept,
+      coveredEnd: kept[kept.length - 1].endPos,
       clipped,
       recentLen: recentPart.length,
     };
@@ -1563,7 +1599,8 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     const needed = raw.length > headroomAt && uncovered > Math.floor(limit * 0.6);
     const keepRecent = Math.min(Math.floor(limit * 0.55), 110000);
     const maxEnd = Math.max(coveredEnd, raw.length - keepRecent);
-    const targetEnd = Math.min(raw.length, coveredEnd + SUMMARY_CHUNK_CHARS, maxEnd);
+    let targetEnd = Math.min(raw.length, coveredEnd + SUMMARY_CHUNK_CHARS, maxEnd);
+    if (splitsPair(raw, targetEnd)) targetEnd -= 1;
     if (targetEnd - coveredEnd < SUMMARY_MIN_CHARS) {
       return { needed, canSummarize: false, coveredEnd, uncovered, total: raw.length, limit };
     }
@@ -1572,7 +1609,7 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
       canSummarize: true,
       startPos: coveredEnd,
       endPos: targetEnd,
-      slice: raw.slice(coveredEnd, targetEnd),
+      slice: raw.slice(splitsPair(raw, coveredEnd) ? coveredEnd - 1 : coveredEnd, targetEnd), // eski kayıt emojiyi bölmüş olabilir
       coveredEnd,
       uncovered,
       total: raw.length,

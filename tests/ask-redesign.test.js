@@ -750,14 +750,76 @@ test('clipInfo: özetli öykü gerçek istekle aynı bütçeyi kullanır', () =>
   }
 });
 
-test('özet bütçeyi doldurursa son metin boştur, tamamı yeniden eklenmez', () => {
-  // en fazla 50 parça × 4000 harf: DeepSeek bütçesinin tamamı
-  const summaries = Array.from({ length: 50 }, (_, i) => ({ startPos: i, endPos: i + 1, text: 'S'.repeat(4000) }));
-  const comp = A.composeBookPrefix({ bookText: 'a'.repeat(80) + 'Ω'.repeat(5000), summaries, provider: 'deepseek' });
-  assert.ok(comp.prefix.length > LIMITS.deepseek, 'deneme verisi bütçeyi doldurmalı');
-  assert.strictEqual(comp.recentLen, 0);
+// en fazla 50 parça × en fazla 4000 harf; 4000'de özet bloğu tek başına DeepSeek sınırını aşar (200141)
+const fifty = size => Array.from({ length: 50 }, (_, i) => ({ startPos: i, endPos: i + 1, text: String.fromCharCode(0x100 + i).repeat(size) }));
+
+test('özet bloğu sınırı aşamaz: son metne pay ayrılır, sığmazsa en eski özetler düşer', () => {
+  const limit = LIMITS.deepseek;
+  const raw = 'a'.repeat(50) + 'Ω'.repeat(100000);
+  for (const size of [3806, 3807, 3859, 4000]) {
+    for (const story of [false, true]) {
+      const comp = A.composeBookPrefix({ bookText: raw, summaries: fifty(size), provider: 'deepseek', story });
+      assert.ok(comp.prefix.length <= limit, size + ' sınır aşıldı: ' + comp.prefix.length);
+      assert.ok(comp.recentLen >= limit / 4, size + ' son metin payı: ' + comp.recentLen);
+      assert.strictEqual(comp.clipped, true);
+      assert.ok(comp.usedSummaries.length < 50);
+      assert.strictEqual(comp.usedSummaries.at(-1).endPos, 50, 'en yeni özet kalır');
+      assert.ok(comp.usedSummaries[0].startPos > 0, 'en eskiler düşer');
+    }
+  }
+});
+
+test('kısa son metin tam gider; yalnız gerektiği kadar eski özet düşer', () => {
+  const summaries = fifty(4000).map((e, i) => ({ ...e, startPos: i * 10000, endPos: (i + 1) * 10000 }));
+  const comp = A.composeBookPrefix({ bookText: 'a'.repeat(500000) + 'Ω'.repeat(5000), summaries, provider: 'deepseek' });
+  assert.ok(comp.prefix.length <= LIMITS.deepseek);
+  assert.strictEqual(comp.recentLen, 5000);
+  assert.strictEqual(comp.usedSummaries.length, 48);
+  assert.strictEqual(comp.clipped, true, 'düşen özetlerin metni tam kapsanmıyor');
+});
+
+test('kesim noktası UTF-16 vekil çiftini bölmez', () => {
+  const limit = LIMITS.deepseek;
+  const lone = /^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/;
+  const cut = A.clipBook('😀' + 'a'.repeat(limit - 1), 'deepseek');
+  assert.strictEqual(cut, 'a'.repeat(limit - 1));
+
+  const one = [{ startPos: 0, endPos: 10, text: 'Özet.' }];
+  const plain = A.composeBookPrefix({ bookText: 'x'.repeat(10) + 'a'.repeat(limit), summaries: one, provider: 'deepseek' });
+  const emoji = 'x'.repeat(10) + '😀' + 'a'.repeat(plain.recentLen - 1);
+  const comp = A.composeBookPrefix({ bookText: emoji, summaries: one, provider: 'deepseek' });
+  assert.ok(!comp.prefix.includes('\uD83D') && !comp.prefix.includes('\uDE00'), 'yarım emoji gitmez');
+  assert.strictEqual(comp.recentLen, plain.recentLen - 1);
+
+  // parça planı da çiftin ortasında bitmez
+  const text = 'a'.repeat(39999) + '😀' + 'b'.repeat(200000);
+  const plan = A.planNextSummaryChunk({ text, summaries: [], provider: 'deepseek' });
+  assert.strictEqual(plan.endPos, 39999);
+  assert.ok(!lone.test(plan.slice));
+  const next = A.planNextSummaryChunk({ text, summaries: [{ startPos: 0, endPos: 40000, text: 'Özet.' }], provider: 'deepseek' });
+  assert.ok(next.slice.startsWith('😀'), 'eski kayıt çifti bölmüşse çift bütün alınır');
+});
+
+test('özetlerin kapsamadığı boşluklar ham metinle dolar', () => {
+  const raw = 'A'.repeat(100) + 'B'.repeat(100) + 'C'.repeat(50) + 'D'.repeat(50);
+  const summaries = [{ startPos: 100, endPos: 200, text: 'Birinci özet.' }, { startPos: 250, endPos: 260, text: 'İkinci özet.' }];
+  const comp = A.composeBookPrefix({ bookText: raw, summaries, provider: 'deepseek' });
+  const at = x => comp.prefix.indexOf(x);
+  for (const x of ['A'.repeat(100), 'Birinci özet.', 'C'.repeat(50), 'İkinci özet.', 'D'.repeat(40)]) assert.ok(at(x) >= 0, x);
+  assert.ok(at('A'.repeat(100)) < at('Birinci özet.') && at('Birinci özet.') < at('C'.repeat(50)) && at('C'.repeat(50)) < at('İkinci özet.'), 'kitap sırası');
+  assert.strictEqual(comp.clipped, false);
+});
+
+test('sığmayan boşluk kısaltılır ve clipped işaretlenir', () => {
+  const raw = 'A'.repeat(250000) + 'B'.repeat(100);
+  const comp = A.composeBookPrefix({ bookText: raw, summaries: [{ startPos: 250000, endPos: 250100, text: 'Özet.' }], provider: 'deepseek' });
+  assert.strictEqual(comp.prefix.length, LIMITS.deepseek);
   assert.strictEqual(comp.clipped, true);
-  assert.ok(!comp.prefix.includes('Ω'));
+});
+
+test('chapterName güvenli tam sayıyı aşan numarayı yuvarlamaz', () => {
+  assert.strictEqual(A.chapterName('9007199254740991'), '9007199254740991. bölüm');
+  for (const raw of ['9007199254740993', 'Bölüm 12345678901234567890', '9007199254740992.']) assert.strictEqual(A.chapterName(raw), raw);
 });
 
 const clipText = m => (m.els.get('askClipNote').hidden ? '' : findAll(m.els.get('askClipNote'), c => c.className === 'askClipTxt')[0].textContent);

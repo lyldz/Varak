@@ -309,16 +309,17 @@ test('cevap üslubu: emin ve doğrudan; spoiler ve kitap dışı bilgi yasağı 
   assert.ok(!s.includes('çıkarım olduğunu belli ederek'));
 });
 
-test('okuma alanı tam ekran: 38px/80px alt şerit veya rezerv yok; E-Ink ve azaltılmış harekette sakin', () => {
+test('okuma alanı alt bilgi şeridi ve renksiz Varak yaprağı: sağ kulakçık yok, E-Ink ve azaltılmış harekette sakin', () => {
   const read = p => require('fs').readFileSync(require('path').join(__dirname, '..', p), 'utf8');
   const html = read('index.html'), css = read('style.css');
   assert.ok(!html.includes('id="askBar"') && !html.includes('id="askChips"'));
-  assert.ok(!html.includes('id="askBtn"') && !html.includes('id="footAsk"') && !html.includes('id="askPull"') && !html.includes('id="askHint"'));
+  assert.ok(!html.includes('id="askBtn"') && !html.includes('id="askTab"') && !html.includes('id="askPull"') && !html.includes('id="askHint"'));
+  assert.ok(html.includes('id="footAsk"') && html.includes('class="footAsk"') && html.includes('aria-label="Varak\'a Sor"') && html.includes('title="Varak\'a Sor"'));
   assert.ok(!css.includes('calc(max(20px,var(--pb)) + 38px)'));
   assert.ok(!css.includes('+ 38px') && !css.includes('+ 80px'));
   assert.ok(!css.includes('body.hasBook.askOn'));
   assert.ok(!css.includes('body.askOn #foot'));
-  assert.ok(css.includes('body[data-theme=eink] .askTabFace') && css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
+  assert.ok(css.includes('body[data-theme=eink] .footAsk') && css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
   assert.ok(css.includes('@media (prefers-reduced-motion:reduce)') && css.includes('animation:none!important'));
   assert.ok(html.includes('id="selBar"') && html.includes('id="btnAskSel"') && html.includes('✦ Sor'));
 });
@@ -2182,29 +2183,29 @@ test('CSS sözleşmesi: tek kaydırma #askMain, sabit form, taşmayan dar kartla
   const form = rule('#askForm');
   assert.match(form, /flex:none/);
   assert.match(rule('#askSugs'), /flex:none/);
-  const tab = rule('.askTab');
-  assert.match(tab, /position:fixed;right:0;top:40%/); assert.match(tab, /width:46px;height:88px/); assert.match(tab, /opacity:1/);
-  assert.doesNotMatch(tab, /opacity:\.25/);
-  assert.match(tab, /--sor-tab-bg:color-mix\(in srgb,var\(--accent\) 22%,var\(--card\)\)/);
-  assert.match(tab, /--sor-tab-line:color-mix\(in srgb,var\(--accent\) 72%,var\(--line\)\)/);
-  const face = rule('.askTabFace');
-  assert.match(face, /width:clamp\(20px,var\(--pr,12px\),24px\)/);
-  assert.match(face, /background:var\(--sor-tab-bg\)/);
-  assert.match(face, /border:1\.5px solid var\(--sor-tab-line\)/);
-  assert.match(rule('.askTabStar'), /font-size:11px/); assert.match(rule('.askTabStar'), /color:var\(--sor-tab-ic\)/);
-  assert.match(rule('.askTabLbl'), /font-size:9\.5px/); assert.match(rule('.askTabLbl'), /color:var\(--fg\)/);
-  assert.ok(cssSrc.includes('.askTab:active .askTabFace,.askTab:focus-visible .askTabFace,.askTab.on .askTabFace{background:var(--sor-tab-bg-hi);border-color:var(--accent)}'));
-  assert.ok(cssSrc.includes('.askTab:active,.askTab:focus-visible,.askTab.on{opacity:1}'));
-  assert.ok(!cssSrc.includes('askHalf'));
-  assert.ok(cssSrc.includes('body[data-theme=eink] .askTabFace'));
-  assert.ok(cssSrc.includes('body[data-theme=eink] .askTabFace{background:var(--card);border:1.5px solid var(--fg)'));
+  const leaf = rule('.footAsk');
+  assert.match(leaf, /width:44px;height:44px/);
+  assert.match(leaf, /border:0/);
+  assert.match(leaf, /background:none/);
+  assert.match(leaf, /color:var\(--fg\)/);
+  assert.match(leaf, /opacity:1/);
+  assert.doesNotMatch(leaf, /--accent/);
+  const leafSvg = rule('.footAsk svg');
+  assert.match(leafSvg, /width:18px;height:18px/);
+  assert.match(leafSvg, /fill:currentColor/);
+  assert.ok(cssSrc.includes('body:not(.hasBook) #footAsk,body:not(.askOn) #footAsk,body.askSheetOpen #footAsk{display:none}'));
+  assert.ok(cssSrc.includes('body.hasBook:not(.noBot):not(.focus) #reader{padding-bottom:'));
+  assert.ok(cssSrc.includes('body.chromeOff:not(.noBot):not(.focus) #foot{background:var(--bg);border-top-color:transparent}'));
+  assert.ok(cssSrc.includes('body.focus #foot,body.noBot.chromeOff #foot{transform:translateY(110%);pointer-events:none}'));
+  assert.ok(!cssSrc.includes('askHalf') && !cssSrc.includes('.askTab{') && !cssSrc.includes('.askTabFace'));
+  assert.ok(cssSrc.includes('body[data-theme=eink] .footAsk{transition:none}'));
   assert.ok(cssSrc.includes('--ask-line:color-mix(in srgb,var(--line) 58%,var(--fg))'));
   assert.ok(cssSrc.includes('--ask-mut:color-mix(in srgb,var(--mute) 78%,var(--fg))'));
   assert.ok(!cssSrc.includes('--ask-ink:#3a322c') && !cssSrc.includes('--ask-ink:#262422') && !cssSrc.includes('--ask-ink:#243247') && !cssSrc.includes('--ask-ink:#293c31'));
   for (const th of ['dark', 'black', 'navy', 'forest']) assert.ok(cssSrc.includes(`body[data-theme=${th}] #mAsk{--ask-rust2:color-mix(in srgb,var(--accent) 86%,#000);--ask-on-rust:var(--bg)}`), th + ' koyu Sor paneli vurgu/buton kontrastı');
   assert.ok(askSrc.includes("const scrollTarget = $('#askMain') || $('#askThread')"));
   assert.ok(askSrc.includes('askWaitLeaf') && askSrc.includes('ASK_LEAF_SVG'));
-  assert.ok(!cssSrc.includes('#askBtn') && !cssSrc.includes('#footAsk') && !cssSrc.includes('.askPull'));
+  assert.ok(!cssSrc.includes('#askBtn') && !cssSrc.includes('#askTab') && !cssSrc.includes('.askPull'));
   assert.ok(!cssSrc.includes('.askHintArrow') && !cssSrc.includes('askHintDown') && !askSrc.includes('askPullHint') && !askSrc.includes('askHintArrow'));
 });
 

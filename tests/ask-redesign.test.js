@@ -344,21 +344,30 @@ test('Varak\'a Sor görünümü: başlık, grup kartları, sohbet, aynı soru ku
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
   const askJs = fs.readFileSync(path.join(ROOT, 'ask.js'), 'utf8');
-  for (const gone of ['id="askBar"', 'id="askChips"', 'id="askWho"', 'id="askWhoNote"', 'id="askSpoil"', 'id="askMode"', 'id="askUsageBar"', 'id="askSmall"', 'id="askBig"', 'id="askClear"', 'id="askBtn"', 'id="footAsk"', 'askFab', 'id="askPull"', 'id="askHint"', 'askPullHint', 'id="askProgress"', 'id="askRing"', 'id="askBadge"', 'id="askWhoBtn"']) {
+  for (const gone of ['id="askBar"', 'id="askChips"', 'id="askWho"', 'id="askWhoNote"', 'id="askSpoil"', 'id="askMode"', 'id="askUsageBar"', 'id="askSmall"', 'id="askBig"', 'id="askClear"', 'id="askBtn"', 'id="askTab"', 'askFab', 'id="askPull"', 'id="askHint"', 'askPullHint', 'id="askProgress"', 'id="askRing"', 'id="askBadge"', 'id="askWhoBtn"']) {
     assert.ok(!html.includes(gone), gone + ' ana yüzeyden kaldırılmalı');
   }
-  // Sağ kenar kulakçığı ve açılış hareketi aynen korunur
-  assert.ok(html.includes('id="askTab"') && html.includes('class="askTab"') && html.includes('aria-label="Varak\'a Sor\'u aç"'));
-  const tabEl = html.slice(html.indexOf('id="askTab"'), html.indexOf('</button>', html.indexOf('id="askTab"')));
-  assert.ok(tabEl.includes('askTabFace') && tabEl.includes('✦') && tabEl.includes('>SOR<') && !tabEl.includes('<button'));
-  const tabCss = css.slice(css.indexOf('.askTab{'), css.indexOf('body[data-theme=eink] .askTabFace{'));
-  assert.match(tabCss, /\.askTab\{[^}]*position:fixed;right:0;top:40%/);
-  assert.match(tabCss, /width:46px;height:88px/);
-  assert.match(tabCss, /--sor-tab-bg:color-mix\(in srgb,var\(--accent\) 22%,var\(--card\)\)/);
-  assert.match(tabCss, /opacity:1/);
-  assert.doesNotMatch(tabCss, /opacity:\.25/);
-  assert.ok(css.includes('body:not(.hasBook) #askTab,body:not(.askOn) #askTab,body.askSheetOpen #askTab{display:none}'));
-  assert.ok(app.includes("tab.addEventListener('click', openAskTab)") && app.includes('askTabSlide') && app.includes('dx < -24') && app.includes('stopPropagation'));
+  // Sağ kenar kulakçığı kaldırıldı; alt bilgi şeridinin sağ ucunda renksiz Varak yaprağı (#footAsk) yer alır
+  const footHtml = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>') + 9);
+  assert.ok(footHtml.includes('id="footAsk"') && footHtml.includes('class="footAsk"') && footHtml.includes('aria-label="Varak\'a Sor"') && footHtml.includes('title="Varak\'a Sor"') && footHtml.includes('aria-controls="mAsk"'));
+  assert.ok(footHtml.indexOf('id="footPct"') < footHtml.indexOf('id="footAsk"'), 'yaprak düğmesi yüzde/sayfa bilgisinin sağında olmalı');
+  const leafBtnHtml = footHtml.slice(footHtml.indexOf('<button type="button" id="footAsk"'), footHtml.indexOf('</button>', footHtml.indexOf('id="footAsk"')) + 9);
+  assert.ok(leafBtnHtml.includes('<svg viewBox="1 1.8 22 22"') && !leafBtnHtml.includes('>SOR<') && !leafBtnHtml.includes('✦'), 'yalnız Varak yaprağı SVG olmalı, yazı/yıldız olmamalı');
+  assert.ok(!css.includes('.askTab{') && !css.includes('.askTabFace') && !app.includes('askTabSlide'));
+  const leafCss = css.slice(css.indexOf('.footAsk{'), css.indexOf('body[data-theme=eink] .footAsk{') + 40);
+  assert.match(leafCss, /\.footAsk\{[^}]*position:relative;z-index:3/);
+  assert.match(leafCss, /\.footAsk\{[^}]*width:44px;height:44px/);
+  assert.match(leafCss, /\.footAsk\{[^}]*border:0/);
+  assert.match(leafCss, /\.footAsk\{[^}]*background:none/);
+  assert.match(leafCss, /\.footAsk\{[^}]*color:var\(--fg\)/);
+  assert.match(leafCss, /\.footAsk\{[^}]*opacity:1/);
+  assert.doesNotMatch(leafCss, /var\(--accent\)/, 'yaprak düğmesinde vurgu rengi kullanılmamalı');
+  assert.match(leafCss, /\.footAsk svg\{[^}]*width:18px;height:18px;fill:currentColor/);
+  assert.ok(css.includes('body:not(.hasBook) #footAsk,body:not(.askOn) #footAsk,body.askSheetOpen #footAsk{display:none}'));
+  assert.ok(css.includes('body.hasBook:not(.noBot):not(.focus) #reader{padding-bottom:'));
+  assert.ok(css.includes('body.chromeOff:not(.noBot):not(.focus) #foot{background:var(--bg);border-top-color:transparent}'));
+  assert.ok(css.includes('body.focus #foot,body.noBot.chromeOff #foot{transform:translateY(110%);pointer-events:none}'));
+  assert.ok(app.includes("if ($('#footAsk'))") && app.includes("btn.addEventListener('click', openAskLeaf)") && app.includes('stopPropagation'));
   assert.ok(app.includes("else if (P().edgeTap && r > 1 - zn) turn('n');"));
   assert.ok(app.includes('gx < window.innerWidth * 0.16') && app.includes('setAppBrightness(v)'), 'sol kenar parlaklık hareketi korunmalı');
   for (const id of ['askBackBook', 'askBackVarak', 'askName', 'askSub', 'askClose', 'askTabs', 'askChatTab', 'askSavedBtn', 'askHistBtn', 'askSettingsBtn', 'askPrimary', 'askGroups', 'askCastBtn', 'askEventsBtn', 'askGroupList', 'askOffer']) {

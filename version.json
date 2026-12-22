@@ -1,8 +1,9 @@
 {
-  "version": "104.14",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.14.apk",
+  "version": "104.15",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.15.apk",
   "notes": [
-    "Alt bilgi şeridindeki Varak'a Sor ikonu açık temalarda saf siyah, koyu temalarda saf beyaz açık kitap + nokta simgesine güncellendi.",
-    "Alt bilgi şeridindeki bölüm, sayfa/süre, yüzde ve Varak'a Sor simgesi arasındaki boşluklar ve sağ kenar nefes payı dengelendi."
+    "Varak'a Sor bölüm soru önerileri artık okurun bulunduğu bölüm, ilerleme ve bilinen kişilere göre bağlama uygun, tanıdık karakterleri baştan sormayan doğal sorular üretir.",
+    "Bölüm soru önerileri önbelleği artık sağlayıcıya (Gemini / DeepSeek) göre ayrılır; sağlayıcı değiştiğinde eski sorular takılı kalmaz.",
+    "Varak'a Sor ayarlarında yapay zekâ sağlayıcısı değiştirildiğinde kısa bildirim gösterilir."
   ]
 }

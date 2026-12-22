@@ -5163,11 +5163,13 @@ $('#orbAskCard').onclick = openAskSettings;
 if ($('#askSetBack')) $('#askSetBack').onclick = () => hideModal($('#mAskSet'));
 $('#sAskSave').onclick = () => {
   const was = !!conn.askOff;
+  const prevProvider = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
   const unlinked = !!(askUnlinkPending && conn.askUrl);
   const bookMode = cur && $('#sAskBookMode') && $('#sAskBookRow') && !$('#sAskBookRow').hidden ? $('#sAskBookMode').value : '';
   if (askUnlinkPending) { conn.askUrl = ''; conn.askCode = ''; askUnlinkPending = false; }
   for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim();
   conn.askProvider = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
+  const providerChanged = prevProvider !== conn.askProvider;
   if (window.VarakAskCore && window.VarakAskCore.normalizeThinking) {
     conn.askThink = window.VarakAskCore.normalizeThinking(conn.askThink, conn.askProvider);
   }
@@ -5175,7 +5177,13 @@ $('#sAskSave').onclick = () => {
   conn.askNoWarn = !$('#sAskWarn').checked;
   if ($('#sAskShowUsage')) conn.askShowUsage = !!$('#sAskShowUsage').checked;
   if (bookMode && window.VarakAsk && typeof window.VarakAsk.setMode === 'function') window.VarakAsk.setMode(bookMode);
-  saveConn(); renderOrbitStatus(); if (askSetReturn) hideModal($('#mAskSet')); else closeModals(); toast(unlinked ? 'Sunucu bağlantısı kaldırıldı' : 'Kaydedildi');
+  saveConn(); renderOrbitStatus(); if (askSetReturn) hideModal($('#mAskSet')); else closeModals();
+  const providerLabel = conn.askProvider === 'deepseek' ? 'DeepSeek' : 'Gemini';
+  toast(unlinked
+    ? 'Sunucu bağlantısı kaldırıldı'
+    : providerChanged
+      ? `Sağlayıcı ${providerLabel} oldu; yeni sorular bununla üretilecek`
+      : 'Kaydedildi');
   if (was !== !!conn.askOff) { applyLayout(); if (cur) reflow(0, true); }
 };
 $('#sTestSync').onclick = async () => {
@@ -5991,7 +5999,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.14';
+const APP_VERSION = '104.15';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

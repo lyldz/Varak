@@ -4110,7 +4110,8 @@ function exportTextFile(filename, mime, text, webToast) {
 $('#btnBackup').onclick = async () => {
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, geminiKey, deepseekKey, askCode, askUrl, ...safeConn } = conn;
-  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions') };
+  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
+    ask: window.VarakAskCore.askBackup(localStorage, await DB.all('askThreads')) };
   const jsonStr = JSON.stringify(data, null, 2);
   exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi');
 };
@@ -4132,6 +4133,14 @@ $('#backupFile').onchange = async e => {
       }
     }
     if (Array.isArray(d.saved)) for (const s of d.saved) await DB.put('saved', s);
+    if (d.ask && typeof d.ask === 'object') { // eski yedeklerde yok
+      window.VarakAskCore.restoreAskFavs(localStorage, d.ask);
+      for (const t of Array.isArray(d.ask.threads) ? d.ask.threads : []) {
+        const merged = window.VarakAskCore.mergeThread(t && t.id ? await DB.get('askThreads', t.id) : undefined, t);
+        if (merged) await DB.put('askThreads', merged);
+      }
+      window.VarakAsk && VarakAsk.onRestore && VarakAsk.onRestore();
+    }
     if (Array.isArray(d.stats)) { for (const st of d.stats) await DB.put('stats', st); statsRows = null; }
     if (Array.isArray(d.sessions)) { for (const ss of d.sessions) if (ss && ss.id) await DB.put('sessions', ss); }
     if (Array.isArray(d.books)) {
@@ -5995,7 +6004,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.09';
+const APP_VERSION = '104.10';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

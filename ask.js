@@ -3,6 +3,7 @@
   'use strict';
 
   const C = window.VarakAskCore;
+  const R = C.registry;
   const ASK_LEAF_SVG = '<svg viewBox="1 1.8 22 22" aria-hidden="true" focusable="false"><path d="M3.2,4.6 C6.7,5.4 9.0,7.9 10.7,11.6 C11.6,13.6 12.1,15.8 11.7,18.7 C11.4,19.4 10.6,19.7 9.9,19.4 C8.2,16.1 5.6,10.4 3.2,4.6 Z M2.2,6.8 L4.1,6.8 C5.7,10.7 7.6,14.9 9.6,18.6 C10.4,20.1 12.6,20.6 13.7,19.1 C12.4,20.9 9.7,21.0 8.5,18.8 Z M20.8,4.6 C17.2,5.4 14.9,8.0 13.2,11.8 L14.4,14.6 C14.9,15.8 14.4,17.4 13.2,18.8 C15.2,16.1 17.8,11.4 20.8,4.6 Z M21.8,6.8 L19.9,6.8 C18.1,11.1 15.9,15.7 13.5,19.5 C12.9,20.4 11.6,20.7 10.7,20.2 C12.1,21.1 14.2,20.8 15.2,19.0 Z"/></svg>';
   const $ = s => document.querySelector(s);
   const host = () => window.VarakAskHost;
@@ -1368,7 +1369,7 @@
 
   function aiQuestionGroup(g, story) {
     const cur = host().getCur(), base = C.questionGroups(story).find(x => x.id === g.base);
-    const out = { id: 'ai:' + g.title, icon: g.icon, title: g.title, desc: g.desc, base: g.base, ai: true, questions: base.questions, loading: false, generic: true };
+    const out = { id: 'ai:' + g.title, iconKey: R.groupIcon(g), title: g.title, desc: g.desc, base: g.base, ai: true, questions: base.questions, loading: false, generic: true };
     if (!curCtx) return out;
     const key = questionsKey(aiScope(story), curCtx, g.title);
     const entry = aiStore(cur.id).q[key];
@@ -1382,7 +1383,7 @@
     const middle = ai.state === 'ready' ? ai.list.map(g => aiQuestionGroup(g, story)) : ai.state === 'loading' ? [] : fixed.slice(1).map(g => ({ ...g, generic: !!ai.note }));
     const generic = favs().map(k => C.favText(k, story)).filter(Boolean);
     const own = C.visibleBookFavs(bookFavs(), { storyKey: favScope(story), readLen });
-    return [fixed[0], ...middle, { id: 'fav', icon: '⭐', title: 'Kayıtlı sorularım', questions: [...generic, ...own] }];
+    return [fixed[0], ...middle, { id: 'fav', iconKey: R.BASE_ICONS.fav, title: 'Kayıtlı sorularım', questions: [...generic, ...own] }];
   };
   // sorunun ait olduğu grup: önce en son açılan
   function groupFor(q, story) {
@@ -1425,9 +1426,10 @@
     const entry = aiStore(id).g[scope], chapters = chaptersFromCtx(ctx).length;
     const usable = entry && C.aiVisible(entry, text.length);
     if (text.length < C.AI_MIN_CHARS || (usable && !C.aiGroupsStale(entry, chapters, text.length))) { aiChecked = true; renderAi(); return; }
-    const job = aiRun(groupsFlight(id, scope), id, ctx, C.aiGroups, list => {
+    const job = aiRun(groupsFlight(id, scope), id, ctx, C.aiGroups, ({ list, cls }) => {
       // geçersiz yanıtta eldeki gruplar korunur; aynı bölümde yeniden denenmez
-      saveAi(id, 'g', scope, list || !(usable && entry.list) ? { list, n: text.length, ch: chapters } : { ...entry, ch: chapters });
+      const kind = cls || (usable && entry.cls);
+      saveAi(id, 'g', scope, list || !(usable && entry.list) ? { list, n: text.length, ch: chapters, ...(kind ? { cls: kind } : {}) } : { ...entry, ch: chapters });
     });
     aiChecked = true;
     renderAi();
@@ -1467,6 +1469,13 @@
     return box;
   };
 
+  // Simge yalnız paketteki çizimden gelir; yapay zekâ metni innerHTML'e girmez.
+  const groupIc = g => {
+    const s = el('span', 'askGroupIc');
+    s.innerHTML = R.iconSvg(g.iconKey);
+    return s;
+  };
+
   function renderHome() {
     const story = isStory(host().getCur());
     if ($('#askPrimaryTxt')) $('#askPrimaryTxt').textContent = story ? '✦ Bu öyküde ne oldu?' : '✦ Bu bölümde ne oldu?';
@@ -1477,7 +1486,7 @@
     for (const g of groupList(story)) {
       if (g.id === 'fav' && ai.state === 'loading') for (let i = 0; i < 4; i++) grid.append(skeleton('askGroupCard askSkel', 3));
       const card = button('askGroupCard', null, () => openGroup(g.id));
-      card.append(el('span', 'askGroupIc', g.icon), el('span', 'askBigLbl', g.title), el('small', 'askBigSub', g.ai ? g.desc : `${g.questions.length + (g.special ? 1 : 0)} soru`));
+      card.append(groupIc(g), el('span', 'askBigLbl', g.title), el('small', 'askBigSub', g.ai ? g.desc : `${g.questions.length + (g.special ? 1 : 0)} soru`));
       grid.append(card);
     }
     const note = $('#askGroupsNote');
@@ -1547,14 +1556,19 @@
     const homeHint = home && (!key || pendingStory); // bağlantı yok / öykü hazırlanıyor
     const group = screen === 'group' ? groupList(story).find(g => g.id === groupId) : null;
     const title = panelOpen ? 'Sohbet geçmişi'
-      : group ? `${group.icon} ${group.title}`
+      : group ? group.title
       : screen === 'cast' ? 'Kişiler'
       : screen === 'events' ? 'Olaylar'
       : !chat ? "Varak'a Sor"
       : otherStory && rec ? rec.displayName
       : p ? p.name
       : who ? (activeDisplayName || (rec && rec.displayName) || who) : "Varak'a Sor";
-    if ($('#askName')) $('#askName').textContent = title;
+    const heading = $('#askName');
+    if (heading) {
+      heading.textContent = '';
+      if (group && !panelOpen) heading.append(groupIc(group), el('span', '', title));
+      else heading.textContent = title;
+    }
 
     if ($('#mAsk')) $('#mAsk').classList.toggle('askDeep', !home);
 
@@ -2053,6 +2067,16 @@
     host().toast("Varak'a sor hazır");
   };
 
+  // Yedek geri yüklendi: bellekteki sohbetler eskidi, yeniden okunur (yoksa sonraki kayıt üstüne yazar)
+  function onRestore() {
+    if (busy) busy.abort();
+    threads.clear();
+    loadedBooks.clear();
+    loadPromises.clear();
+    const cur = host().getCur();
+    if (cur) ensureLoaded(cur.id);
+  }
+
   // Android geri tuşu: alt ekrandaysa Sor ana ekranına; ana ekrandaysa false (pencere kapanır)
   function back() {
     if (screen === 'home') return false;
@@ -2065,5 +2089,5 @@
     refresh();
   }
 
-  window.VarakAsk = { open, back, showHome, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage, getMode, setMode, syncSafeArea: syncNativeSafeArea };
+  window.VarakAsk = { open, back, showHome, onRestore, onBookOpen, onBookDeleted, onRelocate, onBookClose, getUsageSummary, resetUsage, getMode, setMode, syncSafeArea: syncNativeSafeArea };
 })();

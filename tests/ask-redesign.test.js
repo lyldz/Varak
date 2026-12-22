@@ -1058,7 +1058,7 @@ test('grup ekranı: soruya dokununca gönderilir; cevapta Gruba dön ve sıradak
   assert.strictEqual(m.calls.length, 2);
   findBtn(box, 'Gruba dön').onclick();
   assert.strictEqual(m.els.get('askGroup').hidden, false);
-  assert.strictEqual(m.els.get('askName').textContent, '🔍 Gizem ve ipuçları');
+  assert.strictEqual(m.els.get('askName').textContent.trim(), 'Gizem ve ipuçları');
 });
 
 test('Bölüm grubunda bu bölüme özel sorular korunur; ana düğme de gruba bağlanır', async () => {
@@ -1130,11 +1130,11 @@ test('geri adımı: Ayarlar kapanır, alt ekran ana ekrana döner, ana ekranda k
 /* ================= v104.09: kitaba özel gruplar ve sorular ================= */
 
 const GROUPS_JSON = JSON.stringify({ groups: [
-  { title: 'Kavramlar', desc: 'Kitabın temel kavramları', icon: '🧠', base: 'fikir' },
-  { title: 'Ana fikirler', desc: 'Yazarın savları', icon: '💡', base: 'fikir' },
-  { title: 'Örnekler', desc: 'Anlatılan vakalar', icon: '🔬', base: 'gizem' },
-  { title: 'Uygulama', desc: 'Günlük hayata etkisi', icon: '🛠️', base: 'kisiler' },
-] });
+  { title: 'Kavramlar', desc: 'Kitabın temel kavramları', iconKey: 'brain', base: 'fikir' },
+  { title: 'Ana fikirler', desc: 'Yazarın savları', iconKey: 'lightbulb', base: 'fikir' },
+  { title: 'Örnekler', desc: 'Anlatılan vakalar', iconKey: 'microscope', base: 'gizem' },
+  { title: 'Uygulama', desc: 'Günlük hayata etkisi', iconKey: 'wrench', base: 'kisiler' },
+], bookClassification: { primaryGenre: 'kurgu_disi_bilim', secondaryTags: [] } });
 const QS = ['Kahneman hızlı düşünmeyi nasıl anlatıyor?', 'Linda örneği neyi gösteriyor?', 'Sistem 2 ne zaman devreye giriyor?', 'Çapa etkisi hangi deneyde görülüyor?', 'Tversky ile çalışma nasıl başlıyor?'];
 const QS_JSON = JSON.stringify({ questions: QS });
 const reply = text => ({ ok: true, status: 200, json: async () => okJson(text) });
@@ -1150,7 +1150,7 @@ test('kitaba özel yanıtlar doğrulanır: boş, tekrar, uzun ve klişe elenir; 
   assert.strictEqual(new Set(g.map(x => x.base)).size, 4, 'yedek soru takımları çakışmaz');
   assert.strictEqual(A.parseGroups(JSON.stringify([{ title: 'Bölüm' }, { title: 'Kişiler' }, { title: 'kişiler' }, { title: 'x'.repeat(50) }, { title: '' }, null])), null);
   assert.strictEqual(A.parseGroups('üzgünüm'), null);
-  assert.strictEqual(A.parseGroups(JSON.stringify([{ title: 'A grubu', icon: 'abc' }, { title: 'B grubu' }, { title: 'C grubu' }]))[0].icon, '📌');
+  assert.strictEqual(A.parseGroups(JSON.stringify([{ title: 'A grubu', iconKey: 'abc' }, { title: 'B grubu' }, { title: 'C grubu' }]))[0].iconKey, 'lightbulb');
 
   const bad = ['', 'Kim?', 'Soru işareti yok', 'Ç'.repeat(120) + '?', 'Kimler vardı?', QS[0], '1. ' + QS[0], QS[1], 5, null];
   assert.strictEqual(A.parseGroupQuestions(JSON.stringify({ questions: bad })), null);
@@ -1211,7 +1211,8 @@ test('gruba ilk giriş: tek istek, 5 soru, çift istek yok; aynı bölümde sakl
   release(reply(QS_JSON));
   await flush(12);
   assert.deepStrictEqual(rows(m).map(r => r.text), QS);
-  assert.strictEqual(m.els.get('askName').textContent, '🧠 Kavramlar');
+  assert.strictEqual(m.els.get('askName').textContent.trim(), 'Kavramlar'); // test DOM'u svg etiketlerini boşluk sayar
+  assert.ok(m.els.get('askName').children[0].innerHTML.includes('data-n="brain"'), 'başlıkta çizgi simge');
 
   rows(m)[0].ask.onclick();
   await flush(15);
@@ -1324,4 +1325,34 @@ test('üretilen soruya yıldız: yalnız o kitapta ve o okuma yerinden itibaren 
 
   rows(m)[0].star.onclick();
   assert.deepStrictEqual(rows(m), []);
+});
+
+test('kartlar ve başlık çizgi simgeyle çizilir; tür ek istek olmadan saklanır; eski emoji kaydı çizgiye döner', async () => {
+  const icons = m => findAll(m.els.get('askGroups'), c => c.className === 'askGroupIc').map(c => /data-n="([^"]+)"/.exec(c.innerHTML)[1]);
+  const m = mountAsk({ ...LONG, ai: aiOk });
+  await m.sandbox.VarakAsk.open();
+  await flush(12);
+  assert.deepStrictEqual(icons(m), ['book-open', 'brain', 'lightbulb', 'microscope', 'wrench', 'star']);
+  assert.strictEqual(m.aiCalls.length, 1);
+  const saved = JSON.parse(m.lsMap.get('varak.askGrp.book-1'));
+  assert.deepStrictEqual(saved.g.novel.cls, { primaryGenre: 'kurgu_disi_bilim', secondaryTags: [] });
+
+  const old = { v: 1, g: { novel: { list: [{ title: 'Eski bir', desc: 'd', icon: '🧠', base: 'fikir' }, { title: 'Eski iki', desc: 'd', icon: '🔬', base: 'gizem' }, { title: 'Eski üç', desc: 'd', icon: '🤝', base: 'kisiler' }], n: 6000, ch: 1 } }, q: {} };
+  const legacy = mountAsk({ ...LONG, ai: aiOk, store: { 'varak.askGrp.book-1': JSON.stringify(old) } });
+  await legacy.sandbox.VarakAsk.open();
+  await flush(12);
+  assert.strictEqual(legacy.aiCalls.length, 0);
+  assert.deepStrictEqual(icons(legacy), ['book-open', 'lightbulb', 'search', 'users', 'star']);
+  assert.ok(!/[🧠🔬🤝📖⭐]/u.test(legacy.els.get('askGroups').textContent));
+});
+
+test('geri yüklemeden sonra sohbet belleği tazelenir: yedekten gelen geçmiş görünür', async () => {
+  const m = mountAsk({});
+  await m.sandbox.VarakAsk.open();
+  await flush(12);
+  m.threads.push({ id: 'book-1|varak', bookId: 'book-1', threadKey: 'varak', kind: 'varak', displayName: 'Varak', updatedAt: 1, turns: [{ q: 'Yedekteki soru?', a: 'Yedekteki cevap.', n: 1 }] });
+  m.sandbox.VarakAsk.onRestore();
+  await flush(12);
+  m.els.get('askChatTab').onclick();
+  assert.ok(m.els.get('askThread').textContent.includes('Yedekteki soru?'));
 });

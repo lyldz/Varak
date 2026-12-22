@@ -1587,7 +1587,7 @@ test('sohbet arama ve spoiler süzgeci: soru/cevap/kişi araması, geriye dönü
   assert.strictEqual(A.searchThreads(records, 'Roma', { story: false, readLen: 45000 }).length, 1);
 });
 
-test('IndexedDB v3 -> v4 yükseltmesi: mevcut 6 depo korunur, askThreads bookId indeksiyle açılır ve yedekten hariç tutulur', () => {
+test('IndexedDB v3 -> v4 yükseltmesi: mevcut 6 depo korunur, askThreads bookId indeksiyle açılır ve yedeğe girer (v104.10)', () => {
   const fs = require('node:fs'), path = require('node:path');
   const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const swSrc = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
@@ -1599,10 +1599,10 @@ test('IndexedDB v3 -> v4 yükseltmesi: mevcut 6 depo korunur, askThreads bookId 
   assert.ok(swSrc.includes("createObjectStore('askThreads', { keyPath: 'id' })"));
   assert.ok(swSrc.includes("createIndex('bookId', 'bookId', { unique: false })"));
 
-  // Varsayılan yedek dışa aktarma (btnBackup) askThreads deposunu içermez
+  // v104.10: sahibin isteğiyle sohbet geçmişi de yedeğe girer
   const backupMatch = appSrc.match(/\$\('#btnBackup'\)\.onclick = async \(\) => \{[\s\S]*?const data = \{([\s\S]*?)\};/);
   assert.ok(backupMatch, 'btnBackup bloğu bulunmalı');
-  assert.ok(!backupMatch[1].includes('askThreads'), 'askThreads varsayılan yedeğe girmemeli');
+  assert.ok(backupMatch[1].includes('askThreads'), 'askThreads yedeğe girmeli');
 
   // v3 veritabanında mevcut depolar varken v4 onupgradeneeded çalıştırıldığında mevcut veriler korunur
   const existingStores = new Map([

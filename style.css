@@ -1899,7 +1899,8 @@ body[data-theme=eink] #mAsk{--ask-ink:var(--fg);--ask-on-ink:var(--bg);--ask-on-
   font:inherit;font-size:14.5px;font-weight:600;line-height:1.22;text-align:left;cursor:pointer
 }
 #mAsk .askGroupCard[hidden]{display:none}
-#mAsk .askGroupIc{font-size:19px;line-height:1.15}
+#mAsk .askGroupIc{display:block;line-height:0;color:var(--ask-rust)}
+#askName .askGroupIc{display:inline-block;vertical-align:-3px;margin-right:8px;line-height:0;color:var(--ask-rust)}
 #mAsk .askBigSub{font-family:var(--ui);font-size:12px;font-weight:500;color:var(--ask-mut);line-height:1.25}
 #mAsk .askQList{display:flex;flex-direction:column;gap:8px}
 #mAsk .askQList:empty{display:none}

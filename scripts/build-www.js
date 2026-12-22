@@ -4,7 +4,7 @@ const out = path.join(__dirname, '..', 'www');
 const root = path.join(__dirname, '..');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
-const files = ['index.html', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js', 'shelf-core.js', 'toc-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'ask-core.js', 'pdf-jobs-core.js', 'file-import-core.js', 'sw-guard-core.js', 'legibility.js', 'paper-ink-core.js', 'THIRD_PARTY_NOTICES.md', 'ask.js', 'motion.js', 'foliate-bridge.js', 'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'sw.js', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png', 'apple-touch-icon.png'];
+const files = ['index.html', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js', 'shelf-core.js', 'toc-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'lucide-icons.js', 'ask-registry.js', 'ask-core.js', 'pdf-jobs-core.js', 'file-import-core.js', 'sw-guard-core.js', 'legibility.js', 'paper-ink-core.js', 'THIRD_PARTY_NOTICES.md', 'ask.js', 'motion.js', 'foliate-bridge.js', 'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'sw.js', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png', 'apple-touch-icon.png'];
 for (const f of files) fs.copyFileSync(path.join(root, f), path.join(out, f));
 for (const d of ['lib', 'fonts']) fs.cpSync(path.join(root, d), path.join(out, d), { recursive: true });
 console.log('www hazır');

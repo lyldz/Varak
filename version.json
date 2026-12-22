@@ -1,8 +1,8 @@
 {
-  "version": "104.13",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.13.apk",
+  "version": "104.14",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.14.apk",
   "notes": [
-    "Sağ kenardaki SOR kulakçığı kaldırıldı; okuma ekranında artık hiçbir harfin üstü kapanmıyor.",
-    "Varak'a Sor düğmesi alt bilgi şeridinin sağ ucuna sade, renksiz (siyah-beyaz) Varak yaprağı olarak taşındı; açık ve koyu dahil tüm temalarda tek dokunuşla açılır."
+    "Alt bilgi şeridindeki Varak'a Sor ikonu açık temalarda saf siyah, koyu temalarda saf beyaz açık kitap + nokta simgesine güncellendi.",
+    "Alt bilgi şeridindeki bölüm, sayfa/süre, yüzde ve Varak'a Sor simgesi arasındaki boşluklar ve sağ kenar nefes payı dengelendi."
   ]
 }

@@ -347,22 +347,34 @@ test('Varak\'a Sor görünümü: başlık, grup kartları, sohbet, aynı soru ku
   for (const gone of ['id="askBar"', 'id="askChips"', 'id="askWho"', 'id="askWhoNote"', 'id="askSpoil"', 'id="askMode"', 'id="askUsageBar"', 'id="askSmall"', 'id="askBig"', 'id="askClear"', 'id="askBtn"', 'id="askTab"', 'askFab', 'id="askPull"', 'id="askHint"', 'askPullHint', 'id="askProgress"', 'id="askRing"', 'id="askBadge"', 'id="askWhoBtn"']) {
     assert.ok(!html.includes(gone), gone + ' ana yüzeyden kaldırılmalı');
   }
-  // Sağ kenar kulakçığı kaldırıldı; alt bilgi şeridinin sağ ucunda renksiz Varak yaprağı (#footAsk) yer alır
+  // Sağ kenar kulakçığı kaldırıldı; alt bilgi şeridinin sağ ucunda açık kitap + nokta düğmesi (#footAsk) yer alır
   const footHtml = html.slice(html.indexOf('<footer id="foot">'), html.indexOf('</footer>') + 9);
   assert.ok(footHtml.includes('id="footAsk"') && footHtml.includes('class="footAsk"') && footHtml.includes('aria-label="Varak\'a Sor"') && footHtml.includes('title="Varak\'a Sor"') && footHtml.includes('aria-controls="mAsk"'));
-  assert.ok(footHtml.indexOf('id="footPct"') < footHtml.indexOf('id="footAsk"'), 'yaprak düğmesi yüzde/sayfa bilgisinin sağında olmalı');
+  assert.ok(footHtml.indexOf('id="footPct"') < footHtml.indexOf('id="footAsk"'), 'açık kitap düğmesi yüzde/sayfa bilgisinin sağında olmalı');
   const leafBtnHtml = footHtml.slice(footHtml.indexOf('<button type="button" id="footAsk"'), footHtml.indexOf('</button>', footHtml.indexOf('id="footAsk"')) + 9);
-  assert.ok(leafBtnHtml.includes('<svg viewBox="1 1.8 22 22"') && !leafBtnHtml.includes('>SOR<') && !leafBtnHtml.includes('✦'), 'yalnız Varak yaprağı SVG olmalı, yazı/yıldız olmamalı');
+  assert.ok(leafBtnHtml.includes('<svg viewBox="0 0 24 24" width="18" height="18"') && leafBtnHtml.includes('M12 11c-2.7-2-6-2-9-1v9') && leafBtnHtml.includes('<circle cx="12" cy="4.5" r="1.5" fill="currentColor" stroke="none"/>'), 'açık kitap + nokta SVG olmalı');
+  assert.ok(!leafBtnHtml.includes('M3.2,4.6') && !leafBtnHtml.includes('viewBox="1 1.8 22 22"') && !leafBtnHtml.includes('>SOR<') && !leafBtnHtml.includes('✦'), 'eski dolu çift yaprak logosu, yazı veya yıldız olmamalı');
   assert.ok(!css.includes('.askTab{') && !css.includes('.askTabFace') && !app.includes('askTabSlide'));
   const leafCss = css.slice(css.indexOf('.footAsk{'), css.indexOf('body[data-theme=eink] .footAsk{') + 40);
   assert.match(leafCss, /\.footAsk\{[^}]*position:relative;z-index:3/);
   assert.match(leafCss, /\.footAsk\{[^}]*width:44px;height:44px/);
+  assert.match(leafCss, /\.footAsk\{[^}]*margin:0/);
+  assert.doesNotMatch(leafCss, /margin-right:-/, 'düğme sağ kenara negatif marjinle sıkıştırılmamalı');
   assert.match(leafCss, /\.footAsk\{[^}]*border:0/);
   assert.match(leafCss, /\.footAsk\{[^}]*background:none/);
-  assert.match(leafCss, /\.footAsk\{[^}]*color:var\(--fg\)/);
+  assert.match(leafCss, /\.footAsk\{[^}]*box-shadow:none/);
+  assert.match(leafCss, /\.footAsk\{[^}]*color:#000000/);
   assert.match(leafCss, /\.footAsk\{[^}]*opacity:1/);
-  assert.doesNotMatch(leafCss, /var\(--accent\)/, 'yaprak düğmesinde vurgu rengi kullanılmamalı');
-  assert.match(leafCss, /\.footAsk svg\{[^}]*width:18px;height:18px;fill:currentColor/);
+  assert.ok(leafCss.includes('body[data-theme=dark] .footAsk,body[data-theme=black] .footAsk,body[data-theme=navy] .footAsk,body[data-theme=forest] .footAsk{color:#ffffff}'));
+  assert.doesNotMatch(leafCss, /var\(--accent\)/, 'alt şerit düğmesinde vurgu rengi kullanılmamalı');
+  assert.match(leafCss, /\.footAsk svg\{[^}]*width:18px;height:18px;fill:none;stroke:currentColor/);
+  assert.match(leafCss, /\.footAsk svg path\{fill:none;stroke:currentColor\}/);
+  assert.match(leafCss, /\.footAsk svg circle\{fill:currentColor;stroke:none\}/);
+  const footCss = css.slice(css.indexOf('#foot{'), css.indexOf('body.chromeOff:not(.noBot):not(.focus) #foot'));
+  assert.match(footCss, /#foot\{[^}]*gap:12px/);
+  assert.match(footCss, /padding:0 max\(16px,env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\)/);
+  assert.match(footCss, /#foot \.fr\{[^}]*flex:0 1 auto[^}]*gap:10px;align-items:center;overflow:hidden/);
+  assert.match(footCss, /#footPage\{[^}]*min-width:0;overflow:hidden;text-overflow:ellipsis/);
   assert.ok(css.includes('body:not(.hasBook) #footAsk,body:not(.askOn) #footAsk,body.askSheetOpen #footAsk{display:none}'));
   assert.ok(css.includes('body.hasBook:not(.noBot):not(.focus) #reader{padding-bottom:'));
   assert.ok(css.includes('body.chromeOff:not(.noBot):not(.focus) #foot{background:var(--bg);border-top-color:transparent}'));

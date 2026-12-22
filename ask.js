@@ -274,8 +274,7 @@
     if (box.hidden) return;
     const c = String(info.chapter || '').trim();
     const read = chapterLabel(host().getCur(), false); // kayıtlı okuma yeri (başlıkta yazan)
-    const num = /^(\d+)\.?$/.exec(c);
-    const screen = num ? `${parseInt(num[1], 10)}. bölüm` : c;
+    const screen = C.chapterName(c);
     const where = info.story
       ? (c ? `Şu an "${c}" öyküsünün ilerisindesin.` : 'Şu an bu öykünün ilerisindesin.')
       : !screen ? 'Şu an kitabın ilerisindesin.'
@@ -366,7 +365,10 @@
     box.hidden = screen === 'history' || !clipped;
     if (box.hidden) return;
     const line = el('div', 'askClipLine');
-    line.append(el('span', 'askClipIcon', 'ⓘ'), el('span', 'askClipTxt', 'Kitabın son ~200 bin karakteri okunuyor'));
+    const n = clipState.recentLen ?? clipState.sent; // özet yoksa gönderilen metnin tamamı kitaptır
+    const amount = n >= 1000 ? `~${Math.round(n / 1000).toLocaleString('tr-TR')} bin` : String(n);
+    const read = isStory(cur) ? 'Bu öyküde okuduğun kısmın' : 'Okuduğun kısmın';
+    line.append(el('span', 'askClipIcon', 'ⓘ'), el('span', 'askClipTxt', n ? `${read} son ${amount} karakteri okunuyor` : `${read} yalnız özeti okunuyor`));
     if (chunkPlan && chunkPlan.canSummarize) {
       const scope = currentSummaryScope(cur);
       const flight = cur.id + '|chunk|' + C.summaryScopeKey(scope);
@@ -1054,7 +1056,7 @@
         readLen = ctx.text.length;
         updateDerived(ctx);
         const nextSums = C.selectSummariesForPosition(C.getScopedSummaries(updated, scope), ctx.text.length);
-        clipState = C.clipInfo(ctx.text, cfg.provider, nextSums);
+        clipState = C.clipInfo(ctx.text, cfg.provider, nextSums, !!ctx.story);
         chunkPlan = C.planNextSummaryChunk({ text: ctx.text, summaries: nextSums, provider: cfg.provider });
       }
     } catch (e) {
@@ -1090,8 +1092,7 @@
       ? C.getRecapForPosition(store, { ...scope, readLen })
       : null;
     const pctTxt = Number.isFinite(curPct) && curPct > 0 ? `%${Math.round(curPct * 100)}` : '';
-    const chapRaw = String(curChapter || (story ? curStoryLabel : '') || '').trim();
-    const chapTxt = /^\d+\.?$/.test(chapRaw) ? `${parseInt(chapRaw, 10)}. bölüm` : chapRaw;
+    const chapTxt = chapterLabel(cur, story);
     const metaParts = [chapTxt, pctTxt].filter(Boolean);
     const scopeKey = C.summaryScopeKey(scope);
     const flight = cur.id + '|recap|' + scopeKey;
@@ -1160,7 +1161,7 @@
       const head = el('button', 'askChapterHead');
       head.type = 'button';
       head.setAttribute('aria-expanded', openChapterKey === ch.key ? 'true' : 'false');
-      head.append(el('span', 'askChapterTitle', ch.label));
+      head.append(el('span', 'askChapterTitle', C.chapterName(ch.label, scope.story)));
       if (ch.partial) head.append(el('small', 'askChapterPart', 'şu ana kadar'));
       head.onclick = () => { openChapterKey = openChapterKey === ch.key ? '' : ch.key; renderChapters(); };
       item.append(head);
@@ -1318,9 +1319,7 @@
   };
 
   function chapterLabel(cur, story) {
-    const c = String(curChapter || (story ? curStoryLabel : '') || '').trim();
-    const m = /^(\d+)\.?\s*(?:bölüm)?$/i.exec(c);
-    return m ? `${parseInt(m[1], 10)}. bölüm` : c;
+    return C.chapterName(curChapter || (story ? curStoryLabel : ''), story);
   }
 
   function scopeLine(cur, story) {
@@ -1968,7 +1967,7 @@
       if (!ctx.text) throw new Error(ctx.story ? NO_STORY_PLACE : NOPLACE);
       const sumScope = ctx.story ? { story: true, storyKey: ctx.storyKey } : { story: false, storyKey: '' };
       const sums = C.selectSummariesForPosition(C.getScopedSummaries(summaryStore(cur.id), sumScope), ctx.text.length);
-      clipState = C.clipInfo(ctx.text, cfg.provider, sums);
+      clipState = C.clipInfo(ctx.text, cfg.provider, sums, !!ctx.story);
       chunkPlan = C.planNextSummaryChunk({ text: ctx.text, summaries: sums, provider: cfg.provider });
       curChapter = ctx.chapter || curChapter;
       turn.n = ctx.text.length;
@@ -2070,7 +2069,7 @@
     curChapter = c.chapter || '';
     readLen = c.text.length;
     const sums = activeSummariesFor(cur, readLen, c.story ? c.storyKey : '');
-    clipState = C.clipInfo(c.text, cfg.provider, sums);
+    clipState = C.clipInfo(c.text, cfg.provider, sums, !!c.story);
     chunkPlan = C.planNextSummaryChunk({ text: c.text, summaries: sums, provider: cfg.provider });
     await checkChapterEnd(seq);
     await loadCatalogFor(c);

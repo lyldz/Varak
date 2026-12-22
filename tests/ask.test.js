@@ -2154,7 +2154,6 @@ test('API\'siz Kişiler / sözlük yardımcısı: önbellek okuma, takma adlar, 
   assert.strictEqual(ready.status, 'ready');
   assert.strictEqual(ready.total, 3);
   assert.deepStrictEqual(ready.entries[0].aliases, ['Bay Kohler', 'Kohler']);
-  assert.strictEqual(ready.entries[0].askPrompt, '“Maximilian Kohler” kim?');
   assert.deepStrictEqual(ready.entries[1].aliases, [], 'nick:true kişide takma ad/kimlik gösterilmez');
   assert.strictEqual(ready.entries[2].hint, 'Antimadde nedir?');
 
@@ -2298,5 +2297,5 @@ test('HTML sözleşmesi: sade Sor düzeni; Kişiler/Olaylar satır içi, Geçmi�
   assert.ok(!sheet.includes('id="askWho"') && !sheet.includes('id="askBar"') && !sheet.includes('id="askSpoil"') && !sheet.includes('id="askMode"') && !sheet.includes('id="askUsageBar"'));
   assert.ok(sheet.includes('id="askHistBack"') && sheet.indexOf('id="askHistBack"') < mainOpen);
   assert.ok(sheet.includes('id="askSettingsBtn"') && sheet.includes('id="askHistBtn"'));
-  assert.ok(sheet.includes('id="askBackVarak"') && sheet.includes("Varak'a dön"));
+  assert.ok(sheet.includes('id="askBackVarak"') && sheet.includes('Ana ekran'));
 });

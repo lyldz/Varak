@@ -1472,7 +1472,6 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
         hint: greet || qs[0] || '',
         nick,
         qs,
-        askPrompt: `“${name}” kim?`,
       });
     }
     const terms = low(query).trim().split(/\s+/).filter(Boolean);

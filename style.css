@@ -2067,3 +2067,10 @@ body[data-theme=eink] #mAsk .askHeadStar,body[data-theme=eink] #mAsk .askA::befo
 body[data-theme=eink] #mAsk .askPrimary,body[data-theme=eink] #mAsk #askGo{box-shadow:none;background:var(--fg);color:var(--bg)}
 body[data-theme=eink] #mAsk .askQ{background:var(--fg);color:var(--bg)}
 body[data-theme=eink] #mAsk .askA{border:1.5px solid var(--fg)}
+
+/* v104.07: onay düğmeleri hep görünür (kutu sıkışmaz); sohbet üstte yumuşak solarak kayar */
+#mAsk #askWarn{flex:none;gap:6px;padding:9px 11px}
+#mAsk.askHalf:not(.expanded) #askWarn{flex-direction:row;flex-wrap:wrap}
+#mAsk.askHalf:not(.expanded) #askWarn>b,#mAsk.askHalf:not(.expanded) #askWarn>span{width:100%}
+#mAsk.askHalf:not(.expanded) #askWarn button{flex:1 1 0;width:auto;margin:0;padding:6px 8px;min-height:40px;font-size:12.5px;line-height:1.25}
+#mAsk #askMain.scrolled{-webkit-mask-image:linear-gradient(180deg,transparent,#000 28px);mask-image:linear-gradient(180deg,transparent,#000 28px)}

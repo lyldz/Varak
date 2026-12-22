@@ -74,6 +74,7 @@
   let clipError = '';        // bağlam özetleme hatası (tek yerde gösterilir)
   let halfOpen = false;      // sağ kenar kulakçığından yarım panel olarak açıldı
   let halfExpanded = false;  // yarım panel yukarı çekilip tam ekrana büyüdü
+  let homeView = false;      // sohbet varken "Ana ekran" ile kartlara dönüldü
 
   /* ---------- Kitap türü (Öykü / Roman) ---------- */
   function isStory(cur) {
@@ -263,9 +264,14 @@
     box.hidden = !info || !host().cfg().key;
     if (box.hidden) return;
     const c = String(info.chapter || '').trim();
+    const read = chapterLabel(host().getCur(), false); // kayıtlı okuma yeri (başlıkta yazan)
+    const num = /^(\d+)\.?$/.exec(c);
+    const screen = num ? `${parseInt(num[1], 10)}. bölüm` : c;
     const where = info.story
       ? (c ? `Şu an "${c}" öyküsünün ilerisindesin.` : 'Şu an bu öykünün ilerisindesin.')
-      : (/^\d+\.?$/.test(c) ? `Şu an ${parseInt(c, 10)}. bölümdesin.` : c ? `Şu an şuradasın: ${c}.` : 'Şu an kitabın ilerisindesin.');
+      : !screen ? 'Şu an kitabın ilerisindesin.'
+      : read && read !== screen ? `Ekranda ${screen} açık; kayıtlı okuma yerin ${read}.`
+      : `Ekranda ${screen} açık; kayıtlı okuma yerinden ilerisi.`;
     box.append(el('b', '', '⚠ Spoiler uyarısı'), el('span', '', where + ' Buraya kadarını okudun mu?'));
     for (const [text, ok] of [['Evet, buraya kadar anlat', true], ['Hayır, yalnız okuduğum yere kadar', false]]) {
       const b = el('button', ok ? 'primary' : 'askRetry', text);
@@ -644,7 +650,15 @@
   };
   const person = () => { const c = who && castStore(); return (c && c.list.find(p => p.name === who)) || null; };
 
+  function goHome() {
+    pick('');
+    homeView = true;
+    render();
+    if ($('#askMain')) $('#askMain').scrollTop = 0;
+  }
+
   function pick(name) {
+    homeView = false;
     who = name;
     activeKey = C.makeThreadKey({ story: false, who: name });
     activeDisplayName = name || 'Varak';
@@ -665,6 +679,7 @@
 
   function openHistThread(rec) {
     if (!rec) return;
+    homeView = false;
     histOpen = false;
     castOpen = false;
     eventsOpen = false;
@@ -788,22 +803,11 @@
       if (p.aliases.length) card.append(el('div', 'askCastAliases', 'Diğer adları: ' + p.aliases.join(', ')));
       if (p.hint) card.append(el('p', 'askCastGreet', p.hint));
       const acts = el('div', 'askCastActs');
-      const askBtn = el('button', 'askCastAsk', 'Varak’a sor');
-      askBtn.type = 'button';
-      askBtn.disabled = !cfg.key || !!busy;
-      askBtn.setAttribute('aria-label', `${p.name} kim diye Varak’a sor`);
-      askBtn.onclick = () => {
-        if (!cfg.key || busy) return;
-        castOpen = false;
-        who = ''; activeKey = 'varak'; activeDisplayName = 'Varak'; activeNick = false;
-        render();
-        send(p.askPrompt);
-      };
       const chatBtn = el('button', 'askCastChat', `${p.name} ile konuş`);
       chatBtn.type = 'button';
       chatBtn.setAttribute('aria-label', `${p.name} ile karakter ağzından konuş`);
       chatBtn.onclick = () => pick(p.name);
-      acts.append(askBtn, chatBtn);
+      acts.append(chatBtn);
       card.append(acts);
       listBox.append(card);
     }
@@ -1303,7 +1307,7 @@
   function scopeLine(cur, story) {
     const chap = chapterLabel(cur, story);
     const base = story ? 'Yalnız bu öyküde okuduğun yere kadar' : 'Yalnız okuduğun yere kadar';
-    return chap ? `${chap} · ${base}` : base;
+    return chap ? `${base} (${chap})` : base;
   }
 
   function updateSubLine() {
@@ -1318,7 +1322,7 @@
     const story = isStory(cur);
     const pct = Number.isFinite(curPct) ? Math.max(0, Math.min(100, Math.round(curPct * 100))) : 0;
     const chap = chapterLabel(cur, story);
-    b.textContent = 'Spoiler korumalı' + (chap ? ` · ${chap}` : ` · %${pct}`);
+    b.textContent = 'Spoiler korumalı' + (chap ? ` · Okuduğun yer: ${chap}` : ` · %${pct}`);
     b.hidden = !(halfOpen && !halfExpanded && cur);
   }
 
@@ -1507,7 +1511,7 @@
     const p = story ? null : person();
     const visible = shown();
     const pendingStory = storyLoading && storyPending();
-    const homeVisible = !!cur && !panelOpen && !who && !otherStory && !visible.length && !pendingStory && !!key;
+    const homeVisible = !!cur && !panelOpen && !who && !otherStory && (homeView || !visible.length) && !pendingStory && !!key;
     const title = histOpen
       ? 'Sohbet geçmişi'
       : otherStory && rec
@@ -1528,12 +1532,10 @@
     if (setBtn) setBtn.hidden = false;
 
     const personBar = $('#askPersonBar');
-    const showPerson = !panelOpen && !!who;
-    if (personBar) personBar.hidden = !showPerson;
-    if (showPerson) {
-      const pn = $('#askPersonNote');
-      if (pn) pn.textContent = (p ? p.name : (activeDisplayName || who)) + ' rolünde';
-    }
+    // sohbet ekranında (Varak veya kişi) kartlara dönüş yolu hep görünür
+    if (personBar) personBar.hidden = !cur || panelOpen || homeVisible || (!who && (!key || otherStory));
+    const pn = $('#askPersonNote');
+    if (pn) pn.textContent = who ? (p ? p.name : (activeDisplayName || who)) + ' rolünde' : '';
     const tools = $('#askTools');
     if (tools) tools.hidden = panelOpen || !!who || otherStory || !cur || !homeVisible;
     const eventsBtn = $('#askEventsBtn');
@@ -1640,7 +1642,15 @@
     renderCast();
     renderRecapCard();
     if (!panelOpen && !homeVisible) showLastQuestion(box); // en son: öbür parçalar yerini aldıktan sonra
+    markScrolled();
   }
+
+  // üstte kaydırılmış içerik varsa kenar solar: yarım satır "başlığın altına girmiş" gibi durmasın
+  function markScrolled() {
+    const main = $('#askMain');
+    if (main) main.classList.toggle('scrolled', main.scrollTop > 2);
+  }
+  if ($('#askMain') && $('#askMain').addEventListener) $('#askMain').addEventListener('scroll', markScrolled, { passive: true });
 
   // son soru üstte durur; uzun cevabın başı kaçmaz
   function showLastQuestion(box) {
@@ -1663,11 +1673,12 @@
     const visible = shown();
     const pending = storyLoading && storyPending();
     const showChar = !!who;
-    const showChat = !who && visible.length > 0 && !isViewingOtherStory();
+    const showChat = !who && visible.length > 0 && !isViewingOtherStory() && !homeView;
     box.hidden = !cur || !key || histOpen || isViewingOtherStory() || pending || !(showChar || showChat);
     if (box.hidden) return;
     const defaults = story ? [STORY_RECAP, STORY_THEME] : [RECAP, PEOPLE, SO_FAR];
-    const questions = (p ? p.qs : (sugs.length ? sugs : defaults)).slice(0, 3);
+    // kişi sohbetinde genel bölüm soruları hiç çıkmaz; kayıtlı soru yoksa kişiye sorulacak hazır sorular
+    const questions = (showChar ? (p && p.qs && p.qs.length ? p.qs : charQuestions()) : (sugs.length ? sugs : defaults)).slice(0, 3);
     for (const q of questions) {
       const label = String(q).trim().startsWith('✦') ? q : '✦ ' + q;
       const b = el('button', '', label);
@@ -1675,11 +1686,18 @@
       b.onclick = () => send(q);
       box.append(b);
     }
-    if (sugNote && !p) box.append(el('small', '', sugNote));
+    if (sugNote && !showChar) box.append(el('small', '', sugNote));
+  }
+
+  function charQuestions() {
+    const c = castStore();
+    const other = c && c.list.find(x => x.name !== who);
+    return ['Şu an neredesin?', other ? `${other.name} hakkında ne düşünüyorsun?` : 'Aklını en çok ne kurcalıyor?', 'Şu an ne hissediyorsun?'];
   }
 
   async function send(question, ctxPromise) {
     const q = String(question || '').trim();
+    if (busy && homeView) { homeView = false; render(); return; } // süren cevabı göster
     const cfg = host().cfg(), cur = host().getCur();
     if (!q || !cur || busy || !cfg.key || (storyLoading && storyPending() && !ctxPromise) || isViewingOtherStory()) return;
     const storyMode = isStory(cur);
@@ -1687,6 +1705,7 @@
     else if (who && readLen && !person() && !hasArchivedCharThread()) {
       who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false;
     }
+    homeView = false;
     const rec = activeRecord(true);
     const list = rec.turns;
     const curPerson = storyMode ? null : person();
@@ -1769,7 +1788,7 @@
     who = ''; activeKey = ''; activeDisplayName = ''; activeNick = false; // açılış her zaman Varak sohbeti
     curStoryKey = ''; curStoryLabel = ''; curChapter = ''; curChapters = []; curCtx = null;
     recapFullOpen = false; recapNote = ''; chapterNotes.clear(); chunkPlan = null; clipError = '';
-    chapterEnd = false;
+    chapterEnd = false; homeView = false;
     histOpen = false; histQuery = '';
     castOpen = false; castQuery = '';
     eventsOpen = false; chaptersOpen = false; openChapterKey = '';
@@ -1896,7 +1915,7 @@
   const scrollTarget = $('#askMain') || $('#askThread');
   if (window.ResizeObserver && scrollTarget) new ResizeObserver(([e]) => {
     const box = $('#askThread'), h = e.contentRect.height, pad = box && box.querySelector('.askPad');
-    if (!histOpen && box && h > boxH + 40) { if (pad) pad.remove(); showLastQuestion(box); }
+    if (!histOpen && box && !box.hidden && h > boxH + 40) { if (pad) pad.remove(); showLastQuestion(box); }
     boxH = h;
   }).observe(scrollTarget);
   document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg', document.hidden));
@@ -1947,7 +1966,7 @@
     if (!chaptersOpen) openChapterKey = '';
     renderRecapCard(); // yerel: sıfır sağlayıcı isteği
   };
-  if ($('#askBackVarak')) $('#askBackVarak').onclick = () => pick('');
+  if ($('#askBackVarak')) $('#askBackVarak').onclick = goHome;
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('online', renderOffline);
     window.addEventListener('offline', renderOffline);
@@ -1964,7 +1983,7 @@
     const q = C.selQuestion(host().takeSelection(), { story: isStory(host().getCur()) });
     if (q) open(q);
   };
-  if ($('#askChatTab')) $('#askChatTab').onclick = () => { histOpen = false; render(); };
+  if ($('#askChatTab')) $('#askChatTab').onclick = () => { histOpen = false; homeView = false; render(); };
   if ($('#askWhoBtn')) $('#askWhoBtn').onclick = () => send(isStory(host().getCur()) ? STORY_RECAP : PEOPLE);
   if ($('#askWhatBtn')) $('#askWhatBtn').onclick = () => send(isStory(host().getCur()) ? STORY_THEME : SO_FAR);
   if ($('#askPrimary')) $('#askPrimary').onclick = () => send(primaryQuestion());

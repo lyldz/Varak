@@ -3857,18 +3857,46 @@ $('#savedBack').onclick = closeSavedView;
 $('#savedTabReading').onclick = () => setSavedTab('reading');
 $('#savedTabAnswers').onclick = () => setSavedTab('answers');
 if ($('#askSavedBtn')) $('#askSavedBtn').onclick = () => { if (cur) openSavedView('ask', 'answers'); };
-/* Sağ kenar kulakçığı: Varak'a Sor yarım panelini açar; dokunuşu yutar, sayfa çevirmez. */
+/* Sağ kenar kulakçığı: dokunma veya sola çekme Varak'a Sor yarım panelini açar; dokunuşu yutar, sayfa çevirmez. */
 if ($('#askTab')) {
   const tab = $('#askTab');
+  let askTabSlide = null;
+  const askModalShown = () => { const m = document.getElementById('mAsk'); return !!(m && !m.hidden && !m.classList.contains('closing')); };
   const openAskTab = e => {
     if (e) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); }
-    if (!cur || !window.VarakAsk || typeof window.VarakAsk.openHalf !== 'function') return;
+    if (!cur || !window.VarakAsk || typeof window.VarakAsk.openHalf !== 'function' || askModalShown()) return;
     window.VarakAsk.openHalf();
   };
   tab.addEventListener('click', openAskTab);
-  ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(ev => tab.addEventListener(ev, e => {
+  tab.addEventListener('touchstart', e => {
     if (e && e.stopPropagation) e.stopPropagation();
-  }, { passive: true }));
+    if (!e.touches || e.touches.length !== 1) { askTabSlide = null; return; }
+    const t = e.touches[0];
+    askTabSlide = { id: t.identifier, x: t.clientX, y: t.clientY, fired: false };
+  }, { passive: true });
+  tab.addEventListener('touchmove', e => {
+    if (e && e.stopPropagation) e.stopPropagation();
+    if (!askTabSlide || askTabSlide.fired || !e.touches) return;
+    let t = null;
+    for (const x of e.touches) if (x.identifier === askTabSlide.id) t = x;
+    if (!t && e.touches[0]) t = e.touches[0];
+    if (!t) return;
+    const dx = t.clientX - askTabSlide.x, dy = t.clientY - askTabSlide.y;
+    if (dx < -24 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      askTabSlide.fired = true;
+      if (e.cancelable && e.preventDefault) e.preventDefault();
+      openAskTab(e);
+    }
+  }, { passive: false });
+  tab.addEventListener('touchend', e => {
+    if (e && e.stopPropagation) e.stopPropagation();
+    if (askTabSlide && askTabSlide.fired && e && e.cancelable && e.preventDefault) e.preventDefault();
+    askTabSlide = null;
+  }, { passive: false });
+  tab.addEventListener('touchcancel', e => {
+    if (e && e.stopPropagation) e.stopPropagation();
+    askTabSlide = null;
+  }, { passive: true });
 }
 
 /* ---------- Modallar & Yedekleme ---------- */
@@ -5955,7 +5983,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.04';
+const APP_VERSION = '104.05';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

@@ -259,19 +259,19 @@ test('sağ kulakçık yarım paneli açar: başlık, spoiler/% rozeti, çipler, 
   assert.strictEqual(modal.hidden, false);
   assert.ok(modal.classList.contains('askHalf'));
   assert.ok(!modal.classList.contains('expanded'));
-  assert.strictEqual(m.els.get('askName').textContent, "✦ Varak'a Sor");
-  assert.strictEqual(m.els.get('askBadge').textContent, 'Spoiler korumalı · %46');
+  assert.strictEqual(m.els.get('askName').textContent, "Varak'a Sor");
+  assert.strictEqual(m.els.get('askBadge').textContent, 'Spoiler Korumalı · %46');
   assert.strictEqual(m.els.get('askBadge').hidden, false);
   assert.strictEqual(m.els.get('askIn').placeholder, 'Kitapla ilgili bir şey sor...');
-  assert.strictEqual(m.els.get('askGo').textContent, '↑');
-  assert.ok(m.els.get('askThread').textContent.includes('✦ Merhaba! Okuduğunuz sayfa, karakterler veya olaylar hakkında merak ettiklerinizi sorabilirsiniz.'));
+  assert.strictEqual(m.els.get('askGo').textContent, '➤');
+  assert.ok(m.els.get('askThread').textContent.includes('✦ Merhaba! Okuduğunuz sayfa ve karakterler hakkında merak ettiklerinizi sorabilirsiniz.'));
   assert.strictEqual(m.calls.length, 0, 'panel açılışı API isteği yapmaz');
   const sugBtns = m.els.get('askSugs').children.filter(c => c.tagName === 'BUTTON');
   const chips = sugBtns.map(c => c.textContent);
-  assert.deepStrictEqual(chips.slice(0, 3), ['Bu bölümü özetle', 'Kimler vardı?', 'Neyi unutmamalıyım?']);
+  assert.deepStrictEqual(chips.slice(0, 3), ['✦ Bu bölümü özetle', '✦ Kimler vardı?', '✦ Neyi unutmamalıyım?']);
   assert.ok(chips.includes('✦ Bu bölüme özel sorular'));
   // Hızlı çip mevcut sohbet mantığını kullanır
-  sugBtns.find(b => b.textContent === 'Bu bölümü özetle').onclick();
+  sugBtns.find(b => b.textContent === '✦ Bu bölümü özetle').onclick();
   await flush(15);
   assert.strictEqual(m.calls.length, 1);
   assert.ok(m.els.get('askThread').children.some(c => c.className === 'askQ' && c.textContent === 'Bu bölümü özetle'));
@@ -297,7 +297,7 @@ test('yarım panelin hızlı çipleri önbellekteki bölüm önerilerini kullan�
   await seeded.sandbox.VarakAsk.openHalf();
   await flush(15);
   const seededChips = seeded.els.get('askSugs').children.filter(c => c.tagName === 'BUTTON' && !c.className.includes('askOffer')).map(c => c.textContent);
-  assert.deepStrictEqual(seededChips, ['Ali kimdi?', 'Mektup neden gizliydi?']);
+  assert.deepStrictEqual(seededChips, ['✦ Ali kimdi?', '✦ Mektup neden gizliydi?']);
 
   const m = mountAsk({
     pct: 0.2,
@@ -311,7 +311,7 @@ test('yarım panelin hızlı çipleri önbellekteki bölüm önerilerini kullan�
   await flush(20);
   assert.strictEqual(m.calls.length, 1);
   const chipTexts = m.els.get('askSugs').children.filter(c => c.tagName === 'BUTTON').map(c => c.textContent);
-  assert.deepStrictEqual(chipTexts, ['Ali kimdi?', 'Kapı neden açıktı?', 'Sonra ne oldu?']);
+  assert.deepStrictEqual(chipTexts, ['✦ Ali kimdi?', '✦ Kapı neden açıktı?', '✦ Sonra ne oldu?']);
 });
 
 test('yarım panel yukarı çekince tam ekrana büyür, aşağı çekince küçülür/kapanır', async () => {
@@ -361,9 +361,9 @@ test('sade Sor yüzeyi: okurken perde/düğme yok; sağ kenar kulakçığı, yar
   assert.ok(!css.includes('#askBtn') && !css.includes('#footAsk') && !css.includes('.askPull') && !css.includes('.askHintArrow') && !css.includes('askHintDown'));
   assert.ok(!app.includes('askPull') && !app.includes('askPullHint') && !app.includes('askHintArrow') && !app.includes('isAskPullStart') && !app.includes('askPullDirection'));
   // Sağ kenar kulakçığı
-  assert.ok(html.includes('id="askTab"') && html.includes('class="askTab"') && html.includes('aria-label="Varak\'a Sor"'));
+  assert.ok(html.includes('id="askTab"') && html.includes('class="askTab"') && html.includes('aria-label="Varak\'a Sor\'u aç"'));
   const tabEl = html.slice(html.indexOf('id="askTab"'), html.indexOf('</button>', html.indexOf('id="askTab"')));
-  assert.ok(tabEl.includes('askTabFace') && tabEl.includes('✦') && tabEl.includes('>AI<') && !tabEl.includes('<button'));
+  assert.ok(tabEl.includes('askTabFace') && tabEl.includes('✦') && tabEl.includes('>SOR<') && !tabEl.includes('<button'));
   const tabCss = css.slice(css.indexOf('.askTab{'), css.indexOf('body[data-theme=eink] .askTabFace{'));
   assert.match(tabCss, /\.askTab\{position:fixed;right:0;top:40%/);
   assert.match(tabCss, /width:46px;height:88px/);
@@ -372,14 +372,15 @@ test('sade Sor yüzeyi: okurken perde/düğme yok; sağ kenar kulakçığı, yar
   assert.ok(tabCss.includes('pointer-events:none') === false || tabCss.includes('askTabFace'));
   assert.ok(css.includes('body:not(.hasBook) #askTab,body:not(.askOn) #askTab,body.askSheetOpen #askTab{display:none}'));
   assert.ok(css.includes('body[data-theme=eink] .askTabFace{background:var(--bg);border:1.5px solid var(--fg);border-right:0;box-shadow:none}'));
-  assert.ok(tabCss.includes('background:var(--card)') && tabCss.includes('color:var(--fg)') && tabCss.includes('color:var(--accent)'));
+  assert.ok(tabCss.includes('width:min(24px,var(--pr,12px))') && tabCss.includes('background:color-mix(in srgb,var(--accentSoft) 58%,var(--card))') && tabCss.includes('writing-mode:vertical-rl') && tabCss.includes('text-orientation:upright'));
   // Yarım panel
-  assert.ok(html.includes('id="askGrip"') && html.includes('id="askBadge"') && html.includes('id="askClose"'));
+  assert.ok(html.includes('id="askGrip"') && html.includes('id="askBadge"') && html.includes('id="askClose"') && html.includes('class="askHeadStar"') && html.includes('class="askTitleText"'));
   assert.ok(css.includes('#mAsk.askHalf:not(.expanded){--dim:rgba(0,0,0,.08);--blur:0px}'));
   assert.ok(css.includes('#mAsk.askHalf:not(.expanded) .card.askSheet{width:min(100%,720px);height:clamp(260px,58dvh,540px)'));
   assert.ok(css.includes('border-radius:26px 26px 0 0') && css.includes('@keyframes askHalfIn') && css.includes('@keyframes askHalfOut'));
   assert.ok(css.includes('#mAsk.askHalf:not(.expanded) .askLinkBtn{display:none}'));
-  assert.ok(css.includes('#mAsk.askHalf:not(.expanded) #askSugs{order:1') && css.includes('#mAsk.askHalf:not(.expanded) #askThread{order:2'));
+  assert.ok(css.includes('#mAsk.askHalf:not(.expanded) #askSugs{order:1') && css.includes('flex-wrap:nowrap') && css.includes('overflow-x:auto') && css.includes('#mAsk.askHalf:not(.expanded) #askThread{order:2'));
+  assert.ok(css.includes('#mAsk.askHalf:not(.expanded) .askHeadStar') && css.includes('#mAsk.askHalf:not(.expanded) .askBadge{display:block'));
   assert.ok(css.includes('#mAsk.askHalf:not(.expanded) #askIn{') && css.includes('border-radius:999px'));
   assert.ok(css.includes('#mAsk.askHalf:not(.expanded) #askGo{') && css.includes('border-radius:50%'));
   assert.ok(css.includes('@media (prefers-reduced-motion:reduce)') && css.includes('body[data-theme=eink] #mAsk.askHalf .card.askSheet'));
@@ -392,7 +393,7 @@ test('sade Sor yüzeyi: okurken perde/düğme yok; sağ kenar kulakçığı, yar
   assert.ok(css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
   // Tab tıklaması ve sayfa çevirme/parlaklık korunur; sayfa çevirme eski hâlinde.
   assert.ok(app.includes("$('#askTab')") && app.includes('window.VarakAsk.openHalf()') && app.includes("tab.addEventListener('click', openAskTab)"));
-  assert.ok(app.includes("['touchstart', 'touchmove', 'touchend', 'touchcancel']") && app.includes('stopPropagation'));
+  assert.ok(app.includes('askTabSlide') && app.includes('dx < -24') && app.includes('stopPropagation'), 'sola çekme ve dokunuşu yutma');
   assert.ok(app.includes("else if (P().edgeTap && r > 1 - zn) turn('n');"));
   assert.ok(!app.includes('isZoneTouch') && !app.includes('askPull'));
   assert.ok(app.includes('gx < window.innerWidth * 0.16') && app.includes('setAppBrightness(v)'), 'sol kenar parlaklık hareketi korunmalı');
@@ -401,12 +402,13 @@ test('sade Sor yüzeyi: okurken perde/düğme yok; sağ kenar kulakçığı, yar
   assert.ok(app.includes("closeAsk: () => hideModal($('#mAsk'))"));
   const askJs = fs.readFileSync(path.join(ROOT, 'ask.js'), 'utf8');
   assert.ok(askJs.includes('openHalf: (question) => open(question, { half: true })'));
-  assert.ok(askJs.includes('Spoiler korumalı · %') && askJs.includes('Kitapla ilgili bir şey sor...'));
-  assert.ok(askJs.includes("✦ Varak'a Sor") && askJs.includes('setAskHalf') && askJs.includes('setHalfExpanded') && askJs.includes('bindSheetDrag'));
+  assert.ok(askJs.includes('Spoiler Korumalı · %') && askJs.includes('Kitapla ilgili bir şey sor...'));
+  assert.ok(askJs.includes("Varak'a Sor") && askJs.includes('setAskHalf') && askJs.includes('setHalfExpanded') && askJs.includes('bindSheetDrag'));
   assert.ok(askJs.includes("drag.dir = 'expand'") && askJs.includes("expandedNow ? 'collapse' : 'close'") && askJs.includes("drag.dir = 'close'"));
   assert.ok(askJs.includes('setHalfExpanded(true)') && askJs.includes('setHalfExpanded(false)') && askJs.includes('closeAskSheet()'));
-  assert.ok(askJs.includes('✦ Merhaba! Okuduğunuz sayfa, karakterler veya olaylar hakkında merak ettiklerinizi sorabilirsiniz.'));
+  assert.ok(askJs.includes('✦ Merhaba! Okuduğunuz sayfa ve karakterler hakkında merak ettiklerinizi sorabilirsiniz.'));
   assert.ok(askJs.includes("'Bu bölümü özetle'") && askJs.includes("'Kimler vardı?'") && askJs.includes("'Neyi unutmamalıyım?'"));
+  assert.ok(askJs.includes("labelTxt = halfCollapsed") && askJs.includes("'✦ ' + q") && askJs.includes("'➤'"));
   assert.ok(askJs.includes('✦ Bu bölüme özel sorular') && askJs.includes('askCastBtn') && askJs.includes('askEventsBtn') && askJs.includes('askRecapBtn'));
   assert.ok(askJs.includes("n.getSafeAreaInsets") && askJs.includes('--native-safe-bottom') && askJs.includes('--native-safe-right'));
   assert.ok(askJs.includes('syncSafeArea: syncNativeSafeArea'));

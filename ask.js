@@ -25,7 +25,7 @@
   const SO_FAR = 'Neyi unutmamalıyım?';
   const STORY_RECAP = 'Bu öyküde ne oldu?';
   const STORY_THEME = 'Ana tema / fikir ne?';
-  const HALF_GREET = '✦ Merhaba! Okuduğunuz sayfa, karakterler veya olaylar hakkında merak ettiklerinizi sorabilirsiniz.';
+  const HALF_GREET = '✦ Merhaba! Okuduğunuz sayfa ve karakterler hakkında merak ettiklerinizi sorabilirsiniz.';
 
   const threads = new Map(); // id (bookId|threadKey) → { id, bookId, threadKey, kind, who, nick, storyKey, displayName, updatedAt, turns }
   const loadedBooks = new Set();
@@ -1291,7 +1291,7 @@
     const b = $('#askBadge');
     if (!b) return;
     const pct = Number.isFinite(curPct) ? Math.max(0, Math.min(100, Math.round(curPct * 100))) : 0;
-    b.textContent = `Spoiler korumalı · %${pct}`;
+    b.textContent = `Spoiler Korumalı · %${pct}`;
     b.hidden = !(halfOpen && !halfExpanded && host().getCur());
   }
 
@@ -1435,7 +1435,7 @@
         ? rec.displayName
         : p
           ? p.name
-          : (who ? (activeDisplayName || (rec && rec.displayName) || who) : (halfCollapsed ? "✦ Varak'a Sor" : "Varak'a sor"));
+          : (who ? (activeDisplayName || (rec && rec.displayName) || who) : (halfCollapsed ? "Varak'a Sor" : "Varak'a sor"));
     const nameEl = $('#askName');
     if (nameEl) nameEl.textContent = title;
     syncAskBadge();
@@ -1479,7 +1479,7 @@
       if (p && p.greet) box.append(el('div', 'askA', p.greet));
       const visible = shown();
       if (!key && !visible.length) {
-        if (halfCollapsed) box.append(el('p', 'askHint', HALF_GREET));
+        if (halfCollapsed) box.append(el('p', 'askHint askGreet', HALF_GREET));
         box.append(el('p', 'askHint', cfg.provider === 'deepseek'
           ? 'Sorabilmek için sunucu bağlantısını kurman veya ayarlardan kendi DeepSeek API anahtarını girmen gerekiyor.'
           : 'Sorabilmek için sunucu bağlantısını kurman veya ayarlardan kendi Gemini API anahtarını girmen gerekiyor.'));
@@ -1490,7 +1490,7 @@
       } else if (storyLoading && storyPending()) {
         box.append(el('p', 'askHint', 'Öykü hazırlanıyor…'));
       } else if (!visible.length && !p) {
-        box.append(el('p', 'askHint', story
+        box.append(el('p', halfCollapsed && !story ? 'askHint askGreet' : 'askHint', story
           ? 'Bu öyküyü, olayları ya da temasını sor. Yalnız aktif öyküye bakar; başka öyküleri karıştırmaz.'
           : (halfCollapsed
             ? HALF_GREET
@@ -1554,7 +1554,7 @@
     if ($('#askClear')) $('#askClear').hidden = true;
     const go = $('#askGo');
     if (go) {
-      go.textContent = halfCollapsed ? (busy ? '■' : '↑') : (busy ? 'Durdur' : 'Sor');
+      go.textContent = halfCollapsed ? (busy ? '■' : '➤') : (busy ? 'Durdur' : 'Sor');
       if (go.setAttribute) go.setAttribute('aria-label', busy ? 'Durdur' : 'Sor');
       go.disabled = !busy && storyLoading && storyPending();
     }
@@ -1595,7 +1595,8 @@
     box.append(el('small', 'askSugsLabel', label));
     const idFor = q => q === RECAP || q === STORY_RECAP ? 'askRecap' : q === PEOPLE || q === STORY_THEME ? 'askPeople' : q === SO_FAR ? 'askSoFar' : '';
     for (const q of questions) {
-      const b = el('button', '', q);
+      const labelTxt = halfCollapsed && !String(q).trim().startsWith('✦') ? '✦ ' + q : q;
+      const b = el('button', '', labelTxt);
       b.type = 'button';
       const id = (!p && !sugs.length) ? idFor(q) : '';
       if (id) b.id = id;

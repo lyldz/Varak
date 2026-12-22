@@ -1,9 +1,9 @@
 {
-  "version": "104.04",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.04.apk",
+  "version": "104.05",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.05.apk",
   "notes": [
-    "Ana sayfa iki raflı bir kitaplığa dönüştü. Raftaki kitaba dokun, öne gelsin; düğmeye ya da kapağa dokun, okumaya başla.",
-    "Sırtların rengi kapaktan, kalınlığı sayfa sayısından geliyor. Bakır ayraç, kitapta ne kadar ilerlediğini gösteriyor.",
-    "Haftalık okuman küçük kitap istifleriyle görünüyor. Son eklenenler ve serinin sıradaki kitabı da ana sayfada."
+    "Okuma ekranının sağ kenarına küçük, sönük bir ✦ SOR kulakçığı eklendi. Dokununca ya da sola çekince Varak'a Sor alttan yarım panel olarak açılır; üstte metin görünmeye devam eder.",
+    "Yarım panelde başlık, spoiler/okuma yüzdesi, yatay hızlı sorular, karşılama ve soru kutusu var. Yukarı çekince tam ekrana büyür, aşağı çekince ya da X ile kapanır.",
+    "Sağ üstten aşağı çekme perdesi kaldırıldı; sağ tarafta sayfa çevirme eski hâline döndü."
   ]
 }

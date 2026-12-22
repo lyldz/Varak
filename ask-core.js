@@ -699,20 +699,24 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
   const AI_REFRESH_CHARS = 150000; // bölüm başlığı olmayan kitaplarda
   const AI_MIN_CHARS = 1500;
   const AI_MAX_Q = 110;
+  const AI_MIN_GROUPS = 4, AI_MAX_GROUPS = 6, AI_TITLE_WORDS = 4, AI_DESC_WORDS = 8;
   const AI_SPOILER = `- Okurun okuduğu yer yukarıdaki metnin sonudur. İleride olacak bir olayı, henüz açıklanmamış bir kimliği ya da kitabın sonunu ima eden, varsayan ya da merak ettirerek ele veren hiçbir şey yazma. Kitabı başka yerden biliyor olsan da o bilgiyi kullanma.`;
 
   // Tür algılama grup isteğinin içinde yapılır: ek istek yok.
-  const groupsAsk = story => `Yukarıdaki metne bak. Önce ${story ? 'öykünün' : 'kitabın'} türünü belirle: 1 ana tür ve en çok ${R.RULES.maxTags} yardımcı etiket (yalnız aşağıdaki anahtarlardan). Sonra bu türe ve içeriğe göre, okurun soru sormak isteyeceği 4 soru grubu belirle.
+  const groupsAsk = story => `Yukarıdaki metne bak. Önce ${story ? 'öykünün' : 'kitabın'} türünü belirle: 1 ana tür ve en çok ${R.RULES.maxTags} yardımcı etiket (yalnız aşağıdaki anahtarlardan). Sonra bu türe ve içeriğe göre, okurun soru sormak isteyeceği 4 ile 6 arasında soru grubu belirle (en az 4; yalnız gerçekten ağırlığı varsa 5 ya da 6).
 - Gruplar bu ${story ? 'öyküde' : 'kitapta'} gerçekten ağırlığı olan şeylerden seçilsin; önemsiz kalan bir başlığı (ör. mekân) alma. Örneğin polisiye romanda kişiler ve ilişkiler ya da gizem ve ipuçları; kurgu dışı kitapta kavramlar, ana fikirler, örnekler ya da uygulama. Örnekleri olduğu gibi kopyalama.
-- "${story ? 'Öykü' : 'Bölüm'}" grubu ve kayıtlı sorular zaten var; onları ekleme.
+- "${story ? 'Öykü' : 'Bölüm'}" grubu ve kayıtlı sorular zaten var; onları ekleme. Gruplar birbirini tekrar etmesin.
+- Her grup aşağıdaki şablonlardan birine dayansın; bir grup iki şablonu birleştirebilir. Adı şablonun adı değil, bu ${story ? 'öyküye' : 'kitaba'} özel somut bir ad olsun (ör. "Karşımadde tehdidi").
+- Grup adı 2-4 kelime, açıklama 5-8 kelime.
 ${AI_SPOILER}
 ${R.REAL_WORLD_RULE}
 Tür anahtarları: ${Object.keys(R.GENRES).join(', ')}
 Ek etiket anahtarları: ${Object.keys(R.TAGS).join(', ')}
+Türe göre öne çıkan başlıklar (grup seçerken belirlediğin türünkilere öncelik ver): ${Object.entries(R.GENRES).map(([k, g]) => `${k}: ${g.categories.map(c => c.title).join(', ')}`).join(' | ')}
 Grup şablonları (archetype): ${Object.entries(R.TEMPLATES).map(([k, t]) => `${k} = ${t.hint}`).join('; ')}
 Simge adları (iconKey için yalnız birini seç, gruba en uygun olanı): ${R.ICON_CHOICES.join(' ')}
 Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür:
-{"bookClassification": {"primaryGenre": "tür anahtarı", "secondaryTags": []}, "groups": [{"title": "en çok 26 karakterlik Türkçe grup adı", "desc": "en çok 40 karakterlik kısa Türkçe açıklama", "iconKey": "simge adı", "archetype": "şablon anahtarı", "base": "kisiler | gizem | mekan | fikir (gruba en yakın olan)"}]}`;
+{"bookClassification": {"primaryGenre": "tür anahtarı", "secondaryTags": []}, "groups": [{"title": "2-4 kelimelik Türkçe grup adı (en çok 30 karakter)", "desc": "5-8 kelimelik Türkçe açıklama", "iconKey": "simge adı", "archetype": "şablon anahtarı", "base": "kisiler | gizem | mekan | fikir (gruba en yakın olan)"}]}`;
 
   const questionsAsk = ({ title, desc, chapter, story }) => `Okur "${title}"${desc ? ` (${desc})` : ''} soru grubunu açtı. Bu gruba ve bu ${story ? 'öyküye' : 'kitaba'} özel 5 soru yaz.
 - Her soru metinde gerçekten geçen somut kişi, yer, olay ya da kavram adlarına dayansın; her kitaba sorulabilecek genel, klişe soru yazma.
@@ -749,6 +753,11 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     return { title, desc, base, iconKey: R.groupIcon({ ...g, base }), ...(archetype ? { archetype } : {}) };
   };
 
+  const clipDesc = s => {
+    const words = s.split(' ');
+    return clipWords(words.length > AI_DESC_WORDS ? words.slice(0, AI_DESC_WORDS).join(' ') + '…' : s, 70);
+  };
+
   // Kitabın türü (geçersiz ya da yoksa null)
   function parseClassification(text) {
     try {
@@ -757,20 +766,20 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     } catch { return null; }
   }
 
-  // En az 3 geçerli grup yoksa null (genel gruplara düşülür)
+  // En az 4 geçerli grup yoksa null (genel gruplara düşülür); en çok 6
   function parseGroups(text) {
     const out = [], seen = new Set(['bölüm', 'öykü', 'kayıtlı sorularım']), bases = new Set();
     for (const g of jsonList(text, 'groups')) {
       const title = oneLine(g && g.title), name = cleanCmp(title);
-      if (!name || title.length > 34 || seen.has(name)) continue;
+      if (!name || title.length > 34 || title.split(' ').length > AI_TITLE_WORDS || seen.has(name)) continue;
       seen.add(name);
       let base = AI_GROUP_BASES.includes(g.base) ? g.base : 'fikir';
       if (bases.has(base)) base = AI_GROUP_BASES.find(b => !bases.has(b)) || base; // yedek soru takımları çakışmasın
       bases.add(base);
-      out.push(groupRecord(g, title, clipWords(oneLine(g.desc), 48), base));
-      if (out.length === 4) break;
+      out.push(groupRecord(g, title, clipDesc(oneLine(g.desc)), base));
+      if (out.length === AI_MAX_GROUPS) break;
     }
-    return out.length >= 3 ? out : null;
+    return out.length >= AI_MIN_GROUPS ? out : null;
   }
 
   // En az 3 geçerli soru yoksa null

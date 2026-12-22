@@ -1144,13 +1144,13 @@ const skels = (m, id) => findAll(m.els.get(id), c => /askSkel\b/.test(c.classNam
 const LONG = { sections: [{ text: 'K'.repeat(6000), marks: [{ offset: 0, label: 'Birinci Bölüm' }] }], end: 6000 };
 const reopen = (m, extra = {}) => mountAsk({ ...LONG, ai: aiOk, store: Object.fromEntries(m.lsMap), ...extra });
 
-test('kitaba özel yanıtlar doğrulanır: boş, tekrar, uzun ve klişe elenir; 3’ten azsa yedek', () => {
+test('kitaba özel yanıtlar doğrulanır: boş, tekrar, uzun ve klişe elenir; yetersizse yedek', () => {
   const g = A.parseGroups('```json\n' + GROUPS_JSON + '\n```');
   assert.deepStrictEqual(g.map(x => x.title), ['Kavramlar', 'Ana fikirler', 'Örnekler', 'Uygulama']);
   assert.strictEqual(new Set(g.map(x => x.base)).size, 4, 'yedek soru takımları çakışmaz');
   assert.strictEqual(A.parseGroups(JSON.stringify([{ title: 'Bölüm' }, { title: 'Kişiler' }, { title: 'kişiler' }, { title: 'x'.repeat(50) }, { title: '' }, null])), null);
   assert.strictEqual(A.parseGroups('üzgünüm'), null);
-  assert.strictEqual(A.parseGroups(JSON.stringify([{ title: 'A grubu', iconKey: 'abc' }, { title: 'B grubu' }, { title: 'C grubu' }]))[0].iconKey, 'lightbulb');
+  assert.strictEqual(A.parseGroups(JSON.stringify([{ title: 'A grubu', iconKey: 'abc' }, { title: 'B grubu' }, { title: 'C grubu' }, { title: 'D grubu' }]))[0].iconKey, 'lightbulb');
 
   const bad = ['', 'Kim?', 'Soru işareti yok', 'Ç'.repeat(120) + '?', 'Kimler vardı?', QS[0], '1. ' + QS[0], QS[1], 5, null];
   assert.strictEqual(A.parseGroupQuestions(JSON.stringify({ questions: bad })), null);
@@ -1355,4 +1355,56 @@ test('geri yüklemeden sonra sohbet belleği tazelenir: yedekten gelen geçmiş 
   await flush(12);
   m.els.get('askChatTab').onclick();
   assert.ok(m.els.get('askThread').textContent.includes('Yedekteki soru?'));
+});
+
+/* ================= B: 4–6 dinamik kart, 6 şablon, kelime sınırları ================= */
+
+const many = titles => JSON.stringify({ groups: titles.map((t, i) => ({ title: t, desc: 'Kısa bir açıklama ' + i, base: 'fikir' })) });
+
+test('4–6 kart: 3 ve altı genel gruplara düşer, 6’dan fazlası kesilir', () => {
+  const names = ['Bir grup', 'İki grup', 'Üç grup', 'Dört grup', 'Beş grup', 'Altı grup', 'Yedi grup'];
+  assert.strictEqual(A.parseGroups(many(names.slice(0, 3))), null);
+  assert.strictEqual(A.parseGroups(many(names.slice(0, 4))).length, 4);
+  assert.deepStrictEqual(A.parseGroups(many(names)).map(g => g.title), names.slice(0, 6));
+});
+
+test('kelime sınırı: 4 kelimeyi aşan başlık atılır, açıklama 8 kelimede kesilir; tekrar ve sabit adlar atılır', () => {
+  const got = A.parseGroups(JSON.stringify({ groups: [
+    { title: 'Bu başlık tam beş kelime', base: 'fikir' },
+    { title: 'Bölüm', base: 'fikir' }, { title: 'Öykü', base: 'fikir' }, { title: 'Kayıtlı Sorularım', base: 'fikir' },
+    { title: 'Karşımadde tehdidi', desc: 'bir iki üç dört beş altı yedi sekiz dokuz on', base: 'gizem' },
+    { title: 'KARŞIMADDE  tehdidi', base: 'gizem' },
+    { title: 'Langdon ve Vittoria', desc: 'İkilinin yolu', base: 'kisiler' },
+    { title: 'Vatikan’da büyük kriz günü', base: 'mekan' },
+    { title: 'Simgeler', base: 'fikir' },
+  ] }));
+  assert.deepStrictEqual(got.map(g => g.title), ['Karşımadde tehdidi', 'Langdon ve Vittoria', 'Vatikan’da büyük kriz günü', 'Simgeler']);
+  assert.strictEqual(got[0].desc, 'bir iki üç dört beş altı yedi sekiz…');
+});
+
+test('grup istemi: 4–6 kart, altı şablonun hepsi, kelime sınırları ve türe göre öncelikler', () => {
+  const text = A.buildGroupsRequest({ provider: 'gemini', bookText: 'Metin.' }).body.contents[0].parts.map(p => p.text).join('\n');
+  assert.match(text, /4 ile 6 arasında/);
+  assert.match(text, /2-4 kelime/);
+  assert.match(text, /5-8 kelime/);
+  for (const [key, t] of Object.entries(A.registry.TEMPLATES)) assert.ok(text.includes(`${key} = ${t.hint}`), key);
+  assert.ok(text.includes('Yanıltıcı İzler') && text.includes('Aile Ağacı'), 'türe göre öne çıkan başlıklar');
+});
+
+test('açık grup yenilenince artık yoksa ana ekrana dönülür; 6 kart çizilir', async () => {
+  const six = JSON.stringify({ groups: ['Bir', 'İki', 'Üç', 'Dört', 'Beş', 'Altı'].map(t => ({ title: t + ' konu', base: 'fikir' })) });
+  const stale = { v: 1, g: { novel: { list: [{ title: 'Eski konu', desc: '', base: 'fikir' }, { title: 'Eski iki', desc: '', base: 'gizem' }], n: 6000, ch: -20 } }, q: {} };
+  stale.g.novel.ch = 0;
+  const sections = [{ text: 'K'.repeat(36000), marks: Array.from({ length: 12 }, (_, i) => ({ offset: i * 3000, label: 'Bölüm ' + (i + 1) })) }];
+  let release;
+  const m = mountAsk({ sections, end: 36000, ai: call => (call.text.includes('soru grubu belirle') ? new Promise(r => { release = r; }) : reply(QS_JSON)), store: { 'varak.askGrp.book-1': JSON.stringify(stale) } });
+  const opening = m.sandbox.VarakAsk.open();
+  await flush(20);
+  openGroup(m, 'Eski konu');
+  release(reply(six));
+  await opening;
+  await flush(12);
+  assert.strictEqual(m.els.get('askGroup').hidden, true);
+  assert.strictEqual(m.els.get('askHome').hidden, false);
+  assert.deepStrictEqual(cards(m), ['Bölüm', 'Bir konu', 'İki konu', 'Üç konu', 'Dört konu', 'Beş konu', 'Altı konu', 'Kayıtlı sorularım']);
 });

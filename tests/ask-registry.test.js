@@ -114,11 +114,12 @@ test('grup yanıtı: simge adı ve şablon doğrulanır; tür ayrıca okunur', (
       { title: 'Şifreler', desc: 'd', iconKey: 'key-round', archetype: 'lore', base: 'gizem' },
       { title: 'İkili', desc: 'd', iconKey: 'uydurma', archetype: 'ikili', base: 'kisiler' },
       { title: 'Şehir', desc: 'd', iconKey: '__proto__', archetype: 'yok', base: 'mekan' },
+      { title: 'Sırlar', desc: 'd', iconKey: 'skull', base: 'fikir' },
     ],
   });
   const groups = A.parseGroups(raw);
-  assert.deepStrictEqual(groups.map(g => g.iconKey), ['key-round', R.TEMPLATES.ikili.iconKey, 'map-pin']);
-  assert.deepStrictEqual(groups.map(g => g.archetype), ['lore', 'ikili', undefined]);
+  assert.deepStrictEqual(groups.map(g => g.iconKey), ['key-round', R.TEMPLATES.ikili.iconKey, 'map-pin', 'skull']);
+  assert.deepStrictEqual(groups.map(g => g.archetype), ['lore', 'ikili', undefined, undefined]);
   assert.deepStrictEqual(A.parseClassification(raw), { primaryGenre: 'polisiye_gerilim', secondaryTags: ['seri_kitap'] });
   assert.strictEqual(A.parseClassification('{"groups": []}'), null);
   assert.strictEqual(A.parseClassification('bozuk'), null);

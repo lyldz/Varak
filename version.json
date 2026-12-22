@@ -1,9 +1,9 @@
 {
-  "version": "104.08",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.08.apk",
+  "version": "104.09",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.09.apk",
   "notes": [
-    "Varak'a Sor artık sağ kenardan doğrudan tam ekran açılıyor; \"Kitaba dön\" ile okuduğun yere dönersin.",
-    "Sorular 6 grupta toplandı; ☆ ile sevdiğin soruları \"Kayıtlı sorularım\"a ekleyebilirsin.",
-    "Her alt ekranda \"Ana ekran\" düğmesi var; geri tuşu da bir üst ekrana döner."
+    "Varak'a Sor'daki soru grupları artık okuduğun kitaba göre hazırlanıyor.",
+    "Bir gruba girince o kitaptaki kişi ve olaylarla 5 soru geliyor; yalnız okuduğun yere kadar.",
+    "Üretilen soruları da ☆ ile \"Kayıtlı sorularım\"a ekleyebilirsin."
   ]
 }

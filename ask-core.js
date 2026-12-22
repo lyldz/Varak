@@ -692,6 +692,115 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
   const cast = async ({ fetch: f, key, signal, onUsage, ...rest }) =>
     pickCast(parseCast(await send(f, key, !!rest.base, buildCastRequest(rest), signal, rest.provider, onUsage)), rest.bookText);
 
+  /* ---------- Kitaba özel soru grupları ve soruları ----------
+     İstek sohbetle aynı kurulur (talimat → kitap metni → istem): spoiler sınırı ve önbellek sırası değişmez. */
+  const AI_GROUP_BASES = ['kisiler', 'gizem', 'mekan', 'fikir']; // üretim başarısız olursa gösterilecek genel soru takımı
+  const AI_REFRESH_CHAPTERS = 10;
+  const AI_REFRESH_CHARS = 150000; // bölüm başlığı olmayan kitaplarda
+  const AI_MIN_CHARS = 1500;
+  const AI_MAX_Q = 110;
+  const AI_SPOILER = `- Okurun okuduğu yer yukarıdaki metnin sonudur. İleride olacak bir olayı, henüz açıklanmamış bir kimliği ya da kitabın sonunu ima eden, varsayan ya da merak ettirerek ele veren hiçbir şey yazma. Kitabı başka yerden biliyor olsan da o bilgiyi kullanma.`;
+
+  const groupsAsk = story => `Yukarıdaki metne bak. Bu ${story ? 'öykünün' : 'kitabın'} türüne ve içeriğine göre, okurun soru sormak isteyeceği 4 soru grubu belirle.
+- Gruplar bu ${story ? 'öyküde' : 'kitapta'} gerçekten ağırlığı olan şeylerden seçilsin; önemsiz kalan bir başlığı (ör. mekân) alma. Örneğin polisiye romanda kişiler ve ilişkiler ya da gizem ve ipuçları; kurgu dışı kitapta kavramlar, ana fikirler, örnekler ya da uygulama. Örnekleri olduğu gibi kopyalama.
+- "${story ? 'Öykü' : 'Bölüm'}" grubu ve kayıtlı sorular zaten var; onları ekleme.
+${AI_SPOILER}
+Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür:
+{"groups": [{"title": "en çok 26 karakterlik Türkçe grup adı", "desc": "en çok 40 karakterlik kısa Türkçe açıklama", "icon": "tek emoji", "base": "kisiler | gizem | mekan | fikir (gruba en yakın olan)"}]}`;
+
+  const questionsAsk = ({ title, desc, chapter, story }) => `Okur "${title}"${desc ? ` (${desc})` : ''} soru grubunu açtı. Bu gruba ve bu ${story ? 'öyküye' : 'kitaba'} özel 5 soru yaz.
+- Her soru metinde gerçekten geçen somut kişi, yer, olay ya da kavram adlarına dayansın; her kitaba sorulabilecek genel, klişe soru yazma.
+- Öncelik okurun şu an bulunduğu ${chapter ? `"${cleanName(chapter)}" bölümünde` : 'son kısımda'} olanlarda; cevabı okunan metinde bulunsun.
+${AI_SPOILER}
+- Her soru Türkçe, kısa (en çok 90 karakter), "?" ile bitsin; sorular birbirini tekrar etmesin.
+Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"questions": ["...?", "...?", "...?", "...?", "...?"]}`;
+
+  function buildAiRequest(opts, question) {
+    const deepseek = normalizeProvider(opts.provider) === 'deepseek';
+    const req = buildRequest({ ...opts, thinking: deepseek ? 'MINIMAL' : 'LOW', history: [], question, chapter: '', who: '' });
+    if (deepseek) {
+      req.body.response_format = { type: 'json_object' };
+      req.body.max_tokens = 4096;
+    } else Object.assign(req.body.generationConfig, { responseMimeType: 'application/json' });
+    return req;
+  }
+  const buildGroupsRequest = opts => buildAiRequest(opts, groupsAsk(!!opts.story));
+  const buildGroupQuestionsRequest = opts => buildAiRequest(opts, questionsAsk({ title: opts.group.title, desc: opts.group.desc, chapter: opts.chapter, story: !!opts.story }));
+
+  function jsonList(text, field) {
+    let parsed = null;
+    try { parsed = JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { return []; }
+    if (Array.isArray(parsed)) return parsed;
+    if (!parsed || typeof parsed !== 'object') return [];
+    return Array.isArray(parsed[field]) ? parsed[field] : (Object.values(parsed).find(Array.isArray) || []);
+  }
+  const oneLine = s => (typeof s === 'string' ? s.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim() : '');
+  const clipWords = (s, max) => (s.length <= max ? s : s.slice(0, max - 1).replace(/\s+\S*$/, '').trim() + '…');
+
+  // En az 3 geçerli grup yoksa null (genel gruplara düşülür)
+  function parseGroups(text) {
+    const out = [], seen = new Set(['bölüm', 'öykü', 'kayıtlı sorularım']), bases = new Set();
+    for (const g of jsonList(text, 'groups')) {
+      const title = oneLine(g && g.title), name = cleanCmp(title);
+      if (!name || title.length > 34 || seen.has(name)) continue;
+      seen.add(name);
+      let base = AI_GROUP_BASES.includes(g.base) ? g.base : 'fikir';
+      if (bases.has(base)) base = AI_GROUP_BASES.find(b => !bases.has(b)) || base; // yedek soru takımları çakışmasın
+      bases.add(base);
+      const icon = oneLine(g.icon);
+      out.push({ title, desc: clipWords(oneLine(g.desc), 48), icon: icon && icon.length <= 8 && !/[\p{L}\p{N}]/u.test(icon) ? icon : '📌', base });
+      if (out.length === 4) break;
+    }
+    return out.length >= 3 ? out : null;
+  }
+
+  // En az 3 geçerli soru yoksa null
+  function parseGroupQuestions(text) {
+    const out = [], seen = new Set(GROUPS.flatMap(g => g.list.flat()).filter(Boolean).map(cleanCmp));
+    for (const raw of jsonList(text, 'questions')) {
+      const q = oneLine(typeof raw === 'string' ? raw : raw && (raw.q || raw.question)).replace(/^(?:[-*•]|\d+[.)])\s*/, '');
+      const name = cleanCmp(q);
+      if (q.length < 8 || q.length > AI_MAX_Q || !q.endsWith('?') || seen.has(name)) continue;
+      seen.add(name);
+      out.push(q);
+      if (out.length === 5) break;
+    }
+    return out.length >= 3 ? out : null;
+  }
+
+  const aiGroups = async ({ fetch: f, key, signal, onUsage, ...rest }) =>
+    parseGroups(await send(f, key, !!rest.base, buildGroupsRequest(rest), signal, rest.provider, onUsage));
+  const aiGroupQuestions = async ({ fetch: f, key, signal, onUsage, ...rest }) =>
+    parseGroupQuestions(await send(f, key, !!rest.base, buildGroupQuestionsRequest(rest), signal, rest.provider, onUsage));
+
+  // Saklanan üretim: g[kapsam] = {list|null, n, ch}; q[kapsam|bölüm|grup] = {q|null, n}. null = model geçersiz yanıt verdi.
+  const AI_MAX_ENTRIES = 200;
+  function sanitizeAiStore(raw) {
+    const out = { v: 1, g: {}, q: {} };
+    if (!raw || typeof raw !== 'object' || raw.v !== 1) return out;
+    for (const [k, e] of Object.entries(raw.g || {})) {
+      if (!e || nonNegInt(e.n) === null) continue;
+      const list = Array.isArray(e.list) ? e.list.filter(g => g && typeof g.title === 'string' && g.title && AI_GROUP_BASES.includes(g.base)) : [];
+      out.g[k] = { list: list.length ? list : null, n: e.n, ch: nonNegInt(e.ch) ?? 0 };
+    }
+    for (const [k, e] of Object.entries(raw.q || {}).slice(-AI_MAX_ENTRIES)) {
+      if (!e || nonNegInt(e.n) === null) continue;
+      const q = Array.isArray(e.q) ? e.q.filter(x => typeof x === 'string' && x) : [];
+      out.q[k] = { q: q.length ? q : null, n: e.n };
+    }
+    return out;
+  }
+  // okuma yeri üretildiği yerden geriye gittiyse gösterilmez (ileriyi ele verebilir)
+  const aiVisible = (entry, readLen) => !!entry && readLen > 0 && readLen + SPOILER_SLACK >= entry.n;
+  function aiGroupsStale(entry, chapters, readLen) {
+    if (!entry.list) return chapters !== entry.ch || readLen - entry.n >= 20000;
+    return chapters - entry.ch >= AI_REFRESH_CHAPTERS || (chapters <= 1 && readLen - entry.n >= AI_REFRESH_CHARS);
+  }
+
+  // Üretilen yıldızlı sorular kitaba ve okuma yerine bağlıdır: {q, n, s: öykü anahtarı}
+  const visibleBookFavs = (list, { storyKey = '', readLen = 0 } = {}) => (Array.isArray(list) ? list : [])
+    .filter(f => f && typeof f.q === 'string' && (f.s || '') === storyKey && aiVisible(f, readLen)).map(f => f.q);
+
   // Bölümün okunan kısmı: from = başlığın yeri (dosya sırası + konum), end = son dosyada okunan konum.
   function chapterSlice(sections, from, end) {
     const part = sections.slice(from.sec).map(s => ({ text: s.text, marks: [] }));
@@ -1605,16 +1714,20 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
   }));
   const groupOf = (q, story) => questionGroups(story).find(g => g.questions.includes(q)) || null;
   // aynı gruptan sıradaki soru: önce sorulmamış olan
-  function nextQuestion(q, story, asked = []) {
-    const g = groupOf(q, story);
-    if (!g) return '';
-    const i = g.questions.indexOf(q), rest = [...g.questions.slice(i + 1), ...g.questions.slice(0, i)];
+  function nextIn(questions, q, asked = []) {
+    const i = questions.indexOf(q), rest = i < 0 ? [] : [...questions.slice(i + 1), ...questions.slice(0, i)];
     return rest.find(x => !asked.includes(x)) || rest[0] || '';
   }
+  function nextQuestion(q, story, asked = []) {
+    const g = groupOf(q, story);
+    return g ? nextIn(g.questions, q, asked) : '';
+  }
+  const isGeneric = q => GROUPS.some(g => g.list.some(p => p.includes(q)));
   // kayıtlı sorular roman sözüyle saklanır; açık kitabın türüne göre gösterilir
   const favKey = q => { const p = GROUPS.flatMap(g => g.list).find(x => x.includes(q)); return p ? p[0] : String(q || ''); };
   const favText = (key, story) => { const p = GROUPS.flatMap(g => g.list).find(x => x[0] === key); return p ? p[story ? 1 : 0] || '' : ''; };
 
   return {
+    AI_MIN_CHARS, AI_REFRESH_CHAPTERS, buildGroupsRequest, buildGroupQuestionsRequest, parseGroups, parseGroupQuestions, aiGroups, aiGroupQuestions, sanitizeAiStore, aiVisible, aiGroupsStale, visibleBookFavs, nextIn, isGeneric,
     questionGroups, groupOf, nextQuestion, favKey, favText, DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
 });

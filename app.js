@@ -383,6 +383,7 @@ function setFocus(on) {
     if (on && !fsEl()) { const r = de.requestFullscreen || de.webkitRequestFullscreen; if (r) { const p = r.call(de, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } }
     else if (!on && fsEl()) { const x = document.exitFullscreen || document.webkitExitFullscreen; if (x) { const p = x.call(document); if (p && p.catch) p.catch(() => {}); } }
   } catch {}
+  reflow(60, true);
 }
 ['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
   if (!fsEl() && document.body.classList.contains('focus')) document.body.classList.remove('focus');
@@ -802,7 +803,14 @@ function book3dCapture() {
   return new Promise(res => {
     const id = ++b3.seq, t0 = performance.now();
     const r = book3dRect(), d = window.devicePixelRatio || 1;
-    const jc = $('#jumpCard'), mask = jc.hidden ? null : [jc.offsetLeft, jc.offsetTop, jc.offsetWidth, jc.offsetHeight].map(v => v * d);
+    const masks = [];
+    const jc = $('#jumpCard');
+    if (jc && !jc.hidden) masks.push([jc.offsetLeft, jc.offsetTop, jc.offsetWidth, jc.offsetHeight].map(v => v * d));
+    const ft = $('#foot');
+    if (ft && !document.body.classList.contains('noBot') && !document.body.classList.contains('focus')) {
+      const fr = ft.getBoundingClientRect();
+      if (fr.height > 0) masks.push([0, Math.max(0, fr.top - 4) * d, window.innerWidth * d, (window.innerHeight - Math.max(0, fr.top - 4)) * d]);
+    }
     const to = setTimeout(() => { delete b3.pend[id]; res(null); }, 900);
     b3.pend[id] = (url, ms) => {
       clearTimeout(to);
@@ -811,13 +819,13 @@ function book3dCapture() {
       i.onload = async () => {
         try { await i.decode(); } catch {} // ilk çizimde çözme beklemesi olmasın
         let shot = i;
-        if (mask) { // kartın altı kâğıt rengiyle kapatılır
+        if (masks.length) { // kart ve kalıcı alt bilgi şeridi kâğıt rengiyle kapatılır
           shot = document.createElement('canvas');
           shot.width = i.width; shot.height = i.height;
           const g = shot.getContext('2d');
           g.drawImage(i, 0, 0);
           g.fillStyle = getComputedStyle(document.body).backgroundColor || '#fff';
-          g.fillRect(...mask);
+          for (const m of masks) g.fillRect(...m);
         }
         // yakalama sürerken sayfa değiştiyse görüntü eskidir
         if (book3dKey() === key) { b3.img = shot; b3.key = key; }
@@ -3865,46 +3873,19 @@ $('#savedBack').onclick = closeSavedView;
 $('#savedTabReading').onclick = () => setSavedTab('reading');
 $('#savedTabAnswers').onclick = () => setSavedTab('answers');
 if ($('#askSavedBtn')) $('#askSavedBtn').onclick = () => { if (cur) openSavedView('ask', 'answers'); };
-/* Sağ kenar kulakçığı: dokunma veya sola çekme Varak'a Sor'u tam ekran açar; dokunuşu yutar, sayfa çevirmez. */
-if ($('#askTab')) {
-  const tab = $('#askTab');
-  let askTabSlide = null;
+/* Alt bilgi şeridi sağ ucundaki Varak yaprağı düğmesi: dokunuşu yutar, sayfa çevirmeden Varak'a Sor'u açar. */
+if ($('#footAsk')) {
+  const btn = $('#footAsk');
   const askModalShown = () => { const m = document.getElementById('mAsk'); return !!(m && !m.hidden && !m.classList.contains('closing')); };
-  const openAskTab = e => {
+  const openAskLeaf = e => {
     if (e) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); }
     if (!cur || !window.VarakAsk || typeof window.VarakAsk.open !== 'function' || askModalShown()) return;
     window.VarakAsk.open();
   };
-  tab.addEventListener('click', openAskTab);
-  tab.addEventListener('touchstart', e => {
-    if (e && e.stopPropagation) e.stopPropagation();
-    if (!e.touches || e.touches.length !== 1) { askTabSlide = null; return; }
-    const t = e.touches[0];
-    askTabSlide = { id: t.identifier, x: t.clientX, y: t.clientY, fired: false };
-  }, { passive: true });
-  tab.addEventListener('touchmove', e => {
-    if (e && e.stopPropagation) e.stopPropagation();
-    if (!askTabSlide || askTabSlide.fired || !e.touches) return;
-    let t = null;
-    for (const x of e.touches) if (x.identifier === askTabSlide.id) t = x;
-    if (!t && e.touches[0]) t = e.touches[0];
-    if (!t) return;
-    const dx = t.clientX - askTabSlide.x, dy = t.clientY - askTabSlide.y;
-    if (dx < -24 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-      askTabSlide.fired = true;
-      if (e.cancelable && e.preventDefault) e.preventDefault();
-      openAskTab(e);
-    }
-  }, { passive: false });
-  tab.addEventListener('touchend', e => {
-    if (e && e.stopPropagation) e.stopPropagation();
-    if (askTabSlide && askTabSlide.fired && e && e.cancelable && e.preventDefault) e.preventDefault();
-    askTabSlide = null;
-  }, { passive: false });
-  tab.addEventListener('touchcancel', e => {
-    if (e && e.stopPropagation) e.stopPropagation();
-    askTabSlide = null;
-  }, { passive: true });
+  btn.addEventListener('click', openAskLeaf);
+  btn.addEventListener('pointerdown', e => { if (e && e.stopPropagation) e.stopPropagation(); });
+  btn.addEventListener('touchstart', e => { if (e && e.stopPropagation) e.stopPropagation(); }, { passive: true });
+  btn.addEventListener('touchend', e => { if (e && e.stopPropagation) e.stopPropagation(); }, { passive: true });
 }
 
 /* ---------- Modallar & Yedekleme ---------- */
@@ -6010,7 +5991,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.12';
+const APP_VERSION = '104.13';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

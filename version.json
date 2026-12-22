@@ -1,8 +1,8 @@
 {
-  "version": "104.11",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.11.apk",
+  "version": "104.12",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.12.apk",
   "notes": [
-    "Varak'a Sor'da bölüm yazısı her yerde aynı biçimde: \"33. bölüm\".",
-    "Uzun kitaplardaki kısaltma satırı artık gerçekten okunan miktarı söylüyor; öykü kitaplarında öyküyü belirtiyor."
+    "Sağ kenardaki SOR tutamacı artık açık ve koyu dahil tüm temalarda belirgin ve yüksek kontrastlı.",
+    "Varak'a Sor ekranında koyu temalardaki mesaj balonu, yardımcı metin, çizgi ve düğme kontrastları iyileştirildi."
   ]
 }

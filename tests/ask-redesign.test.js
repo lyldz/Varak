@@ -286,7 +286,19 @@ test('sade Sor yüzeyi: eski kalıcı kontroller yok; okurken düğme yok, sağ 
   assert.ok(mainJava.includes('imeWasVisible') && mainJava.includes('hideSystemBars()'));
   // Sağ üst köşeden aşağı çekme: iki hedefte de (kitap iframe'i ve #reader) bağlı, parmağı izler, eşikle açar.
   assert.ok(app.includes('isAskPullStart') && app.includes('askPullDistance') && app.includes('askPullCommit'));
+  assert.ok(app.includes('askPullDirection') && app.includes('this.blocked'), 'yön kilidi');
+  assert.ok(app.includes('if (askPull.isZoneTouch(t, e.target)) { b3.drag = null; return; }'), 'sağ üst alanda sayfa çevirme kapalı');
+  assert.ok(app.includes('r > 1 - zn && !askPull.zoneStart'), 'sağ üstte tek dokunuş sayfa çevirmemeli');
   assert.ok(app.includes('askPull.start(t, e.target)') && app.includes('askPull.move(t, e)'));
+  // İlk açılış ipucu: kitap başına bir kez kaydedilen, aşağı ok animasyonlu, kısa ömürlü ipucu.
+  assert.ok(html.includes('id="askHint"') && html.includes('role="status"') && html.includes("Varak'a sor burada — aşağı çek"));
+  const hintEl = html.slice(html.indexOf('id="askHint"'), html.indexOf('</div>', html.indexOf('id="askHint"')));
+  assert.ok(!hintEl.includes('<button') && hintEl.includes('<svg') && hintEl.includes('M12 4v15'), 'ipucu düğme değil, aşağı ok');
+  assert.ok(css.includes('.askHint{') && css.includes('@keyframes askHintDown') && css.includes('prefers-reduced-motion:no-preference'));
+  assert.ok(css.includes('body:not(.hasBook) #askHint,body:not(.askOn) #askHint{display:none}'));
+  assert.ok(css.includes('body[data-theme=eink] .askHint'));
+  assert.ok(app.includes('showAskHintFor(meta.id)') && app.includes("localStorage.getItem('varak.askPullHint.' + bookId)") && app.includes("localStorage.setItem('varak.askPullHint.' + bookId, '1')"));
+  assert.ok(app.includes('setTimeout(hideAskHint, 4500)') && app.includes("document.addEventListener('pointerdown', hideAskHint"));
   assert.ok(app.includes("const rd = $('#reader')") && app.includes('askPull.end(e.changedTouches[0])'));
   assert.ok(app.includes('--askPull') && app.includes('window.VarakAsk.open()'));
   assert.ok(app.includes('gx < window.innerWidth * 0.16') && app.includes('setAppBrightness(v)'), 'sol kenar parlaklık hareketi korunmalı');

@@ -211,3 +211,8 @@
 ### v104.01 — Okuyucu yaprağı görünürlüğü ve metne binmeyen güvenli yerleşim (PR #84)
 - `style.css`, `ask.js`, `MainActivity.java`, `tests/ask-redesign.test.js`, `tests/ask.test.js`: Tam ekran okuyucuda sağ alttaki 18 px yaprak simgesi 48×48 px dokunma hedefi içinde 40 px tema uyumlu yuvarlak yüzeyle (var(--card), ince çerçeve, yumuşak gölge; E-Ink'te gölgesiz ve fg çerçeveli) belirgin hale getirildi. `#reader` alt boşluğu güvenli kenardan itibaren 80 px'e çıkarılarak son metin satırının yaprağın altına girmesi engellendi; kalıcı alt şerit eklenmedi.
 - Android `getSafeAreaInsets()` artık yalnız görünür gezinme çubuğu payını (`getInsets(navigationBars)`) ve çentiği veriyor; tam ekranda gizli çubuk yaprağı metnin üstüne itmiyor. IME kapanınca sistem çubukları yeniden gizleniyor; inset değişiminde `VarakAsk.syncSafeArea()` CSS değişkenlerini güncelliyor. Alt araç çubuğu açıkken `#footAsk` girişi, sayfa hareketleri, temalar, E-Ink ve seçili metinden `✦ Sor` korunur.
+
+### v104.08 — Varak'a Sor soru grupları ve tam ekran düzeni
+- Sağ kenar kulakçığı Varak'a Sor'u doğrudan tam ekran açar; yarım panel kaldırıldı. Ana ekranda "← Kitaba dön", alt ekranların hepsinde "← Ana ekran" var; Android geri tuşu alt ekran → Sor ana ekranı → kitap sırasını izler (`askStepBack`, `VarakAsk.back()`). Notlar ve Ayarlar da aynı yere döner.
+- Ana ekran: "Bu bölümde ne oldu?", 2×3 soru grubu (`C.questionGroups`), Kişiler ve Olaylar. ☆ ile sabitlenen sorular `localStorage` `varak.askFav` altında, tüm kitaplar için ortaktır (yedeğe girmez). Üretilen "bu bölüme özel" sorular sabitlenemez (ileriyi ele verebilir).
+- Cevap altında "Gruba dön" ve aynı gruptan sıradaki soru.

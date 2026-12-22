@@ -1582,5 +1582,39 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return parts.join(' · ') + ' (tahmini)';
   }
 
-  return { DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
+  /* ---------- Soru grupları: [roman sorusu, öyküdeki karşılığı (null: öyküde yok)] ---------- */
+  const same = q => [q, q];
+  const GROUPS = [
+    { id: 'bolum', icon: '📖', title: 'Bölüm', story: 'Öykü', special: true, list: [
+      ['Bu bölümde ne oldu?', 'Bu öyküde ne oldu?'], same('Kimler vardı?'), same('Neyi unutmamalıyım?'), ['Önceki bölümde ne olmuştu?', null]] },
+    { id: 'kisiler', icon: '🤝', title: 'Kişiler ve ilişkiler', list: [
+      same('Kişiler arasındaki bağ nasıl değişti?'), same('Kim kime güveniyor, kim kimden şüpheleniyor?'), ['Bu bölümde en çok kim değişti?', 'Bu öyküde en çok kim değişti?'],
+      same('Ana karakter şu an ne istiyor?'), same('Yeni tanıştığımız kişiler kim?')] },
+    { id: 'gizem', icon: '🔍', title: 'Gizem ve ipuçları', list: [
+      same('Şu ana kadar çözülmemiş sorular neler?'), same('Hangi ipuçlarını gözden kaçırmış olabilirim?'), same('Kimden şüphelenmek mantıklı?'),
+      ['Bu bölümdeki en önemli ayrıntı ne?', 'Bu öyküdeki en önemli ayrıntı ne?'], ['Önceki bölümlerle bağlantılı ne var?', null]] },
+    { id: 'mekan', icon: '🏛️', title: 'Mekân ve atmosfer', list: [
+      same('Olaylar nerede geçiyor?'), same('Bu mekânın hikâyedeki önemi ne?'), same('Atmosfer nasıl, nasıl bir his veriyor?'), same('Hikâye hangi zamanda geçiyor?')] },
+    { id: 'fikir', icon: '💡', title: 'Ana fikir', list: [
+      ['Bu bölümün ana fikri ne?', 'Ana tema / fikir ne?'], same('Yazar ne anlatmak istiyor olabilir?'), same('Hangi temalar öne çıkıyor?'),
+      ['Bu bölümde dikkat çeken bir cümle/sahne var mı?', 'Bu öyküde dikkat çeken bir cümle/sahne var mı?']] },
+  ];
+  const questionGroups = story => GROUPS.map(g => ({
+    id: g.id, icon: g.icon, title: (story && g.story) || g.title, special: !!g.special,
+    questions: g.list.map(p => p[story ? 1 : 0]).filter(Boolean),
+  }));
+  const groupOf = (q, story) => questionGroups(story).find(g => g.questions.includes(q)) || null;
+  // aynı gruptan sıradaki soru: önce sorulmamış olan
+  function nextQuestion(q, story, asked = []) {
+    const g = groupOf(q, story);
+    if (!g) return '';
+    const i = g.questions.indexOf(q), rest = [...g.questions.slice(i + 1), ...g.questions.slice(0, i)];
+    return rest.find(x => !asked.includes(x)) || rest[0] || '';
+  }
+  // kayıtlı sorular roman sözüyle saklanır; açık kitabın türüne göre gösterilir
+  const favKey = q => { const p = GROUPS.flatMap(g => g.list).find(x => x.includes(q)); return p ? p[0] : String(q || ''); };
+  const favText = (key, story) => { const p = GROUPS.flatMap(g => g.list).find(x => x[0] === key); return p ? p[story ? 1 : 0] || '' : ''; };
+
+  return {
+    questionGroups, groupOf, nextQuestion, favKey, favText, DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
 });

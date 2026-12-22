@@ -1272,6 +1272,7 @@ async function openLink(a, href) {
   go(note);
 }
 function closeUiOnEsc() {
+  if (askStepBack()) return true;
   if (anyModalOpen()) { closeModals(); return true; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return true; }
   if (document.body.classList.contains('focus')) { setFocus(false); return true; }
@@ -3752,7 +3753,7 @@ function openSavedView(origin = 'menu', tab) {
   savedOrigin = origin === 'ask' ? 'ask' : 'menu';
   savedTab = tab || (savedOrigin === 'ask' ? 'answers' : 'reading');
   closeModals();
-  const backTxt = $('#savedBackTxt'); if (backTxt) backTxt.textContent = savedOrigin === 'ask' ? "Varak'a Sor" : 'Kitap menüsü';
+  const backTxt = $('#savedBackTxt'); if (backTxt) backTxt.textContent = savedOrigin === 'ask' ? 'Ana ekran' : 'Kitap menüsü';
   const bookEl = $('#savedBookTitle'); if (bookEl) bookEl.textContent = cur.title || '';
   openModal('#mSaved');
   setSavedTab(savedTab);
@@ -3760,7 +3761,7 @@ function openSavedView(origin = 'menu', tab) {
 }
 function closeSavedView() {
   closeModals();
-  if (savedOrigin === 'ask') openModal('#mAsk');
+  if (savedOrigin === 'ask') returnToAsk();
   else openMoreMenu();
 }
 function savedChapterLabel(s) {
@@ -3858,15 +3859,15 @@ $('#savedBack').onclick = closeSavedView;
 $('#savedTabReading').onclick = () => setSavedTab('reading');
 $('#savedTabAnswers').onclick = () => setSavedTab('answers');
 if ($('#askSavedBtn')) $('#askSavedBtn').onclick = () => { if (cur) openSavedView('ask', 'answers'); };
-/* Sağ kenar kulakçığı: dokunma veya sola çekme Varak'a Sor yarım panelini açar; dokunuşu yutar, sayfa çevirmez. */
+/* Sağ kenar kulakçığı: dokunma veya sola çekme Varak'a Sor'u tam ekran açar; dokunuşu yutar, sayfa çevirmez. */
 if ($('#askTab')) {
   const tab = $('#askTab');
   let askTabSlide = null;
   const askModalShown = () => { const m = document.getElementById('mAsk'); return !!(m && !m.hidden && !m.classList.contains('closing')); };
   const openAskTab = e => {
     if (e) { if (e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); }
-    if (!cur || !window.VarakAsk || typeof window.VarakAsk.openHalf !== 'function' || askModalShown()) return;
-    window.VarakAsk.openHalf();
+    if (!cur || !window.VarakAsk || typeof window.VarakAsk.open !== 'function' || askModalShown()) return;
+    window.VarakAsk.open();
   };
   tab.addEventListener('click', openAskTab);
   tab.addEventListener('touchstart', e => {
@@ -3910,8 +3911,15 @@ const syncAaBtn = () => {
   b.classList.toggle('on', open);
   b.setAttribute('aria-expanded', String(open));
 };
-const hideModal = m => { if (!m) return; if (m.id === 'mAsk') document.body.classList.remove('askSheetOpen'); Mo.hide(m); if (m.id === 'mServer') clearSrvBlobs(); if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180); if (m.id === 'mAa') syncAaBtn(); syncVol(); };
-const closeModals = () => { const hadAsk = askPanelOpen(); if (hadAsk) document.body.classList.remove('askSheetOpen'); $$('.modal').forEach(m => Mo.hide(m)); clearSrvBlobs(); if (hadAsk) setTimeout(() => reflow(60, true), 180); syncAaBtn(); syncVol(); };
+let askSetReturn = false; // Ayarlar Sor içinden açıldı: kapanınca Sor ana ekranına dönülür
+const returnToAsk = () => { if (window.VarakAsk && VarakAsk.showHome) VarakAsk.showHome(); openModal('#mAsk'); };
+// Sor içindeyken geri/Esc: önce bir üst ekran (Ayarlar/alt ekran → Sor ana ekranı)
+const askStepBack = () => {
+  if (Mo.isOpen($('#mAskSet'))) { hideModal($('#mAskSet')); return true; }
+  return !!(Mo.isOpen($('#mAsk')) && window.VarakAsk && VarakAsk.back && VarakAsk.back());
+};
+const hideModal = m => { if (!m) return; if (m.id === 'mAsk') document.body.classList.remove('askSheetOpen'); Mo.hide(m); if (m.id === 'mServer') clearSrvBlobs(); if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180); if (m.id === 'mAa') syncAaBtn(); syncVol(); if (m.id === 'mAskSet' && askSetReturn) { askSetReturn = false; returnToAsk(); } };
+const closeModals = () => { askSetReturn = false; const hadAsk = askPanelOpen(); if (hadAsk) document.body.classList.remove('askSheetOpen'); $$('.modal').forEach(m => Mo.hide(m)); clearSrvBlobs(); if (hadAsk) setTimeout(() => reflow(60, true), 180); syncAaBtn(); syncVol(); };
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) hideModal(m); }));
 $$('.mClose').forEach(b => (b.onclick = () => hideModal(b.closest('.modal'))));
 if ($('#mImg')) $('#mImg').onclick = () => { Mo.hide($('#mImg')); syncVol(); };
@@ -3921,6 +3929,7 @@ window.varakBack = () => {
   if ($('#selBar') && !$('#selBar').hidden) { $('#selBar').hidden = true; pendingSel = null; return '1'; }
   if (Mo.isOpen($('#mNote'))) { hideModal($('#mNote')); return '1'; }
   if (Mo.isOpen($('#mSaved'))) { closeSavedView(); return '1'; }
+  if (askStepBack()) return '1';
   if (anyModalOpen()) { closeModals(); return '1'; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return '1'; }
   if (cur) { closeBook(); localStorage.removeItem('varak.last'); return '1'; }
@@ -5111,6 +5120,7 @@ function openConnModal(tab = 'opds') {
 $$('#connTabs button').forEach(b => (b.onclick = () => setConnTab(b.dataset.t)));
 $('#sSave').onclick = () => { readFields(); saveConn(); renderOrbitStatus(); closeModals(); toast('Kaydedildi'); };
 function openAskSettings() {
+  askSetReturn = false; if ($('#mAskSet')) $('#mAskSet').classList.remove('fromAsk');
   closeDrawer(); askUnlinkPending = false; $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn;
   if ($('#sAskShowUsage')) $('#sAskShowUsage').checked = !!conn.askShowUsage;
   $('#sGeminiKey').type = 'password'; if ($('#sDeepseekKey')) $('#sDeepseekKey').type = 'password';
@@ -5154,6 +5164,7 @@ if ($('#sAskUsageReset')) $('#sAskUsageReset').onclick = () => {
   toast('Kullanım sayacı sıfırlandı');
 };
 $('#orbAskCard').onclick = openAskSettings;
+if ($('#askSetBack')) $('#askSetBack').onclick = () => hideModal($('#mAskSet'));
 $('#sAskSave').onclick = () => {
   const was = !!conn.askOff;
   const unlinked = !!(askUnlinkPending && conn.askUrl);
@@ -5168,7 +5179,7 @@ $('#sAskSave').onclick = () => {
   conn.askNoWarn = !$('#sAskWarn').checked;
   if ($('#sAskShowUsage')) conn.askShowUsage = !!$('#sAskShowUsage').checked;
   if (bookMode && window.VarakAsk && typeof window.VarakAsk.setMode === 'function') window.VarakAsk.setMode(bookMode);
-  saveConn(); renderOrbitStatus(); closeModals(); toast(unlinked ? 'Sunucu bağlantısı kaldırıldı' : 'Kaydedildi');
+  saveConn(); renderOrbitStatus(); if (askSetReturn) hideModal($('#mAskSet')); else closeModals(); toast(unlinked ? 'Sunucu bağlantısı kaldırıldı' : 'Kaydedildi');
   if (was !== !!conn.askOff) { applyLayout(); if (cur) reflow(0, true); }
 };
 $('#sTestSync').onclick = async () => {
@@ -5984,7 +5995,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.07';
+const APP_VERSION = '104.08';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -6198,7 +6209,7 @@ window.VarakAskHost = {
     return sel.text || '';
   },
   openSettings: () => {
-    closeModals(); openAskSettings();
+    closeModals(); openAskSettings(); askSetReturn = true; $('#mAskSet').classList.add('fromAsk');
   },
   openModal,
   closeAsk: () => hideModal($('#mAsk')),

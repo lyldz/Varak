@@ -89,12 +89,19 @@ test('eşik 2 kayıt; yoğun olan önde, taşanlar Tüm kategoriler’e; tür ka
   assert.deepStrictEqual(K.layoutCatalog({}, cats), { main: [], more: [] });
 });
 
+/* ---------- D: aşamalı güncelleme ---------- */
+
 const done = (n, ch) => ({ ...K.emptyCatalog(), n, end: n, ch });
 
-test('tarama planı: ilk açılışta baştan, bittiyse istek yok', () => {
+test('tarama planı: ilk açılışta baştan; sonra yalnız yeni bölümde ve yalnız yeni metin; geri dönünce istek yok', () => {
   assert.strictEqual(K.planScan(K.emptyCatalog(), { len: 1000, chapters: 1 }), null);
   assert.deepStrictEqual(K.planScan(K.emptyCatalog(), { len: 9000, chapters: 2 }), { from: 0, end: 9000 });
-  assert.strictEqual(K.planScan(done(9000, 2), { len: 9000, chapters: 2 }), null);
+  assert.strictEqual(K.planScan(done(9000, 2), { len: 15000, chapters: 2 }), null, 'aynı bölümde yeniden istek yok');
+  assert.deepStrictEqual(K.planScan(done(9000, 2), { len: 15000, chapters: 3 }), { from: 9000, end: 15000 });
+  assert.strictEqual(K.planScan(done(9000, 2), { len: 9500, chapters: 3 }), null, 'yeni metin çok az');
+  assert.strictEqual(K.planScan(done(9000, 2), { len: 5000, chapters: 1 }), null);
+  assert.strictEqual(K.planScan(done(9000, 1), { len: 20000, chapters: 1 }), null);
+  assert.deepStrictEqual(K.planScan(done(9000, 1), { len: 29000, chapters: 1 }), { from: 9000, end: 29000 }, 'başlıksız kitap');
 });
 
 test('yarım kalan tarama kaldığı yerden sürer; iki kez geçersiz yanıt alan yer aynı bölümde denenmez', () => {

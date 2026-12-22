@@ -11,6 +11,7 @@
   const MIN_ITEMS = 2;          // bundan az kaydı olan kategori gizlenir
   const MAIN_TILES = 4;         // Kişiler ve Olaylar'dan sonra gösterilen; gerisi "Tüm kategoriler"de
   const MAX_PER_CATEGORY = 8;   // tek yanıtta
+  const CHAPTERLESS_CHARS = 20000; // bölüm başlığı olmayan kitapta güncelleme aralığı
   const MAX_TRIES = 2;
   const OWN_PANEL = ['kisiler', 'olaylar'];
   const CROSS_STORY = ['ortak_temalar', 'tekrar_tipler']; // öyküler karışmasın
@@ -189,7 +190,11 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür:
     if (len < A.AI_MIN_CHARS || len - n < 1) return null;
     if (fail && fail.from === n && fail.times >= MAX_TRIES && chapters <= fail.ch) return null;
     if (n < end) return { from: n, end: Math.min(len, end) }; // yarım kalan tarama
-    if (n > 0) return null; // ilk tarama bitti (aşamalı güncelleme: D)
+    if (n > 0) {
+      const fresh = len - n;
+      const due = (chapters > ch && fresh >= A.AI_MIN_CHARS) || (chapters <= 1 && fresh >= CHAPTERLESS_CHARS);
+      if (!due) return null;
+    }
     return { from: n, end: len };
   }
 

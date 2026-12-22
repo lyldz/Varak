@@ -1475,6 +1475,27 @@ test('açılışta kategoriler tek istekle kendiliğinden gelir: eşik, yoğunlu
   assert.strictEqual(tiles(same).length, 4);
 });
 
+test('yeni bölümde yalnız yeni metin gider, kayıt iki kez oluşmaz; geri dönünce sonraki bilgi gizlenir', async () => {
+  const m = await opened(mountAsk({ ...book(2, 6000), ai: aiOk, catalog: catReply({ mekanlar: [r('Pantheon'), r('Vatikan arşivi')] }) }));
+  const mid = await opened(again(m, { ...book(2, 6000), end: book(2, 6000).end - 2000, ai: aiOk }));
+  assert.strictEqual(mid.catCalls.length, 0);
+  const next = await opened(again(m, { ...book(4, 6000), ai: aiOk, catalog: catReply({ mekanlar: [{ ...r('Pantheon'), summary: 'sonraki durum' }, r('Vatikan arşivine')] }) }));
+  assert.strictEqual(next.catCalls.length, 1);
+  const sent = next.catCalls[0].body.contents[0].parts[0].text;
+  assert.ok(!sent.includes('## Bölüm 1\n') && sent.includes('## Bölüm 4'), 'yalnız yeni parça');
+  assert.ok(next.catCalls[0].text.includes('mekanlar: Pantheon; Vatikan arşivi'));
+  findBtn(next.els.get('askCatTiles'), 'Mekânlar').onclick();
+  const shown = next.els.get('askCatList').textContent;
+  assert.ok(shown.includes('sonraki durum'));
+  assert.strictEqual(shown.split('Pantheon özeti').length, 1, 'aynı yer tek kayıt');
+
+  const behind = await opened(again(next, { ...book(2, 6000), ai: aiOk }));
+  assert.strictEqual(behind.catCalls.length, 0);
+  findBtn(behind.els.get('askCatTiles'), 'Mekânlar').onclick();
+  assert.ok(behind.els.get('askCatList').textContent.includes('Pantheon özeti'));
+  assert.ok(!behind.els.get('askCatList').textContent.includes('sonraki durum'));
+});
+
 test('uzun kitap parça parça: yarıda kalınca ilerleme saklanır ve kaldığı yerden sürer; soru parçaların arasına girer', async () => {
   const long = book(4, 100000); // ~400 bin karakter: DeepSeek 3 parça
   const cfg = { provider: 'deepseek' };

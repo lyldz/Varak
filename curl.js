@@ -113,12 +113,14 @@
   // Dönüş: sütun-öncelikli 16 sayı (CSS matrix3d) ve e.
   function flipMatrix(f, W, H) {
     const g = flip(f, W);
-    const e = Math.max(1, g.e), s = g.s;
+    const e = Math.max(1, g.e);
+    const s = Math.min(g.s, W - 1);
     const r = g.svL / g.svR; // ≥ 1
     const den = W - r * s;
-    const gam = den > 1e-6 ? (r - 1) / den : 0;
+    const gam = Math.abs(den) > 1e-6 ? (r - 1) / den : 0;
     const sig0 = g.svL * (gam * s + 1);
-    const alpha = e * (gam * W + 1) / (W - s);
+    const span = Math.max(1e-3, W - s);
+    const alpha = e * (gam * W + 1) / span;
     const beta = -alpha * s;
     const yc = H / 2;
     return { e, m: [alpha, yc * gam, 0, gam, 0, sig0, 0, 0, 0, 0, 1, 0, beta, yc * (1 - sig0), 0, 1] };

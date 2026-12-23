@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-21 • **Aktif Sürüm:** `v104.01` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-24 • **Aktif Sürüm:** `v105.00` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -13,9 +13,9 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v102-15'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v105-00'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
-   - **IndexedDB (`varak`, v4):** 7 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez).
+   - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
    - **AndroidKeyStore (`MainActivity.java`):** OPDS, KOSync ve BookOrbit kimlik bilgileri `AndroidKeyStore` içindeki `varak_conn_key` ile AES-256-GCM şifrelenerek `SharedPreferences("varak_secrets")` altında saklanır (`VarakNative.getSecrets()` / `setSecrets()`).
 3. **Okuma, Türkçe Arama, Okuma Hızı & Sayfa Çevirme Motorları:**
@@ -222,4 +222,10 @@
 - İstek sohbetle aynı kurulur (talimat → okunan metin → istem), spoiler sınırı ve önbellek sırası aynıdır. Saklanan üretim, okuma yeri üretildiği yerden geriye giderse gösterilmez.
 - Yanıt JSON doğrulanır; hata, kota, internetsizlik ya da geçersiz yanıtta genel takım ve "Genel sorular gösteriliyor" notu. 1500 harften az okunmuş kitapta istek gitmez.
 - Üretilen sorular da yıldızlanır: `varak.askFavBook.<kitap>`, yalnız o kitapta (öyküde o öyküde) ve yıldızlandığı okuma yerinden itibaren görünür. Genel sorular eskisi gibi ortak `varak.askFav` altında.
+
+### v105.00 — Çeşitli Güvenlik Güncelleştirmeleri ve Kararlılık İyileştirmeleri
+- **Güvenlik:** `app.js` içindeki DOM XSS noktaları (`metaSeriesBox`, OPDS hata mesajı, Orbit Sync/PDF kartları) `textContent`/`escHtml` ile kapatıldı; `index.html`'e uyumlu CSP eklendi. `saveConn` Android'de güvenli depo başarısız olduğunda parolaları düz metin `localStorage`'a yazmaz. `MainActivity.java`: `downloadAndInstallApk` HTTPS + GitHub release host/redirect doğrulaması ve hata temizliği, `openUrl` şema izni, `dispatchKeyEvent` null koruması, `capturePage` sınır/boyut koruması, `secretsLock`, `incoming/` kuyruğu ve boyut sınırı. `file_paths.xml` yalnız `cache/updates/` ile daraltıldı; `AndroidManifest.xml` `allowBackup="false"` yapıldı. `http://` uzak sunucu adresleri bozulmadan uyarı verir.
+- **İşleyiş & Veri:** `openBook` yarış token'ı (`openSeq`), `closeBook` 3D/arama temizliği, `bookDirty` sürüm sayacı (`placeVer`), global tercih kalıcılığı, `importBlob` yetim dosya temizliği, `loadToday` tek uçuş + `cur` koruması, yedek geri yükleme doğrulama ve `last` koruması, OPDS sayfalama hatası ve yarış düzeltmesi, `orbitLogin` şifre anahtarı, okuyucu açıkken `controllerchange` yenileme engeli.
+- **Varak'a Sor & Görsel:** Eski bölüm/özet/kişi yanıtlarının `readLen`/spoiler ezmesi engellendi; `savedId` `askThreads` içine kaydedilir; `searchThreads` bilinmeyen öyküde spoiler döndürmez; `resetUsage(undefined)` yalnız oturumu siler; kitap silinince tüm `varak.ask*.<id>` önbellekleri temizlenir; `ask-catalog-core.js` alt öğe doğrulaması; `curl.js` `flipMatrix` `Infinity` düzeltmesi; `curl-gl.js` WebGL context loss yönetimi; `ReadingReminderWorker` çift bildirim ve açılış sıfırlama düzeltmesi.
+- **Bellek, SW & CI:** `foliate-bridge.js` `readBookInfo` `book.destroy()`, sınırlı `loadedDocs` ve arama iptali; `motion.js` observer temizliği; kapak önizleme ve OPDS kapak blob temizliği; `sw.js` `THIRD_PARTY_NOTICES.md`, `allSettled` font önbellekleme ve `onblocked`; `.github/workflows/android.yml` eksik `paths:` (`lucide-icons.js`, `ask-registry.js`, `ask-catalog-core.js`, `THIRD_PARTY_NOTICES.md`) ve `npm ci`.
 

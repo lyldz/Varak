@@ -112,3 +112,31 @@ test('cihazda kalan eski adres/anahtar açılışta silinir, diğer şifreler ka
   assert.deepEqual(JSON.parse(secrets), { opdsPass: 'p1', syncPass: '', pdfPass: '', geminiKey: 'g', askCode: '' });
   assert.equal(JSON.parse(localStorage.getItem('varak.conn')).opds, 'https://o');
 });
+
+test('Android güvenli depo başarısızsa parolalar localStorage yerine sessionStorage tutulur', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const block = src.slice(src.indexOf("const conn = loadJ('varak.conn'"), src.indexOf('let deviceId'));
+  const mem = init => {
+    const m = new Map(Object.entries(init));
+    return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) };
+  };
+  const localStorage = mem({ 'varak.conn': JSON.stringify({ opds: 'https://o', opdsPass: 'secret1', geminiKey: 'gk1' }) });
+  const sessionStorage = mem({});
+  const window = { VarakNative: { getSecrets: () => '{}', setSecrets: () => false } };
+  const loadJ = (k, d) => ({ ...d, ...JSON.parse(localStorage.getItem(k) || '{}') });
+  new Function('loadJ', 'localStorage', 'sessionStorage', 'window', block)(loadJ, localStorage, sessionStorage, window);
+  assert.doesNotMatch(localStorage.getItem('varak.conn'), /secret1|gk1/);
+  assert.equal(sessionStorage.getItem('varak.opdsPass'), 'secret1');
+  assert.equal(sessionStorage.getItem('varak.geminiKey'), 'gk1');
+});
+
+test('güvenlik sertleştirmeleri: allowBackup false, file_paths daraltılmış, CSP mevcut', () => {
+  const manifest = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  assert.match(manifest, /android:allowBackup="false"/);
+  const fp = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'res', 'xml', 'file_paths.xml'), 'utf8');
+  assert.doesNotMatch(fp, /external-path/);
+  assert.match(fp, /path="updates\/"/);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /http-equiv="Content-Security-Policy"/);
+  assert.match(html, /object-src 'none'/);
+});

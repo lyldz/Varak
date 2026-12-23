@@ -111,3 +111,9 @@ test('Kitap 2 geri çevirme: sayfanın sağ ucu e\'ye, ekranın sol ucuna denk g
     assert.ok(project(m, 0, 0).w > 0 && project(m, W, 0).w > 0, `f=${f} w pozitif`);
   }
 });
+
+test('Kitap 2 geri çevirme: tamamen kapalıyken (f=-W) sonlu matris üretir', () => {
+  const { m } = window.VarakCurl.flipMatrix(-360, 360, 700);
+  assert.equal(m.length, 16);
+  for (const v of m) assert.ok(Number.isFinite(v), `matris değeri sonlu değil: ${v}`);
+});

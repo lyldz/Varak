@@ -1131,6 +1131,7 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     const usage = sanitizeUsage(t.usage);
     const at = typeof t.at === 'number' && Number.isFinite(t.at) && t.at > 0 ? Math.floor(t.at) : 0;
     const chapter = cleanName(t.chapter || '').slice(0, 120);
+    const savedId = typeof t.savedId === 'string' && t.savedId.trim() ? t.savedId.trim().slice(0, 120) : '';
     return {
       q,
       a,
@@ -1139,6 +1140,7 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
       ...(usage ? { usage } : {}),
       ...(at ? { at } : {}),
       ...(chapter ? { chapter } : {}),
+      ...(savedId ? { savedId } : {}),
     };
   }
 
@@ -1250,7 +1252,7 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
       if (!isSt) vis = visibleTurns(rec.turns, readLen);
       else if (activeStoryKey && rec.storyKey === activeStoryKey) vis = visibleTurns(rec.turns, readLen);
       else if (storyReadLens && typeof storyReadLens[rec.storyKey] === 'number') vis = visibleTurns(rec.turns, storyReadLens[rec.storyKey]);
-      else vis = rec.turns.slice();
+      else vis = [];
       if (!vis.length) continue;
 
       if (!terms.length) {

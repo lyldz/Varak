@@ -110,8 +110,14 @@
     ind.setAttribute('aria-hidden', 'true');
     box.classList.add('hasInd');
     box.append(ind);
+    let ro = null, mo = null;
+    const cleanup = () => {
+      if (ro) { try { ro.disconnect(); } catch {} ro = null; }
+      if (mo) { try { mo.disconnect(); } catch {} mo = null; }
+    };
     let last = (key && segMem.get(key)) || null;
     const update = () => {
+      if (!box.isConnected) { cleanup(); return; }
       const btn = box.querySelector(':scope > button.on');
       if (!btn || btn.hidden || !btn.offsetWidth) {
         ind.style.opacity = '0';
@@ -133,11 +139,13 @@
         ind.animate([{ transform: `translate(${prev.x}px,${prev.y}px) scale(${prev.w / g.w},${prev.h / g.h})` }, { transform: to }], { duration: t.d2, easing: t.spring });
       }
     };
-    const ro = new ResizeObserver(update);
+    ro = new ResizeObserver(update);
     ro.observe(box);
     for (const b of box.querySelectorAll(':scope > button')) ro.observe(b);
-    new MutationObserver(update).observe(box, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+    mo = new MutationObserver(update);
+    mo.observe(box, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
     box._seg = update;
+    box._segStop = cleanup;
     update();
   }
 

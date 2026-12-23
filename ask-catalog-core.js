@@ -118,7 +118,22 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür:
     out.n = nonNeg(raw.n); out.end = nonNeg(raw.end); out.ch = nonNeg(raw.ch);
     if (raw.fail && typeof raw.fail === 'object') out.fail = { from: nonNeg(raw.fail.from), ch: nonNeg(raw.fail.ch), times: nonNeg(raw.fail.times) };
     for (const [k, list] of Object.entries(raw.cats)) {
-      const ok = (Array.isArray(list) ? list : []).filter(e => e && typeof e.name === 'string' && e.name && Array.isArray(e.facts) && e.facts.length && Array.isArray(e.aliases));
+      const ok = (Array.isArray(list) ? list : []).map(e => {
+        if (!e || typeof e !== 'object' || typeof e.name !== 'string' || !e.name.trim()) return null;
+        const facts = (Array.isArray(e.facts) ? e.facts : [])
+          .filter(f => f && typeof f === 'object')
+          .map(f => ({
+            n: nonNeg(f.n),
+            summary: typeof f.summary === 'string' ? f.summary : '',
+            status: typeof f.status === 'string' ? f.status : '',
+            tags: Array.isArray(f.tags) ? f.tags.filter(t => typeof t === 'string') : [],
+          }));
+        if (!facts.length) return null;
+        const aliases = (Array.isArray(e.aliases) ? e.aliases : [])
+          .filter(a => a && typeof a === 'object' && typeof a.a === 'string' && a.a.trim())
+          .map(a => ({ a: a.a, n: nonNeg(a.n) }));
+        return { name: e.name, firstSeen: nonNeg(e.firstSeen), aliases, facts };
+      }).filter(Boolean);
       if (ok.length) out.cats[k] = ok;
     }
     return out;

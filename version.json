@@ -1,8 +1,10 @@
 {
-  "version": "104.16",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.16.apk",
+  "version": "105.00",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v105.00.apk",
   "notes": [
-    "Varak'a Sor bölüm sayfasındaki \"Bu bölüme özel sorular\" düğmesi yetersiz metin, geriye dönüş veya erken tıklama durumlarında artık sessiz kalmak yerine kısa ve anlaşılır bir uyarı gösterir.",
-    "Bölüm soru önerisi boş döndüğünde önbelleğe kilitlenmez; sonraki denemeler sorunsuz çalışır ve hata durumları kullanıcıya bildirilir."
+    "Çeşitli güvenlik güncelleştirmeleri ve içerik güvenliği sertleştirmeleri yapıldı.",
+    "Uygulama içi güncelleme indirme, bağlantı açma ve yedek geri yükleme doğrulamaları güçlendirildi.",
+    "Kitap açma, senkronizasyon, OPDS sayfalama ve okuma hatırlatıcılarındaki kararlılık sorunları giderildi.",
+    "Varak'a Sor spoiler koruması, kayıt kalıcılığı ve önbellek temizliği iyileştirildi."
   ]
 }

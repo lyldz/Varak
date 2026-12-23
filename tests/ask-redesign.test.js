@@ -1889,3 +1889,123 @@ test('bölüm soru önerileri: sağlayıcı damgalı önbellek, eski/farklı sa�
   await flush(20);
   assert.ok(!spoilerCast.calls[0].text.includes('Gelecekteki Karakter'), 'ilerideki kişi önbelleği sızmamalı');
 });
+
+test('Bu bölüme özel sorular: kısa metin, boş yanıt önbelleği, geri dönüş, erken tıklama ve İngilizce hata sessiz kalmaz', async () => {
+  // 1) Bölüm metni < 1500 karakter: açılışta not sızmaz, düğmeye basınca kısa uyarı çıkar ve istek gitmez
+  const shortCh = mountAsk({
+    sections: [{ text: 'Kısa bir bölüm metni. '.repeat(25), marks: [{ offset: 0, label: '73' }] }],
+  });
+  await shortCh.sandbox.VarakAsk.open();
+  await flush(15);
+  findBtn(shortCh.els.get('askGroups'), 'Bölüm').onclick();
+  assert.strictEqual(shortCh.els.get('askOffer').hidden, false);
+  assert.strictEqual(shortCh.els.get('askGroupSugs').textContent, '', 'düğmeye basılmadan uyarı çıkmamalı');
+  shortCh.els.get('askOffer').onclick();
+  await flush(10);
+  assert.strictEqual(shortCh.calls.length, 0, '1500 karakter altında API isteği atılmamalı');
+  assert.ok(shortCh.els.get('askGroupSugs').textContent.includes('yeterli metin yok'), 'yetersiz metin uyarısı görünmeli');
+
+  // 1b) Öykü modunda < 1500 karakter: "öyküde" ifadesi kullanılır
+  const shortStory = mountAsk({
+    book: { id: 'story-short', title: 'Seçme Öyküler' },
+    sections: [{ text: 'Kısa öykü başlangıcı. '.repeat(20), marks: [{ offset: 0, label: 'İlk Öykü' }] }],
+  });
+  await shortStory.sandbox.VarakAsk.open();
+  await flush(15);
+  findBtn(shortStory.els.get('askGroups'), 'Öykü').onclick();
+  shortStory.els.get('askOffer').onclick();
+  await flush(10);
+  assert.strictEqual(shortStory.calls.length, 0);
+  assert.ok(shortStory.els.get('askGroupSugs').textContent.includes('Bu öyküde soru için henüz yeterli metin yok'));
+
+  // 2) Boş parseSuggestions sonucu (q = []) localStorage'a yazılmaz; uyarı gösterilir ve sonraki tıklama çalışır
+  const longText = 'Langdon ve Vittoria mahzende gizli işareti inceledi. '.repeat(40);
+  let attempt = 0;
+  const emptyReply = mountAsk({
+    sections: [{ text: longText, marks: [{ offset: 0, label: '73' }] }],
+    fetchHandler: async () => {
+      attempt++;
+      if (attempt === 1) return { ok: true, status: 200, json: async () => okJson('Soru biçimine uymayan düz cümle.') };
+      return { ok: true, status: 200, json: async () => okJson('Mahzendeki işaret neyi gösteriyordu?\nVittoria neden tereddüt etti?') };
+    },
+  });
+  await emptyReply.sandbox.VarakAsk.open();
+  await flush(15);
+  findBtn(emptyReply.els.get('askGroups'), 'Bölüm').onclick();
+  emptyReply.els.get('askOffer').onclick();
+  await flush(20);
+  assert.strictEqual(emptyReply.calls.length, 1);
+  assert.strictEqual(emptyReply.lsMap.has('varak.askQs.book-1'), false, 'boş soru dizisi önbelleğe yazılmamalı');
+  assert.ok(emptyReply.els.get('askGroupSugs').textContent.includes('soru üretilemedi'));
+  assert.strictEqual(emptyReply.els.get('askOffer').hidden, false);
+
+  // Tekrar tıklandığında kilitlenmeden yeniden üretebilmeli
+  emptyReply.els.get('askOffer').onclick();
+  await flush(20);
+  assert.strictEqual(emptyReply.calls.length, 2);
+  assert.strictEqual(emptyReply.els.get('askOffer').hidden, true);
+  assert.ok(emptyReply.els.get('askGroupSugs').textContent.includes('Mahzendeki işaret neyi gösteriyordu?'));
+  const cachedAfterRetry = JSON.parse(emptyReply.lsMap.get('varak.askQs.book-1'))['0:0'];
+  assert.strictEqual(cachedAfterRetry.q.length, 2);
+
+  // 2b) Önceden kalmış bozuk/boş q:[] önbellek kaydı yeni üretimi kilitlemez
+  const poisoned = mountAsk({
+    sections: [{ text: longText, marks: [{ offset: 0, label: '73' }] }],
+    store: { 'varak.askQs.book-1': JSON.stringify({ '0:0': { q: [], n: longText.length, p: 'gemini' } }) },
+    fetchHandler: async () => ({ ok: true, status: 200, json: async () => okJson('Mahzenin sırrı neydi?\nKapı nasıl açıldı?') }),
+  });
+  await poisoned.sandbox.VarakAsk.open();
+  await flush(15);
+  findBtn(poisoned.els.get('askGroups'), 'Bölüm').onclick();
+  poisoned.els.get('askOffer').onclick();
+  await flush(20);
+  assert.strictEqual(poisoned.calls.length, 1, 'eski boş önbellek kaydı görmezden gelinip yeniden üretilmeli');
+  assert.ok(poisoned.els.get('askGroupSugs').textContent.includes('Mahzenin sırrı neydi?'));
+
+  // 3) Bölüm içinde geriye dönüldüyse (read.length + 40 < hit.n) spoiler koruması notla açıklanır
+  const backtracked = mountAsk({
+    sections: [{ text: longText, marks: [{ offset: 0, label: '73' }] }],
+    end: 1600,
+    store: { 'varak.askQs.book-1': JSON.stringify({ '0:0': { q: ['İlerideki soru?'], n: 2000, p: 'gemini' } }) },
+  });
+  await backtracked.sandbox.VarakAsk.open();
+  await flush(15);
+  findBtn(backtracked.els.get('askGroups'), 'Bölüm').onclick();
+  backtracked.els.get('askOffer').onclick();
+  await flush(10);
+  assert.strictEqual(backtracked.calls.length, 0);
+  assert.ok(backtracked.els.get('askGroupSugs').textContent.includes('spoiler'), 'geri dönüşte açıklayıcı not görünmeli');
+
+  // 4) curCtx henüz hazır değilken erken tıklama: sessiz kalmaz, hazırlanıyor uyarısı gösterir
+  const early = mountAsk({
+    sections: [{ text: longText, marks: [{ offset: 0, label: '73' }] }],
+    fetchHandler: async () => ({ ok: true, status: 200, json: async () => okJson('Erken tıklama sonrası soru?') }),
+  });
+  const openP = early.sandbox.VarakAsk.open();
+  findBtn(early.els.get('askGroups'), 'Bölüm').onclick();
+  early.els.get('askOffer').onclick();
+  assert.ok(early.els.get('askGroupSugs').textContent.includes('henüz hazırlanıyor'), 'curCtx yokken erken tıklama uyarısı görünmeli');
+  await openP;
+  await flush(15);
+  early.els.get('askOffer').onclick();
+  await flush(20);
+  assert.strictEqual(early.calls.length, 1);
+  assert.ok(early.els.get('askGroupSugs').textContent.includes('Erken tıklama sonrası soru?'));
+
+  // 5) Türkçe karakter içermeyen hata mesajı tamamen gizlenmez; genel Türkçe hata mesajı gösterilir
+  const engErr = mountAsk({
+    sections: [{ text: longText, marks: [{ offset: 0, label: '73' }] }],
+  });
+  const origSuggest = A.suggest;
+  try {
+    A.suggest = async () => { throw new Error('Unexpected failure'); };
+    await engErr.sandbox.VarakAsk.open();
+    await flush(15);
+    findBtn(engErr.els.get('askGroups'), 'Bölüm').onclick();
+    engErr.els.get('askOffer').onclick();
+    await flush(20);
+    assert.ok(engErr.els.get('askGroupSugs').textContent.includes('Sorular hazırlanamadı. Tekrar dene.'));
+  } finally {
+    A.suggest = origSuggest;
+  }
+});

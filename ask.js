@@ -497,17 +497,32 @@
   // generate yalnız düğmeye basınca true: ücretsiz sınırdan habersiz harcanmasın
   async function loadSugs(ctx, id, generate) {
     const cfg = host().cfg();
-    const from = ctx && (ctx.story ? ctx.storyFrom : ctx.from);
-    if (!ctx || !from || !cfg.key) return;
+    if (!ctx || !cfg.key) return;
+    const from = ctx.story ? ctx.storyFrom : ctx.from;
+    const show = (list, note = '') => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = note; offer = null; renderSugs(); renderGroup(); } };
+    if (!from) {
+      if (generate) show([], 'Bu bölümün sınırları belirlenemedi.');
+      return;
+    }
     const prov = C.normalizeProvider(cfg.provider);
     const rawKey = ctx.story ? ctx.storyKey : (from.sec + ':' + from.offset);
     const key = (ctx.story ? 's:' : '') + rawKey;
     const read = C.chapterSlice(ctx.secs, from, ctx.end);
-    const show = (list, note = '') => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = note; offer = null; renderSugs(); renderGroup(); } };
     const hit = sugStore(id)[key];
-    if (hit && hit.p === prov) return show(read.length + 40 >= hit.n ? hit.q : []); // daha geride: saklanan soru ileriyi ele verebilir
+    if (hit && hit.p === prov && Array.isArray(hit.q) && hit.q.length) {
+      if (read.length + 40 >= hit.n) return show(hit.q);
+      // daha geride: saklanan soru ileriyi ele verebilir
+      return show([], generate ? (ctx.story
+        ? 'Bu öykünün ilerisinde hazırlanmış sorular var; spoiler olmaması için burada gizlendi.'
+        : 'Bu bölümün ilerisinde hazırlanmış sorular var; spoiler olmaması için burada gizlendi.') : '');
+    }
     const flight = id + '/' + prov + '/' + key;
-    if (read.length < 1500 || suggesting.has(flight)) return show([]);
+    if (suggesting.has(flight)) return;
+    if (read.length < 1500) {
+      return show([], generate ? (ctx.story
+        ? 'Bu öyküde soru için henüz yeterli metin yok; birkaç sayfa daha ilerle.'
+        : 'Bu bölümde soru için henüz yeterli metin yok; birkaç sayfa daha ilerle.') : '');
+    }
     if (!generate) { sugs = []; sugNote = ''; offer = () => loadSugs(ctx, id, true); renderSugs(); return renderGroup(); }
     offer = null;
     suggesting.add(flight);
@@ -528,11 +543,23 @@
         signal: AbortSignal.timeout(60000),
         onUsage: u => recordUsage(id, u, prov),
       });
+      if (!q.length) {
+        if (C.normalizeProvider(host().cfg().provider) === prov) {
+          show([], ctx.story ? 'Bu öykü için soru üretilemedi. Tekrar dene.' : 'Bu bölüm için soru üretilemedi. Tekrar dene.');
+        }
+        return;
+      }
       const all = sugStore(id);
       all[key] = { q, n: read.length, p: prov };
       try { localStorage.setItem('varak.askQs.' + id, JSON.stringify(all)); } catch {}
       if (C.normalizeProvider(host().cfg().provider) === prov) show(q);
-    } catch (e) { show([], e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : ''); }
+    } catch (e) {
+      if (C.normalizeProvider(host().cfg().provider) === prov) {
+        show([], e && e.name === 'TimeoutError'
+          ? 'Cevap zaman aşımına uğradı. Tekrar dene.'
+          : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Sorular hazırlanamadı. Tekrar dene.');
+      }
+    }
     finally {
       suggesting.delete(flight);
       if (host().getCur() && host().getCur().id === id) { renderSugs(); renderGroup(); }
@@ -1724,7 +1751,11 @@
     offerBtn.onclick = () => {
       if (busySug) return;
       if (offer) { offer(); return; }
-      if (curCtx) loadSugs(curCtx, cur.id, true);
+      if (curCtx) { loadSugs(curCtx, cur.id, true); return; }
+      sugNote = aiChecked
+        ? 'Bölüm metni okunamadı; sayfayı değiştirip tekrar dene.'
+        : 'Bölüm metni henüz hazırlanıyor; birkaç saniye sonra tekrar dene.';
+      renderGroup();
     };
   }
 

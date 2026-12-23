@@ -1,9 +1,8 @@
 {
-  "version": "104.15",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.15.apk",
+  "version": "104.16",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v104.16.apk",
   "notes": [
-    "Varak'a Sor bölüm soru önerileri artık okurun bulunduğu bölüm, ilerleme ve bilinen kişilere göre bağlama uygun, tanıdık karakterleri baştan sormayan doğal sorular üretir.",
-    "Bölüm soru önerileri önbelleği artık sağlayıcıya (Gemini / DeepSeek) göre ayrılır; sağlayıcı değiştiğinde eski sorular takılı kalmaz.",
-    "Varak'a Sor ayarlarında yapay zekâ sağlayıcısı değiştirildiğinde kısa bildirim gösterilir."
+    "Varak'a Sor bölüm sayfasındaki \"Bu bölüme özel sorular\" düğmesi yetersiz metin, geriye dönüş veya erken tıklama durumlarında artık sessiz kalmak yerine kısa ve anlaşılır bir uyarı gösterir.",
+    "Bölüm soru önerisi boş döndüğünde önbelleğe kilitlenmez; sonraki denemeler sorunsuz çalışır ve hata durumları kullanıcıya bildirilir."
   ]
 }

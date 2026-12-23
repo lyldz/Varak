@@ -1,13 +1,13 @@
 importScripts('sw-guard-core.js');
 
-const CACHE = 'varak-v104-16';
+const CACHE = 'varak-v105-00';
 const SHELL = [
   './', 'index.html', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
   'shelf-core.js', 'toc-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'lucide-icons.js', 'ask-registry.js', 'ask-core.js', 'ask-catalog-core.js',
   'pdf-jobs-core.js', 'file-import-core.js', 'sw-guard-core.js', 'legibility.js', 'paper-ink-core.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
   'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'icon.svg',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png',
-  'apple-touch-icon.png', 'lib/foliate/view.js', 'lib/foliate/epub.js',
+  'apple-touch-icon.png', 'THIRD_PARTY_NOTICES.md', 'lib/foliate/view.js', 'lib/foliate/epub.js',
   'lib/foliate/epubcfi.js', 'lib/foliate/paginator.js', 'lib/foliate/fixed-layout.js',
   'lib/foliate/overlayer.js', 'lib/foliate/progress.js', 'lib/foliate/search.js',
   'lib/foliate/text-walker.js', 'lib/foliate/footnotes.js', 'lib/foliate/mobi.js',
@@ -29,7 +29,7 @@ self.addEventListener('install', e => {
       const text = await css.text();
       const fonts = [...text.matchAll(/url\(__BASE__(fonts\/catalog\/[^)]+)\)/g)]
         .map(([, path]) => new URL(path, self.registration.scope).href);
-      await cache.addAll(fonts);
+      await Promise.allSettled(fonts.map(u => cache.add(u)));
     }
 
     await self.skipWaiting();
@@ -54,7 +54,7 @@ self.addEventListener('fetch', e => {
   if (isAppShell) {
     e.respondWith(
       fetch(req).then(res => {
-        if (res.ok) caches.open(CACHE).then(c => c.put(req, res.clone()));
+        if (res.ok) caches.open(CACHE).then(c => c.put(req, res.clone())).catch(() => {});
         return res;
       }).catch(() => caches.match(req, { ignoreSearch: true }))
     );
@@ -94,6 +94,7 @@ function savePositionInIdb(position) {
       }
     };
     req.onerror = () => resolve(false);
+    req.onblocked = () => resolve(false);
     req.onsuccess = () => {
       db = req.result;
       try {

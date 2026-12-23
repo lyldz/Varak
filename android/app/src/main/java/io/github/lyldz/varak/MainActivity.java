@@ -44,6 +44,7 @@ import androidx.work.WorkManager;
 import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONObject;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 
 import java.io.ByteArrayOutputStream;
@@ -71,9 +72,12 @@ public class MainActivity extends BridgeActivity {
     private volatile float nativeSafeBottom = 0f;
     private volatile float nativeSafeRight = 0f;
     private boolean imeWasVisible = false;
-    private volatile String pendingFileJson = null;
+    private final ConcurrentLinkedQueue<String> pendingFiles = new ConcurrentLinkedQueue<>();
+    private final Object secretsLock = new Object();
     private volatile String pendingAction = null;
     private static final int REQ_POST_NOTIF = 7001;
+    private static final long MAX_INCOMING_BYTES = 300L * 1024L * 1024L;
+    private static final int MAX_CAPTURE_DIM = 4096;
     private volatile byte[] pendingExportBytes = null;
     private final ActivityResultLauncher<Intent> createDocLauncher =
         registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -136,9 +140,13 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface public void openUrl(String url) {
             if (url == null || url.trim().isEmpty()) return;
+            final Uri uri;
+            try { uri = Uri.parse(url.trim()); } catch (Exception e) { return; }
+            String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(java.util.Locale.ROOT) : "";
+            if (!"https".equals(scheme) && !"http".equals(scheme) && !"mailto".equals(scheme)) return;
             runOnUiThread(() -> {
                 try {
-                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    Intent i = new Intent(Intent.ACTION_VIEW, uri);
                     startActivity(i);
                 } catch (Exception ignored) {}
             });
@@ -146,13 +154,23 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface public void downloadAndInstallApk(String urlStr) {
             if (urlStr == null || urlStr.trim().isEmpty()) return;
+            final String initialUrl = urlStr.trim();
+            if (!isAllowedUpdateUrl(initialUrl, true)) {
+                notifyUpdate(-1, "error", "Geçersiz güncelleme adresi");
+                return;
+            }
             new Thread(() -> {
                 HttpURLConnection conn = null;
+                File out = new File(new File(getCacheDir(), "updates"), "varak-update.apk");
                 try {
+                    File updDir = out.getParentFile();
+                    if (updDir != null && !updDir.exists()) updDir.mkdirs();
                     notifyUpdate(0, "downloading", "İndiriliyor…");
                     VarakNotifications.showDownloadProgress(MainActivity.this, 0, "Güncelleme indiriliyor…");
-                    String target = urlStr.trim();
+                    String target = initialUrl;
+                    boolean ok200 = false;
                     for (int hop = 0; hop < 5; hop++) {
+                        if (!isAllowedUpdateUrl(target, false)) throw new Exception("İzin verilmeyen güncelleme adresi");
                         URL u = new URL(target);
                         conn = (HttpURLConnection) u.openConnection();
                         conn.setInstanceFollowRedirects(false);
@@ -162,15 +180,17 @@ public class MainActivity extends BridgeActivity {
                         if (code >= 300 && code < 400) {
                             String loc = conn.getHeaderField("Location");
                             conn.disconnect();
+                            conn = null;
                             if (loc == null || loc.isEmpty()) throw new Exception("Yönlendirme hatası");
                             target = new URL(u, loc).toString();
                             continue;
                         }
                         if (code != 200) throw new Exception("HTTP " + code);
+                        ok200 = true;
                         break;
                     }
+                    if (!ok200 || conn == null) throw new Exception("Çok fazla yönlendirme");
                     long total = conn.getContentLengthLong();
-                    File out = new File(getCacheDir(), "varak-update.apk");
                     if (out.exists()) out.delete();
                     try (InputStream in = conn.getInputStream();
                          FileOutputStream fos = new FileOutputStream(out)) {
@@ -214,6 +234,7 @@ public class MainActivity extends BridgeActivity {
                         }
                     });
                 } catch (Exception e) {
+                    if (out.exists()) out.delete();
                     VarakNotifications.cancelDownloadProgress(MainActivity.this);
                     notifyUpdate(-1, "error", "İndirme başarısız: " + e.getMessage());
                 } finally {
@@ -223,8 +244,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface public String pollPendingFile() {
-            String out = pendingFileJson;
-            pendingFileJson = null;
+            String out = pendingFiles.poll();
             return out != null ? out : "";
         }
 
@@ -280,38 +300,42 @@ public class MainActivity extends BridgeActivity {
 
         // Bağlantı şifreleri: AES/GCM ile AndroidKeyStore anahtarında şifrelenip yedeğe girmeyen ayrı dosyada tutulur.
         @JavascriptInterface public String getSecrets() {
-            try {
-                SharedPreferences sp = getSharedPreferences("varak_secrets", MODE_PRIVATE);
-                String raw = sp.getString("conn_secrets", null);
-                if (raw == null || raw.isEmpty()) return "{}";
-                byte[] blob = Base64.decode(raw, Base64.NO_WRAP);
-                if (blob.length <= 12) return "{}";
-                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-                c.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), new GCMParameterSpec(128, blob, 0, 12));
-                byte[] plain = c.doFinal(blob, 12, blob.length - 12);
-                return new String(plain, StandardCharsets.UTF_8);
-            } catch (Exception e) {
-                return "{}";
+            synchronized (secretsLock) {
+                try {
+                    SharedPreferences sp = getSharedPreferences("varak_secrets", MODE_PRIVATE);
+                    String raw = sp.getString("conn_secrets", null);
+                    if (raw == null || raw.isEmpty()) return "{}";
+                    byte[] blob = Base64.decode(raw, Base64.NO_WRAP);
+                    if (blob.length <= 12) return "{}";
+                    Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                    c.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), new GCMParameterSpec(128, blob, 0, 12));
+                    byte[] plain = c.doFinal(blob, 12, blob.length - 12);
+                    return new String(plain, StandardCharsets.UTF_8);
+                } catch (Exception e) {
+                    return "{}";
+                }
             }
         }
 
         @JavascriptInterface public boolean setSecrets(String json) {
-            try {
-                byte[] data = (json != null ? json : "{}").getBytes(StandardCharsets.UTF_8);
-                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-                c.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey());
-                byte[] iv = c.getIV();
-                byte[] ct = c.doFinal(data);
-                byte[] blob = new byte[iv.length + ct.length];
-                System.arraycopy(iv, 0, blob, 0, iv.length);
-                System.arraycopy(ct, 0, blob, iv.length, ct.length);
-                // commit: true dönerse yazıldığı kesin; JS ancak o zaman düz metni siler
-                return getSharedPreferences("varak_secrets", MODE_PRIVATE)
-                    .edit()
-                    .putString("conn_secrets", Base64.encodeToString(blob, Base64.NO_WRAP))
-                    .commit();
-            } catch (Exception e) {
-                return false;
+            synchronized (secretsLock) {
+                try {
+                    byte[] data = (json != null ? json : "{}").getBytes(StandardCharsets.UTF_8);
+                    Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                    c.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey());
+                    byte[] iv = c.getIV();
+                    byte[] ct = c.doFinal(data);
+                    byte[] blob = new byte[iv.length + ct.length];
+                    System.arraycopy(iv, 0, blob, 0, iv.length);
+                    System.arraycopy(ct, 0, blob, iv.length, ct.length);
+                    // commit: true dönerse yazıldığı kesin; JS ancak o zaman düz metni siler
+                    return getSharedPreferences("varak_secrets", MODE_PRIVATE)
+                        .edit()
+                        .putString("conn_secrets", Base64.encodeToString(blob, Base64.NO_WRAP))
+                        .commit();
+                } catch (Exception e) {
+                    return false;
+                }
             }
         }
 
@@ -374,10 +398,19 @@ public class MainActivity extends BridgeActivity {
         View wv = getBridge().getWebView();
         int[] loc = new int[2];
         wv.getLocationInWindow(loc);
+        View decor = getWindow().getDecorView();
+        int winW = decor.getWidth(), winH = decor.getHeight();
         int l = loc[0] + Math.round(x), t = loc[1] + Math.round(y);
-        int bw = Math.round(w), bh = Math.round(h);
-        if (bw <= 0 || bh <= 0) { sendCapture(id, null, 0); return; }
-        Rect src = new Rect(l, t, l + bw, t + bh);
+        int r = l + Math.round(w), b = t + Math.round(h);
+        if (winW > 0 && winH > 0) {
+            l = Math.max(0, Math.min(winW, l));
+            t = Math.max(0, Math.min(winH, t));
+            r = Math.max(0, Math.min(winW, r));
+            b = Math.max(0, Math.min(winH, b));
+        }
+        int bw = r - l, bh = b - t;
+        if (bw <= 0 || bh <= 0 || bw > MAX_CAPTURE_DIM || bh > MAX_CAPTURE_DIM) { sendCapture(id, null, 0); return; }
+        Rect src = new Rect(l, t, r, b);
         Bitmap bmp;
         try { bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888); }
         catch (Throwable e) { sendCapture(id, null, 0); return; }
@@ -424,9 +457,14 @@ public class MainActivity extends BridgeActivity {
         int k = e.getKeyCode();
         if (volMode != 0 && (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-                boolean next = (k == KeyEvent.KEYCODE_VOLUME_DOWN) == (volMode == 1);
-                final String js = "window.varakVol&&window.varakVol('" + (next ? "n" : "p") + "')";
-                getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(js, null));
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    boolean next = (k == KeyEvent.KEYCODE_VOLUME_DOWN) == (volMode == 1);
+                    final String js = "window.varakVol&&window.varakVol('" + (next ? "n" : "p") + "')";
+                    getBridge().getWebView().post(() -> {
+                        if (getBridge() != null && getBridge().getWebView() != null)
+                            getBridge().getWebView().evaluateJavascript(js, null);
+                    });
+                }
             }
             return true;
         }
@@ -538,42 +576,76 @@ public class MainActivity extends BridgeActivity {
             uri = intent.getData();
         } else if (Intent.ACTION_SEND.equals(action)) {
             uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (uri == null && intent.getClipData() != null && intent.getClipData().getItemCount() > 0) {
+                uri = intent.getClipData().getItemAt(0).getUri();
+            }
         }
         if (uri == null) return;
         final Uri targetUri = uri;
         final String mime = intent.getType() != null ? intent.getType() : getContentResolver().getType(targetUri);
         new Thread(() -> {
+            File out = null;
             try {
                 String name = queryDisplayName(targetUri);
                 if (name == null || name.trim().isEmpty()) {
                     name = (mime != null && mime.contains("pdf")) ? "kitap.pdf" : "kitap.epub";
                 }
-                String safe = name.replaceAll("[^a-zA-Z0-9._\\-\\u00C0-\\u024F ]", "_");
+                String safe = name.replaceAll("[^a-zA-Z0-9._\\-\\u00C0-\\u024F]", "_").replaceAll("\\.{2,}", ".");
+                if (safe.length() > 120) safe = safe.substring(safe.length() - 120);
                 File dir = new File(getCacheDir(), "incoming");
                 if (!dir.exists()) dir.mkdirs();
-                // Eski geçici dosyaları temizle
+                // Kuyruk boşsa ve 10 dakikadan eskiyse geçici dosyaları temizle
                 File[] old = dir.listFiles();
-                if (old != null) for (File f : old) f.delete();
-                File out = new File(dir, System.currentTimeMillis() + "_" + safe);
+                long nowMs = System.currentTimeMillis();
+                if (old != null) {
+                    for (File f : old) {
+                        if (pendingFiles.isEmpty() || nowMs - f.lastModified() > 10L * 60L * 1000L) f.delete();
+                    }
+                }
+                out = new File(dir, nowMs + "_" + safe);
+                long copied = 0;
                 try (InputStream in = getContentResolver().openInputStream(targetUri);
                      FileOutputStream fos = new FileOutputStream(out)) {
                     if (in == null) return;
                     byte[] buf = new byte[16384];
                     int n;
-                    while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                    while ((n = in.read(buf)) > 0) {
+                        copied += n;
+                        if (copied > MAX_INCOMING_BYTES) throw new Exception("Dosya çok büyük");
+                        fos.write(buf, 0, n);
+                    }
                 }
                 JSONObject j = new JSONObject();
                 j.put("url", "/_capacitor_file_" + out.getAbsolutePath());
                 j.put("name", name);
                 j.put("mime", mime != null ? mime : "");
-                pendingFileJson = j.toString();
+                pendingFiles.add(j.toString());
                 if (getBridge() != null && getBridge().getWebView() != null) {
                     getBridge().getWebView().post(() ->
                         getBridge().getWebView().evaluateJavascript("window.varakCheckIncoming&&window.varakCheckIncoming()", null)
                     );
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                if (out != null && out.exists()) out.delete();
+            }
         }).start();
+    }
+
+    private static boolean isAllowedUpdateUrl(String raw, boolean initial) {
+        try {
+            URL u = new URL(raw);
+            if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+            String host = u.getHost() != null ? u.getHost().toLowerCase(java.util.Locale.ROOT) : "";
+            String path = u.getPath() != null ? u.getPath() : "";
+            if (initial) {
+                return "github.com".equals(host) && path.startsWith("/lyldz/Varak/releases/download/");
+            }
+            return ("github.com".equals(host) && path.startsWith("/lyldz/Varak/releases/download/"))
+                || "objects.githubusercontent.com".equals(host)
+                || "release-assets.githubusercontent.com".equals(host);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private String queryDisplayName(Uri uri) {

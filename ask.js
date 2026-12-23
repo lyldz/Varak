@@ -343,14 +343,6 @@
     sessionUsage = C.emptyUsageLedger();
     try {
       if (bookId) localStorage.removeItem('varak.askUsage.' + bookId);
-      else {
-        const del = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith('varak.askUsage.')) del.push(k);
-        }
-        for (const k of del) localStorage.removeItem(k);
-      }
     } catch {}
     renderUsageBar();
   }
@@ -452,11 +444,9 @@
       if (rec && rec.bookId === bookId) threads.delete(id);
     }
     try {
-      localStorage.removeItem('varak.askSum.' + bookId);
-      localStorage.removeItem('varak.askUsage.' + bookId);
-      localStorage.removeItem('varak.askGrp.' + bookId);
-      localStorage.removeItem('varak.askFavBook.' + bookId);
-      localStorage.removeItem('varak.askStories.' + bookId);
+      for (const prefix of ['varak.askSum.', 'varak.askUsage.', 'varak.askGrp.', 'varak.askFavBook.', 'varak.askStories.', 'varak.askQs.', 'varak.askWho.', 'varak.askMode.', 'varak.askRead2.', 'varak.askStoryRead.']) {
+        localStorage.removeItem(prefix + bookId);
+      }
     } catch {}
     for (const key of [...catalogs.keys()]) if (key.startsWith(bookId + '|')) catalogs.delete(key);
   }
@@ -498,15 +488,23 @@
   async function loadSugs(ctx, id, generate) {
     const cfg = host().cfg();
     if (!ctx || !cfg.key) return;
+    const reqOpenSeq = openSeq;
     const from = ctx.story ? ctx.storyFrom : ctx.from;
-    const show = (list, note = '') => { if (host().getCur() && host().getCur().id === id) { sugs = list; sugNote = note; offer = null; renderSugs(); renderGroup(); } };
+    const rawKey = from ? (ctx.story ? ctx.storyKey : (from.sec + ':' + from.offset)) : '';
+    const key = from ? ((ctx.story ? 's:' : '') + rawKey) : '';
+    const samePlace = () => {
+      const c = host().getCur();
+      if (!c || c.id !== id || openSeq !== reqOpenSeq) return false;
+      if (curCtx && curCtx.text && ctx.text && curCtx.text.length + C.SPOILER_SLACK < ctx.text.length) return false;
+      if (curCtx && curCtx.story && curCtx.storyKey !== ctx.storyKey) return false;
+      return true;
+    };
+    const show = (list, note = '') => { if (samePlace()) { sugs = list; sugNote = note; offer = null; renderSugs(); renderGroup(); } };
     if (!from) {
       if (generate) show([], 'Bu bölümün sınırları belirlenemedi.');
       return;
     }
     const prov = C.normalizeProvider(cfg.provider);
-    const rawKey = ctx.story ? ctx.storyKey : (from.sec + ':' + from.offset);
-    const key = (ctx.story ? 's:' : '') + rawKey;
     const read = C.chapterSlice(ctx.secs, from, ctx.end);
     const hit = sugStore(id)[key];
     if (hit && hit.p === prov && Array.isArray(hit.q) && hit.q.length) {
@@ -789,7 +787,9 @@
   async function makeCast(given) {
     const cfg = host().cfg(), cur = host().getCur();
     if (!cur || !cfg.key || casting.has(cur.id) || isStory(cur)) return;
+    const reqOpenSeq = openSeq;
     const here = () => host().getCur() && host().getCur().id === cur.id;
+    const stillOpen = () => here() && openSeq === reqOpenSeq;
     const redraw = () => (given ? renderCast() : render()); // arka planda süren sohbet yeniden çizilmez
     casting.add(cur.id); castNote = ''; aiFailed.delete(cur.id + '|cast'); redraw();
     try {
@@ -809,7 +809,7 @@
       });
       if (!list) return render(); // önce onay: uyarı üstte
       try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: C.CAST_VERSION, n: ctx.text.length, ch: chaptersFromCtx(ctx).length, list })); } catch {}
-      if (here() && !given) { readLen = ctx.text.length; updateDerived(ctx); }
+      if (stillOpen() && !given) { readLen = ctx.text.length; updateDerived(ctx); }
     } catch (e) {
       aiFailed.add(cur.id + '|cast');
       if (here()) castNote = e && e.name === 'TimeoutError' ? 'Cevap zaman aşımına uğradı. Tekrar dene.' : /[çğıöşüÇĞİÖŞÜ]/.test(e && e.message) ? e.message : 'Kişiler hazırlanamadı. Tekrar dene.';
@@ -926,7 +926,9 @@
   async function makeRecap() {
     const cfg = host().cfg(), cur = host().getCur();
     if (!cur || !cfg.key || busy || isViewingOtherStory()) return;
+    const reqOpenSeq = openSeq;
     const here = () => host().getCur() && host().getCur().id === cur.id;
+    const stillOpen = () => here() && openSeq === reqOpenSeq;
     const scopeKey = C.summaryScopeKey(currentSummaryScope(cur));
     if (!scopeKey) return;
     const flight = cur.id + '|recap|' + scopeKey;
@@ -970,7 +972,7 @@
         updatedAt: Date.now(),
       });
       saveSummaryStore(cur.id, updated);
-      if (here()) {
+      if (stillOpen()) {
         readLen = ctx.text.length;
         curChapter = ctx.chapter || curChapter;
         recapFullOpen = false;
@@ -990,7 +992,9 @@
     const scope = currentSummaryScope(cur);
     const scopeKey = C.summaryScopeKey(scope);
     if (!scopeKey) return;
+    const reqOpenSeq = openSeq;
     const here = () => host().getCur() && host().getCur().id === cur.id;
+    const stillOpen = () => here() && openSeq === reqOpenSeq;
     const flight = cur.id + '|chapter|' + scopeKey + '|' + ch.key;
     if (summarizing.has(flight)) return;
     summarizing.add(flight); chapterNotes.delete(ch.key); renderRecapCard();
@@ -1034,7 +1038,7 @@
         updatedAt: Date.now(),
       });
       saveSummaryStore(cur.id, updated);
-      if (here()) {
+      if (stillOpen()) {
         readLen = ctx.text.length;
         curChapter = meta.label || curChapter;
         updateDerived(ctx);
@@ -1058,7 +1062,9 @@
     const cfg = host().cfg(), cur = host().getCur();
     if (!cur || !cfg.key || busy || isViewingOtherStory()) return;
     if (!skipConfirm && !window.confirm('Baştaki bölümler özetlenip önbelleğe alınacak (1 ek istek). Sonraki sorularda kitabın başı korunur.\n\nDevam edilsin mi?')) return;
+    const reqOpenSeq = openSeq;
     const here = () => host().getCur() && host().getCur().id === cur.id;
+    const stillOpen = () => here() && openSeq === reqOpenSeq;
     const scopeKey = C.summaryScopeKey(currentSummaryScope(cur));
     if (!scopeKey) return;
     const flight = cur.id + '|chunk|' + scopeKey;
@@ -1102,7 +1108,7 @@
         entry: { startPos: plan.startPos, endPos: plan.endPos, chapter: rangeLabel, text: chunkText, updatedAt: Date.now() },
       });
       saveSummaryStore(cur.id, updated);
-      if (here()) {
+      if (stillOpen()) {
         readLen = ctx.text.length;
         updateDerived(ctx);
         const nextSums = C.selectSummariesForPosition(C.getScopedSummaries(updated, scope), ctx.text.length);
@@ -1276,6 +1282,7 @@
       const saved = typeof h.saveAskNote === 'function' ? await h.saveAskNote(note) : null;
       if (saved !== false) {
         t.savedId = (saved && saved.id) || note.id;
+        if (rec) persistThread(rec);
         if (btn) {
           btn.textContent = 'Kaydedildi ✓';
           btn.classList.add('saved');

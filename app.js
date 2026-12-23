@@ -2,6 +2,21 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const btoaUtf8 = s => {
+  const bytes = new TextEncoder().encode(String(s ?? ''));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+const isInsecureRemoteHttp = raw => {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (u.protocol !== 'http:') return false;
+    const h = (u.hostname || '').toLowerCase();
+    return h !== 'localhost' && h !== '127.0.0.1' && h !== '::1' && !h.endsWith('.local');
+  } catch { return false; }
+};
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 const nf = (v, d = 0) => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mo = window.VarakMotion;
@@ -95,6 +110,7 @@ const loadJ = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getIte
 const gp = window.VarakSettings.sanitizePrefs(loadJ('varak.prefs', DEF), !!window.VarakNative);
 if (gp.bwAutoOnOpen) gp.bw = true;
 if (localStorage.getItem('varak.pdfSendOrbit') === '1' && !gp.pdfSendOrbit) gp.pdfSendOrbit = true;
+if (localStorage.getItem('varak.pdfSendOrbit') === '0' && gp.pdfSendOrbit) gp.pdfSendOrbit = false;
 // Eski ayrı localStorage anahtarlarından tek seferlik taşıma (kayıtlı tercihte yoksa)
 (() => {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('varak.prefs') || '{}') || {}; } catch {}
@@ -121,23 +137,28 @@ const _saveConnSecrets = sec => {
   } catch {}
   return false;
 };
-// Android'de şifreler AndroidKeyStore ile şifrelenip yedeğe girmeyen dosyada; localStorage'a şifresiz yazılır.
-// Güvenli depoya yazılamazsa (ya da tarayıcıda) eskisi gibi localStorage'da kalır: şifre kaybolmaz.
+// Android'de şifreler AndroidKeyStore ile şifrelenip yedeğe girmeyen dosyada; localStorage'a şifresiz yazılmaz.
+// Güvenli depo yazılamazsa Android'de yalnız bu oturumda (sessionStorage) tutulur; tarayıcıda eski davranış korunur.
 const saveConn = () => {
   const { opdsPass, syncPass, pdfPass, ...safeConn } = conn;
   const rest = { ...conn }, ai = { geminiKey: conn.geminiKey || '', deepseekKey: conn.deepseekKey || '', askCode: conn.askCode || '' };
+  const serverSecs = { opdsPass: opdsPass || '', syncPass: syncPass || '', pdfPass: pdfPass || '' };
   for (const k of Object.keys(ai)) { delete safeConn[k]; delete rest[k]; }
-  const stored = _saveConnSecrets({ opdsPass, syncPass, pdfPass, ...ai });
-  localStorage.setItem('varak.conn', JSON.stringify(stored ? safeConn : rest));
+  const hasNativeSecrets = !!(window.VarakNative && window.VarakNative.setSecrets);
+  const stored = _saveConnSecrets({ ...serverSecs, ...ai });
+  localStorage.setItem('varak.conn', JSON.stringify((stored || hasNativeSecrets) ? safeConn : rest));
   // Ücretli erişim: anahtar/kod localStorage'a hiç yazılmaz; güvenli depo yoksa yalnız bu oturumda (sessionStorage) kalır.
-  try { for (const [k, v] of Object.entries(ai)) { if (!stored && v) sessionStorage.setItem('varak.' + k, v); else sessionStorage.removeItem('varak.' + k); } } catch {}
+  try {
+    for (const [k, v] of Object.entries(ai)) { if (!stored && v) sessionStorage.setItem('varak.' + k, v); else sessionStorage.removeItem('varak.' + k); }
+    for (const [k, v] of Object.entries(serverSecs)) { if (hasNativeSecrets && !stored && v) sessionStorage.setItem('varak.' + k, v); else sessionStorage.removeItem('varak.' + k); }
+  } catch {}
 };
-// Açılışta: güvenli depodaki şifreleri yükle; localStorage'da düz metin şifre kaldıysa güvenli depoya taşı.
+// Açılışta: güvenli depodaki şifreleri yükle; localStorage'da düz metin şifre/anahtar kaldıysa güvenli depoya taşı.
 (() => {
   const sec = _loadConnSecrets();
   for (const k of ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'deepseekKey', 'askCode']) if (!conn[k] && sec[k]) conn[k] = sec[k];
-  try { for (const k of ['geminiKey', 'deepseekKey', 'askCode']) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
-  if (window.VarakNative && window.VarakNative.setSecrets && (localStorage.getItem('varak.conn') || '').match(/"(opds|sync|pdf)Pass":"[^"]/)) saveConn();
+  try { for (const k of ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'deepseekKey', 'askCode']) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
+  if (window.VarakNative && window.VarakNative.setSecrets && (localStorage.getItem('varak.conn') || '').match(/"(opdsPass|syncPass|pdfPass|geminiKey|deepseekKey|askCode)":"[^"]/)) saveConn();
   // Kaldırılan özellikten kalan adres ve anahtar cihazdan silinir (güvenli depo yeniden yazılır).
   if ('lore' in conn || 'loreToken' in conn || sec.loreToken) { delete conn.lore; delete conn.loreToken; saveConn(); }
   localStorage.removeItem('varak.loreDepth');
@@ -145,7 +166,7 @@ const saveConn = () => {
 let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
 
-let fv = null, cur = null, locReady = false, bookDirty = false, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
+let fv = null, cur = null, locReady = false, bookDirty = false, placeVer = 0, openSeq = 0, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
 async function waitForFoliate() {
   if (window.VarakFoliate) return window.VarakFoliate;
   await new Promise(res => window.addEventListener('varak-foliate-ready', res, { once: true }));
@@ -400,6 +421,8 @@ function resetHeader() {
   setPageMarked(false);
 }
 function closeBook(keepHome) {
+  openSeq++;
+  searchTok++;
   window.Pace && Pace.onBookClose();
   window.VarakAsk && VarakAsk.onBookClose();
   setTimeout(() => syncVol(), 0);
@@ -407,6 +430,11 @@ function closeBook(keepHome) {
   saveLocalSession(readSess);
   syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
+  if (typeof b3 !== 'undefined' && (b3.active || turning || (b3.cv && !b3.cv.hidden) || (b3.gcv && !b3.gcv.hidden))) {
+    try { book3dEnd(); } catch {}
+    b3.active = false;
+  }
+  turning = false;
   if (fv) try { fv.destroy(); } catch {}
   fv = cur = null; view = jump = null; trustNav = false; locReady = false; bookDirty = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
@@ -432,7 +460,7 @@ function adoptView() { // ekrandaki yer "kaldığın yer" olur
   if (view.cfi) cur.cfi = view.cfi;
   cur.pct = view.pct;
 }
-function savePlace() { adoptView(); queueMeta(); bookDirty = true; scheduleSync(); }
+function savePlace() { adoptView(); queueMeta(); placeVer++; bookDirty = true; scheduleSync(); }
 
 /* Atlama koruması kartı: yalnız bekleyen atlamayı (jump) gösterir, karar jump-core.js'indir.
    Büyük açılır; atlanan yerde okumaya başlayınca ya da süre dolunca küçülür. */
@@ -489,7 +517,9 @@ $('#jcBack').onclick = () => {
 async function openBook(id) {
   if (cur && cur.id === id) return;
   closeBook(true);
+  const mySeq = ++openSeq;
   const meta = await DB.get('books', id), file = await DB.get('files', id);
+  if (mySeq !== openSeq) return;
   if (!meta || !file) { toast('Kitap bulunamadı'); renderHome(); return; }
   cur = meta; const my = meta;
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; if (!meta.prefs.volKeys) meta.prefs.volKeys = gp.volKeys; }
@@ -514,38 +544,46 @@ async function openBook(id) {
   $('#footTitle').textContent = meta.title; $('#footAuthor').textContent = meta.author;
   applyLayout();
   pinReader();
+  let localView = null;
   try {
     const VF = await waitForFoliate();
+    if (mySeq !== openSeq || cur !== my) return;
     const fname = meta.filename || ((meta.title || 'kitap') + '.epub');
     const fileObj = new File([file.blob], fname, { type: file.blob.type || 'application/epub+zip' });
-    fv = await VF.createView($('#viewer'), fileObj, {
-      onLoad: (doc, index) => hookFoliateDoc(doc, index),
+    localView = await VF.createView($('#viewer'), fileObj, {
+      onLoad: (doc, index) => { if (mySeq === openSeq) hookFoliateDoc(doc, index); },
       onLink: openLink,
-      onRelocate: loc => onRelocated(loc),
-      onShowAnnotation: item => { if (item) openNoteModal(item); },
+      onRelocate: loc => { if (mySeq === openSeq) onRelocated(loc); },
+      onShowAnnotation: item => { if (mySeq === openSeq && item) openNoteModal(item); },
     });
-    if (cur !== my) { if (fv) { fv.destroy(); fv = null; } return; }
+    if (mySeq !== openSeq || cur !== my) { try { localView.destroy(); } catch {} return; }
+    fv = localView;
     const p = P();
     fv.applyPrefs(p, fontFaceCSS() + contentCSS(p));
-  b3.dirty++; b3.img = null; book3dIdleCapture();
+    b3.dirty++; b3.img = null; book3dIdleCapture();
     tocFlat = window.VarakTocCore.flattenToc(fv.toc || []);
     bookDirty = false;
     await fv.init(meta.cfi || undefined);
-    if (cur !== my) return;
+    if (mySeq !== openSeq || cur !== my) return;
     let restored = true;
     if (!meta.cfi && typeof meta.pct === 'number' && meta.pct > 0.005) {
       try { await fv.goToFraction(meta.pct); } catch { restored = false; }
     }
+    if (mySeq !== openSeq || cur !== my) return;
     if (restored) adoptView();
     locReady = true;
     await restoreHighlights();
+    if (mySeq !== openSeq || cur !== my) return;
     renderScrubMarks();
     $('#readerLoad').hidden = true;
     meta.last = Date.now(); queueMeta();
     syncPull();
     window.Pace && Pace.onBookOpen();
     window.VarakAsk && VarakAsk.onBookOpen && VarakAsk.onBookOpen(meta.id);
-  } catch (e) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
+  } catch (e) {
+    if (localView && localView !== fv) { try { localView.destroy(); } catch {} }
+    if (mySeq === openSeq) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
+  }
 }
 
 const pageInfo = loc => {
@@ -1216,7 +1254,11 @@ function hookFoliateDoc(doc, index) {
     }
     if (a) { // kitap içi bağlantılar openLink'te (foliate 'link' olayı)
       const href = a.getAttribute('href') || '';
-      if (/^https?:/i.test(href)) { e.preventDefault(); window.open(href, '_blank', 'noopener'); }
+      if (/^https?:/i.test(href)) {
+        e.preventDefault();
+        if (window.VarakNative && window.VarakNative.openUrl) window.VarakNative.openUrl(href);
+        else window.open(href, '_blank', 'noopener');
+      }
       return;
     }
     const vr = $('#viewer').getBoundingClientRect();
@@ -1360,11 +1402,16 @@ async function importBlob(blob, filename) {
   const spineColor = coverPalette[0] || '';
   const name = filename || (md.title + '.epub');
   await DB.put('files', { id: hash, blob });
-  await DB.put('books', {
-    id: hash, hashContent: hash, hashName: md5(name), filename: name,
-    title: md.title || name.replace(/\.epub$/i, ''), author: md.creator || '',
-    cover, spineColor, coverPalette, ...extras, cfi: '', pct: 0, locs: '', added: Date.now(), last: 0,
-  });
+  try {
+    await DB.put('books', {
+      id: hash, hashContent: hash, hashName: md5(name), filename: name,
+      title: md.title || name.replace(/\.epub$/i, ''), author: md.creator || '',
+      cover, spineColor, coverPalette, ...extras, cfi: '', pct: 0, locs: '', added: Date.now(), last: 0,
+    });
+  } catch (err) {
+    await DB.del('files', hash).catch(() => {});
+    throw err;
+  }
   return { id: hash };
 }
 async function importFiles(files) {
@@ -1484,30 +1531,37 @@ async function renderBooks() {
 }
 
 /* ---------- Okuma istatistikleri ---------- */
-let stat = null, statDirty = false, lastAct = Date.now(), prevPage = null;
+let stat = null, statDirty = false, lastAct = Date.now(), prevPage = null, loadTodayP = null;
 const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const touch = () => { lastAct = Date.now(); };
 async function loadToday() {
   const k = dayKey(new Date());
   if (stat && stat.day === k) return;
-  await flushStats();
-  stat = (await DB.get('stats', k)) || { day: k, sec: 0, pages: 0, books: {}, bookPages: {}, bookSpans: {} };
-  if (!stat.books) stat.books = {};
-  if (!stat.bookPages) stat.bookPages = {};
-  if (!stat.bookSpans) stat.bookSpans = {};
+  if (loadTodayP) { await loadTodayP; if (stat && stat.day === k) return; }
+  loadTodayP = (async () => {
+    await flushStats();
+    const rec = (await DB.get('stats', k)) || { day: k, sec: 0, pages: 0, books: {}, bookPages: {}, bookSpans: {} };
+    if (!rec.books) rec.books = {};
+    if (!rec.bookPages) rec.bookPages = {};
+    if (!rec.bookSpans) rec.bookSpans = {};
+    stat = rec;
+  })();
+  try { await loadTodayP; } finally { loadTodayP = null; }
 }
 let statsRows = null; // istatistik deposu önbelleği; bugünün kaydı `stat` ile üstüne yazılır
 async function flushStats() { if (stat && statDirty) { statDirty = false; if (statsRows) statsRows[stat.day] = stat; await DB.put('stats', stat).catch(() => {}); } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') statsRows = null; });
 async function countPage(pi) {
-  if (!pi) return;
+  if (!pi || !cur) return;
+  const bid = cur.id;
   if (prevPage != null) {
     const d = pi.x - prevPage;
     if (d > 0 && d <= 3) {
       await loadToday();
+      if (!stat) return;
       stat.pages += d;
-      if (cur) {
-        stat.bookPages[cur.id] = (stat.bookPages[cur.id] || 0) + d;
+      if (cur && cur.id === bid) {
+        stat.bookPages[bid] = (stat.bookPages[bid] || 0) + d;
         cur.readPages = (cur.readPages || 0) + d;
       }
       statDirty = true;
@@ -1518,16 +1572,18 @@ async function countPage(pi) {
 setInterval(async () => {
   const idleMs = (P().idleTimeoutSec || 90) * 1000;
   if (!cur || document.visibilityState !== 'visible' || Date.now() - lastAct > idleMs) return;
+  const myCur = cur;
   await loadToday();
+  if (!stat || cur !== myCur) return;
   stat.sec += 5;
-  stat.books[cur.id] = (stat.books[cur.id] || 0) + 5;
+  stat.books[myCur.id] = (stat.books[myCur.id] || 0) + 5;
   const nowD = new Date();
   const hhmm = `${String(nowD.getHours()).padStart(2, '0')}:${String(nowD.getMinutes()).padStart(2, '0')}`;
-  const sp = stat.bookSpans[cur.id];
-  stat.bookSpans[cur.id] = sp ? [sp[0], hhmm] : [hhmm, hhmm];
-  cur.readSec = (cur.readSec || 0) + 5;
+  const sp = stat.bookSpans[myCur.id];
+  stat.bookSpans[myCur.id] = sp ? [sp[0], hhmm] : [hhmm, hhmm];
+  myCur.readSec = (myCur.readSec || 0) + 5;
   statDirty = true;
-  if (readSess && readSess.bookId === cur.id) {
+  if (readSess && readSess.bookId === myCur.id) {
     readSess.sec += 5;
     readSess.toPct = viewPct();
     if (readSess.sec % 60 === 0) {
@@ -3061,7 +3117,7 @@ function notifyBookAdded(title) {
     try { new Notification('Varak — Yeni kitabınız eklendi', { body: title, icon: 'icon-192.png', badge: 'icon-badge.png' }); } catch {}
   }
 }
-const pdfAuth = () => conn.pdfUser ? { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(conn.pdfUser + ':' + conn.pdfPass))) } : {};
+const pdfAuth = () => conn.pdfUser ? { Authorization: 'Basic ' + btoaUtf8(conn.pdfUser + ':' + conn.pdfPass) } : {};
 let pdfTarget = 'generic', pdfSourceFile = null;
 function setPdfTarget(t) {
   pdfTarget = t || 'generic';
@@ -3257,7 +3313,7 @@ async function convertPdf(file, force = false) {
 }
 const forgetPdfJob = jid => { if (loadJ('varak.pdfJob', {}).jid === jid) localStorage.removeItem('varak.pdfJob'); };
 const pdfGet = async (base, jid) => {
-  const r = await fetch(base + '/api/is/' + jid, { headers: pdfAuth(), cache: 'no-store' });
+  const r = await fetch(base + '/api/is/' + encodeURIComponent(jid), { headers: pdfAuth(), cache: 'no-store' });
   return { status: r.status, body: await r.json().catch(() => null) };
 };
 async function pollPdfJob(job) {
@@ -4081,7 +4137,7 @@ function exportTextFile(filename, mime, text, webToast) {
     window.varakFileSaved = null;
   }
   if (window.VarakNative && window.VarakNative.saveDownload) {
-    const b64 = btoa(unescape(encodeURIComponent(text)));
+    const b64 = btoaUtf8(text);
     const st = window.VarakNative.saveDownload(b64, filename, mime);
     if (String(st || '').startsWith('ok:')) {
       toast('İndirilenler/Varak klasörüne kaydedildi: ' + filename, 4500);
@@ -4109,17 +4165,25 @@ $('#backupFile').onchange = async e => {
     const d = JSON.parse(await f.text());
     if (d.prefs) {
       Object.assign(gp, window.VarakSettings.sanitizePrefs(d.prefs, !!window.VarakNative));
-      localStorage.setItem('varak.prefs', JSON.stringify(gp));
+      try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {}
       if ($('#pdfSendOrbit')) $('#pdfSendOrbit').checked = !!gp.pdfSendOrbit;
     }
-    if (d.conn) {
+    if (d.conn && typeof d.conn === 'object') {
+      const okSrvUrl = u => {
+        if (!u) return true;
+        try { const p = new URL(String(u)); return p.protocol === 'https:' || p.protocol === 'http:'; } catch { return false; }
+      };
+      if (!okSrvUrl(d.conn.opds) || !okSrvUrl(d.conn.sync) || !okSrvUrl(d.conn.pdfSvc)) throw new Error('Geçersiz sunucu adresi');
       const changedSrv = (d.conn.opds && d.conn.opds !== conn.opds) || (d.conn.sync && d.conn.sync !== conn.sync) || (d.conn.pdfSvc && d.conn.pdfSvc !== conn.pdfSvc);
       if (!changedSrv || confirm(`Yedekteki sunucu adresleri uygulansın mı?\nOPDS: ${d.conn.opds || '-'}\nSync: ${d.conn.sync || '-'}`)) {
         const { opdsPass: _op, syncPass: _sp, pdfPass: _pp, lore: _l, loreToken: _lt, geminiKey: _gk, deepseekKey: _dk, askCode: _ac, askUrl: _au, ...safeIn } = d.conn;
+        for (const k of ['opds', 'sync', 'pdfSvc', 'opdsUser', 'syncUser', 'pdfUser', 'device', 'docId', 'askModel', 'deepseekModel']) {
+          if (safeIn[k] !== undefined) safeIn[k] = String(safeIn[k] || '').trim().slice(0, 512);
+        }
         Object.assign(conn, safeIn); saveConn();
       }
     }
-    if (Array.isArray(d.saved)) for (const s of d.saved) await DB.put('saved', s);
+    if (Array.isArray(d.saved)) for (const s of d.saved) if (s && typeof s.id === 'string' && s.id) await DB.put('saved', s);
     if (d.ask && typeof d.ask === 'object') { // eski yedeklerde yok
       window.VarakAskCore.restoreAskFavs(localStorage, d.ask);
       for (const t of Array.isArray(d.ask.threads) ? d.ask.threads : []) {
@@ -4128,12 +4192,23 @@ $('#backupFile').onchange = async e => {
       }
       window.VarakAsk && VarakAsk.onRestore && VarakAsk.onRestore();
     }
-    if (Array.isArray(d.stats)) { for (const st of d.stats) await DB.put('stats', st); statsRows = null; }
-    if (Array.isArray(d.sessions)) { for (const ss of d.sessions) if (ss && ss.id) await DB.put('sessions', ss); }
+    if (Array.isArray(d.stats)) { for (const st of d.stats) if (st && typeof st.day === 'string' && st.day) await DB.put('stats', st); statsRows = null; }
+    if (Array.isArray(d.sessions)) { for (const ss of d.sessions) if (ss && typeof ss.id === 'string' && ss.id) await DB.put('sessions', ss); }
     if (Array.isArray(d.books)) {
       for (const b of d.books) {
+        if (!b || typeof b.id !== 'string' || !b.id) continue;
         const ex = await DB.get('books', b.id);
-        if (ex) { ex.cfi = b.cfi || ex.cfi; ex.pct = b.pct ?? ex.pct; ex.last = Math.max(ex.last || 0, b.last || 0); ex.readSec = Math.max(ex.readSec || 0, b.readSec || 0); await DB.put('books', ex); }
+        if (ex) {
+          const bLast = typeof b.last === 'number' && Number.isFinite(b.last) ? b.last : 0;
+          const exLast = typeof ex.last === 'number' && Number.isFinite(ex.last) ? ex.last : 0;
+          if (bLast >= exLast) {
+            if (typeof b.cfi === 'string' && b.cfi) ex.cfi = b.cfi;
+            if (typeof b.pct === 'number' && Number.isFinite(b.pct)) ex.pct = Math.min(1, Math.max(0, b.pct));
+            ex.last = Math.max(exLast, bLast);
+          }
+          if (typeof b.readSec === 'number' && Number.isFinite(b.readSec)) ex.readSec = Math.max(ex.readSec || 0, b.readSec);
+          await DB.put('books', ex);
+        }
       }
     }
     applyLayout(); restyleAll(); renderHome(); closeModals();
@@ -4729,6 +4804,7 @@ function setPref(k, v, live) {
   if (k === 'homeSort' || k === 'showHomeStats' || k === 'donePct' || GLOBAL_KEYS.has(k)) {
     gp[k] = p[k];
     if (k === 'homeView') { homeView = gp.homeView; $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === homeView)); }
+    if (cur && cur.prefs) { try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} }
     if (!cur) renderHome();
   }
   if (k === 'wakeLock') { if (p.wakeLock) reqWakeLock(); else relWakeLock(); }
@@ -4802,11 +4878,14 @@ async function syncPush(keep, force = false) {
   if (!force && !bookDirty) return false;
   const req = buildSyncProgressRequest(force);
   if (!req) return false;
+  const sentVer = placeVer;
+  const sentBookId = cur.id;
   try {
     let r = await ks(force ? '/api/v1/progress' : '/syncs/progress', { method: 'PUT', keepalive: !!keep, body: req.body });
     if (force && r.status === 404) {
       r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: req.body });
     }
+    if (r.ok && cur && cur.id === sentBookId && placeVer === sentVer) bookDirty = false;
     $('#syncDot').className = r.ok ? 'ok' : 'err';
     return r.ok;
   } catch { $('#syncDot').className = 'err'; return false; }
@@ -5056,7 +5135,8 @@ function syncAskThinkOptions(prov, preferred) {
   if (typeof document !== 'undefined' && typeof sel.replaceChildren === 'function') {
     sel.replaceChildren(...opts.map(o => { const el = document.createElement('option'); el.value = o.value; el.textContent = o.label; return el; }));
   } else {
-    sel.innerHTML = opts.map(o => `<option value="${o.value}">${o.label}</option>`).join('');
+    const _esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    sel.innerHTML = opts.map(o => `<option value="${_esc(o.value)}">${_esc(o.label)}</option>`).join('');
   }
   sel.value = norm;
 }
@@ -5114,7 +5194,14 @@ function openConnModal(tab = 'opds') {
   openModal('#mConn');
 }
 $$('#connTabs button').forEach(b => (b.onclick = () => setConnTab(b.dataset.t)));
-$('#sSave').onclick = () => { readFields(); saveConn(); renderOrbitStatus(); closeModals(); toast('Kaydedildi'); };
+$('#sSave').onclick = () => {
+  readFields();
+  saveConn();
+  renderOrbitStatus();
+  closeModals();
+  const httpWarn = [conn.opds, conn.sync, conn.pdfSvc].some(isInsecureRemoteHttp);
+  toast(httpWarn ? 'Kaydedildi · Uyarı: http:// adresi şifresiz bağlantı kullanır' : 'Kaydedildi', httpWarn ? 4200 : undefined);
+};
 function openAskSettings() {
   askSetReturn = false; if ($('#mAskSet')) $('#mAskSet').classList.remove('fromAsk');
   closeDrawer(); askUnlinkPending = false; $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn;
@@ -5217,9 +5304,9 @@ const opdsAuth = url => {
   if (url) {
     try { if (new URL(url, location.href).origin !== new URL(conn.opds, location.href).origin) return {}; } catch { return {}; }
   }
-  return { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(conn.opdsUser + ':' + conn.opdsPass))) };
+  return { Authorization: 'Basic ' + btoaUtf8(conn.opdsUser + ':' + conn.opdsPass) };
 };
-let srvStack = [], srvEntries = [], srvNext = null, srvSearch = null, srvOwned = new Set();
+let srvStack = [], srvEntries = [], srvNext = null, srvSearch = null, srvOwned = new Set(), srvSeq = 0;
 async function opdsFetch(url) {
   const r = await fetch(url, { headers: opdsAuth(url) });
   if (r.status === 401) throw new Error('Giriş gerekli (401)');
@@ -5233,17 +5320,20 @@ let srvInTab = false;
 const srvBox = () => (srvInTab ? $('#orbBody') : $('#srvBody'));
 const srvFilt = () => (srvInTab ? $('#orbFilter') : $('#srvFilter'));
 async function srvOpen(url, push = true) {
+  const mySeq = ++srvSeq;
   const box = srvBox();
   box.innerHTML = '<p class="note">Yükleniyor…</p>';
   try {
     srvOwned = new Set((await allBooks()).map(b => b.title.toLocaleLowerCase('tr')));
     if (/^https?:\/\/orbit\.[^/]+\/?$/i.test(url)) url = url.replace(/\/$/, '') + '/api/v1/opds';
     const abs = new URL(url, location.href).href, xml = await opdsFetch(abs);
+    if (mySeq !== srvSeq) return false;
     if (push) srvStack.push(abs);
     if (srvInTab && $('#orbBack')) $('#orbBack').hidden = srvStack.length <= 1;
     const feedLinks = linksOf(xml.documentElement, abs);
     srvNext = (feedLinks.find(l => l.rel === 'next') || {}).href || null;
     if (srvStack.length === 1) srvSearch = await findSearch(feedLinks);
+    if (mySeq !== srvSeq) return false;
     srvEntries = [...xml.getElementsByTagName('entry')].map(e => {
       const ls = linksOf(e, abs), acqs = ls.filter(l => l.rel.includes('acquisition'));
       const thumb = ls.find(l => l.rel.includes('thumbnail') || l.rel.includes('image'));
@@ -5259,7 +5349,9 @@ async function srvOpen(url, push = true) {
       };
     });
     srvRender();
+    return true;
   } catch (e) {
+    if (mySeq !== srvSeq) return false;
     console.error(e);
     const box = srvBox();
     if (e.message.includes('401')) {
@@ -5276,8 +5368,12 @@ async function srvOpen(url, push = true) {
         srvOpen(url, false);
       };
     } else {
-      box.innerHTML = `<p class="note">Sunucuya ulaşılamadı (${e.message}).</p>`;
+      const p = document.createElement('p');
+      p.className = 'note';
+      p.textContent = `Sunucuya ulaşılamadı (${e && e.message ? e.message : 'bilinmeyen hata'}).`;
+      box.replaceChildren(p);
     }
+    return false;
   }
 }
 async function findSearch(links) {
@@ -5316,7 +5412,9 @@ function orbCatMeta(title, desc) {
   if (low.includes('series')) return { t: 'Seriler', s: 'Kitap serileri', bg: '#f6e8ec', fg: '#8c354c', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="6" height="16" rx="1.5"/><rect x="10" y="6" width="5" height="14" rx="1.5"/><rect x="16" y="3" width="5" height="17" rx="1.5"/></svg>' };
   return { t: title, s: desc || 'Klasörü aç', bg: '#f0ebe2', fg: '#6b5b49', ic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>' };
 }
+let srvRenderSeq = 0;
 function srvRender() {
+  const renderSeq = ++srvRenderSeq;
   clearSrvBlobs();
   const q = (srvFilt().value || '').trim().toLowerCase(), box = srvBox(); box.innerHTML = '';
   const list = srvEntries.filter(e => !q || (e.title + ' ' + e.author).toLowerCase().includes(q));
@@ -5345,7 +5443,8 @@ function srvRender() {
     if (e.thumb) {
       const cv = document.createElement('div'); cv.className = 'cv';
       fetch(e.thumb, { headers: opdsAuth(e.thumb) }).then(r => r.ok ? r.blob() : null).then(b => {
-        if (b) { const u = URL.createObjectURL(b); srvBlobUrls.push(u); cv.style.backgroundImage = `url(${u})`; }
+        if (!b || renderSeq !== srvRenderSeq) return;
+        const u = URL.createObjectURL(b); srvBlobUrls.push(u); cv.style.backgroundImage = `url(${u})`;
       }).catch(() => {});
       el.append(cv);
     }
@@ -5383,7 +5482,12 @@ function srvRender() {
   }
   if (srvNext) {
     const m = document.createElement('button'); m.textContent = 'Devamı'; m.style.cssText = 'width:100%;margin-top:12px';
-    m.onclick = async () => { m.textContent = '…'; const keep = srvEntries; await srvOpen(srvNext, false); srvEntries = keep.concat(srvEntries); srvRender(); };
+    m.onclick = async () => {
+      m.textContent = '…';
+      const keep = srvEntries;
+      const ok = await srvOpen(srvNext, false);
+      if (ok) { srvEntries = keep.concat(srvEntries); srvRender(); }
+    };
     box.append(m);
   }
 }
@@ -5434,22 +5538,23 @@ function renderOrbitSubSync() {
   const devName = conn.device || 'Varak';
   const shortId = (deviceId || '').slice(0, 10);
   const autoOn = P().autoSync !== false;
+  const syncHttpWarn = isInsecureRemoteHttp(conn.sync);
   box.innerHTML = `
     <div class="orbPanelCard orbSyncHero">
       <div>
         <div class="orbHeroSt"><i class="${on ? 'on' : ''}"></i><b>${on ? 'Senkron bağlı' : 'Senkron kapalı'}</b></div>
-        <small>${on ? (lastAt ? 'Son eşitleme: ' + rel(lastAt) : 'Henüz elle eşitlenmedi') : 'Başlamak için KOSync sunucu bilgilerini gir.'}</small>
+        <small>${on ? (lastAt ? 'Son eşitleme: ' + escHtml(rel(lastAt)) : 'Henüz elle eşitlenmedi') : 'Başlamak için KOSync sunucu bilgilerini gir.'}${syncHttpWarn ? ' · Uyarı: Şifresiz http://' : ''}</small>
       </div>
       <button type="button" id="orbDoSync" class="orbPrimaryBtn">${on ? ic('sync') + '<span>Eşitle</span>' : 'Bağlan'}</button>
     </div>
     <div class="orbListCard">
       <div class="orbLrow orbLrowHead"><span class="orbSecLabel">Bağlı cihazlar &amp; sunucu</span></div>
       <div class="orbLrow">
-        <div class="orbLrowL"><span class="icTile green">${ic('phone')}</span><div class="txt"><b>${devName}</b><small>Kimlik: ${shortId}</small></div></div>
+        <div class="orbLrowL"><span class="icTile green">${ic('phone')}</span><div class="txt"><b>${escHtml(devName)}</b><small>Kimlik: ${escHtml(shortId)}</small></div></div>
         <span class="orbMiniTag ${on ? 'on' : ''}">${on ? 'Aktif' : 'Yerel'}</span>
       </div>
       <div class="orbLrow">
-        <div class="orbLrowL"><span class="icTile">${ic('book')}</span><div class="txt"><b>CrossPoint / KOSync</b><small>${host}${conn.syncUser ? ' · ' + conn.syncUser : ''}</small></div></div>
+        <div class="orbLrowL"><span class="icTile">${ic('book')}</span><div class="txt"><b>CrossPoint / KOSync</b><small>${escHtml(host)}${conn.syncUser ? ' · ' + escHtml(conn.syncUser) : ''}</small></div></div>
         <span class="orbMiniTag ${on ? 'on' : ''}">${on ? 'Bağlı' : 'Yok'}</span>
       </div>
     </div>
@@ -5478,6 +5583,7 @@ function renderOrbitSubPdf() {
   const box = $('#orbSubPdf'); if (!box) return;
   const ok = !!conn.pdfSvc;
   const host = (conn.pdfSvc || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '') || 'Tanımlı değil';
+  const pdfHttpWarn = isInsecureRemoteHttp(conn.pdfSvc);
   box.innerHTML = `
     <div id="orbPdfJobs" class="orbPanelCard" hidden></div>
     <div class="orbDropCard">
@@ -5492,7 +5598,7 @@ function renderOrbitSubPdf() {
       <button type="button" class="orbCatCard" data-pt="xtch"><span class="icTile blue">${ic('book')}</span><div class="orbCatTxt"><b>E-Mürekkep</b><small>Yüksek kontrast XTCH</small></div></button>
     </div>
     <div class="orbPanelCard orbRowBtn" id="orbPdfSrvRow" style="margin-top:10px">
-      <div><b>Çevirici Sunucu</b><small>${host}</small></div>
+      <div><b>Çevirici Sunucu</b><small>${escHtml(host)}${pdfHttpWarn ? ' · Uyarı: Şifresiz http://' : ''}</small></div>
       <span class="orbMiniTag ${ok ? 'on' : ''}">${ok ? 'Hazır' : 'Kapalı'}</span>
     </div>`;
   $('#orbPdfGo').onclick = () => { if (ok) openPdfModal(); else openConnModal('pdf'); };
@@ -5642,7 +5748,7 @@ if ($('#orbFilter')) $('#orbFilter').onkeydown = e => { if (e.key === 'Enter' &&
 let orbitToken = null, orbitTokenKey = '';
 const orbitBaseUrl = () => (conn.opds || '').trim().replace(/\/api\/v1\/opds\/?$/i, '').replace(/\/$/, '');
 async function orbitLogin(base, force = false) {
-  const key = base + '|' + (conn.opdsUser || '');
+  const key = base + '|' + (conn.opdsUser || '') + '|' + md5(conn.opdsPass || '');
   if (!force && orbitToken && orbitTokenKey === key) return orbitToken;
   const r = await fetch(base + '/api/v1/auth/login', {
     method: 'POST',
@@ -5815,8 +5921,16 @@ async function renderMetaPreview() {
   const sIdx = $('#metaSeriesIdx').value.trim();
   const totalCount = Math.max(sBooks.length, ownedInSeries.length);
   sBox.hidden = false;
-  sBox.innerHTML = `<div class="seriesHead"><b>${sName}${sIdx ? ' #' + sIdx : ''}</b><small>Seride toplam: ${fmtDur(seriesSec)} · ${ownedInSeries.length}/${totalCount} kitap</small></div><div class="seriesList"></div>`;
-  const listEl = sBox.querySelector('.seriesList');
+  const sHead = document.createElement('div');
+  sHead.className = 'seriesHead';
+  const sTitle = document.createElement('b');
+  sTitle.textContent = sName + (sIdx ? ' #' + sIdx : '');
+  const sSub = document.createElement('small');
+  sSub.textContent = `Seride toplam: ${fmtDur(seriesSec)} · ${ownedInSeries.length}/${totalCount} kitap`;
+  sHead.append(sTitle, sSub);
+  const listEl = document.createElement('div');
+  listEl.className = 'seriesList';
+  sBox.replaceChildren(sHead, listEl);
   const merged = sBooks.length ? sBooks : ownedInSeries.map(x => ({ title: x.title, year: x.year || '', index: parseFloat(x.seriesIndex) || 0, id: x.id }));
   for (const sb of merged) {
     const match = owned.find(x => x.id === sb.id || (x.title || '').toLocaleLowerCase('tr') === (sb.title || '').toLocaleLowerCase('tr') || (sIdx && String(x.seriesIndex) === String(sb.index) && (x.series || '').toLocaleLowerCase('tr') === sk));
@@ -5870,11 +5984,18 @@ function openMetaModal(targetBook) {
   renderMetaPreview();
   openModal('#mMeta');
 }
+let metaPrevUrl = null;
+const setMetaPrevBlob = blob => {
+  if (metaPrevUrl) { URL.revokeObjectURL(metaPrevUrl); metaPrevUrl = null; }
+  if (!blob) return '';
+  metaPrevUrl = URL.createObjectURL(blob);
+  return metaPrevUrl;
+};
 if ($('#metaCovPick')) $('#metaCovPick').onclick = () => $('#metaCovFile').click();
 if ($('#metaCovFile')) $('#metaCovFile').onchange = e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   metaPendingCover = f;
-  $('#metaCovPrev').style.backgroundImage = `url(${URL.createObjectURL(f)})`;
+  $('#metaCovPrev').style.backgroundImage = `url(${setMetaPrevBlob(f)})`;
 };
 if ($('#metaLookup')) $('#metaLookup').onclick = async () => {
   const t = $('#metaTitle').value.trim(), a = $('#metaAuthor').value.trim(), isbn = $('#metaIsbn').value.trim();
@@ -5921,7 +6042,7 @@ if ($('#metaLookup')) $('#metaLookup').onclick = async () => {
         try {
           const bl = await (await fetch(h.thumb)).blob();
           metaPendingCover = bl;
-          $('#metaCovPrev').style.backgroundImage = `url(${URL.createObjectURL(bl)})`;
+          $('#metaCovPrev').style.backgroundImage = `url(${setMetaPrevBlob(bl)})`;
         } catch {}
       }
       renderMetaPreview();
@@ -5999,7 +6120,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '104.16';
+const APP_VERSION = '105.00';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -6060,7 +6181,9 @@ function showUpdateBanner(info) {
     if ($('#updGo')) { $('#updGo').disabled = false; $('#updGo').textContent = 'Şimdi Güncelle'; }
   }
   $('#updGo').onclick = () => {
-    const u = info.apkUrl || `https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v${info.version}.apk`;
+    const fallbackUrl = `https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v${encodeURIComponent(String(info.version || '').replace(/^v/i, ''))}.apk`;
+    const allowedPrefix = 'https://github.com/lyldz/Varak/releases/download/';
+    const u = (typeof info.apkUrl === 'string' && info.apkUrl.startsWith(allowedPrefix)) ? info.apkUrl : fallbackUrl;
     if (window.VarakNative && window.VarakNative.downloadAndInstallApk) {
       window.VarakNative.downloadAndInstallApk(u);
     } else if (window.VarakNative && window.VarakNative.openUrl) {
@@ -6147,20 +6270,21 @@ window.varakCheckAction = async () => {
 
 window.varakCheckIncoming = async () => {
   if (!window.VarakNative || !window.VarakNative.pollPendingFile) return;
-  const raw = window.VarakNative.pollPendingFile();
-  if (!raw) return;
-  try {
-    const info = JSON.parse(raw);
-    if (!info.url) return;
-    const r = await fetch(info.url);
-    if (!r.ok) return;
-    const blob = await r.blob();
-    const name = info.name || 'kitap.epub';
-    const isPdf = /\.pdf$/i.test(name) || /pdf/i.test(info.mime || '');
-    const file = new File([blob], name, { type: isPdf ? 'application/pdf' : 'application/epub+zip' });
-    if (isPdf) { openModal('#mPdf'); convertPdf(file); }
-    else await importFiles([file]);
-  } catch (e) { console.error(e); toast('Dosya açılamadı'); }
+  let raw;
+  while ((raw = window.VarakNative.pollPendingFile())) {
+    try {
+      const info = JSON.parse(raw);
+      if (!info || typeof info.url !== 'string' || !info.url.startsWith('/_capacitor_file_')) continue;
+      const r = await fetch(info.url);
+      if (!r.ok) continue;
+      const blob = await r.blob();
+      const name = info.name || 'kitap.epub';
+      const isPdf = /\.pdf$/i.test(name) || /pdf/i.test(info.mime || '');
+      const file = new File([blob], name, { type: isPdf ? 'application/pdf' : 'application/epub+zip' });
+      if (isPdf) { openModal('#mPdf'); await convertPdf(file); }
+      else await importFiles([file]);
+    } catch (e) { console.error(e); toast('Dosya açılamadı'); }
+  }
 };
 
 /* ---------- Kitaba sor köprüsü ---------- */
@@ -6245,7 +6369,11 @@ window.addEventListener('unhandledrejection', e => {
 applyLayout();
 if ('serviceWorker' in navigator) {
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloaded) return;
+    if (cur) { toast('Uygulama güncellendi · Kitabı kapatınca yenilenecek', 4000); return; }
+    reloaded = true; location.reload();
+  });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 (async () => {

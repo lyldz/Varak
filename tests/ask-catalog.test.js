@@ -145,4 +145,19 @@ test('saklı katalog okunur; bozuk kayıt boş sayılır', () => {
   const c = K.mergeCatalog(K.emptyCatalog(), { mekanlar: [item('Pantheon')] }, 100);
   assert.deepStrictEqual(K.sanitizeCatalog(JSON.parse(JSON.stringify(c))), c);
   for (const bad of [null, 'x', { v: 9 }, { v: 1, cats: 'x' }]) assert.deepStrictEqual(K.sanitizeCatalog(bad).cats, {});
+  const dirty = {
+    v: 1, n: 100, end: 100, ch: 1,
+    cats: {
+      mekanlar: [
+        { name: 'Bozuk', firstSeen: 10, aliases: [null, { a: '' }, { a: 'B', n: 10 }], facts: [null, 'bad', { n: 20, summary: 'ok', status: 'açık', tags: ['a', 42] }] },
+        { name: 'BosFact', firstSeen: 1, aliases: [], facts: [null] },
+      ],
+    },
+  };
+  const clean = K.sanitizeCatalog(dirty);
+  assert.equal(clean.cats.mekanlar.length, 1);
+  assert.deepStrictEqual(clean.cats.mekanlar[0].aliases, [{ a: 'B', n: 10 }]);
+  assert.deepStrictEqual(clean.cats.mekanlar[0].facts, [{ n: 20, summary: 'ok', status: 'açık', tags: ['a'] }]);
+  const vis = K.visibleCatalog(clean, 100);
+  assert.equal(vis.mekanlar[0].name, 'Bozuk');
 });

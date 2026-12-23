@@ -124,6 +124,11 @@ void main(){
 
   function init(cv) {
     if (st && st.cv === cv) return st;
+    if (!cv._varakGlLostBound) {
+      cv._varakGlLostBound = true;
+      cv.addEventListener('webglcontextlost', e => { e.preventDefault(); st = null; });
+      cv.addEventListener('webglcontextrestored', () => { st = null; });
+    }
     const gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true });
     if (!gl) return null;
     // 64×96 ızgara: eğik kıvrımda da kırık görünmez, telefonda 60 fps rahat (12k üçgen)

@@ -35,7 +35,7 @@ public final class ReadingReminderWorker extends Worker {
         if (prefs.getBoolean(KEY_ENABLED, false) && VarakNotifications.canPost(ctx)) {
             VarakNotifications.showReadingReminder(ctx);
         }
-        scheduleNext(ctx, ExistingWorkPolicy.APPEND_OR_REPLACE);
+        scheduleNext(ctx, ExistingWorkPolicy.APPEND_OR_REPLACE, true);
         return Result.success();
     }
 
@@ -45,21 +45,21 @@ public final class ReadingReminderWorker extends Worker {
             .putString(KEY_TIME, time == null ? "20:00" : time)
             .putString(KEY_DAYS, days == null ? "1,2,3,4,5,6,7" : days)
             .apply();
-        if (enabled) scheduleNext(ctx, ExistingWorkPolicy.REPLACE);
+        if (enabled) scheduleNext(ctx, ExistingWorkPolicy.REPLACE, false);
         else WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE_WORK);
     }
 
     public static void restoreSchedule(Context ctx) {
-        scheduleNext(ctx, ExistingWorkPolicy.REPLACE);
+        scheduleNext(ctx, ExistingWorkPolicy.KEEP, false);
     }
 
-    private static void scheduleNext(Context ctx, ExistingWorkPolicy policy) {
+    private static void scheduleNext(Context ctx, ExistingWorkPolicy policy, boolean skipJustShown) {
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         if (!prefs.getBoolean(KEY_ENABLED, false)) {
             WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE_WORK);
             return;
         }
-        long delay = nextDelayMillis(prefs.getString(KEY_TIME, "20:00"), prefs.getString(KEY_DAYS, "1,2,3,4,5,6,7"));
+        long delay = nextDelayMillis(prefs.getString(KEY_TIME, "20:00"), prefs.getString(KEY_DAYS, "1,2,3,4,5,6,7"), skipJustShown);
         if (delay < 0) {
             WorkManager.getInstance(ctx).cancelUniqueWork(UNIQUE_WORK);
             return;
@@ -70,7 +70,7 @@ public final class ReadingReminderWorker extends Worker {
         WorkManager.getInstance(ctx).enqueueUniqueWork(UNIQUE_WORK, policy, request);
     }
 
-    private static long nextDelayMillis(String time, String days) {
+    private static long nextDelayMillis(String time, String days, boolean skipJustShown) {
         int hour, minute;
         try {
             String[] parts = time.split(":");
@@ -100,8 +100,8 @@ public final class ReadingReminderWorker extends Worker {
             int isoDay = (target.get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1;
             long targetMs = target.getTimeInMillis();
             if (!selected.contains(isoDay)) continue;
-            if (targetMs >= nowMs) return Math.max(1000, targetMs - nowMs);
-            if (offset == 0 && nowMs - targetMs < 60_000) return 10_000;
+            if (targetMs >= nowMs && (!skipJustShown || targetMs - nowMs > 60_000)) return Math.max(1000, targetMs - nowMs);
+            if (!skipJustShown && offset == 0 && nowMs - targetMs < 60_000) return 10_000;
         }
         return -1;
     }

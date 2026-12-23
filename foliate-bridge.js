@@ -109,7 +109,11 @@ async function createView(container, file, callbacks = {}) {
 
   view.addEventListener('load', e => {
     const { doc, index } = e.detail || {};
-    if (doc) loadedDocs.set(index, doc);
+    if (doc) {
+      if (loadedDocs.has(index)) loadedDocs.delete(index);
+      else if (loadedDocs.size >= 8) loadedDocs.delete(loadedDocs.keys().next().value);
+      loadedDocs.set(index, doc);
+    }
     if (callbacks.onLoad) callbacks.onLoad(doc, index);
   });
 
@@ -387,8 +391,10 @@ async function createView(container, file, callbacks = {}) {
         if (!sec || !sec.createDocument) continue;
         try {
           const doc = await sec.createDocument();
+          if (shouldStop && shouldStop()) return total;
           const res = searchDocTr(doc, qNorm, range => view.getCFI(i, range));
           for (const r of res) {
+            if (shouldStop && shouldStop()) return total;
             if (total >= 200) return total;
             total++;
             if (onHit) onHit(r, total);
@@ -416,16 +422,20 @@ const langStr = x => typeof x === 'string' ? x : x ? (Object.values(x)[0] ?? '')
 // İçe aktarma için kitabı açmadan meta veri, kapak ve OPF belgesini okur.
 async function readBookInfo(blob, filename) {
   const book = await makeBook(new File([blob], filename || 'book.epub', { type: blob.type || 'application/epub+zip' }));
-  const md = book.metadata || {};
-  const a = [].concat(md.author ?? [])[0]; // tidy() tek yazarı diziden çıkarabiliyor
-  let cover = null;
-  try { cover = await book.getCover(); } catch {}
-  return {
-    title: langStr(md.title),
-    creator: typeof a === 'string' ? a : langStr(a?.name),
-    cover,
-    opf: book.resources?.opf || null,
-  };
+  try {
+    const md = book.metadata || {};
+    const a = [].concat(md.author ?? [])[0]; // tidy() tek yazarı diziden çıkarabiliyor
+    let cover = null;
+    try { cover = await book.getCover(); } catch {}
+    return {
+      title: langStr(md.title),
+      creator: typeof a === 'string' ? a : langStr(a?.name),
+      cover,
+      opf: book.resources?.opf || null,
+    };
+  } finally {
+    try { if (book && typeof book.destroy === 'function') book.destroy(); } catch {}
+  }
 }
 
 window.VarakFoliate = {

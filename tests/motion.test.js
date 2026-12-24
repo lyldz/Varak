@@ -159,7 +159,7 @@ test('düzen tetikleyen width/height geçişi ve rozetlerde blur kalmadı', () =
     assert.ok(i >= 0, sel);
     assert.doesNotMatch(css.slice(i, css.indexOf('}', i)), /backdrop-filter/, sel);
   }
-  assert.doesNotMatch(css.match(/@keyframes updPulse\{.*\}\}/)[0], /box-shadow/);
+  assert.doesNotMatch(css, /@keyframes updPulse|\.updTopIcon[^{}]*\{[^{}]*animation:/);
 });
 
 test('motion.js paket listelerinde', () => {

@@ -115,6 +115,11 @@ jobs:
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
           cp android/app/build/outputs/apk/release/app-release.apk "Varak-v${VER}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk Varak.apk
+          node <<'NODE' > "$RUNNER_TEMP/varak-release-notes.md"
+          const { version, notes } = require('./version.json');
+          console.log(`Kurmak için \`Varak-v${version}.apk\` veya \`Varak.apk\` dosyasını indir.\n\n## Değişiklikler\n`);
+          for (const note of notes) console.log('- ' + note);
+          NODE
       - name: android-latest etiketini güncelle
         if: github.ref == 'refs/heads/main'
         run: |
@@ -128,7 +133,7 @@ jobs:
         with:
           tag_name: android-latest
           name: Varak v${{ steps.ver.outputs.ver }} (Android)
-          body: "Her `main` güncellemesinde otomatik derlenir. Kurmak için `Varak-v${{ steps.ver.outputs.ver }}.apk` (veya `Varak.apk`) dosyasını indir."
+          body_path: ${{ runner.temp }}/varak-release-notes.md
           files: |
             Varak-v${{ steps.ver.outputs.ver }}.apk
             Varak.apk

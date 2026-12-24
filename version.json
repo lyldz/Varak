@@ -1,10 +1,11 @@
 {
-  "version": "105.00",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v105.00.apk",
+  "version": "105.01",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v105.01.apk",
   "notes": [
-    "Çeşitli güvenlik güncelleştirmeleri ve içerik güvenliği sertleştirmeleri yapıldı.",
-    "Uygulama içi güncelleme indirme, bağlantı açma ve yedek geri yükleme doğrulamaları güçlendirildi.",
-    "Kitap açma, senkronizasyon, OPDS sayfalama ve okuma hatırlatıcılarındaki kararlılık sorunları giderildi.",
-    "Varak'a Sor spoiler koruması, kayıt kalıcılığı ve önbellek temizliği iyileştirildi."
+    "Rafın kenar gölgeleri yumuşatıldı, ahşap daha mat görünüyor ve gölge kitap diplerinde yoğunlaşıyor. İki raflı yerleşim ve kitabı öne alma hareketi korundu.",
+    "Kitap sırtlarındaki geniş bantlar ince cilt çizgilerine dönüştürüldü ve parlama azaltıldı. Kapaktan alınan renkler, kitap boyutları ve ayraçlar korundu.",
+    "Ana sayfada yazar bilgisi kendi satırına alındı. Okunan yüzde ile tahmini kalan süre ayrı hizalarda gösteriliyor. Süre hesabı ve kitap rengindeki okuma düğmesi aynı kaldı.",
+    "Aa metin önizlemesinde A− ve A+ düğmeleri ayrı çerçevelere alındı ve her birinin dokunma alanı 44 × 44 piksele çıkarıldı. Yazı tipi ayarları ve 0,5 piksel boyut adımı korundu.",
+    "Güncelleme göstergesindeki yanıp sönen nokta sabit bir indirme simgesine dönüştürüldü. Sürüm kontrolü, güncelleme penceresinin açılışı, erteleme ve indirme akışı aynı şekilde çalışıyor."
   ]
 }

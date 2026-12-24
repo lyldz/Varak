@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-24 • **Aktif Sürüm:** `v105.00` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-24 • **Sürüm:** `v105.01` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v105-00'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v105-01'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -101,6 +101,14 @@
 
 ## 6. Son Oturum Notları
 
+### v105.01 — Raf ve okuma arayüzünde beş görsel iyileştirme
+
+1. **Raf ışığı:** Kenarlardaki iç gölge hafifletildi, ahşap tonları matlaştırıldı ve kitap diplerine temas gölgeleri eklendi. Raf ölçüleri, kitapların dizilişi ve öne alma animasyonu korundu.
+2. **Kitap sırtları:** Geniş bantlar ince cilt çizgilerine çevrildi, parlaklık azaltıldı ve dikey yazı alanı açıldı. Kapak renkleri, sırt ölçüleri ve ilerleme ayraçları aynı kaldı.
+3. **Ana sayfa bilgisi:** Yazar kendi satırında, okuma durumu ile tahmini kalan süre ayrı hizalarda. Mevcut süre hesabı, kapak rengindeki okuma düğmesi ve düğmedeki ilerleme dolgusu korunuyor.
+4. **Aa önizlemesi:** A− ve A+ 44 × 44 piksel boyutunda ayrı düğmeler olarak çiziliyor. Canlı önizleme ve 0,5 piksel boyut adımı aynı şekilde çalışıyor.
+5. **Güncelleme işareti:** Yeşil nabız animasyonu sabit indirme simgesine çevrildi. Otomatik kontrol, pencerenin tetiklenmesi, erteleme ve indirme akışı korunuyor.
+
 ### v101.46
 - **Tema:** koyu temalarda yayıncı stilleri açıkken kitap yazısı okunmuyordu → `contentCSS` (app.js) koyu temada `color/background` zorlar. Varsayılan tema `auto` (sistemi izler); `html{background:none}` + `index.html` içinde ilk-boyama betiği (beyaz parlama giderildi).
 - **Uygulama adı sürümü:** `strings.xml`'de elle yazılı "Varak v101.40" kalıyordu → `build.gradle` `resValue` ile `versionName`'den otomatik üretilir (debug: "Varak Deneme"). Artık sürüm yükseltirken 3 yer yeterli.
@@ -111,6 +119,7 @@
 - Aynı sekmedeki "Açılışta siyah-beyaz modu aç" (`bwAutoOnOpen`) genel tercihi açıksa mod her uygulama açılışında etkinleşir; oturum içinde elle kapatılabilir.
 
 **Güncelleme notları kuralı:** `version.json` içindeki `notes` her sürümde SADECE son kullanıcının henüz görmediği yenilikleri içerir (eski maddeleri taşıma, en fazla 4-5 madde). Sürümü artırırken `notes` baştan yazılır.
+Android yayımlama akışı aynı maddeleri GitHub sürüm açıklamasına ekler.
 
 ### v101.54
 - `version.json` push'u APK yüklenmeden önce canlı olur: CI bitmeden "Güncelle" 404 verebilir; CI bitince haber ver.

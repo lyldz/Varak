@@ -2210,7 +2210,7 @@ function bindBookPress(el, b, tap) {
 function buildHomeCase() {
   const w = document.createElement('div'); w.className = 'hWrap';
   w.innerHTML = `<div class="hCase"><div class="hShelf hTop"></div><div class="hPlank"></div><div class="hShelf hLow"></div><div class="hPlank"></div></div>
-    <div class="hNow"><h2></h2><p class="hMeta"><span></span><b></b><span></span></p>
+    <div class="hNow"><h2></h2><p class="hAuthor"></p><p class="hMeta"><b></b><span></span></p>
     <div class="hAct"><button type="button" class="hCta"><i></i><span></span></button><button type="button" class="hMore" aria-label="Kitap menüsü">${ic('more')}</button></div></div>`;
   homeCaseSig = '';
   // Okuyucu açıkken ana sayfa ölçülemez; görünür olunca ve ekran dönünce yeniden dizilir
@@ -2254,7 +2254,7 @@ function drawHomeCase(force) {
   const base = VarakShelfCore.homeShelves(homeBooks, { isDone: isBookDone, top: Math.max(3, Math.floor((W - 150) / 36)), bottom: Math.max(6, Math.floor(W / 36)) });
   if (homePickBase !== base.front.id) { homePickBase = base.front.id; homePicks = []; }
   const L = VarakShelfCore.swapToFront(base, homePicks), m = L.front;
-  const sig = JSON.stringify([W, [m, ...L.top, null, ...L.bottom].map(b => b && [b.id, b.title, b.author, b.pct, isBookDone(b), b.spineColor, b.coverPalette, b.pages, b.readSec, b.cover ? b.cover.size : 0])]);
+  const sig = JSON.stringify([W, [m, ...L.top, null, ...L.bottom].map(b => b && [b.id, b.title, b.author, b.pct, b.last, isBookDone(b), b.spineColor, b.coverPalette, b.pages, b.readSec, b.readPages, b.cover ? b.cover.size : 0])]);
   if (sig === homeCaseSig && !force) return;
   homeCaseSig = sig;
   const top = wrap.querySelector('.hTop'), low = wrap.querySelector('.hLow');
@@ -2277,14 +2277,16 @@ function drawHomeCase(force) {
   low.hidden = !L.bottom.length; low.nextElementSibling.hidden = low.hidden;
   for (const el of wrap.querySelectorAll('.hSp')) fitSpine(el);
 
-  const now = wrap.querySelector('.hNow'), meta = now.querySelector('.hMeta').children;
+  const now = wrap.querySelector('.hNow'), [status, eta] = now.querySelector('.hMeta').children;
   now.querySelector('h2').textContent = m.title;
-  meta[0].textContent = m.author ? m.author + ' · ' : '';
-  meta[1].textContent = done ? 'Bitti ✓' : pct ? '%' + pct : m.last ? 'Yeni başlandı' : 'Başlanmadı';
+  const author = now.querySelector('.hAuthor');
+  author.textContent = m.author || '';
+  author.hidden = !m.author;
+  status.textContent = done ? 'Bitti ✓' : pct ? `%${pct} okundu` : m.last ? 'Yeni başlandı' : 'Başlanmadı';
   const minPerPage = (m.readSec >= 120 && m.readPages >= 5) ? Math.min(3, Math.max(0.25, (m.readSec / 60) / m.readPages)) : 0.7;
   const remPages = !done && m.pages ? Math.max(0, Math.round(m.pages * (1 - (m.pct || 0)))) : 0;
-  meta[2].textContent = remPages ? `~${fmtDurShort(Math.max(1, Math.round(remPages * minPerPage)) * 60)}${pct ? ' kaldı' : ''}` : '';
-  if (meta[2].textContent) meta[1].append(' · ');
+  eta.textContent = remPages ? `Yaklaşık ${fmtDurShort(Math.max(1, Math.round(remPages * minPerPage)) * 60)} kaldı` : '';
+  eta.hidden = !remPages;
   const cta = now.querySelector('.hCta');
   cta.style.setProperty('--cta', deepTone(bg));
   cta.lastChild.textContent = done ? 'Tekrar oku' : m.last || pct ? 'Okumaya devam et' : 'Okumaya başla';
@@ -6120,7 +6122,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '105.00';
+const APP_VERSION = '105.01';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;

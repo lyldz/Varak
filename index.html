@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=76">
+<link rel="stylesheet" href="style.css?v=79">
 </head>
 <body data-theme="cream" data-pane="home">
 <script>/* İlk boyama: kayıtlı/otomatik temayı JS yüklenmeden uygula (geceleri beyaz parlamayı önler) */
@@ -23,7 +23,7 @@ if(t==='auto')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'cream
 document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.documentElement.classList.add('bw');}catch(e){}})();</script>
 
 <header id="bar">
-  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span id="homeBrandTxt">Varak</span><small class="ver"><span id="appVerTxt"></span><i id="updDot" hidden></i></small></button>
+  <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span id="homeBrandTxt">Varak</span><small class="ver"><span id="appVerTxt"></span><i id="updDot" data-ic="download" aria-hidden="true" hidden></i></small></button>
   <button id="btnLib" class="ib" aria-label="Kütüphane" data-ic="sidebar"></button>
   <button id="btnBackHome" class="ib" aria-label="Ana ekrana dön" data-ic="back"></button>
   <div id="barMid">
@@ -31,7 +31,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
     <div id="barAuthor"></div>
     <div id="barProg"><span id="syncDot" hidden></span><span id="barProgTxt"></span></div>
   </div>
-  <button type="button" id="btnUpdBadge" class="updTopBadge" aria-label="Yeni güncelleme mevcut" hidden><i class="updTopDot"></i><span>Güncelle</span></button>
+  <button type="button" id="btnUpdBadge" class="updTopBadge" aria-label="Yeni güncelleme mevcut" hidden><span class="updTopIcon" data-ic="download" aria-hidden="true"></span><span>Güncelle</span></button>
   <button type="button" id="homeMeta" aria-label="Okuma takvimi"></button>
   <button id="btnStats" class="ib" aria-label="İstatistikler" data-ic="chart"></button>
   <button id="btnAa" class="ib aa" aria-label="Okuma ayarları" aria-controls="mAa" aria-expanded="false">Aa</button>
@@ -927,7 +927,7 @@ document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.doc
 <script src="motion.js?v=2"></script>
 <script src="curl.js?v=6"></script>
 <script src="curl-gl.js?v=3"></script>
-<script src="app.js?v=95"></script>
+<script src="app.js?v=98"></script>
 <script src="pace.js?v=3"></script>
 <script src="ask.js?v=2"></script>
 </body>

@@ -373,8 +373,9 @@ test('Varak\'a Sor görünümü: başlık, grup kartları, sohbet, aynı soru ku
   const footCss = css.slice(css.indexOf('#foot{'), css.indexOf('body.chromeOff:not(.noBot):not(.focus) #foot'));
   assert.match(footCss, /#foot\{[^}]*gap:12px/);
   assert.match(footCss, /padding:0 max\(16px,env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\)/);
-  assert.match(footCss, /#foot \.fr\{[^}]*flex:0 1 auto[^}]*gap:10px;align-items:center;overflow:hidden/);
+  assert.match(footCss, /#foot \.fr\{[^}]*flex:0 1 auto[^}]*gap:6px;align-items:center;overflow:hidden/);
   assert.match(footCss, /#footPage\{[^}]*min-width:0;overflow:hidden;text-overflow:ellipsis/);
+  assert.ok(footHtml.includes('<button type="button" id="footStat" class="fr"') && footHtml.includes('id="footSep"'));
   assert.ok(css.includes('body:not(.hasBook) #footAsk,body:not(.askOn) #footAsk,body.askSheetOpen #footAsk{display:none}'));
   assert.ok(css.includes('body.hasBook:not(.noBot):not(.focus) #reader{padding-bottom:'));
   assert.ok(css.includes('body.chromeOff:not(.noBot):not(.focus) #foot{background:var(--bg);border-top-color:transparent}'));

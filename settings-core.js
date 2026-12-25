@@ -22,6 +22,7 @@
   const HOME_SORTS = new Set(['recent', 'added', 'title', 'author', 'progress', 'series', 'readTime', 'pages']);
   const HOME_SORT_DIRS = new Set(['desc', 'asc']);
   const HOME_VIEWS = new Set(['spine', 'cover', 'collections']);
+  const FOOT_MODES = new Set(['chapter', 'book', 'page']);
 
   function createDefaults(isNative) {
     return {
@@ -45,6 +46,7 @@
       footnotePopup: true,
       keyNav: true,
       showEta: true,
+      footMode: 'chapter',
       showHomeStats: true,
       autoResume: false,
       autoOpenImport: true,
@@ -128,6 +130,7 @@
       footnotePopup: typeof src.footnotePopup === 'boolean' ? src.footnotePopup : def.footnotePopup,
       keyNav: typeof src.keyNav === 'boolean' ? src.keyNav : def.keyNav,
       showEta: typeof src.showEta === 'boolean' ? src.showEta : def.showEta,
+      footMode: pickEnum(src.footMode, FOOT_MODES, def.footMode),
       showHomeStats: typeof src.showHomeStats === 'boolean' ? src.showHomeStats : def.showHomeStats,
       autoResume: typeof src.autoResume === 'boolean' ? src.autoResume : def.autoResume,
       autoOpenImport: typeof src.autoOpenImport === 'boolean' ? src.autoOpenImport : def.autoOpenImport,

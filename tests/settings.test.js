@@ -11,12 +11,16 @@ const BOOL_KEYS = [
   'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn',
 ];
 
-test('all 65 settings are present with valid defaults', () => {
+test('all 66 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 65);
+  assert.equal(Object.keys(def).length, 66);
   assert.equal(def.paperTex, 'none');
   assert.equal(def.inkTex, 'none');
   assert.equal(def.inkStrength, 60);
+  assert.equal(def.footMode, 'chapter');
+  assert.equal(sanitizePrefs({ footMode: 'book' }, false).footMode, 'book');
+  assert.equal(sanitizePrefs({ footMode: 'page' }, false).footMode, 'page');
+  assert.equal(sanitizePrefs({ footMode: 'bogus' }, false).footMode, 'chapter');
   assert.deepEqual(sanitizePrefs(def, false), def);
   assert.equal(createDefaults(true).volKeys, 'down');
 });

@@ -250,7 +250,7 @@
     <div id="progLine"><i></i></div>
   </div>
   <div class="fl"><button type="button" id="footTitle" aria-label="Bölümler ve yer imleri"></button><div id="footAuthor"></div></div>
-  <div class="fr"><div id="footPage"></div><div id="footPct"></div></div>
+  <button type="button" id="footStat" class="fr" aria-label="Okuma süresi ve ilerleme görünümünü değiştir"><span id="footPage"></span><span id="footSep" class="footSep" aria-hidden="true" hidden>|</span><span id="footPct"></span></button>
   <button type="button" id="footAsk" class="footAsk" aria-label="Varak'a Sor" title="Varak'a Sor" aria-controls="mAsk"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 11c-2.7-2-6-2-9-1v9c3-.7 6-.7 9 1.3 3-2 6-2 9-1.3v-9c-3-1-6.3-1-9 1v10.3"/><circle cx="12" cy="4.5" r="1.5" fill="currentColor" stroke="none"/></svg></button>
 </footer>
 
@@ -299,7 +299,9 @@
         <div class="bmEtaTxt">
           <span class="bmEtaLabel" id="moreEtaLabel">Kalan okuma süresi</span>
           <strong class="bmEtaTime" id="moreEtaTime">—</strong>
+          <span class="bmEtaChap" id="moreEtaChap" hidden></span>
           <span class="bmEtaDate" id="moreEtaDate"></span>
+          <span class="bmEtaSpent" id="moreEtaSpent" hidden></span>
         </div>
       </section>
       <div class="bmActions2">

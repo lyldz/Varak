@@ -2205,7 +2205,7 @@ test('CSS sözleşmesi: tek kaydırma #askMain, sabit form, taşmayan dar kartla
   assert.match(foot, /padding:0 max\(16px,env\(safe-area-inset-right,0px\),var\(--native-safe-right,0px\)\)/);
   const footFr = rule('#foot .fr');
   assert.match(footFr, /flex:0 1 auto/);
-  assert.match(footFr, /gap:10px/);
+  assert.match(footFr, /gap:6px/);
   assert.match(footFr, /align-items:center/);
   assert.match(footFr, /overflow:hidden/);
   const footPage = rule('#footPage');

@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const P = require('../pace-core.js');
 
 test('accept keeps only plausible reading intervals', () => {
@@ -64,4 +67,253 @@ test('fmtDate and fmtMinutes', () => {
   assert.equal(P.fmtMinutes(120), '2 sa');
   assert.equal(P.fmtMinutes(35), '35 dk');
   assert.equal(P.fmtMinutes(0.4), '<1 dk');
+});
+
+test('effectiveWpm uses measured book speed or 200 wpm approx fallback', () => {
+  assert.equal(P.DEFAULT_WPM, 200);
+  assert.deepEqual(P.effectiveWpm({ rw: 500, rs: 150 }), { wpm: 200, approx: false });
+  assert.deepEqual(P.effectiveWpm({ rw: 642, rs: 180 }), { wpm: 214, approx: false });
+  assert.deepEqual(P.effectiveWpm({ rw: 500, rs: 60 }), { wpm: 200, approx: true });
+  assert.deepEqual(P.effectiveWpm({}), { wpm: 200, approx: true });
+  assert.deepEqual(P.effectiveWpm(null), { wpm: 200, approx: true });
+});
+
+test('chapterRemainingWords computes spine chapter & book remaining words and last-chapter detection', () => {
+  // 3 chapters (1000, 2400, 1600 words) + trailing 0-word colophon spine section
+  const prefix = [0, 1000, 3400, 5000, 5000];
+  assert.deepEqual(P.chapterRemainingWords(prefix, 0, 400), {
+    chapterWords: 600,
+    bookWords: 4600,
+    isLastChapter: false,
+  });
+  assert.deepEqual(P.chapterRemainingWords(prefix, 1, 1000), {
+    chapterWords: 2400,
+    bookWords: 4000,
+    isLastChapter: false,
+  });
+  // Index 2 is the last chapter with actual words (trailing section 3 has 0 words)
+  assert.deepEqual(P.chapterRemainingWords(prefix, 2, 4200), {
+    chapterWords: 800,
+    bookWords: 800,
+    isLastChapter: true,
+  });
+  // Clamped at chapter end
+  assert.deepEqual(P.chapterRemainingWords(prefix, 0, 1200), {
+    chapterWords: 0,
+    bookWords: 3800,
+    isLastChapter: false,
+  });
+  assert.equal(P.chapterRemainingWords(null, 0, 0), null);
+  assert.equal(P.chapterRemainingWords([0, 0], 0, 0), null);
+  assert.equal(P.chapterRemainingWords(prefix, -1, 0), null);
+  assert.equal(P.chapterRemainingWords(prefix, 4, 0), null);
+  assert.equal(P.chapterRemainingWords(prefix, 0, -5), null);
+});
+
+test('nextFootMode cycles chapter -> book -> page -> chapter', () => {
+  assert.equal(P.nextFootMode('chapter'), 'book');
+  assert.equal(P.nextFootMode('book'), 'page');
+  assert.equal(P.nextFootMode('page'), 'chapter');
+  assert.equal(P.nextFootMode('invalid'), 'book');
+});
+
+test('formatFooterStat covers Varyant A modes, wide breakpoint, and all edge cases', () => {
+  const base = {
+    mode: 'chapter', showEta: true, wide: false, done: false, pct: 27,
+    page: { x: 123, total: 456 }, countsReady: true,
+    chapterMin: 12, bookMin: 200, isLastChapter: false,
+  };
+  // Default narrow & wide
+  assert.deepEqual(P.formatFooterStat(base), {
+    text: 'Bölüm ~12 dk', pctText: '%27', showSep: true, modeUsed: 'chapter', interactive: true,
+  });
+  assert.equal(P.formatFooterStat({ ...base, wide: true }).text, 'Bu bölümde ~12 dk');
+  // Book mode narrow, wide, and exact hour (no "~2 sa 0 dk")
+  assert.equal(P.formatFooterStat({ ...base, mode: 'book' }).text, 'Kitap ~3 sa 20 dk');
+  assert.equal(P.formatFooterStat({ ...base, mode: 'book', wide: true }).text, 'Kitapta ~3 sa 20 dk');
+  assert.equal(P.formatFooterStat({ ...base, mode: 'book', wide: true, bookMin: 120 }).text, 'Kitapta ~2 sa');
+  assert.equal(P.formatFooterStat({ ...base, mode: 'book', bookMin: 0.4 }).text, 'Kitap <1 dk');
+  assert.equal(P.formatFooterStat({ ...base, mode: 'book', wide: true, bookMin: 0.4 }).text, 'Kitapta <1 dk');
+  // Page mode
+  assert.deepEqual(P.formatFooterStat({ ...base, mode: 'page' }), {
+    text: '123 / 456', pctText: '%27', showSep: true, modeUsed: 'page', interactive: true,
+  });
+  // Chapter <1 dk
+  assert.equal(P.formatFooterStat({ ...base, chapterMin: 0.8 }).text, 'Bölüm bitiyor');
+  assert.equal(P.formatFooterStat({ ...base, wide: true, chapterMin: 0.2 }).text, 'Bölüm bitiyor');
+  // Last chapter falls back to Book remaining
+  assert.equal(P.formatFooterStat({ ...base, isLastChapter: true, chapterMin: 12, bookMin: 12 }).text, 'Kitap ~12 dk');
+  assert.equal(P.formatFooterStat({ ...base, wide: true, isLastChapter: true, chapterMin: 12, bookMin: 12 }).text, 'Kitapta ~12 dk');
+  // Book done / end
+  assert.equal(P.formatFooterStat({ ...base, done: true, pct: 100 }).text, 'Kitap bitti');
+  assert.equal(P.formatFooterStat({ ...base, bookMin: 0, pct: 99 }).text, 'Kitap bitti');
+  assert.equal(P.formatFooterStat({ ...base, done: true, pct: 100, mode: 'page' }).text, '123 / 456');
+  // Word count not finished yet -> page + pct only (no fake ETA)
+  assert.deepEqual(P.formatFooterStat({ ...base, countsReady: false }), {
+    text: '123 / 456', pctText: '%27', showSep: true, modeUsed: 'counting', interactive: true,
+  });
+  // showEta disabled -> page + pct only, non-interactive
+  assert.deepEqual(P.formatFooterStat({ ...base, showEta: false }), {
+    text: '123 / 456', pctText: '%27', showSep: true, modeUsed: 'page', interactive: false,
+  });
+  assert.deepEqual(P.formatFooterStat({ ...base, showEta: false, page: null }), {
+    text: '', pctText: '%27', showSep: false, modeUsed: 'page', interactive: false,
+  });
+});
+
+test('formatMoreCard covers measured, approx, insufficient daily data, counting, showEta off, and done', () => {
+  // Measured speed + daily avg available
+  assert.deepEqual(P.formatMoreCard({
+    showEta: true, done: false, finishedDateText: '', readSecText: '1 sa 15 dk',
+    page: { x: 123, total: 456 }, pct: 27, countsReady: true,
+    bookMin: 200, chapterMin: 12, isLastChapter: false, wpm: 214, approx: false,
+    etaDateText: '14 Ocak', statsLoaded: true,
+  }), {
+    label: 'Kalan okuma süresi',
+    time: '3 sa 20 dk',
+    chapter: 'Bu bölümde ~12 dk',
+    date: 'Tahmini bitiş · 14 Ocak · 214 kel/dk',
+    spent: 'Okunmuş: 1 sa 15 dk',
+  });
+  // Unmeasured speed (200 wpm approx) + insufficient daily avg
+  assert.deepEqual(P.formatMoreCard({
+    showEta: true, done: false, finishedDateText: '', readSecText: '15 dk',
+    page: { x: 10, total: 200 }, pct: 5, countsReady: true,
+    bookMin: 120, chapterMin: 0.5, isLastChapter: false, wpm: 200, approx: true,
+    etaDateText: null, statsLoaded: true,
+  }), {
+    label: 'Kalan okuma süresi',
+    time: '~2 sa',
+    chapter: 'Bölüm bitiyor',
+    date: 'Tahmini bitiş · henüz yeterli veri yok · henüz tahmini',
+    spent: 'Okunmuş: 15 dk',
+  });
+  // Last chapter + stats not loaded yet (no fake date flash)
+  const loading = P.formatMoreCard({
+    showEta: true, done: false, finishedDateText: '', readSecText: '',
+    page: null, pct: 92, countsReady: true,
+    bookMin: 14, chapterMin: 14, isLastChapter: true, wpm: 214, approx: false,
+    etaDateText: null, statsLoaded: false,
+  });
+  assert.equal(loading.chapter, 'Son bölüm');
+  assert.equal(loading.date, '214 kel/dk');
+  assert.equal(loading.spent, '');
+  // Word count still running
+  assert.deepEqual(P.formatMoreCard({
+    showEta: true, done: false, readSecText: '5 dk', countsReady: false,
+  }), {
+    label: 'Kalan okuma süresi', time: 'Süre hesaplanıyor…', chapter: '', date: '', spent: 'Okunmuş: 5 dk',
+  });
+  // showEta disabled
+  assert.deepEqual(P.formatMoreCard({
+    showEta: false, done: false, readSecText: '1 sa 15 dk', page: { x: 123, total: 456 }, pct: 27,
+  }), {
+    label: 'Okuma ilerlemesi', time: '123 / 456 sayfa', chapter: '', date: '', spent: 'Okunmuş: 1 sa 15 dk',
+  });
+  // Book done preserves "Bitirildi · tarih" + Okunmuş
+  assert.deepEqual(P.formatMoreCard({
+    showEta: true, done: true, finishedDateText: '14 Ocak', readSecText: '4 sa 30 dk',
+  }), {
+    label: 'Okuma tamamlandı', time: 'Bitti ✓', chapter: '', date: 'Bitirildi · 14 Ocak', spent: 'Okunmuş: 4 sa 30 dk',
+  });
+});
+
+test('pace.js updates position before resolving onRelocate, notifies listeners, and survives visibilitychange', async () => {
+  const paceSrc = fs.readFileSync(path.join(__dirname, '..', 'pace.js'), 'utf8');
+  const lsMap = new Map();
+  let vis = 'visible';
+  const docListeners = {};
+  const winEvents = [];
+  let locCfi = 'cfi:0:200';
+  const secWords = [1000, 2000, 1500];
+  const fv = {
+    sectionCount: () => secWords.length,
+    currentLocation: () => ({ start: { cfi: locCfi } }),
+    cfiSectionIndex: cfi => Number(String(cfi).split(':')[1]),
+    paceCount: async () => secWords.slice(),
+    paceText: async () => ({
+      text: '',
+      offsetOfCfi: cfi => Number(String(cfi).split(':')[2]),
+      wordsBefore: off => off,
+    }),
+  };
+  const cur = { id: 'b1', words: 0, pct: 0 };
+  const ctx = {
+    window: null,
+    VarakPace: P,
+    cur,
+    fv,
+    stat: {},
+    statDirty: false,
+    loadToday: async () => {},
+    queueMeta: () => {},
+    Event: class Event { constructor(t) { this.type = t; } },
+    localStorage: {
+      getItem: k => lsMap.get(k) ?? null,
+      setItem: (k, v) => lsMap.set(k, String(v)),
+      removeItem: k => lsMap.delete(k),
+    },
+    document: {
+      get visibilityState() { return vis; },
+      addEventListener: (ev, fn) => { docListeners[ev] = fn; },
+    },
+    dispatchEvent: ev => { winEvents.push(ev.type); },
+    Date,
+    Math,
+    Array,
+    Number,
+    JSON,
+    Set,
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(paceSrc, ctx);
+
+  let updateCalls = 0;
+  ctx.Pace.onUpdate(() => { updateCalls++; });
+  ctx.Pace.onBookOpen();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  // After seed completes, chapter 0 has 1000 - 200 = 800 words left -> 4 min @ 200 wpm approx
+  const ch0 = ctx.Pace.chapterRemaining(cur);
+  assert.equal(ch0.words, 800);
+  assert.equal(ch0.minutes, 4);
+  assert.equal(ch0.bookWords, 4300);
+  assert.equal(ch0.isLastChapter, false);
+  assert.equal(ch0.approx, true);
+  assert.ok(updateCalls >= 1 && winEvents.includes('varak-pace-update'));
+
+  // Jump to last chapter (index 2, word offset 500): onRelocate resolves AFTER st.pos is updated
+  locCfi = 'cfi:2:500';
+  await ctx.Pace.onRelocate({ start: { cfi: locCfi } });
+  const ch2 = ctx.Pace.chapterRemaining(cur);
+  assert.equal(ch2.words, 1000);
+  assert.equal(ch2.bookWords, 1000);
+  assert.equal(ch2.minutes, 5);
+  assert.equal(ch2.isLastChapter, true);
+
+  // visibilitychange hides page: WPM interval resets, but st.pos stays valid for remaining time
+  vis = 'hidden';
+  docListeners.visibilitychange();
+  const afterHide = ctx.Pace.chapterRemaining(cur);
+  assert.equal(afterHide.words, 1000);
+  assert.equal(ctx.Pace.remainingWords(cur), 1000);
+
+  // Scrubber remaining time at fraction 0.5 of 4500 words = 2250 words / 200 wpm = 11.25 min
+  assert.equal(ctx.Pace.remainingMinAtFraction(cur, 0.5), 11.25);
+});
+
+test('app.js wires onRelocated order, Varyant A footer button, and More card cleanly', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const reloc = app.slice(app.indexOf('async function onRelocated(loc)'), app.indexOf('function queueMeta()'));
+  assert.ok(reloc.includes('await Pace.onRelocate(loc)'), 'onRelocated must await Pace.onRelocate');
+  assert.ok(reloc.indexOf('await Pace.onRelocate(loc)') < reloc.indexOf('paintFootStat(loc)'), 'Pace.onRelocate must update position before painting footer ETA');
+  assert.doesNotMatch(reloc, /Math\.floor\(remMin \/ 60\) sa/, 'manual "~H sa 0 dk" formatting bug must be gone');
+  assert.doesNotMatch(reloc, /0\.7/, '0.7 min/page fallback must not remain in onRelocated');
+  const more = app.slice(app.indexOf('async function paintMoreEta(book)'), app.indexOf('function openMoreMenu()'));
+  assert.doesNotMatch(more, /0\.7/, '0.7 min/page fallback must not remain in paintMoreEta');
+  assert.ok(more.includes('VarakPace.formatMoreCard'), 'paintMoreEta uses VarakPace.formatMoreCard');
+  assert.ok(app.includes("if ($('#footStat'))") && app.includes('VarakPace.nextFootMode'));
+  assert.ok(app.includes("window.addEventListener('varak-pace-update'"));
 });

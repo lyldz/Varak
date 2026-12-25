@@ -379,6 +379,8 @@ window.addEventListener('resize', () => {
   lastResizeAt = Date.now();
   b3.dirty++; b3.img = null;
   if (!fv || !cur) return;
+  const wideNow = isWideFoot();
+  if (wideNow !== lastFootWide) { lastFootWide = wideNow; if (!scrubbing) paintFootStat(); }
   if (askPanelOpen()) return;
   const flip = (window.innerWidth > window.innerHeight) !== (lastW > lastH);
   reflow(flip ? 350 : 900);
@@ -416,12 +418,15 @@ function resetHeader() {
   $('#barTitle').textContent = 'Varak'; $('#barAuthor').textContent = ''; $('#barProgTxt').textContent = '';
   $('#syncDot').hidden = true; $('#syncDot').className = '';
   for (const id of ['#footTitle', '#footAuthor', '#footPage', '#footPct']) $(id).textContent = '';
+  if ($('#footSep')) $('#footSep').hidden = true;
   Mo.bar($('#progLine i'), 0); $('#scrubber').value = 0;
   $('#scrubMarks')?.replaceChildren();
   setPageMarked(false);
 }
 function closeBook(keepHome) {
   openSeq++;
+  relocSeq++;
+  lastRelocLoc = null;
   searchTok++;
   window.Pace && Pace.onBookClose();
   window.VarakAsk && VarakAsk.onBookClose();
@@ -593,8 +598,53 @@ const pageInfo = loc => {
   return cur && cur.pages ? { x: Math.min(cur.pages, Math.floor(viewPct() * cur.pages) + 1), total: cur.pages } : null;
 };
 
+let lastRelocLoc = null, relocSeq = 0, lastFootWide = (window.innerWidth || 0) >= 430;
+const isWideFoot = () => (window.innerWidth || 0) >= 430;
+
+function paintFootStat(loc) {
+  if (!cur || scrubbing) return;
+  const l = loc || lastRelocLoc || (fv && fv.currentLocation ? fv.currentLocation() : null);
+  const p = l && typeof l.fraction === 'number' ? l.fraction : viewPct();
+  const pct = Math.round(Math.max(0, Math.min(1, p)) * 100);
+  const pi = pageInfo(l);
+  const chap = window.Pace && Pace.chapterRemaining ? Pace.chapterRemaining(cur) : null;
+  const bookR = window.Pace && Pace.bookRemaining ? Pace.bookRemaining(cur) : null;
+  const countsReady = !!(chap || bookR);
+  const res = window.VarakPace && VarakPace.formatFooterStat
+    ? VarakPace.formatFooterStat({
+        mode: P().footMode || 'chapter',
+        showEta: P().showEta !== false,
+        wide: isWideFoot(),
+        done: isBookDone(cur),
+        pct,
+        page: pi,
+        countsReady,
+        chapterMin: chap ? chap.minutes : null,
+        bookMin: chap ? chap.bookMinutes : (bookR ? bookR.minutes : null),
+        isLastChapter: chap ? chap.isLastChapter : false,
+      })
+    : { text: pi ? `${pi.x} / ${pi.total}` : '', pctText: '%' + pct, showSep: !!pi, interactive: false };
+  if ($('#footPage')) $('#footPage').textContent = res.text;
+  if ($('#footSep')) $('#footSep').hidden = !res.showSep;
+  if ($('#footPct')) $('#footPct').textContent = res.pctText;
+  const statBtn = $('#footStat');
+  if (statBtn) {
+    statBtn.setAttribute('aria-disabled', res.interactive ? 'false' : 'true');
+    statBtn.title = res.interactive ? 'Görünümü değiştir (Bölüm / Kitap / Sayfa)' : '';
+  }
+  if ($('#footAuthor')) $('#footAuthor').textContent = cur.author || '';
+}
+
+window.addEventListener('varak-pace-update', () => {
+  if (!cur) return;
+  if (!scrubbing) paintFootStat();
+  if ($('#mMore') && !$('#mMore').hidden) paintMoreEta(cur);
+});
+
 async function onRelocated(loc) {
   if (!cur || !loc || !loc.start) return;
+  const myReloc = ++relocSeq;
+  lastRelocLoc = loc;
   b3RelocN++;
   if (!b3.active) book3dIdleCapture();
   pendingSel = null; $('#selBar').hidden = true;
@@ -616,24 +666,22 @@ async function onRelocated(loc) {
   touch(); countPage(pi);
   const secTotal = fv ? fv.sections.length : 0;
   const sec = (loc.tocItem && loc.tocItem.label) ? loc.tocItem.label.trim() : (secTotal ? `Bölüm ${loc.start.index + 1} / ${secTotal}` : cur.title);
-  const minPerPage = (cur.readSec >= 120 && cur.readPages >= 5) ? Math.min(3, Math.max(0.25, (cur.readSec / 60) / cur.readPages)) : 0.7;
-  const pmin = window.Pace ? Pace.remainingMin(cur) : null; // ölçülen hız varsa onunla
-  const remMin = pmin != null ? (pmin > 0 ? Math.max(1, Math.round(pmin)) : 0) : (pi && pi.total > pi.x ? Math.max(1, Math.round((pi.total - pi.x) * minPerPage)) : 0);
-  const showEta = P().showEta !== false;
-  const remStr = showEta && remMin ? (remMin < 60 ? `Kitapta ~${remMin} dk` : `Kitapta ~${Math.floor(remMin / 60)} sa ${remMin % 60} dk`) : '';
   const spentStr = cur.readSec ? fmtDur(cur.readSec) : '';
   $('#footTitle').textContent = sec || cur.title;
-  $('#footAuthor').textContent = remStr || cur.author;
-  $('#footPage').textContent = [pi ? `${pi.x} / ${pi.total}` : '', spentStr].filter(Boolean).join(' · ');
-  $('#footPct').textContent = pc;
   Mo.bar($('#progLine i'), p * 100);
   $('#scrubber').value = Math.round(p * 1000);
   $('#barProgTxt').textContent = [(pi ? `Sayfa ${pi.x} / ${pi.total}` : ''), pc, spentStr].filter(Boolean).join(' · ');
   $('#syncDot').hidden = !syncOn();
-  try { setPageMarked((await marksOnPage(loc)).length > 0); } catch {}
   queueMeta();
-  window.Pace && Pace.onRelocate(loc);
   window.VarakAsk && VarakAsk.onRelocate();
+  marksOnPage(loc).then(m => { if (cur && myReloc === relocSeq) setPageMarked(m.length > 0); }).catch(() => {});
+  if (window.Pace) {
+    if (!scrubbing && $('#footPct')) $('#footPct').textContent = pc;
+    try { await Pace.onRelocate(loc); } catch {}
+    if (cur && myReloc === relocSeq) paintFootStat(loc);
+  } else {
+    paintFootStat(loc);
+  }
 }
 function queueMeta() { clearTimeout(metaT); metaT = setTimeout(flushMeta, gp.metaSaveDelayMs); }
 function flushMeta() { clearTimeout(metaT); if (cur) DB.put('books', cur).catch(() => {}); }
@@ -708,6 +756,7 @@ function hideScrubTip(restore) {
   if (restore && orig) {
     $('#footTitle').textContent = orig.title;
     $('#footPage').textContent = orig.page;
+    if ($('#footSep')) $('#footSep').hidden = !!orig.sepHidden;
     $('#footPct').textContent = orig.pct;
     Mo.bar($('#progLine i'), orig.val / 10);
     $('#scrubber').value = orig.val;
@@ -721,6 +770,7 @@ $('#scrubber').oninput = e => {
     scrubOrig = {
       title: $('#footTitle').textContent,
       page: $('#footPage').textContent,
+      sepHidden: $('#footSep') ? $('#footSep').hidden : true,
       pct: $('#footPct').textContent,
       val: Math.round(viewPct() * 1000),
     };
@@ -738,12 +788,19 @@ $('#scrubber').oninput = e => {
   const est = VarakScrub.estimatePage(pct, cur.pages || 0);
   Mo.bar($('#progLine i'), pct * 100);
   $('#footTitle').textContent = ch || cur.title || '';
-  if (est) $('#footPage').textContent = `${est.page} / ${est.total}`;
+  const pageStr = est ? `${est.page} / ${est.total}` : '';
+  $('#footPage').textContent = pageStr;
+  if ($('#footSep')) $('#footSep').hidden = !pageStr;
   $('#footPct').textContent = pctStr;
   if (tip) {
+    const showEta = P().showEta !== false;
+    const sMin = (showEta && window.Pace && Pace.remainingMinAtFraction) ? Pace.remainingMinAtFraction(cur, pct) : null;
+    const sEta = sMin != null && sMin > 0
+      ? (sMin < 1 ? '<1 dk' : '~' + VarakPace.fmtMinutes(sMin))
+      : (showEta && sMin === 0 ? 'Kitap bitti' : '');
     if ($('#scrubTipTitle')) $('#scrubTipTitle').textContent = ch || cur.title || '';
     if ($('#scrubTipMark')) $('#scrubTipMark').hidden = !snap.bookmark;
-    if ($('#scrubTipMeta')) $('#scrubTipMeta').textContent = (est ? `Sayfa ${est.page} / ${est.total} · ` : '') + pctStr;
+    if ($('#scrubTipMeta')) $('#scrubTipMeta').textContent = [est ? `Sayfa ${est.page} / ${est.total}` : '', pctStr, sEta].filter(Boolean).join(' · ');
     if ($('#scrubTipSkel')) $('#scrubTipSkel').hidden = false;
     if ($('#scrubTipText')) { $('#scrubTipText').hidden = true; $('#scrubTipText').textContent = ''; }
     tip.hidden = false;
@@ -785,7 +842,7 @@ async function setBookDone(b, done) {
   b.finishedAt = done ? (b.finishedAt || Date.now()) : null;
   if (done) b.pct = 1;
   await DB.put('books', b);
-  if (cur && cur.id === b.id) Object.assign(cur, { done: b.done, finishedAt: b.finishedAt, pct: b.pct });
+  if (cur && cur.id === b.id) { Object.assign(cur, { done: b.done, finishedAt: b.finishedAt, pct: b.pct }); paintFootStat(); }
   renderBooks();
   renderHome();
   toast(done ? 'Kitap bitirildi olarak işaretlendi ✓' : 'Okunuyor durumuna alındı');
@@ -3645,6 +3702,22 @@ async function openQuickNav(tab = 'toc') {
   if (!Mo.isOpen($('#mQuickNav'))) openModal('#mQuickNav');
 }
 if ($('#footTitle')) $('#footTitle').onclick = () => { if (cur && !scrubbing) openQuickNav('toc'); };
+if ($('#footStat')) {
+  $('#footStat').addEventListener('click', e => {
+    e.stopPropagation();
+    if (!cur || scrubbing || P().showEta === false) return;
+    const next = window.VarakPace && VarakPace.nextFootMode
+      ? VarakPace.nextFootMode(P().footMode)
+      : (P().footMode === 'chapter' ? 'book' : P().footMode === 'book' ? 'page' : 'chapter');
+    const p = P();
+    p.footMode = next;
+    const clean = window.VarakSettings.sanitizePrefs(p, !!window.VarakNative);
+    Object.assign(p, clean);
+    if (!cur.prefs) gp.footMode = p.footMode;
+    savePrefs();
+    paintFootStat();
+  });
+}
 $$('#qnTabs button').forEach(b => (b.onclick = () => openQuickNav(b.dataset.qn)));
 
 async function excerptAt() { return fv ? fv.getExcerpt() : ''; }
@@ -4009,8 +4082,10 @@ function fmtEtaFullDate(date, now = new Date()) {
     });
   } catch { return ''; }
 }
+let moreEtaSeq = 0;
 async function paintMoreEta(book) {
   if (!cur || !book || cur.id !== book.id) return;
+  const seq = ++moreEtaSeq;
   const done = isBookDone(book);
   const pct = done ? 100 : Math.max(0, Math.min(100, Math.round(viewPct() * 100)));
   const ring = $('#moreRing');
@@ -4019,58 +4094,60 @@ async function paintMoreEta(book) {
     ring.setAttribute('aria-label', `Yüzde ${pct} okundu`);
   }
   const pctEl = $('#moreRingPct'); if (pctEl) pctEl.textContent = '%' + pct;
-  const label = $('#moreEtaLabel'), timeEl = $('#moreEtaTime'), dateEl = $('#moreEtaDate');
-  if (done) {
-    if (label) label.textContent = 'Okuma tamamlandı';
-    if (timeEl) timeEl.textContent = 'Bitti ✓';
-    if (dateEl) {
-      const fin = book.finishedAt ? new Date(book.finishedAt) : null;
-      dateEl.textContent = fin && !isNaN(fin) ? 'Bitirildi · ' + fmtEtaFullDate(fin) : (book.readSec ? `Toplam ${fmtDur(book.readSec)}` : '');
-    }
-    return;
-  }
-  const minPerPage = (book.readSec >= 120 && book.readPages >= 5) ? Math.min(3, Math.max(0.25, (book.readSec / 60) / book.readPages)) : 0.7;
-  const remPages = book.pages ? Math.max(0, Math.round(book.pages * (1 - viewPct()))) : 0;
-  const pMin = window.Pace ? Pace.remainingMin(book) : null;
-  const estMin = pMin != null ? Math.round(pMin) : (remPages ? Math.max(1, Math.round(remPages * minPerPage)) : 0);
-  const now = new Date();
-  let etaDate = null;
-  if (estMin > 0) {
-    const dailyFallback = gp.dailyGoalMin || 0;
-    if (dailyFallback >= 5) {
-      const days = Math.max(1, Math.ceil(estMin / dailyFallback));
-      etaDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
-    }
-  }
-  if (label) label.textContent = 'Kalan okuma süresi';
-  if (timeEl) timeEl.textContent = estMin > 0 ? (window.VarakPace ? VarakPace.fmtMinutes(estMin) : fmtDur(estMin * 60)) : '—';
-  if (dateEl) dateEl.textContent = etaDate ? 'Tahmini bitiş · ' + fmtEtaFullDate(etaDate, now) : (estMin > 0 ? 'Tahmini bitiş · henüz yeterli veri yok' : 'Tahmini bitiş · —');
+  const label = $('#moreEtaLabel'), timeEl = $('#moreEtaTime'), chapEl = $('#moreEtaChap'), dateEl = $('#moreEtaDate'), spentEl = $('#moreEtaSpent');
+  const showEta = P().showEta !== false;
+  const l = lastRelocLoc || (fv && fv.currentLocation ? fv.currentLocation() : null);
+  const pi = pageInfo(l);
+  const fin = book.finishedAt ? new Date(book.finishedAt) : null;
+  const finishedDateText = fin && !isNaN(fin) ? fmtEtaFullDate(fin) : '';
+  const readSecText = book.readSec ? fmtDur(book.readSec) : '';
+  const chap = window.Pace && Pace.chapterRemaining ? Pace.chapterRemaining(book) : null;
+  const bookR = window.Pace && Pace.bookRemaining ? Pace.bookRemaining(book) : null;
+  const countsReady = !!(chap || bookR);
+  const bookWords = chap ? chap.bookWords : (bookR ? bookR.words : null);
+  const bookMin = chap ? chap.bookMinutes : (bookR ? bookR.minutes : null);
+  const wpm = chap ? chap.wpm : (bookR ? bookR.wpm : null);
+  const approx = chap ? chap.approx : (bookR ? bookR.approx : true);
+
+  const applyCard = (statsLoaded, etaDateText) => {
+    const card = window.VarakPace && VarakPace.formatMoreCard
+      ? VarakPace.formatMoreCard({
+          showEta,
+          done,
+          finishedDateText,
+          readSecText,
+          page: pi,
+          pct,
+          countsReady,
+          bookMin,
+          chapterMin: chap ? chap.minutes : null,
+          isLastChapter: chap ? chap.isLastChapter : false,
+          wpm,
+          approx,
+          etaDateText,
+          statsLoaded,
+        })
+      : { label: 'Kalan okuma süresi', time: '—', chapter: '', date: '', spent: readSecText ? `Okunmuş: ${readSecText}` : '' };
+    if (label) label.textContent = card.label;
+    if (timeEl) timeEl.textContent = card.time;
+    if (chapEl) { chapEl.textContent = card.chapter; chapEl.hidden = !card.chapter; }
+    if (dateEl) { dateEl.textContent = card.date; dateEl.hidden = !card.date; }
+    if (spentEl) { spentEl.textContent = card.spent; spentEl.hidden = !card.spent; }
+  };
+
+  applyCard(false, null);
+  if (done || !showEta || !countsReady || !(bookWords > 0)) return;
   try {
     const S = await statSummary();
-    if (!cur || cur.id !== book.id || isBookDone(book)) return;
+    if (seq !== moreEtaSeq || !cur || cur.id !== book.id || isBookDone(book)) return;
     const current = new Date();
-    if (window.Pace && window.VarakPace) {
-      const e = Pace.bookEta(book, S.map, current);
-      if (e) {
-        if (e.minutes > 0 && timeEl) timeEl.textContent = VarakPace.fmtMinutes(e.minutes);
-        if (e.date) etaDate = e.date;
-        else if (e.minutes > 0) {
-          const daily = VarakPace.avgDailyMin(S.map, current);
-          if (daily >= 5) {
-            const days = Math.max(1, Math.ceil(e.minutes / daily));
-            etaDate = new Date(current.getFullYear(), current.getMonth(), current.getDate() + days);
-          }
-        }
-      }
-    } else if (estMin > 0 && window.VarakPace) {
-      const daily = VarakPace.avgDailyMin(S.map, current);
-      if (daily >= 5) {
-        const days = Math.max(1, Math.ceil(estMin / daily));
-        etaDate = new Date(current.getFullYear(), current.getMonth(), current.getDate() + days);
-      }
-    }
-    if (dateEl) dateEl.textContent = etaDate ? 'Tahmini bitiş · ' + fmtEtaFullDate(etaDate, current) : (estMin > 0 ? 'Tahmini bitiş · henüz yeterli veri yok' : 'Tahmini bitiş · —');
-  } catch {}
+    const daily = window.VarakPace ? VarakPace.avgDailyMin(S.map, current) : 0;
+    const e = window.VarakPace ? VarakPace.eta({ remainingWords: bookWords, wpm, dailyMin: daily, now: current }) : null;
+    const etaDateText = e && e.date ? fmtEtaFullDate(e.date, current) : null;
+    applyCard(true, etaDateText);
+  } catch {
+    if (seq === moreEtaSeq && cur && cur.id === book.id) applyCard(true, null);
+  }
 }
 function openMoreMenu() {
   if (!cur) {
@@ -4401,6 +4478,7 @@ const SCHEMA = {
       { k: 'showTop', t: 'check', lab: 'Üst çubukta ilerleme durumunu göster' },
       { k: 'showBot', t: 'check', lab: 'Alttaki durum çubuğunu göster' },
       { k: 'showEta', t: 'check', lab: 'Tahmini kalan süreyi göster' },
+      { k: 'footMode', t: 'seg', lab: 'Alt çubuk bilgisi', show: p.showEta, opts: [['chapter', 'Bölüm'], ['book', 'Kitap'], ['page', 'Sayfa']] },
       { k: 'edgeTap', t: 'check', lab: 'Sayfaları çevirmek için kenarlara dokun' },
       { k: 'zone', t: 'seg', lab: 'Kenar dokunma bölgesi genişliği', show: p.edgeTap, opts: [[20, 'Dar'], [28, 'Orta'], [38, 'Geniş']] },
       { k: 'swipe', t: 'check', lab: 'Sayfayı çevirmek için sağa/sola kaydır' },
@@ -4777,7 +4855,7 @@ function paintPreview() {
 const REBUILD = new Set(['view', 'pageDir']);
 const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'word', 'letter', 'align', 'hyphens', 'lang', 'dir', 'ligatures', 'kerning',
   'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead', 'legibleText']);
-const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'paperTex', 'inkTex', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
+const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'paperTex', 'inkTex', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'showEta', 'footMode', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 let rebuildT;
 function syncVol() {
   try {
@@ -4815,7 +4893,10 @@ function setPref(k, v, live) {
   if (cur && cur.prefs && (k === 'bw' || k === 'bwAutoOnOpen')) localStorage.setItem('varak.prefs', JSON.stringify(gp));
   applyLayout(); restyleAll(); paintPreview();
   if (k === 'theme') repaintHighlights();
-  if (k === 'showEta' && fv && cur) { const l = fv.currentLocation(); if (l && l.start) onRelocated(l); }
+  if ((k === 'showEta' || k === 'footMode') && cur) {
+    if (typeof paintFootStat === 'function') paintFootStat();
+    if (typeof $ === 'function' && $('#mMore') && !$('#mMore').hidden && typeof paintMoreEta === 'function') paintMoreEta(cur);
+  }
   if (REBUILD.has(k)) { clearTimeout(rebuildT); rebuildT = setTimeout(rebuild, 150); }
   else if (RELAYOUT.has(k)) reflow(live ? 200 : 60, true);
   if (RERENDER_AA.has(k)) renderAa();

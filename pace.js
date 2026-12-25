@@ -5,7 +5,18 @@
 (function () {
   'use strict';
   const PC = window.VarakPace;
-  const st = { id: null, counts: null, prefix: null, counting: null, prev: null, hw: 0, gen: 0, tok: 0, sec: null };
+  const st = { id: null, counts: null, prefix: null, counting: null, prev: null, pos: null, hw: 0, gen: 0, tok: 0, sec: null };
+  const listeners = new Set();
+
+  function emitUpdate() {
+    for (const fn of listeners) { try { fn(); } catch {} }
+    try { window.dispatchEvent(new Event('varak-pace-update')); } catch {}
+  }
+  function onUpdate(fn) {
+    if (typeof fn !== 'function') return () => {};
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
 
   /* ---------- Kitabın kelime sayısı (bir kez sayılır, önbelleğe alınır) ---------- */
   function setCounts(c) {
@@ -18,13 +29,18 @@
   }
   // Açılışta bulunulan konumu ilk referans yap: ilk sayfada geçen süre de ölçülsün.
   async function seed() {
-    if (!cur || !fv || st.prev) return;
+    if (!cur || !fv) return;
     const id = cur.id, gen = st.gen;
     try {
       const loc = fv.currentLocation();
-      if (!loc || !loc.start || !loc.start.cfi) return;
-      const w = await wordsAt(loc.start.cfi);
-      if (w != null && !st.prev && st.gen === gen && cur && cur.id === id) { st.prev = { w, t: Date.now() }; st.hw = Math.max(st.hw, w); }
+      if (!loc || !loc.start || !loc.start.cfi) { emitUpdate(); return; }
+      const pos = await posAt(loc.start.cfi);
+      if (pos != null && st.gen === gen && cur && cur.id === id) {
+        st.pos = pos;
+        if (!st.prev) st.prev = { w: pos.w, t: Date.now() };
+        st.hw = Math.max(st.hw, pos.w);
+        emitUpdate();
+      }
     } catch {}
   }
   async function ensureCounts() {
@@ -53,13 +69,13 @@
     if (gen === st.gen) st.sec = sec; // bu arada kitap değiştiyse eski kitabın bölümü önbelleğe girmesin
     return sec;
   }
-  async function wordsAt(cfi) {
+  async function posAt(cfi) {
     if (!st.counts) return null;
     const idx = fv.cfiSectionIndex(cfi);
     if (idx < 0 || idx >= st.counts.length) return null;
     const sc = await section(idx);
     const off = sc.offsetOfCfi(cfi);
-    return st.prefix[idx] + sc.wordsBefore(off);
+    return { w: st.prefix[idx] + sc.wordsBefore(off), idx };
   }
 
   /* ---------- Ölçüm ---------- */
@@ -77,30 +93,67 @@
     queueMeta();
   }
   async function onRelocate(loc) {
-    if (!cur || !fv || !loc || !loc.start || !loc.start.cfi) return;
+    if (!cur || !fv || !loc || !loc.start || !loc.start.cfi) return null;
     const id = cur.id, now = Date.now(), my = ++st.tok;
-    let w = null;
-    try { w = await wordsAt(loc.start.cfi); } catch {}
-    if (my !== st.tok || !cur || cur.id !== id || w == null) return;
+    let pos = null;
+    try { pos = await posAt(loc.start.cfi); } catch {}
+    if (my !== st.tok || !cur || cur.id !== id || pos == null) return null;
+    st.pos = pos;
     const prev = st.prev;
-    if (prev && w === prev.w) return; // aynı konum (yeniden yerleşim): okuma süresini bozmasın
-    st.prev = { w, t: now };
+    if (prev && pos.w === prev.w) { emitUpdate(); return pos; } // aynı konum (yeniden yerleşim): okuma süresini bozmasın
+    st.prev = { w: pos.w, t: now };
     const base = prev ? Math.max(prev.w, st.hw) : 0; // yalnızca daha önce ulaşılmamış kelimeler sayılır (geri bakıp dönme hızı şişirmesin)
-    st.hw = Math.max(st.hw, w);
-    if (!prev || document.visibilityState !== 'visible') return;
-    const dW = w - base, dt = (now - prev.t) / 1000;
-    if (PC.accept(dW, dt)) await record(dW, dt);
+    st.hw = Math.max(st.hw, pos.w);
+    if (prev && document.visibilityState === 'visible') {
+      const dW = pos.w - base, dt = (now - prev.t) / 1000;
+      if (PC.accept(dW, dt)) await record(dW, dt);
+    }
+    emitUpdate();
+    return pos;
   }
 
   /* ---------- Gösterim yardımcıları ---------- */
   const bookWpm = b => PC.wpmOf(b);
+  const effectiveWpm = b => PC.effectiveWpm(b);
   const wordsOf = b => (b && b.words > 0 ? b.words : null);
   // Açık kitapta son konumdan tam, diğerlerinde yüzdeden.
   function remainingWords(b) {
-    const total = wordsOf(b);
+    const total = (cur && b && b.id === cur.id && st.prefix) ? st.prefix[st.prefix.length - 1] : wordsOf(b);
     if (!total) return null;
-    if (cur && b.id === cur.id && st.prev && st.counts) return Math.max(0, total - st.prev.w);
+    if (cur && b.id === cur.id && st.pos && st.counts) return Math.max(0, total - st.pos.w);
     return Math.max(0, Math.round(total * (1 - (b.pct || 0))));
+  }
+  // Açık kitapta mevcut spine bölüm sonuna kalan kelime ve dakika.
+  function chapterRemaining(b) {
+    if (!cur || !b || b.id !== cur.id || !st.prefix || !st.pos) return null;
+    const r = PC.chapterRemainingWords(st.prefix, st.pos.idx, st.pos.w);
+    if (!r) return null;
+    const { wpm, approx } = effectiveWpm(b);
+    return {
+      words: r.chapterWords,
+      minutes: r.chapterWords / wpm,
+      bookWords: r.bookWords,
+      bookMinutes: r.bookWords / wpm,
+      isLastChapter: r.isLastChapter,
+      wpm,
+      approx,
+    };
+  }
+  // Kitapta kalan kelime ve dakika (ölçülen hız veya 200 kelime/dk varsayımı).
+  function bookRemaining(b) {
+    const rem = remainingWords(b);
+    if (rem == null) return null;
+    const { wpm, approx } = effectiveWpm(b);
+    return { words: rem, minutes: rem / wpm, wpm, approx };
+  }
+  // Verilen ilerleme oranından (0..1) kitap sonuna tahmini kalan dakika (kaydırıcı önizlemesi için).
+  function remainingMinAtFraction(b, frac) {
+    const total = (cur && b && b.id === cur.id && st.prefix) ? st.prefix[st.prefix.length - 1] : wordsOf(b);
+    if (!(total > 0)) return null;
+    const f = Math.max(0, Math.min(1, Number(frac) || 0));
+    const rem = Math.max(0, Math.round(total * (1 - f)));
+    const { wpm } = effectiveWpm(b);
+    return rem / wpm;
   }
   // {wpm, approx, remainingWords, minutes, days, date} veya null (bitmiş / veri yok).
   function bookEta(b, statsMap, now) {
@@ -127,11 +180,11 @@
   }
 
   function onBookOpen() {
-    st.id = cur ? cur.id : null; st.counts = null; st.prefix = null; st.prev = null; st.hw = 0; st.sec = null; st.tok++; st.gen++;
+    st.id = cur ? cur.id : null; st.counts = null; st.prefix = null; st.prev = null; st.pos = null; st.hw = 0; st.sec = null; st.tok++; st.gen++;
     ensureCounts();
   }
-  function onBookClose() { st.id = null; st.counts = null; st.prefix = null; st.prev = null; st.hw = 0; st.sec = null; st.tok++; st.gen++; st.counting = null; }
+  function onBookClose() { st.id = null; st.counts = null; st.prefix = null; st.prev = null; st.pos = null; st.hw = 0; st.sec = null; st.tok++; st.gen++; st.counting = null; }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') st.prev = null; });
 
-  window.Pace = { onBookOpen, onBookClose, onRelocate, bookWpm, wordsOf, remainingWords, bookEta, summaryText, remainingMin, onBookDeleted(id) { try { localStorage.removeItem('varak.pw.' + id); } catch {} } };
+  window.Pace = { onBookOpen, onBookClose, onRelocate, onUpdate, bookWpm, effectiveWpm, wordsOf, remainingWords, chapterRemaining, bookRemaining, remainingMinAtFraction, bookEta, summaryText, remainingMin, onBookDeleted(id) { try { localStorage.removeItem('varak.pw.' + id); } catch {} } };
 })();

@@ -170,6 +170,10 @@ test('yer imi iyileştirmeleri: dolu ikon, sağ üst şerit, 8px bayrak ve hızl
   assert.match(css, /#scrubMarks i\.bookmark\{[^}]*width:8px;height:12px/);
   assert.match(html, /id="scrubTipMark"/);
   assert.match(html, /<button type="button" id="footTitle"/);
+  assert.match(html, /<button type="button" id="footStat" class="fr"/);
+  assert.match(html, /id="footSep"/);
+  assert.match(app, /sepHidden:/);
+  assert.match(app, /Pace\.remainingMinAtFraction/);
   assert.match(html, /id="mQuickNav"/);
   assert.match(html, /data-qn="toc"[^>]*>Bölümler/);
   assert.match(html, /data-qn="marks"[^>]*>Yer imleri/);

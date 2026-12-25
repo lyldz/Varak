@@ -101,6 +101,11 @@
 
 ## 6. Son Oturum Notları
 
+### Alt panel okuma süresi (Varyant A — tek satır 44px)
+- `pace-core.js`, `pace.js`, `settings-core.js`, `index.html`, `style.css`, `app.js`: Okuyucu alt çubuğu 44px tek satır korunarak sağ alan (`#footStat`, `#footSep`, `#footPage`, `#footPct`) dokununca dönen ve kalıcı hatırlanan (`footMode`: `chapter` → `book` → `page`) bir düğmeye çevrildi (`Bölüm ~12 dk | %27`, `≥430px` ekranda `Bu bölümde ~12 dk` / `Kitapta ~3 sa 20 dk`).
+- Bölüm kalan süresi `pace.js` içinde spine `st.prefix` verisinden hesaplanır (`Pace.chapterRemaining`, `Pace.bookRemaining`, `Pace.remainingMinAtFraction`); `Pace.onRelocate` konumu güncelledikten sonra `Promise` ve `varak-pace-update` / `Pace.onUpdate` ile okuyucuyu bilgilendirir. `app.js` `onRelocated` sıra hatası, `~2 sa 0 dk` biçim hatası ve `showEta` bağlantısı düzeltildi.
+- Okunmuş süre (`Okunmuş: ...`) ve `Bu bölümde ~12 dk` satırı `"⋯"` kitap menüsü kartına (`#moreEtaChap`, `#moreEtaSpent`) taşındı; ölçülmemiş hızda 200 kelime/dk varsayımı (`henüz tahmini` notuyla) tek yöntem olarak kullanılır.
+
 ### v105.01 — Raf ve okuma arayüzünde beş görsel iyileştirme
 
 1. **Raf ışığı:** Kenarlardaki iç gölge hafifletildi, ahşap tonları matlaştırıldı ve kitap diplerine temas gölgeleri eklendi. Raf ölçüleri, kitapların dizilişi ve öne alma animasyonu korundu.

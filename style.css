@@ -330,6 +330,9 @@ body[data-theme=dark] .connFootActs .primary,body[data-theme=black] .connFootAct
 .aaGroupLabelFirst{margin-top:2px}
 .connHelp{font-size:11px;color:var(--mute);line-height:1.35;margin-top:5px}
 .askProxyBox{margin:0 0 10px}
+.askBackendNote{margin-top:6px;padding:7px 10px;border-radius:10px;background:var(--soft);border:1px solid var(--line);font-size:11.5px;line-height:1.4;color:var(--fg);overflow-wrap:anywhere}
+.askBackendNote:empty{display:none}
+body[data-theme=eink] .askBackendNote{background:var(--card);border-color:var(--fg)}
 .askProxyRow{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:0}
 .askProxyNote{margin:6px 2px 0}
 .askDirectNote{margin:0 0 8px}

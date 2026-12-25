@@ -14,8 +14,111 @@
   const MAX_CHARS = 2500000; // model sınırının (1M token) altında kalmak için
   const DEEPSEEK_MAX_CHARS = 200000; // 128K bağlam penceresinde Türkçe (~2-2.5 harf/token) + geçmiş + yanıt payı için güvenli sınır
   const MAX_TURNS = 6;
+  const BACKEND_INFO_KEY = 'varak.askBackendInfo';
+  const BACKEND_INFO_MAX_LEN = 80;
   const normalizeProvider = p => (String(p || '').trim().toLowerCase() === 'deepseek' ? 'deepseek' : DEFAULT_PROVIDER);
+  const normalizeBaseUrl = base => String(base || '').trim().replace(/\/+$/, '');
   const maxCharsFor = provider => (normalizeProvider(provider) === 'deepseek' ? DEEPSEEK_MAX_CHARS : MAX_CHARS);
+
+  function sanitizeBackendField(raw, maxLen = BACKEND_INFO_MAX_LEN) {
+    if (typeof raw !== 'string') return '';
+    return raw.replace(/[\u0000-\u001F\u007F-\u009F]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+  }
+
+  function readHeader(headers, name) {
+    if (!headers) return '';
+    if (typeof headers.get === 'function') {
+      const v = headers.get(name);
+      return typeof v === 'string' ? v : '';
+    }
+    if (typeof headers === 'object') {
+      const target = String(name || '').toLowerCase();
+      for (const [k, v] of Object.entries(headers)) {
+        if (String(k).toLowerCase() === target && typeof v === 'string') return v;
+      }
+    }
+    return '';
+  }
+
+  function parseBackendHeaders(headers, opts = {}) {
+    const backend = sanitizeBackendField(readHeader(headers, 'x-varak-backend'));
+    const model = sanitizeBackendField(readHeader(headers, 'x-varak-model'));
+    if (!backend && !model) return null;
+    const base = normalizeBaseUrl(opts && opts.base);
+    const updatedAt = nonNegInt(opts && opts.updatedAt) ?? Date.now();
+    return { base, backend, model, updatedAt };
+  }
+
+  function sanitizeBackendInfo(raw, expectedBase) {
+    if (!raw || typeof raw !== 'object') return null;
+    const backend = sanitizeBackendField(raw.backend);
+    const model = sanitizeBackendField(raw.model);
+    if (!backend && !model) return null;
+    const base = normalizeBaseUrl(raw.base);
+    if (expectedBase !== undefined) {
+      const exp = normalizeBaseUrl(expectedBase);
+      if (!exp || !base || base !== exp) return null;
+    }
+    const updatedAt = nonNegInt(raw.updatedAt) ?? 0;
+    return { base, backend, model, updatedAt };
+  }
+
+  const backendInfoEndpoint = base => {
+    const b = normalizeBaseUrl(base);
+    return b ? b + '/backend-info' : '';
+  };
+
+  async function fetchBackendInfo({ fetch: f, base, code, signal } = {}) {
+    const url = backendInfoEndpoint(base);
+    const token = String(code || '').trim();
+    if (typeof f !== 'function' || !url || !token) return null;
+    const sig = signal || (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(5000) : undefined);
+    let res;
+    try {
+      res = await f(url, { method: 'GET', headers: { Authorization: 'Bearer ' + token }, signal: sig });
+    } catch {
+      return null;
+    }
+    if (!res || !res.ok) return null;
+    let json = null;
+    try { json = await res.json(); } catch {}
+    const normBase = normalizeBaseUrl(base);
+    const fromJson = json && typeof json === 'object'
+      ? sanitizeBackendInfo({ base: normBase, backend: json.backend, model: json.model, updatedAt: Date.now() }, normBase)
+      : null;
+    if (fromJson) return fromJson;
+    return parseBackendHeaders(res.headers, { base: normBase });
+  }
+
+  function formatProviderOption(provider, opts = {}) {
+    const prov = normalizeProvider(provider);
+    if (prov === 'gemini') return 'Gemini (varsayılan)';
+    const proxy = !!(opts && opts.proxy);
+    if (!proxy) return 'DeepSeek';
+    const expectedBase = opts && opts.base !== undefined ? opts.base : undefined;
+    const info = sanitizeBackendInfo(opts && opts.backendInfo, expectedBase);
+    if (info && info.backend) return `DeepSeek (${info.backend})`;
+    return 'DeepSeek (sunucu üzerinden)';
+  }
+
+  function formatProviderLabel(provider, opts = {}) {
+    const prov = normalizeProvider(provider);
+    const proxy = !!(opts && opts.proxy);
+    if (prov === 'gemini') {
+      return proxy ? 'Google Gemini API (sunucu üzerinden)' : 'Google Gemini API (doğrudan anahtar)';
+    }
+    if (!proxy) return 'DeepSeek API (doğrudan anahtar)';
+    const expectedBase = opts && opts.base !== undefined ? opts.base : undefined;
+    const info = sanitizeBackendInfo(opts && opts.backendInfo, expectedBase);
+    if (info && info.backend && info.model) return `${info.backend} · ${info.model}`;
+    if (info && info.backend) return info.backend;
+    if (info && info.model) return `DeepSeek (sunucu üzerinden) · ${info.model}`;
+    return 'DeepSeek (sunucu üzerinden)';
+  }
+
+  function providerDetailNote(provider, opts = {}) {
+    return 'Aktif kaynak: ' + formatProviderLabel(provider, opts);
+  }
 
   // Sabit kalmalı: Gemini önbelleği isteğin başı değişmediğinde işler.
   const SYSTEM = `Bir okurla, okumakta olduğu kitap hakkında sohbet eden yardımcısın.
@@ -162,7 +265,12 @@
   function metaLine(cfg) {
     const c = cfg || {};
     const warnTxt = 'Spoiler uyarısı: ' + (c.warn !== false ? 'açık' : 'kapalı');
-    const provTxt = normalizeProvider(c.provider) === 'deepseek' ? 'DeepSeek' : 'Gemini';
+    const prov = normalizeProvider(c.provider);
+    let provTxt = prov === 'deepseek' ? 'DeepSeek' : 'Gemini';
+    if (prov === 'deepseek' && c.base && c.backendInfo) {
+      const info = sanitizeBackendInfo(c.backendInfo, c.base);
+      if (info && info.backend) provTxt = `DeepSeek (${info.backend})`;
+    }
     const connTxt = c.base ? 'sunucu' : 'doğrudan';
     return `${warnTxt} · ${provTxt} · ${connTxt}`;
   }
@@ -470,7 +578,7 @@
   const usableHistory = (turns, n) => (turns || []).filter(t => t.a && t.n <= n && !(t.a.length < 80 && /bulamadım/i.test(t.a)));
   const isTimeoutErr = (e, signal) => !!((e && e.name === 'TimeoutError') || (signal && signal.aborted && signal.reason && signal.reason.name === 'TimeoutError'));
 
-  async function send(f, key, proxy, { url, body }, signal, provider, onUsage) {
+  async function send(f, key, proxy, { url, body }, signal, provider, onUsage, onBackendInfo) {
     const prov = normalizeProvider(provider);
     if (!key) throw makeAskError(prov === 'deepseek' ? 'Önce DeepSeek API anahtarını gir.' : 'Önce Gemini API anahtarını gir.', 'key');
     const auth = (proxy || prov === 'deepseek') ? { Authorization: 'Bearer ' + key } : { 'x-goog-api-key': key };
@@ -488,6 +596,11 @@
       if (e && e.name === 'AbortError') throw e;
     }
     if (!res.ok) throw makeAskError(errorMessage(res.status, json, proxy, prov), errorKind(res.status, json, proxy, prov));
+    if (proxy && prov === 'deepseek' && typeof onBackendInfo === 'function' && res && res.headers) {
+      const baseFromUrl = normalizeBaseUrl(String(url || '').replace(/\/v1\/chat\/completions(?:\?.*)?$/, ''));
+      const info = parseBackendHeaders(res.headers, { base: baseFromUrl });
+      if (info) onBackendInfo(info);
+    }
     if (typeof onUsage === 'function') {
       const usage = parseUsage(json, prov);
       if (usage) onUsage(usage);
@@ -495,7 +608,7 @@
     return parseAnswer(json, prov);
   }
 
-  const ask = async ({ fetch: f, key, signal, onUsage, ...rest }) => send(f, key, !!rest.base, buildRequest(rest), signal, rest.provider, onUsage);
+  const ask = async ({ fetch: f, key, signal, onUsage, onBackendInfo, ...rest }) => send(f, key, !!rest.base, buildRequest(rest), signal, rest.provider, onUsage, onBackendInfo);
 
   /* Bölüme özel sorular: yalnız o bölümün okunan kısmı gider (ucuz; ilerisi zaten yok). */
   const SUGGEST = `Sana bir kitabın tek bir bölümünden, okurun okuduğu kadarı verilir.
@@ -570,8 +683,8 @@ Okurun bu öyküyü daha derin kavramasına yardım eden 3 kısa soru yaz, şu s
     .filter(l => l.length > 5 && l.length <= 110 && l.endsWith('?'))
     .slice(0, 3);
 
-  const suggest = async ({ fetch: f, key, signal, onUsage, ...rest }) =>
-    parseSuggestions(await send(f, key, !!rest.base, buildSuggestRequest(rest), signal, rest.provider, onUsage));
+  const suggest = async ({ fetch: f, key, signal, onUsage, onBackendInfo, ...rest }) =>
+    parseSuggestions(await send(f, key, !!rest.base, buildSuggestRequest(rest), signal, rest.provider, onUsage, onBackendInfo));
 
   /* Sohbet edilebilecek kitap kişileri: liste, karşılama ve örnek sorular tek istekte (dakikalık sınır dar). */
   const CAST_VERSION = 3;
@@ -721,8 +834,8 @@ Her öğe: {"name": kişinin metinde geçtiği biçimiyle adı, "aliases": metin
     return out;
   }
 
-  const cast = async ({ fetch: f, key, signal, onUsage, ...rest }) =>
-    pickCast(parseCast(await send(f, key, !!rest.base, buildCastRequest(rest), signal, rest.provider, onUsage)), rest.bookText);
+  const cast = async ({ fetch: f, key, signal, onUsage, onBackendInfo, ...rest }) =>
+    pickCast(parseCast(await send(f, key, !!rest.base, buildCastRequest(rest), signal, rest.provider, onUsage, onBackendInfo)), rest.bookText);
 
   /* ---------- Kitaba özel soru grupları ve soruları ----------
      İstek sohbetle aynı kurulur (talimat → kitap metni → istem): spoiler sınırı ve önbellek sırası değişmez. */
@@ -828,12 +941,12 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     return out.length >= 3 ? out : null;
   }
 
-  const aiGroups = async ({ fetch: f, key, signal, onUsage, ...rest }) => {
-    const text = await send(f, key, !!rest.base, buildGroupsRequest(rest), signal, rest.provider, onUsage);
+  const aiGroups = async ({ fetch: f, key, signal, onUsage, onBackendInfo, ...rest }) => {
+    const text = await send(f, key, !!rest.base, buildGroupsRequest(rest), signal, rest.provider, onUsage, onBackendInfo);
     return { list: parseGroups(text), cls: parseClassification(text) };
   };
-  const aiGroupQuestions = async ({ fetch: f, key, signal, onUsage, ...rest }) =>
-    parseGroupQuestions(await send(f, key, !!rest.base, buildGroupQuestionsRequest(rest), signal, rest.provider, onUsage));
+  const aiGroupQuestions = async ({ fetch: f, key, signal, onUsage, onBackendInfo, ...rest }) =>
+    parseGroupQuestions(await send(f, key, !!rest.base, buildGroupQuestionsRequest(rest), signal, rest.provider, onUsage, onBackendInfo));
 
   // Saklanan üretim: g[kapsam] = {list|null, n, ch, cls?}; q[kapsam|bölüm|grup] = {q|null, n}. null = model geçersiz yanıt verdi.
   const AI_MAX_ENTRIES = 200;
@@ -1694,8 +1807,8 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
     };
   }
 
-  const summarize = async ({ fetch: f, key, signal, onUsage, ...rest }) =>
-    send(f, key, !!rest.base, buildSummaryRequest(rest), signal, rest.provider, onUsage);
+  const summarize = async ({ fetch: f, key, signal, onUsage, onBackendInfo, ...rest }) =>
+    send(f, key, !!rest.base, buildSummaryRequest(rest), signal, rest.provider, onUsage, onBackendInfo);
 
   /* ---------- API'siz "Kişiler / sözlük" panel yardımcısı ---------- */
   function getCastGlossary(cache, readLen, query = '') {
@@ -1880,6 +1993,7 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür: {"quest
   const favText = (key, story) => { const p = GROUPS.flatMap(g => g.list).find(x => x[0] === key); return p ? p[story ? 1 : 0] || '' : ''; };
 
   return {
+    BACKEND_INFO_KEY, BACKEND_INFO_MAX_LEN, normalizeBaseUrl, sanitizeBackendField, parseBackendHeaders, sanitizeBackendInfo, backendInfoEndpoint, fetchBackendInfo, formatProviderOption, formatProviderLabel, providerDetailNote,
     AI_MIN_CHARS, AI_REFRESH_CHAPTERS, buildGroupsRequest, buildGroupQuestionsRequest, registry: R, aiRequest: buildAiRequest, send, parseClassification, askBackup, restoreAskFavs, mergeThread, parseGroups, parseGroupQuestions, aiGroups, aiGroupQuestions, sanitizeAiStore, aiVisible, aiGroupsStale, visibleBookFavs, nextIn, isGeneric,
     chapterName, questionGroups, groupOf, nextQuestion, favKey, favText, DEFAULT_PROVIDER, PROVIDERS, DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, MAX_CHARS, DEEPSEEK_MAX_CHARS, CAST_VERSION, FOLLOWUPS, SPOILER_SLACK, SAVED_ASK_TYPE, MAX_SAVED_Q, MAX_SAVED_A, SUMMARY_VERSION, SUMMARY_CHUNK_CHARS, SUMMARY_MIN_CHARS, SUMMARY_HEADROOM_RATIO, MAX_CHAPTER_RECAPS, USAGE_VERSION, normalizeProvider, thinkingOptions, normalizeThinking, detectStoryBook, buildRequest, parseAnswer, parseUsage, formatUsage, formatTurnUsage, errorKind, isConfigErrorKind, errorMessage, ask, buildSuggestRequest, parseSuggestions, suggest, joinBook, clipBook, clipInfo, clipNote, metaLine, chapterStart, chapterSlice, chapterAt, isChapterEnd, selQuestion, splitSentences, shortRecapPreview, fullRecapText, chapterList, chapterText, useSavedPlace, queue, gapAhead, SLACK_AHEAD, WAITS, deck, shortName, subLine, buildCastRequest, parseCast, pickCast, cast, usableHistory, parseLink, mdLite, isStoryThreadKey, makeThreadKey, makeThreadId, sanitizeUsage, sanitizeTurn, sanitizeThreadRecord, visibleTurns, plainPreview, searchThreads, buildSavedAskNote, isSyncableClipping, formatSavedAskMarkdown, emptySummaryStore, summaryScopeKey, sanitizeSummaryEntry, sanitizeRecapEntry, sanitizeChapterRecapEntry, sanitizeSummaryStore, getScopedSummaries, selectSummariesForPosition, upsertSummaryChunk, getRecapForPosition, saveRecapEntry, getChapterRecapForPosition, saveChapterRecapEntry, formatSummaryBlock, composeBookPrefix, planNextSummaryChunk, buildSummaryRequest, summarize, getCastGlossary, emptyUsageBucket, emptyUsageLedger, sanitizeUsageBucket, sanitizeUsageLedger, addUsageSample, formatUsageSummary };
 });

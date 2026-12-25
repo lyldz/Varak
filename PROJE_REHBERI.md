@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-25 • **Sürüm:** `v105.02` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-26 • **Sürüm:** `v105.03` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -100,6 +100,10 @@
 ---
 
 ## 6. Son Oturum Notları
+
+### v105.03 — Varak'a sor aktif API arka uç etiketi
+- `ask-core.js`, `ask-catalog-core.js`, `ask.js`, `app.js`, `index.html`, `style.css`, `tests/ask.test.js`: DeepSeek sunucu proxy yanıtlarındaki gizli olmayan `X-Varak-Backend` / `X-Varak-Model` başlıkları (`parseBackendHeaders`) ve ayar açılışındaki `GET <askUrl>/backend-info` isteği (`fetchBackendInfo`, 5 sn zaman aşımı, sessiz hata) `localStorage` (`varak.askBackendInfo`) içinde `askUrl` kapsamlı saklanır; bağlantı kaldırılınca veya sunucu adresi değişince temizlenir.
+- Varak'a sor → Bağlantı → Sağlayıcı seçicisi ve altındaki `#sAskBackendNote` kutusu (`formatProviderOption` / `formatProviderLabel` / `providerDetailNote`), Gemini için `Google Gemini API`, DeepSeek için etkin arka uç + model adını (ör. `Vercel Token Pass · deepseek/deepseek-v4.1-flash`, alınamadıysa `DeepSeek (sunucu üzerinden)`), doğrudan anahtar modunda ise `Google Gemini API (doğrudan anahtar)` / `DeepSeek API (doğrudan anahtar)` olarak E-Ink ve koyu temalarla uyumlu biçimde gösterir.
 
 ### v105.02 — Güvenlik Aşama 1+2 ve okuma süresi alt paneli (Varyant A)
 - **Güvenlik Aşama 1:** `index.html` CSP'si `script-src 'self'` olacak şekilde sıkılaştırıldı; ilk boyama betiği harici `boot.js` dosyasına taşındı. ZIP tavanları (`lib/foliate/zip-guard.js`) hem `readBookInfo` hem kitap açma yolunda uygulanır; aşırı entry/boyut/sıkıştırma oranı `ZipLimitError` ile reddedilir. Kitap içi script çalıştırma kapatıldı.

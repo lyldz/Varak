@@ -5288,13 +5288,82 @@ function syncAskThinkOptions(prov, preferred) {
   }
   sel.value = norm;
 }
+let askBackendSeq = 0;
+function readAskBackendInfo(base) {
+  const AC = window.VarakAskCore;
+  if (!AC || typeof AC.sanitizeBackendInfo !== 'function' || typeof localStorage === 'undefined') return null;
+  try {
+    const rawStr = localStorage.getItem(AC.BACKEND_INFO_KEY);
+    if (!rawStr) return null;
+    const clean = AC.sanitizeBackendInfo(JSON.parse(rawStr), base);
+    if (!clean) localStorage.removeItem(AC.BACKEND_INFO_KEY);
+    return clean;
+  } catch {
+    return null;
+  }
+}
+function writeAskBackendInfo(info, expectedBase) {
+  const AC = window.VarakAskCore;
+  if (!AC || typeof AC.sanitizeBackendInfo !== 'function' || typeof localStorage === 'undefined') return null;
+  const clean = AC.sanitizeBackendInfo(info, expectedBase);
+  if (!clean) return null;
+  try { localStorage.setItem(AC.BACKEND_INFO_KEY, JSON.stringify(clean)); } catch {}
+  return clean;
+}
+function clearAskBackendInfo() {
+  askBackendSeq++;
+  const AC = window.VarakAskCore;
+  if (!AC || typeof localStorage === 'undefined') return;
+  try { localStorage.removeItem(AC.BACKEND_INFO_KEY); } catch {}
+}
+function renderAskBackendUI() {
+  const AC = window.VarakAskCore;
+  const linked = !!(conn.askUrl && !askUnlinkPending);
+  const prov = ($('#sAskProvider') && $('#sAskProvider').value === 'deepseek') ? 'deepseek' : 'gemini';
+  const info = linked ? readAskBackendInfo(conn.askUrl) : null;
+  const sel = $('#sAskProvider');
+  if (sel && sel.options && sel.options.length) {
+    for (const opt of Array.from(sel.options)) {
+      if (opt && (opt.value === 'gemini' || opt.value === 'deepseek')) {
+        opt.textContent = AC && AC.formatProviderOption
+          ? AC.formatProviderOption(opt.value, { proxy: linked, base: conn.askUrl, backendInfo: info })
+          : (opt.value === 'deepseek' ? (linked ? 'DeepSeek (sunucu üzerinden)' : 'DeepSeek') : 'Gemini (varsayılan)');
+      }
+    }
+  }
+  const noteEl = $('#sAskBackendNote');
+  if (noteEl) {
+    noteEl.textContent = AC && AC.providerDetailNote
+      ? AC.providerDetailNote(prov, { proxy: linked, base: conn.askUrl, backendInfo: info })
+      : '';
+  }
+  if ($('#sAskCalloutTxt')) {
+    $('#sAskCalloutTxt').textContent = prov === 'deepseek'
+      ? (linked && info && info.backend
+        ? `Soru sorunca kitabın okuduğun kısmı sunucun üzerinden DeepSeek'e (${info.backend}) gönderilir. Okumadığın kısımlar gönderilmez.`
+        : "Soru sorunca kitabın okuduğun kısmı DeepSeek'e gönderilir. Okumadığın kısımlar gönderilmez.")
+      : "Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Okumadığın kısımlar gönderilmez.";
+  }
+}
+async function refreshAskBackendInfo() {
+  const AC = window.VarakAskCore;
+  const fetchFn = typeof window !== 'undefined' && typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+  if (!AC || typeof AC.fetchBackendInfo !== 'function' || !fetchFn) return null;
+  if (!conn.askUrl || !conn.askCode || askUnlinkPending) return null;
+  const mySeq = ++askBackendSeq;
+  const reqBase = conn.askUrl;
+  const info = await AC.fetchBackendInfo({ fetch: fetchFn, base: reqBase, code: conn.askCode });
+  if (!info || mySeq !== askBackendSeq || askUnlinkPending) return null;
+  if (AC.normalizeBaseUrl(conn.askUrl) !== AC.normalizeBaseUrl(reqBase)) return null;
+  writeAskBackendInfo(info, reqBase);
+  renderAskBackendUI();
+  return info;
+}
 function syncAskProviderUI(preferredThink) {
   const prov = ($('#sAskProvider') && $('#sAskProvider').value === 'deepseek') ? 'deepseek' : 'gemini';
   if ($('#sAskGemini')) $('#sAskGemini').hidden = prov !== 'gemini';
   if ($('#sAskDeepseek')) $('#sAskDeepseek').hidden = prov !== 'deepseek';
-  if ($('#sAskCalloutTxt')) $('#sAskCalloutTxt').textContent = prov === 'deepseek'
-    ? "Soru sorunca kitabın okuduğun kısmı DeepSeek'e gönderilir. Okumadığın kısımlar gönderilmez."
-    : "Soru sorunca kitabın okuduğun kısmı Google'a gönderilir. Okumadığın kısımlar gönderilmez.";
+  renderAskBackendUI();
   syncAskThinkOptions(prov, preferredThink);
 }
 if ($('#sAskProvider')) $('#sAskProvider').onchange = () => syncAskProviderUI();
@@ -5366,6 +5435,7 @@ function openAskSettings() {
   }
   renderAskUsageSettings();
   openModal('#mAskSet');
+  if (conn.askUrl && conn.askCode) refreshAskBackendInfo();
 }
 function renderAskUsageSettings() {
   const box = $('#sAskUsageBox'), body = $('#sAskUsageBody'), sw = $('#sAskShowUsage');
@@ -5401,7 +5471,7 @@ $('#sAskSave').onclick = () => {
   const prevProvider = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
   const unlinked = !!(askUnlinkPending && conn.askUrl);
   const bookMode = cur && $('#sAskBookMode') && $('#sAskBookRow') && !$('#sAskBookRow').hidden ? $('#sAskBookMode').value : '';
-  if (askUnlinkPending) { conn.askUrl = ''; conn.askCode = ''; askUnlinkPending = false; }
+  if (askUnlinkPending) { conn.askUrl = ''; conn.askCode = ''; askUnlinkPending = false; clearAskBackendInfo(); }
   for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) conn[k] = $('#' + id).value.trim();
   conn.askProvider = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
   const providerChanged = prevProvider !== conn.askProvider;
@@ -6268,7 +6338,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   toast('Kitap künyesi güncellendi');
 };
 
-const APP_VERSION = '105.02';
+const APP_VERSION = '105.03';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -6479,7 +6549,18 @@ window.VarakAskHost = {
     if (provider === 'deepseek') return { provider, key: conn.deepseekKey || '', base: '', model: conn.deepseekModel || '', think: conn.askThink || '', show, warn, showUsage };
     return { provider: 'gemini', key: conn.geminiKey || '', base: '', model: conn.askModel || '', think: conn.askThink || '', show, warn, showUsage };
   },
-  setProxy: (url, code) => { askUnlinkPending = false; conn.askUrl = url; conn.askCode = code; saveConn(); closeModals(); },
+  onBackendInfo: () => renderAskBackendUI(),
+  setProxy: (url, code) => {
+    const prevUrl = conn.askUrl || '';
+    askUnlinkPending = false;
+    conn.askUrl = url;
+    conn.askCode = code;
+    const AC = window.VarakAskCore;
+    if (!AC || AC.normalizeBaseUrl(prevUrl) !== AC.normalizeBaseUrl(url)) clearAskBackendInfo();
+    saveConn();
+    closeModals();
+    refreshAskBackendInfo();
+  },
   takeSelection: () => {
     const sel = pendingSel;
     if (!sel) return '';

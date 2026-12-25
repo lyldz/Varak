@@ -326,6 +326,15 @@
     if (!id) return;
     try { localStorage.setItem('varak.askUsage.' + id, JSON.stringify(C.sanitizeUsageLedger(ledger))); } catch {}
   }
+  function saveBackendInfo(info) {
+    const h = host();
+    const base = h && typeof h.cfg === 'function' ? h.cfg().base : '';
+    const clean = C.sanitizeBackendInfo(info, base);
+    if (!clean) return;
+    try { localStorage.setItem(C.BACKEND_INFO_KEY, JSON.stringify(clean)); } catch {}
+    if (h && typeof h.onBackendInfo === 'function') h.onBackendInfo(clean);
+  }
+
   function recordUsage(bookId, usage, provider, opts) {
     const prov = C.normalizeProvider(provider);
     sessionUsage = C.addUsageSample(sessionUsage, usage, prov, opts);
@@ -540,6 +549,7 @@
         knownPeople,
         signal: AbortSignal.timeout(60000),
         onUsage: u => recordUsage(id, u, prov),
+        onBackendInfo: saveBackendInfo,
       });
       if (!q.length) {
         if (C.normalizeProvider(host().cfg().provider) === prov) {
@@ -805,7 +815,7 @@
           ctx = g.ctx;
         }
         if (!ctx.text) throw new Error(NOPLACE);
-        return C.cast({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text, cfg.provider), signal: AbortSignal.timeout(90000), onUsage: u => recordUsage(cur.id, u, cfg.provider) });
+        return C.cast({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, thinking: cfg.think, bookText: C.clipBook(ctx.text, cfg.provider), signal: AbortSignal.timeout(90000), onUsage: u => recordUsage(cur.id, u, cfg.provider), onBackendInfo: saveBackendInfo });
       });
       if (!list) return render(); // önce onay: uyarı üstte
       try { localStorage.setItem('varak.askWho.' + cur.id, JSON.stringify({ v: C.CAST_VERSION, n: ctx.text.length, ch: chaptersFromCtx(ctx).length, list })); } catch {}
@@ -960,6 +970,7 @@
           mode: 'recap',
           signal: AbortSignal.timeout(90000),
           onUsage: u => recordUsage(cur.id, u, cfg.provider),
+          onBackendInfo: saveBackendInfo,
         });
       });
       if (!summaryText || !ctx) return render();
@@ -1026,6 +1037,7 @@
           mode: 'chapter',
           signal: AbortSignal.timeout(90000),
           onUsage: u => recordUsage(cur.id, u, cfg.provider),
+          onBackendInfo: saveBackendInfo,
         });
       });
       if (!summaryText || !ctx || !meta) return render();
@@ -1099,6 +1111,7 @@
           mode: 'chunk',
           signal: AbortSignal.timeout(90000),
           onUsage: u => recordUsage(cur.id, u, cfg.provider),
+          onBackendInfo: saveBackendInfo,
         });
       });
       if (!chunkText || !ctx || !plan) return render();
@@ -1489,7 +1502,7 @@
     aiFailed.delete(flight);
     const job = oneBig(() => {
       if (!here()) throw new Error('Kitap kapandı.');
-      return call({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, bookText: ctx.text, summaries: sums, story: !!ctx.story, signal: AbortSignal.timeout(45000), onUsage: u => recordUsage(id, u, cfg.provider) });
+      return call({ fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model, bookText: ctx.text, summaries: sums, story: !!ctx.story, signal: AbortSignal.timeout(45000), onUsage: u => recordUsage(id, u, cfg.provider), onBackendInfo: saveBackendInfo });
     }).then(done).catch(() => { aiFailed.add(flight); }).then(() => {
       aiFlight.delete(flight);
       if (here()) { aiChecked = true; renderAi(); }
@@ -1670,7 +1683,7 @@
         found = await oneBig(async () => (alive() ? K.scan({
           fetch: window.fetch.bind(window), provider: cfg.provider, key: cfg.key, base: cfg.base, model: cfg.model,
           bookText: ctx.text.slice(from, to), from, story, categories, known: K.knownNames(cat, categories, from),
-          signal: AbortSignal.timeout(120000), onUsage: u => recordUsage(id, u, cfg.provider),
+          signal: AbortSignal.timeout(120000), onUsage: u => recordUsage(id, u, cfg.provider), onBackendInfo: saveBackendInfo,
         }) : undefined));
       } catch { aiFailed.add(key); return; } // ağ/kota: ilerleme saklı, sonraki açılışta sürer
       if (found === undefined || gen !== catGen) return;
@@ -2039,6 +2052,7 @@
           bookText: ctx.text, summaries: sums, chapter: ctx.chapter, question: q, story: !!ctx.story,
           thinking: cfg.think, who: ctx.story ? '' : asked, nick: ctx.story ? false : askedNick, history: C.usableHistory(before, turn.n),
           onUsage: u => { turn.usage = u; recordUsage(cur.id, u, cfg.provider); },
+          onBackendInfo: saveBackendInfo,
         });
       }, ctl.signal);
       turn.at = Date.now();

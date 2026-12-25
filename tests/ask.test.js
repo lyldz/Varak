@@ -2367,3 +2367,224 @@ test('sağlayıcı değişiminde kısa bildirim: değiştiyse yeni sağlayıcı 
   assert.strictEqual(conn.askProvider, 'gemini');
   assert.strictEqual(toasts.at(-1), 'Sağlayıcı Gemini oldu; yeni sorular bununla üretilecek');
 });
+
+test('arka uç başlık ayrıştırma: X-Varak-Backend / X-Varak-Model temizlenir, eksik/bozuk/aşırı uzun güvenlidir', async () => {
+  // Headers.get arayüzü
+  const hdrs = new Map([
+    ['x-varak-backend', '  Vercel\tToken\nPass\x00  '],
+    ['x-varak-model', 'deepseek/deepseek-v4.1-flash\r\n'],
+  ]);
+  const parsed = A.parseBackendHeaders(hdrs, { base: 'https://ornek.invalid/', updatedAt: 1700000000000 });
+  assert.deepStrictEqual(parsed, {
+    base: 'https://ornek.invalid',
+    backend: 'Vercel Token Pass',
+    model: 'deepseek/deepseek-v4.1-flash',
+    updatedAt: 1700000000000,
+  });
+
+  // Düz nesne ve büyük/küçük harf duyarsızlığı + uzunluk tavanı
+  const longBackend = 'B'.repeat(200);
+  const longModel = 'm'.repeat(200);
+  const capped = A.parseBackendHeaders({ 'X-Varak-Backend': longBackend, 'X-Varak-Model': longModel }, { base: 'https://ornek.invalid', updatedAt: 10 });
+  assert.strictEqual(capped.backend.length, A.BACKEND_INFO_MAX_LEN);
+  assert.strictEqual(capped.model.length, A.BACKEND_INFO_MAX_LEN);
+
+  // Eksik / kontrol karakterinden ibaret başlıklar null döner
+  assert.strictEqual(A.parseBackendHeaders(null), null);
+  assert.strictEqual(A.parseBackendHeaders({}), null);
+  assert.strictEqual(A.parseBackendHeaders({ 'X-Varak-Backend': ' \x00\x1f\n ' }), null);
+
+  // ask() DeepSeek proxy yanıtındaki başlıkları yakalar; doğrudan modda veya Gemini'de tetiklemez
+  let captured = null;
+  const proxyDsFetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: new Map([
+      ['x-varak-backend', 'Vercel Token Pass'],
+      ['x-varak-model', 'deepseek/deepseek-v4.1-flash'],
+    ]),
+    json: async () => dsJson('Cevap.'),
+  });
+  await A.ask({
+    ...base,
+    provider: 'deepseek',
+    base: 'https://ornek.invalid/',
+    key: 'sahte-kod',
+    fetch: proxyDsFetch,
+    onBackendInfo: info => { captured = info; },
+  });
+  assert.ok(captured);
+  assert.strictEqual(captured.base, 'https://ornek.invalid');
+  assert.strictEqual(captured.backend, 'Vercel Token Pass');
+  assert.strictEqual(captured.model, 'deepseek/deepseek-v4.1-flash');
+
+  let directCaptured = null;
+  await A.ask({
+    ...base,
+    provider: 'deepseek',
+    base: '',
+    key: 'sahte-ds-anahtar',
+    fetch: proxyDsFetch,
+    onBackendInfo: info => { directCaptured = info; },
+  });
+  assert.strictEqual(directCaptured, null);
+
+  let gemCaptured = null;
+  await A.ask({
+    ...base,
+    provider: 'gemini',
+    base: 'https://ornek.invalid/',
+    key: 'sahte-kod',
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Map([['x-varak-backend', 'Vercel Token Pass']]),
+      json: async () => okJson('Tamam.'),
+    }),
+    onBackendInfo: info => { gemCaptured = info; },
+  });
+  assert.strictEqual(gemCaptured, null);
+});
+
+test('fetchBackendInfo: Bearer ile GET /backend-info okur, hata/404/çevrimdışı durumda sessizce null döner', async () => {
+  let req = null;
+  const okFetch = async (url, opts) => {
+    req = { url, opts };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ provider: 'deepseek', backend: 'Vercel Token Pass', model: 'deepseek/deepseek-v4.1-flash' }),
+    };
+  };
+  const info = await A.fetchBackendInfo({ fetch: okFetch, base: 'https://ornek.invalid/', code: 'sahte-kod' });
+  assert.strictEqual(req.url, 'https://ornek.invalid/backend-info');
+  assert.strictEqual(req.opts.method, 'GET');
+  assert.strictEqual(req.opts.headers.Authorization, 'Bearer sahte-kod');
+  assert.strictEqual(info.base, 'https://ornek.invalid');
+  assert.strictEqual(info.backend, 'Vercel Token Pass');
+  assert.strictEqual(info.model, 'deepseek/deepseek-v4.1-flash');
+
+  // 404 / ağ hatası / eksik kod -> sessiz null
+  assert.strictEqual(await A.fetchBackendInfo({ fetch: async () => ({ ok: false, status: 404 }), base: 'https://ornek.invalid', code: 'sahte-kod' }), null);
+  assert.strictEqual(await A.fetchBackendInfo({ fetch: async () => { throw new TypeError('offline'); }, base: 'https://ornek.invalid', code: 'sahte-kod' }), null);
+  assert.strictEqual(await A.fetchBackendInfo({ fetch: okFetch, base: '', code: 'sahte-kod' }), null);
+  assert.strictEqual(await A.fetchBackendInfo({ fetch: okFetch, base: 'https://ornek.invalid', code: '' }), null);
+});
+
+test('sağlayıcı etiketleri ve eski askUrl koruması: Gemini/DeepSeek, proxy/doğrudan', () => {
+  const urlA = 'https://a.ornek.invalid';
+  const urlB = 'https://b.ornek.invalid';
+  const infoA = { base: urlA, backend: 'Vercel Token Pass', model: 'deepseek/deepseek-v4.1-flash', updatedAt: 123 };
+
+  // Gemini proxy & direct
+  assert.strictEqual(A.formatProviderOption('gemini', { proxy: true, base: urlA, backendInfo: infoA }), 'Gemini (varsayılan)');
+  assert.strictEqual(A.providerDetailNote('gemini', { proxy: true, base: urlA, backendInfo: infoA }), 'Aktif kaynak: Google Gemini API (sunucu üzerinden)');
+  assert.strictEqual(A.formatProviderOption('gemini', { proxy: false }), 'Gemini (varsayılan)');
+  assert.strictEqual(A.providerDetailNote('gemini', { proxy: false }), 'Aktif kaynak: Google Gemini API (doğrudan anahtar)');
+
+  // DeepSeek proxy (arka uç biliniyorken)
+  assert.strictEqual(A.formatProviderOption('deepseek', { proxy: true, base: urlA + '/', backendInfo: infoA }), 'DeepSeek (Vercel Token Pass)');
+  assert.strictEqual(A.providerDetailNote('deepseek', { proxy: true, base: urlA + '/', backendInfo: infoA }), 'Aktif kaynak: Vercel Token Pass · deepseek/deepseek-v4.1-flash');
+  assert.strictEqual(A.metaLine({ warn: true, provider: 'deepseek', base: urlA, backendInfo: infoA }), 'Spoiler uyarısı: açık · DeepSeek (Vercel Token Pass) · sunucu');
+
+  // DeepSeek proxy (henüz alınmamış veya farklı askUrl -> eski bilgi yok sayılır)
+  assert.strictEqual(A.formatProviderOption('deepseek', { proxy: true, base: urlA, backendInfo: null }), 'DeepSeek (sunucu üzerinden)');
+  assert.strictEqual(A.providerDetailNote('deepseek', { proxy: true, base: urlA, backendInfo: null }), 'Aktif kaynak: DeepSeek (sunucu üzerinden)');
+  assert.strictEqual(A.sanitizeBackendInfo(infoA, urlB), null);
+  assert.strictEqual(A.formatProviderOption('deepseek', { proxy: true, base: urlB, backendInfo: infoA }), 'DeepSeek (sunucu üzerinden)');
+  assert.strictEqual(A.providerDetailNote('deepseek', { proxy: true, base: urlB, backendInfo: infoA }), 'Aktif kaynak: DeepSeek (sunucu üzerinden)');
+  assert.strictEqual(A.metaLine({ warn: true, provider: 'deepseek', base: urlB, backendInfo: infoA }), 'Spoiler uyarısı: açık · DeepSeek · sunucu');
+
+  // DeepSeek direct (doğrudan anahtar)
+  assert.strictEqual(A.formatProviderOption('deepseek', { proxy: false, backendInfo: infoA }), 'DeepSeek');
+  assert.strictEqual(A.providerDetailNote('deepseek', { proxy: false, backendInfo: infoA }), 'Aktif kaynak: DeepSeek API (doğrudan anahtar)');
+});
+
+test('Bağlantı ayarları UI: /backend-info yeniler, eski askUrl temizlenir, kaldırmada sıfırlanır', async () => {
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  assert.ok(html.includes('id="sAskBackendNote"') && css.includes('.askBackendNote{') && css.includes('body[data-theme=eink] .askBackendNote'));
+
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const start = appSrc.indexOf('const ASK_FIELDS =');
+  const end = appSrc.indexOf("$('#sTestSync').onclick");
+  const snippet = appSrc.slice(start, end)
+    .replace(/function setConnTab[\s\S]*?openAskSettings\(\)/, 'function openAskSettings()');
+
+  const store = new Map();
+  const localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  };
+  const els = new Map();
+  const make = (extra = {}) => ({
+    hidden: false, checked: true, value: '', type: 'password', textContent: '', innerHTML: '', options: [],
+    replaceChildren(...nodes) { this.options = nodes; },
+    ...extra,
+  });
+  for (const id of ['sAskProvider', 'sAskBackendNote', 'sGeminiKey', 'sAskModel', 'sDeepseekKey', 'sDeepseekModel', 'sAskThink', 'sAskGemini', 'sAskDeepseek', 'sAskCalloutTxt', 'sAskProxy', 'sAskDirect', 'sAskUnlink', 'sAskUnlinkHint', 'sAskUndoUnlink', 'sAskShow', 'sAskWarn', 'orbAskCard', 'sAskSave']) {
+    els.set(id, make());
+  }
+  const optGem = { value: 'gemini', textContent: 'Gemini (varsayılan)' };
+  const optDs = { value: 'deepseek', textContent: 'DeepSeek' };
+  els.get('sAskProvider').options = [optGem, optDs];
+
+  // Farklı bir sunucudan kalan eski bilgi
+  localStorage.setItem(A.BACKEND_INFO_KEY, JSON.stringify({ base: 'https://eski.invalid', backend: 'Eski', model: 'eski-model', updatedAt: 1 }));
+
+  let resolveFetch;
+  const mockFetch = () => new Promise(r => { resolveFetch = r; });
+  const conn = {
+    askUrl: 'https://yeni.invalid',
+    askCode: 'sahte-kod-12345678901234567890',
+    askProvider: 'deepseek',
+    askThink: 'LOW',
+    askOff: false, askNoWarn: false, geminiKey: '', askModel: '', deepseekKey: '', deepseekModel: '',
+  };
+  const ctx = vm.createContext({
+    window: { VarakAskCore: A, fetch: mockFetch },
+    localStorage,
+    document: { createElement: () => make() },
+    $: s => (s.startsWith('#') ? els.get(s.slice(1)) || null : null),
+    $$: () => [],
+    conn, cur: null,
+    closeDrawer() {}, openModal() {}, closeModals() {}, saveConn() {}, renderOrbitStatus() {}, applyLayout() {}, reflow() {}, toast() {},
+  });
+  vm.runInContext(snippet, ctx);
+
+  // 1) Açılışta eski sunucunun bilgisi yok sayılır ve silinir; yedek etiket görünür
+  ctx.openAskSettings();
+  assert.strictEqual(localStorage.getItem(A.BACKEND_INFO_KEY), null);
+  assert.strictEqual(optDs.textContent, 'DeepSeek (sunucu üzerinden)');
+  assert.strictEqual(els.get('sAskBackendNote').textContent, 'Aktif kaynak: DeepSeek (sunucu üzerinden)');
+
+  // 2) /backend-info yanıtı gelince etiketler anında güncellenir ve kaydedilir
+  resolveFetch({
+    ok: true,
+    status: 200,
+    json: async () => ({ provider: 'deepseek', backend: 'Vercel Token Pass', model: 'deepseek/deepseek-v4.1-flash' }),
+  });
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.strictEqual(optDs.textContent, 'DeepSeek (Vercel Token Pass)');
+  assert.strictEqual(optGem.textContent, 'Gemini (varsayılan)');
+  assert.strictEqual(els.get('sAskBackendNote').textContent, 'Aktif kaynak: Vercel Token Pass · deepseek/deepseek-v4.1-flash');
+  assert.ok(localStorage.getItem(A.BACKEND_INFO_KEY).includes('Vercel Token Pass'));
+
+  // 3) Gemini seçilince Gemini sunucu notu görünür
+  els.get('sAskProvider').value = 'gemini';
+  els.get('sAskProvider').onchange();
+  assert.strictEqual(els.get('sAskBackendNote').textContent, 'Aktif kaynak: Google Gemini API (sunucu üzerinden)');
+
+  // 4) Bağlantıyı kaldır + Kaydet -> localStorage temizlenir ve doğrudan mod etiketine geçer
+  els.get('sAskUnlink').onclick();
+  assert.strictEqual(optDs.textContent, 'DeepSeek');
+  assert.strictEqual(els.get('sAskBackendNote').textContent, 'Aktif kaynak: Google Gemini API (doğrudan anahtar)');
+  els.get('sAskProvider').value = 'deepseek';
+  els.get('sAskProvider').onchange();
+  assert.strictEqual(els.get('sAskBackendNote').textContent, 'Aktif kaynak: DeepSeek API (doğrudan anahtar)');
+  els.get('sAskSave').onclick();
+  assert.strictEqual(localStorage.getItem(A.BACKEND_INFO_KEY), null);
+});

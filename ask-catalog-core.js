@@ -227,8 +227,8 @@ Yanıtı yalnız şu biçimde geçerli bir JSON nesnesi olarak döndür:
   }
   const chunkCount = (from, end, provider) => Math.ceil(Math.max(0, end - from) / size(provider));
 
-  async function scan({ fetch: f, key, signal, onUsage, ...rest }) {
-    const text = await A.send(f, key, !!rest.base, buildCatalogRequest(rest), signal, rest.provider, onUsage);
+  async function scan({ fetch: f, key, signal, onUsage, onBackendInfo, ...rest }) {
+    const text = await A.send(f, key, !!rest.base, buildCatalogRequest(rest), signal, rest.provider, onUsage, onBackendInfo);
     return parseCatalog(text, rest.bookText, rest.categories);
   }
 

@@ -1,11 +1,7 @@
 {
-  "version": "105.02",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v105.02.apk",
+  "version": "105.03",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v105.03.apk",
   "notes": [
-    "Kitap içindeki betikler ve dış ağ bağlantıları engellendi; şüpheli EPUB içerikleri açılmadan temizleniyor ve aşırı büyük arşivler reddediliyor.",
-    "Okuma ekranının alt çubuğundaki ilerleme alanına dokununca Bölüm / Kitap / Sayfa görünümleri arasında geçiş yapılıyor ve seçim hatırlanıyor.",
-    "Bölüm ve kitap için tahmini kalan okuma süresi ölçülen hıza göre gösteriliyor; yeterli veri yoksa 200 kelime/dk tahmini kullanılıyor.",
-    "Okunmuş süre ile bu bölümde kalan süre, kitap menüsündeki ilerleme kartına taşındı.",
-    "Android'de bağlantı ve API gizli bilgileri yalnız güvenli köprü üzerinden saklanıyor; yerel dosya ve bağlantı erişimleri daraltıldı."
+    "Varak'a sor bağlantı ayarlarında aktif yapay zeka kaynağı ve model adı (ör. Google Gemini API veya sunucudaki etkin DeepSeek arka ucu) canlı olarak gösterilir."
   ]
 }

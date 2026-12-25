@@ -495,9 +495,10 @@ test('app.js VarakSecrets (WebMessageListener) kanalı üzerinden şifreleri oku
   assert.equal(sessionStorage2.getItem('varak.geminiKey'), 'g-fail');
 });
 
-test('sanitize.js SW SHELL, paketleme ve CI listelerinde; SW CACHE v105-02', () => {
+test('sanitize.js SW SHELL, paketleme ve CI listelerinde; SW CACHE sürümle eşleşir', () => {
   const sw = read('sw.js');
-  assert.match(sw, /const CACHE = 'varak-v105-02';/);
+  const ver = JSON.parse(read('version.json')).version;
+  assert.match(sw, new RegExp(`const CACHE = 'varak-v${ver.replace(/\./g, '-')}';`));
   assert.match(sw, /'lib\/foliate\/sanitize\.js'/);
   assert.match(read('scripts/build-www.js'), /fs\.cpSync\(path\.join\(root, d\)/);
   assert.match(read('.github/workflows/android.yml'), /'lib\/\*\*'/);

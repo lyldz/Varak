@@ -11,12 +11,16 @@ const BOOL_KEYS = [
   'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn',
 ];
 
-test('all 65 settings are present with valid defaults', () => {
+test('all 66 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 65);
+  assert.equal(Object.keys(def).length, 66);
   assert.equal(def.paperTex, 'none');
   assert.equal(def.inkTex, 'none');
   assert.equal(def.inkStrength, 60);
+  assert.equal(def.footMode, 'chapter');
+  assert.equal(sanitizePrefs({ footMode: 'book' }, false).footMode, 'book');
+  assert.equal(sanitizePrefs({ footMode: 'page' }, false).footMode, 'page');
+  assert.equal(sanitizePrefs({ footMode: 'bogus' }, false).footMode, 'chapter');
   assert.deepEqual(sanitizePrefs(def, false), def);
   assert.equal(createDefaults(true).volKeys, 'down');
 });
@@ -40,8 +44,7 @@ test('all boolean toggles flip true <-> false and persist cleanly through JSON',
 });
 
 test('black-and-white auto-start agrees with first paint and preserves existing preferences', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const startup = html.match(/<script>(\/\* İlk boyama[\s\S]*?)<\/script>/)[1];
+  const startup = fs.readFileSync(path.join(__dirname, '..', 'boot.js'), 'utf8');
   const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const initialization = app.match(/const gp = window\.VarakSettings\.sanitizePrefs[^\n]*\nif \(gp\.bwAutoOnOpen\) gp\.bw = true;/)[0];
   for (const [prefs, expected] of [

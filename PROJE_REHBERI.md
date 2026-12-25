@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-24 • **Sürüm:** `v105.01` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-25 • **Sürüm:** `v105.02` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v105-01'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v105-02'`): uygulama kabuğunu (`SHELL`) ve katalog fontlarını ön belleğe alır; HTML/JS/CSS/JSON için *network-first*, diğer aynı kaynaklı varlıklar için *stale-while-revalidate* uygular; `/opds` ve `/kosync` isteklerini pas geçer.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -100,6 +100,15 @@
 ---
 
 ## 6. Son Oturum Notları
+
+### v105.02 — Güvenlik Aşama 1+2 ve okuma süresi alt paneli (Varyant A)
+- **Güvenlik Aşama 1:** `index.html` CSP'si `script-src 'self'` olacak şekilde sıkılaştırıldı; ilk boyama betiği harici `boot.js` dosyasına taşındı. ZIP tavanları (`lib/foliate/zip-guard.js`) hem `readBookInfo` hem kitap açma yolunda uygulanır; aşırı entry/boyut/sıkıştırma oranı `ZipLimitError` ile reddedilir. Kitap içi script çalıştırma kapatıldı.
+- **Güvenlik Aşama 2:** `lib/foliate/sanitize.js` EPUB/SVG içeriğini temizler; kitap CSP'si enjekte edilir, dış ağ istekleri engellenir, `replaceCSS`/`loadReplaced` güvenli hale getirilir. Android `MainActivity.java` `VarakSecrets` WebMessageListener köprüsüne yalnız güvenilir kökenden ve ana çerçeveden erişir; eski `VarakNative` yüzeyi daraltıldı.
+
+**Okuma süresi alt paneli (Varyant A — tek satır 44px)**
+- `pace-core.js`, `pace.js`, `settings-core.js`, `index.html`, `style.css`, `app.js`: Okuyucu alt çubuğu 44px tek satır korunarak sağ alan (`#footStat`, `#footSep`, `#footPage`, `#footPct`) dokununca dönen ve kalıcı hatırlanan (`footMode`: `chapter` → `book` → `page`) bir düğmeye çevrildi (`Bölüm ~12 dk | %27`, `≥430px` ekranda `Bu bölümde ~12 dk` / `Kitapta ~3 sa 20 dk`).
+- Bölüm kalan süresi `pace.js` içinde spine `st.prefix` verisinden hesaplanır (`Pace.chapterRemaining`, `Pace.bookRemaining`, `Pace.remainingMinAtFraction`); `Pace.onRelocate` konumu güncelledikten sonra `Promise` ve `varak-pace-update` / `Pace.onUpdate` ile okuyucuyu bilgilendirir. `app.js` `onRelocated` sıra hatası, `~2 sa 0 dk` biçim hatası ve `showEta` bağlantısı düzeltildi.
+- Okunmuş süre (`Okunmuş: ...`) ve `Bu bölümde ~12 dk` satırı `"⋯"` kitap menüsü kartına (`#moreEtaChap`, `#moreEtaSpent`) taşındı; ölçülmemiş hızda 200 kelime/dk varsayımı (`henüz tahmini` notuyla) tek yöntem olarak kullanılır.
 
 ### v105.01 — Raf ve okuma arayüzünde beş görsel iyileştirme
 

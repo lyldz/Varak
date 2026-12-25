@@ -126,6 +126,45 @@ const conn = loadJ('varak.conn', {
   geminiKey: '', askModel: '', askOff: false, askNoWarn: false, askShowUsage: false, askUrl: '', askCode: '', askThink: '',
   askProvider: 'gemini', deepseekKey: '', deepseekModel: '',
 });
+const _SECRET_KEYS = ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'deepseekKey', 'askCode'];
+const _secretsJson = sec => JSON.stringify({
+  opdsPass: sec.opdsPass || '', syncPass: sec.syncPass || '', pdfPass: sec.pdfPass || '',
+  geminiKey: sec.geminiKey || '', askCode: sec.askCode || '',
+  ...(sec.deepseekKey ? { deepseekKey: sec.deepseekKey } : {}),
+});
+const _hasSecretBridge = () => !!(window.VarakSecrets && typeof window.VarakSecrets.postMessage === 'function');
+let _secretBridgeSeq = 0;
+let _secretBridgeBound = false;
+const _secretBridgePending = new Map();
+const _bindSecretBridge = () => {
+  if (_secretBridgeBound || !_hasSecretBridge()) return;
+  _secretBridgeBound = true;
+  const onMsg = ev => {
+    try {
+      const msg = JSON.parse(typeof ev === 'string' ? ev : (ev && ev.data) || '{}');
+      const cb = msg && msg.id != null ? _secretBridgePending.get(String(msg.id)) : null;
+      if (cb) { _secretBridgePending.delete(String(msg.id)); cb(msg); }
+    } catch {}
+  };
+  try {
+    if (typeof window.VarakSecrets.addEventListener === 'function') window.VarakSecrets.addEventListener('message', onMsg);
+    else window.VarakSecrets.onmessage = onMsg;
+  } catch { window.VarakSecrets.onmessage = onMsg; }
+};
+const _callSecretBridge = (op, data) => new Promise(resolve => {
+  if (!_hasSecretBridge()) { resolve({ ok: false }); return; }
+  _bindSecretBridge();
+  const id = String(++_secretBridgeSeq);
+  const t = setTimeout(() => { if (_secretBridgePending.delete(id)) resolve({ ok: false }); }, 1500);
+  _secretBridgePending.set(id, msg => { clearTimeout(t); resolve(msg || { ok: false }); });
+  try {
+    window.VarakSecrets.postMessage(JSON.stringify(data !== undefined ? { id, op, data } : { id, op }));
+  } catch {
+    clearTimeout(t);
+    _secretBridgePending.delete(id);
+    resolve({ ok: false });
+  }
+});
 const _loadConnSecrets = () => {
   try { if (window.VarakNative && window.VarakNative.getSecrets) return JSON.parse(window.VarakNative.getSecrets() || '{}') || {}; } catch {}
   return {};
@@ -133,35 +172,61 @@ const _loadConnSecrets = () => {
 const _saveConnSecrets = sec => {
   try {
     if (window.VarakNative && window.VarakNative.setSecrets)
-      return window.VarakNative.setSecrets(JSON.stringify({ opdsPass: sec.opdsPass || '', syncPass: sec.syncPass || '', pdfPass: sec.pdfPass || '', geminiKey: sec.geminiKey || '', askCode: sec.askCode || '', ...(sec.deepseekKey ? { deepseekKey: sec.deepseekKey } : {}) })) === true;
+      return window.VarakNative.setSecrets(_secretsJson(sec)) === true;
   } catch {}
   return false;
 };
+const _syncSessionSecretFallback = (ai, serverSecs, hasNativeSecrets, stored) => {
+  try {
+    for (const [k, v] of Object.entries(ai)) { if (!stored && v) sessionStorage.setItem('varak.' + k, v); else sessionStorage.removeItem('varak.' + k); }
+    for (const [k, v] of Object.entries(serverSecs)) { if (hasNativeSecrets && !stored && v) sessionStorage.setItem('varak.' + k, v); else sessionStorage.removeItem('varak.' + k); }
+  } catch {}
+};
 // Android'de şifreler AndroidKeyStore ile şifrelenip yedeğe girmeyen dosyada; localStorage'a şifresiz yazılmaz.
+// Modern WebView'de ana çerçeve + köken doğrulamalı VarakSecrets (WebMessageListener) kullanılır.
 // Güvenli depo yazılamazsa Android'de yalnız bu oturumda (sessionStorage) tutulur; tarayıcıda eski davranış korunur.
 const saveConn = () => {
   const { opdsPass, syncPass, pdfPass, ...safeConn } = conn;
   const rest = { ...conn }, ai = { geminiKey: conn.geminiKey || '', deepseekKey: conn.deepseekKey || '', askCode: conn.askCode || '' };
   const serverSecs = { opdsPass: opdsPass || '', syncPass: syncPass || '', pdfPass: pdfPass || '' };
   for (const k of Object.keys(ai)) { delete safeConn[k]; delete rest[k]; }
-  const hasNativeSecrets = !!(window.VarakNative && window.VarakNative.setSecrets);
+  const hasBridge = _hasSecretBridge();
+  const hasNativeSecrets = hasBridge || !!(window.VarakNative && window.VarakNative.setSecrets);
+  if (hasBridge) {
+    localStorage.setItem('varak.conn', JSON.stringify(safeConn));
+    _callSecretBridge('set', _secretsJson({ ...serverSecs, ...ai })).then(res => {
+      _syncSessionSecretFallback(ai, serverSecs, true, !!(res && res.ok));
+    });
+    return;
+  }
   const stored = _saveConnSecrets({ ...serverSecs, ...ai });
   localStorage.setItem('varak.conn', JSON.stringify((stored || hasNativeSecrets) ? safeConn : rest));
   // Ücretli erişim: anahtar/kod localStorage'a hiç yazılmaz; güvenli depo yoksa yalnız bu oturumda (sessionStorage) kalır.
-  try {
-    for (const [k, v] of Object.entries(ai)) { if (!stored && v) sessionStorage.setItem('varak.' + k, v); else sessionStorage.removeItem('varak.' + k); }
-    for (const [k, v] of Object.entries(serverSecs)) { if (hasNativeSecrets && !stored && v) sessionStorage.setItem('varak.' + k, v); else sessionStorage.removeItem('varak.' + k); }
-  } catch {}
+  _syncSessionSecretFallback(ai, serverSecs, hasNativeSecrets, stored);
 };
 // Açılışta: güvenli depodaki şifreleri yükle; localStorage'da düz metin şifre/anahtar kaldıysa güvenli depoya taşı.
+let _secretsReady = Promise.resolve();
 (() => {
-  const sec = _loadConnSecrets();
-  for (const k of ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'deepseekKey', 'askCode']) if (!conn[k] && sec[k]) conn[k] = sec[k];
-  try { for (const k of ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'deepseekKey', 'askCode']) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
-  if (window.VarakNative && window.VarakNative.setSecrets && (localStorage.getItem('varak.conn') || '').match(/"(opdsPass|syncPass|pdfPass|geminiKey|deepseekKey|askCode)":"[^"]/)) saveConn();
-  // Kaldırılan özellikten kalan adres ve anahtar cihazdan silinir (güvenli depo yeniden yazılır).
-  if ('lore' in conn || 'loreToken' in conn || sec.loreToken) { delete conn.lore; delete conn.loreToken; saveConn(); }
-  localStorage.removeItem('varak.loreDepth');
+  const applyLoadedSecrets = sec => {
+    for (const k of _SECRET_KEYS) if (!conn[k] && sec[k]) conn[k] = sec[k];
+    try { for (const k of _SECRET_KEYS) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
+    const hasNative = _hasSecretBridge() || !!(window.VarakNative && window.VarakNative.setSecrets);
+    if (hasNative && (localStorage.getItem('varak.conn') || '').match(/"(opdsPass|syncPass|pdfPass|geminiKey|deepseekKey|askCode)":"[^"]/)) saveConn();
+    // Kaldırılan özellikten kalan adres ve anahtar cihazdan silinir (güvenli depo yeniden yazılır).
+    if ('lore' in conn || 'loreToken' in conn || sec.loreToken) { delete conn.lore; delete conn.loreToken; saveConn(); }
+    localStorage.removeItem('varak.loreDepth');
+  };
+  if (_hasSecretBridge()) {
+    try { for (const k of _SECRET_KEYS) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
+    _secretsReady = _callSecretBridge('get').then(res => {
+      let sec = {};
+      try { if (res && res.ok && res.data) sec = JSON.parse(res.data) || {}; } catch {}
+      applyLoadedSecrets(sec);
+      try { if (typeof renderOrbitStatus === 'function') renderOrbitStatus(); } catch {}
+    }).catch(() => {});
+  } else {
+    applyLoadedSecrets(_loadConnSecrets());
+  }
 })();
 let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
@@ -6380,7 +6445,7 @@ if ('serviceWorker' in navigator) {
 }
 (async () => {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  await Promise.all([loadCatalogFonts(), loadCustomFonts()]).catch(() => {});
+  await Promise.all([loadCatalogFonts(), loadCustomFonts(), _secretsReady]).catch(() => {});
   renderHome();
   if (window.varakCheckIncoming) await window.varakCheckIncoming();
   const lastId = !cur && gp.autoResume ? localStorage.getItem('varak.last') : null;

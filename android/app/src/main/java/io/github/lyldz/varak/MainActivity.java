@@ -24,6 +24,7 @@ import android.view.PixelCopy;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
@@ -35,6 +36,10 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
@@ -44,8 +49,13 @@ import androidx.work.WorkManager;
 import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONObject;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -74,10 +84,20 @@ public class MainActivity extends BridgeActivity {
     private boolean imeWasVisible = false;
     private final ConcurrentLinkedQueue<String> pendingFiles = new ConcurrentLinkedQueue<>();
     private final Object secretsLock = new Object();
+    private volatile Set<String> trustedOrigins = Collections.singleton("https://localhost");
+    private volatile boolean webMessageSecretsActive = false;
+    private final AtomicBoolean legacySecretsClaimed = new AtomicBoolean(false);
     private volatile String pendingAction = null;
     private static final int REQ_POST_NOTIF = 7001;
     private static final long MAX_INCOMING_BYTES = 300L * 1024L * 1024L;
     private static final int MAX_CAPTURE_DIM = 4096;
+    private static final String SUBFRAME_GUARD_JS =
+        "(function(){if(window!==window.top){"
+        + "try{delete window.VarakNative;}catch(e){}"
+        + "try{Object.defineProperty(window,'VarakNative',{value:undefined,configurable:false,writable:false});}catch(e){}"
+        + "try{delete window.VarakSecrets;}catch(e){}"
+        + "try{Object.defineProperty(window,'VarakSecrets',{value:undefined,configurable:false,writable:false});}catch(e){}"
+        + "}})();";
     private volatile byte[] pendingExportBytes = null;
     private final ActivityResultLauncher<Intent> createDocLauncher =
         registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -104,14 +124,19 @@ public class MainActivity extends BridgeActivity {
         });
 
     private class Native {
-        @JavascriptInterface public void setVolKeys(String m) { volMode = "down".equals(m) ? 1 : ("up".equals(m) ? 2 : 0); }
+        @JavascriptInterface public void setVolKeys(String m) {
+            if (!isMainFrameTrusted()) return;
+            volMode = "down".equals(m) ? 1 : ("up".equals(m) ? 2 : 0);
+        }
 
         @JavascriptInterface public String getSafeAreaInsets() {
+            if (!isMainFrameTrusted()) return "{\"bottom\":0.00,\"right\":0.00}";
             return String.format(java.util.Locale.US, "{\"bottom\":%.2f,\"right\":%.2f}", nativeSafeBottom, nativeSafeRight);
         }
 
         @JavascriptInterface public void setBrightness(float val) {
             runOnUiThread(() -> {
+                if (!isTrustedUrl(getCurrentWebViewUrlOnMain())) return;
                 WindowManager.LayoutParams lp = getWindow().getAttributes();
                 lp.screenBrightness = val < 0f ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : Math.max(0.02f, Math.min(1f, val));
                 getWindow().setAttributes(lp);
@@ -120,16 +145,27 @@ public class MainActivity extends BridgeActivity {
 
         // Kitap kıvrımı: WebView'in verilen bölgesini (fiziksel piksel) PixelCopy ile pencereden kopyalar,
         // JPEG/base64 olarak window.varakCaptured(id, dataUrl, ms) ile geri verir. API 26 altı: boş döner.
-        @JavascriptInterface public boolean isDeneme() { return getPackageName().endsWith(".deneme"); }
+        @JavascriptInterface public boolean isDeneme() {
+            if (!isMainFrameTrusted()) return false;
+            return getPackageName().endsWith(".deneme");
+        }
 
-        @JavascriptInterface public boolean canCapture() { return Build.VERSION.SDK_INT >= 26; }
+        @JavascriptInterface public boolean canCapture() {
+            if (!isMainFrameTrusted()) return false;
+            return Build.VERSION.SDK_INT >= 26;
+        }
 
         @JavascriptInterface public void capturePage(int id, float x, float y, float w, float h) {
-            runOnUiThread(() -> capture(id, x, y, w, h));
+            runOnUiThread(() -> {
+                if (!isTrustedUrl(getCurrentWebViewUrlOnMain())) { sendCapture(id, null, 0); return; }
+                capture(id, x, y, w, h);
+            });
         }
 
         @JavascriptInterface public void shareText(String title, String text) {
+            if (!isMainFrameTrusted()) return;
             runOnUiThread(() -> {
+                if (!isTrustedUrl(getCurrentWebViewUrlOnMain())) return;
                 Intent i = new Intent(Intent.ACTION_SEND);
                 i.setType("text/plain");
                 if (title != null && !title.isEmpty()) i.putExtra(Intent.EXTRA_SUBJECT, title);
@@ -139,12 +175,14 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface public void openUrl(String url) {
+            if (!isMainFrameTrusted()) return;
             if (url == null || url.trim().isEmpty()) return;
             final Uri uri;
             try { uri = Uri.parse(url.trim()); } catch (Exception e) { return; }
             String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(java.util.Locale.ROOT) : "";
             if (!"https".equals(scheme) && !"http".equals(scheme) && !"mailto".equals(scheme)) return;
             runOnUiThread(() -> {
+                if (!isTrustedUrl(getCurrentWebViewUrlOnMain())) return;
                 try {
                     Intent i = new Intent(Intent.ACTION_VIEW, uri);
                     startActivity(i);
@@ -153,6 +191,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface public void downloadAndInstallApk(String urlStr) {
+            if (!isMainFrameTrusted()) return;
             if (urlStr == null || urlStr.trim().isEmpty()) return;
             final String initialUrl = urlStr.trim();
             if (!isAllowedUpdateUrl(initialUrl, true)) {
@@ -244,21 +283,25 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface public String pollPendingFile() {
+            if (!isMainFrameTrusted()) return "";
             String out = pendingFiles.poll();
             return out != null ? out : "";
         }
 
         @JavascriptInterface public String pollPendingAction() {
+            if (!isMainFrameTrusted()) return "";
             String out = pendingAction;
             pendingAction = null;
             return out != null ? out : "";
         }
 
         @JavascriptInterface public boolean hasNotificationPermission() {
+            if (!isMainFrameTrusted()) return false;
             return VarakNotifications.canPost(MainActivity.this);
         }
 
         @JavascriptInterface public void requestNotificationPermission() {
+            if (!isMainFrameTrusted()) return;
             if (Build.VERSION.SDK_INT >= 33 && !VarakNotifications.canPost(MainActivity.this)) {
                 runOnUiThread(() -> ActivityCompat.requestPermissions(
                     MainActivity.this,
@@ -269,10 +312,12 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface public void setReadingReminder(boolean enabled, String time, String days) {
+            if (!isMainFrameTrusted()) return;
             ReadingReminderWorker.configure(MainActivity.this, enabled, time, days);
         }
 
         @JavascriptInterface public void notifyUpdateAvailable(String version, String notesText) {
+            if (!isMainFrameTrusted()) return;
             if (version == null || version.trim().isEmpty()) return;
             SharedPreferences sp = getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE);
             if (!sp.getBoolean(UpdateCheckWorker.KEY_ENABLED, true)) return;
@@ -283,63 +328,42 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface public void notifyLibrary(String title, String body) {
+            if (!isMainFrameTrusted()) return;
             VarakNotifications.showLibraryNotice(MainActivity.this, title, body);
         }
 
         @JavascriptInterface public boolean getUpdateNotifEnabled() {
+            if (!isMainFrameTrusted()) return false;
             return getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE)
                 .getBoolean(UpdateCheckWorker.KEY_ENABLED, true);
         }
 
         @JavascriptInterface public void setUpdateNotifEnabled(boolean enabled) {
+            if (!isMainFrameTrusted()) return;
             getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE)
                 .edit().putBoolean(UpdateCheckWorker.KEY_ENABLED, enabled).apply();
             if (enabled) scheduleUpdateCheck();
             else WorkManager.getInstance(MainActivity.this).cancelUniqueWork("varak_update_check");
         }
 
-        // Bağlantı şifreleri: AES/GCM ile AndroidKeyStore anahtarında şifrelenip yedeğe girmeyen ayrı dosyada tutulur.
+        // Bağlantı şifreleri: modern WebView'lerde yalnızca ana çerçeve + köken doğrulamalı
+        // WebViewCompat.addWebMessageListener ("VarakSecrets") kanalıyla erişilir.
+        // Eski WebView yedek yolunda köken doğrulaması + tek seferlik okuma uygulanır.
         @JavascriptInterface public String getSecrets() {
-            synchronized (secretsLock) {
-                try {
-                    SharedPreferences sp = getSharedPreferences("varak_secrets", MODE_PRIVATE);
-                    String raw = sp.getString("conn_secrets", null);
-                    if (raw == null || raw.isEmpty()) return "{}";
-                    byte[] blob = Base64.decode(raw, Base64.NO_WRAP);
-                    if (blob.length <= 12) return "{}";
-                    Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-                    c.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), new GCMParameterSpec(128, blob, 0, 12));
-                    byte[] plain = c.doFinal(blob, 12, blob.length - 12);
-                    return new String(plain, StandardCharsets.UTF_8);
-                } catch (Exception e) {
-                    return "{}";
-                }
-            }
+            if (webMessageSecretsActive) return "{}";
+            if (!isMainFrameTrusted()) return "{}";
+            if (!legacySecretsClaimed.compareAndSet(false, true)) return "{}";
+            return readSecretsInternal();
         }
 
         @JavascriptInterface public boolean setSecrets(String json) {
-            synchronized (secretsLock) {
-                try {
-                    byte[] data = (json != null ? json : "{}").getBytes(StandardCharsets.UTF_8);
-                    Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-                    c.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey());
-                    byte[] iv = c.getIV();
-                    byte[] ct = c.doFinal(data);
-                    byte[] blob = new byte[iv.length + ct.length];
-                    System.arraycopy(iv, 0, blob, 0, iv.length);
-                    System.arraycopy(ct, 0, blob, iv.length, ct.length);
-                    // commit: true dönerse yazıldığı kesin; JS ancak o zaman düz metni siler
-                    return getSharedPreferences("varak_secrets", MODE_PRIVATE)
-                        .edit()
-                        .putString("conn_secrets", Base64.encodeToString(blob, Base64.NO_WRAP))
-                        .commit();
-                } catch (Exception e) {
-                    return false;
-                }
-            }
+            if (webMessageSecretsActive) return false;
+            if (!isMainFrameTrusted()) return false;
+            return writeSecretsInternal(json);
         }
 
         @JavascriptInterface public String saveDownload(String base64, String filename, String mime) {
+            if (!isMainFrameTrusted()) return "err:origin";
             try {
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
                 String safe = (filename == null || filename.trim().isEmpty()) ? "kitap.bin"
@@ -370,12 +394,17 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface public boolean saveDocument(String filename, String mime, String text) {
+            if (!isMainFrameTrusted()) return false;
             if (text == null) return false;
             final byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
             final String safe = (filename == null || filename.trim().isEmpty()) ? "dosya.txt"
                     : filename.replaceAll("[/\\\\\\x00]+", "_").trim();
             final String mt = (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime;
             runOnUiThread(() -> {
+                if (!isTrustedUrl(getCurrentWebViewUrlOnMain())) {
+                    notifyFileSaved(false, "err:origin");
+                    return;
+                }
                 try {
                     pendingExportBytes = bytes;
                     Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -390,6 +419,168 @@ public class MainActivity extends BridgeActivity {
             });
             return true;
         }
+    }
+
+    private void installNativeBridge() {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        WebView wv = getBridge().getWebView();
+        trustedOrigins = buildTrustedOrigins();
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                WebViewCompat.addWebMessageListener(
+                    wv,
+                    "VarakSecrets",
+                    trustedOrigins,
+                    (view, message, sourceOrigin, isMainFrame, replyProxy) ->
+                        handleSecretsMessage(message, sourceOrigin, isMainFrame, replyProxy)
+                );
+                webMessageSecretsActive = true;
+            }
+        } catch (Throwable ignored) {
+            webMessageSecretsActive = false;
+        }
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(wv, SUBFRAME_GUARD_JS, trustedOrigins);
+            }
+        } catch (Throwable ignored) {}
+        wv.addJavascriptInterface(new Native(), "VarakNative");
+    }
+
+    private void handleSecretsMessage(
+        WebMessageCompat message,
+        Uri sourceOrigin,
+        boolean isMainFrame,
+        JavaScriptReplyProxy replyProxy
+    ) {
+        if (!isMainFrame || replyProxy == null) return;
+        String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);
+        if (origin == null || !trustedOrigins.contains(origin)) return;
+        if (!isTrustedUrl(getCurrentWebViewUrlOnMain())) return;
+        String raw = message != null ? message.getData() : null;
+        if (raw == null || raw.isEmpty()) return;
+        try {
+            JSONObject req = new JSONObject(raw);
+            String id = req.optString("id", "");
+            String op = req.optString("op", "");
+            JSONObject resp = new JSONObject();
+            resp.put("id", id);
+            if ("get".equals(op)) {
+                resp.put("ok", true);
+                resp.put("data", readSecretsInternal());
+            } else if ("set".equals(op)) {
+                String payload = req.optString("data", "{}");
+                resp.put("ok", writeSecretsInternal(payload));
+            } else {
+                resp.put("ok", false);
+            }
+            replyProxy.postMessage(resp.toString());
+        } catch (Exception ignored) {}
+    }
+
+    private String readSecretsInternal() {
+        synchronized (secretsLock) {
+            try {
+                SharedPreferences sp = getSharedPreferences("varak_secrets", MODE_PRIVATE);
+                String raw = sp.getString("conn_secrets", null);
+                if (raw == null || raw.isEmpty()) return "{}";
+                byte[] blob = Base64.decode(raw, Base64.NO_WRAP);
+                if (blob.length <= 12) return "{}";
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), new GCMParameterSpec(128, blob, 0, 12));
+                byte[] plain = c.doFinal(blob, 12, blob.length - 12);
+                return new String(plain, StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+    }
+
+    private boolean writeSecretsInternal(String json) {
+        synchronized (secretsLock) {
+            try {
+                byte[] data = (json != null ? json : "{}").getBytes(StandardCharsets.UTF_8);
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey());
+                byte[] iv = c.getIV();
+                byte[] ct = c.doFinal(data);
+                byte[] blob = new byte[iv.length + ct.length];
+                System.arraycopy(iv, 0, blob, 0, iv.length);
+                System.arraycopy(ct, 0, blob, iv.length, ct.length);
+                // commit: true dönerse yazıldığı kesin; JS ancak o zaman düz metni siler
+                return getSharedPreferences("varak_secrets", MODE_PRIVATE)
+                    .edit()
+                    .putString("conn_secrets", Base64.encodeToString(blob, Base64.NO_WRAP))
+                    .commit();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
+    private Set<String> buildTrustedOrigins() {
+        Set<String> origins = new HashSet<>();
+        origins.add("https://localhost");
+        try {
+            if (getBridge() != null) {
+                String local = normalizeOrigin(getBridge().getLocalUrl());
+                if (local != null) origins.add(local);
+            }
+        } catch (Throwable ignored) {}
+        return Collections.unmodifiableSet(origins);
+    }
+
+    static String normalizeOrigin(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        try {
+            Uri u = Uri.parse(raw.trim());
+            String scheme = u.getScheme();
+            String host = u.getHost();
+            if (scheme == null || host == null || host.isEmpty()) return null;
+            scheme = scheme.toLowerCase(java.util.Locale.ROOT);
+            host = host.toLowerCase(java.util.Locale.ROOT);
+            if (!"https".equals(scheme) && !"http".equals(scheme) && !"capacitor".equals(scheme)) return null;
+            int port = u.getPort();
+            boolean defaultPort = port < 0
+                || ("https".equals(scheme) && port == 443)
+                || ("http".equals(scheme) && port == 80);
+            return defaultPort ? (scheme + "://" + host) : (scheme + "://" + host + ":" + port);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean isTrustedUrl(String url) {
+        String origin = normalizeOrigin(url);
+        return origin != null && trustedOrigins.contains(origin);
+    }
+
+    private String getCurrentWebViewUrlOnMain() {
+        if (getBridge() == null || getBridge().getWebView() == null) return null;
+        return getBridge().getWebView().getUrl();
+    }
+
+    private boolean isMainFrameTrusted() {
+        if (getBridge() == null || getBridge().getWebView() == null) return false;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return isTrustedUrl(getCurrentWebViewUrlOnMain());
+        }
+        final CountDownLatch latch = new CountDownLatch(1);
+        final String[] holder = new String[1];
+        runOnUiThread(() -> {
+            try {
+                holder[0] = getCurrentWebViewUrlOnMain();
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            if (!latch.await(250, TimeUnit.MILLISECONDS)) return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return isTrustedUrl(holder[0]);
     }
 
     private void capture(int id, float x, float y, float w, float h) {
@@ -474,6 +665,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        installNativeBridge();
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= 28) {
             getWindow().getAttributes().layoutInDisplayCutoutMode =
@@ -507,7 +699,6 @@ public class MainActivity extends BridgeActivity {
             }
             return insets;
         });
-        getBridge().getWebView().addJavascriptInterface(new Native(), "VarakNative");
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {

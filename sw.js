@@ -8,7 +8,7 @@ const SHELL = [
   'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'icon.svg',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png',
   'apple-touch-icon.png', 'THIRD_PARTY_NOTICES.md', 'lib/foliate/view.js', 'lib/foliate/epub.js',
-  'lib/foliate/zip-guard.js',
+  'lib/foliate/zip-guard.js', 'lib/foliate/sanitize.js',
   'lib/foliate/epubcfi.js', 'lib/foliate/paginator.js', 'lib/foliate/fixed-layout.js',
   'lib/foliate/overlayer.js', 'lib/foliate/progress.js', 'lib/foliate/search.js',
   'lib/foliate/text-walker.js', 'lib/foliate/footnotes.js', 'lib/foliate/mobi.js',

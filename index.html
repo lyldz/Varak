@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; font-src 'self' data: blob:; media-src * data: blob:; connect-src * data: blob:; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; font-src 'self' data: blob:; media-src * data: blob:; connect-src * data: blob:; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'none'; base-uri 'self'">
 <title>Varak</title>
 <meta name="description" content="Varak — sessiz, çevrimdışı çalışan epub okuyucu.">
 <meta name="theme-color" content="#f7f4ed">
@@ -17,10 +17,7 @@
 <link rel="stylesheet" href="style.css?v=79">
 </head>
 <body data-theme="cream" data-pane="home">
-<script>/* İlk boyama: kayıtlı/otomatik temayı JS yüklenmeden uygula (geceleri beyaz parlamayı önler) */
-(function(){try{var p=JSON.parse(localStorage.getItem('varak.prefs')||'{}')||{},t=p.theme||'auto';
-if(t==='auto')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'cream';
-document.body.dataset.theme=t;if(p.bw===true||p.bwAutoOnOpen===true)document.documentElement.classList.add('bw');}catch(e){}})();</script>
+<script src="boot.js"></script>
 
 <header id="bar">
   <button type="button" id="homeBrand" aria-label="Varak Ana Sayfa"><img src="icon.svg" alt="" width="24" height="24"><span id="homeBrandTxt">Varak</span><small class="ver"><span id="appVerTxt"></span><i id="updDot" data-ic="download" aria-hidden="true" hidden></i></small></button>

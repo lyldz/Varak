@@ -582,7 +582,7 @@ async function openBook(id) {
     window.VarakAsk && VarakAsk.onBookOpen && VarakAsk.onBookOpen(meta.id);
   } catch (e) {
     if (localView && localView !== fv) { try { localView.destroy(); } catch {} }
-    if (mySeq === openSeq) { console.error(e); toast('Kitap açılamadı'); closeBook(); }
+    if (mySeq === openSeq) { console.error(e); toast(e && e.name === 'ZipLimitError' ? e.message : 'Kitap açılamadı'); closeBook(); }
   }
 }
 
@@ -1426,7 +1426,7 @@ async function importFiles(files) {
       const r = await importBlob(f, f.name);
       if (r.dup) epubResults.push(`${f.name}: zaten kitaplıkta`);
       else { n++; last = r.id; epubResults.push(`${f.name}: eklendi`); }
-    } catch (e) { console.error(e); epubResults.push(`${f.name}: okunamadı`); }
+    } catch (e) { console.error(e); epubResults.push(`${f.name}: ${e && e.name === 'ZipLimitError' ? e.message : 'okunamadı'}`); }
   }
   if (epubs.length) { await renderBooks(); if (!cur) await renderHome(); }
   if (n === 1 && !cur && last && gp.autoOpenImport) openBook(last);

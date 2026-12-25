@@ -40,8 +40,7 @@ test('all boolean toggles flip true <-> false and persist cleanly through JSON',
 });
 
 test('black-and-white auto-start agrees with first paint and preserves existing preferences', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const startup = html.match(/<script>(\/\* İlk boyama[\s\S]*?)<\/script>/)[1];
+  const startup = fs.readFileSync(path.join(__dirname, '..', 'boot.js'), 'utf8');
   const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const initialization = app.match(/const gp = window\.VarakSettings\.sanitizePrefs[^\n]*\nif \(gp\.bwAutoOnOpen\) gp\.bw = true;/)[0];
   for (const [prefs, expected] of [

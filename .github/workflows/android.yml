@@ -31,6 +31,7 @@ on:
       - 'curl.js'
       - 'curl-gl.js'
       - 'index.html'
+      - 'boot.js'
       - 'style.css'
       - 'sw.js'
       - 'md5.js'

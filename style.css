@@ -234,6 +234,15 @@ button.dash:hover{background:var(--accentSoft);border-color:var(--accent)}
 .modal.sheet .mFoot{padding:10px 20px calc(var(--sab) + 12px);flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
 .modal.sheet .mFoot label.chk{padding:4px 0;font-size:13px}
 .modal.sheet .mFoot button{padding:7px 12px;font-size:12.5px;white-space:nowrap}
+.confirmModal{z-index:75}
+.modal.sheet .card.confirmCard{width:min(100%,480px);height:auto;max-height:min(80dvh,560px);border-radius:26px 26px 0 0;border-bottom:0;box-shadow:0 -14px 44px #0003}
+.confirmBody{padding:6px 20px 14px}
+.confirmMsg{margin:0;font-size:15px;line-height:1.5;color:var(--fg);white-space:pre-line;word-break:break-word}
+.modal.sheet .mFoot.confirmFoot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px 20px calc(var(--sab) + 16px);border-top:1px solid var(--line)}
+.modal.sheet .mFoot.confirmFoot .confirmBtn{min-height:44px;min-width:44px;padding:11px 14px;font-size:14.5px;font-weight:700;border-radius:13px;white-space:normal;line-height:1.25;text-align:center}
+.confirmBtn.danger{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.confirmBtn.danger:hover{background:#991b1b;border-color:#991b1b}
+body[data-theme=eink] .confirmBtn.danger{background:var(--fg);border-color:var(--fg);color:var(--bg)}
 .card{background:var(--card);width:min(100%,520px);max-height:100%;border-radius:26px;border:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px #0004;animation:modalIn var(--dur-3) var(--ease-spring)}
 @keyframes modalIn{from{opacity:0;transform:translateY(48px) scale(.96)}to{opacity:1;transform:none}}
 /* Perde: karartma ayrı katmanda soluklaşır. Blur pencere yerine oturunca tek karede açılır,
@@ -488,9 +497,10 @@ details.adv .advInner{min-height:0;overflow:hidden;padding:0 2px 8px}
 #toast.drop .toastTxt{display:inline-block;animation:toastDropTxt 420ms var(--ease-out) 240ms both}
 #toast.drop.closing{pointer-events:none;animation:toastDropOut var(--dur-2) var(--ease-out) forwards}
 #undoBar{position:fixed;z-index:91;left:50%;bottom:calc(var(--sab) + 88px);transform:translateX(-50%);display:flex;align-items:center;gap:6px;width:max-content;max-width:92vw;
-  background:var(--fg);color:var(--bg);padding:6px 8px 6px 20px;min-height:44px;border-radius:999px;border:1px solid color-mix(in srgb,var(--bg) 18%,transparent);font-size:16px;font-weight:600;box-shadow:0 8px 24px #0004;animation:toastIn var(--dur-3) var(--ease-spring)}
+  background:var(--fg);color:var(--bg);padding:4px 8px 4px 18px;min-height:48px;border-radius:999px;border:1px solid color-mix(in srgb,var(--bg) 18%,transparent);font-size:16px;font-weight:600;box-shadow:0 8px 24px #0004;animation:toastIn var(--dur-3) var(--ease-spring)}
 #undoTxt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#undoBtn{flex:none;background:transparent;border:0;color:inherit;font-size:inherit;font-weight:800;padding:8px 12px;border-radius:999px;text-decoration:underline;text-underline-offset:3px}
+#undoBtn{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;background:transparent;border:0;color:inherit;font-size:inherit;font-weight:800;padding:8px 12px;border-radius:999px;text-decoration:underline;text-underline-offset:3px}
+#undoBtn:focus-visible{outline:2px solid var(--bg);outline-offset:2px}
 
 /* Ana ekran */
 body:not(.hasBook) #reader,body:not(.hasBook) #foot,body:not(.hasBook) #btnBackHome,body:not(.hasBook) #btnMark,body:not(.hasBook) #btnAa,body:not(.hasBook) #btnStats,body:not(.hasBook) #btnMore,body:not(.hasBook) #btnLib{display:none}

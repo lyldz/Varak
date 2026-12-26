@@ -100,13 +100,17 @@ const DB = (() => {
   };
 })();
 
-/* ---------- Silme: "Silindi · Geri al" (5 sn, sonra kalıcı) ---------- */
+/* ---------- Silme & Kritik İşlemler: "Geri al" (5 sn, sonra kalıcı) ---------- */
 function renderUndoBar() {
-  const bar = $('#undoBar'), it = pendingDel.last();
+  const bar = $('#undoBar'), btn = $('#undoBtn'), it = pendingDel.last();
   if (!it) { Mo.hide(bar); return; }
-  $('#undoTxt').textContent = it.label; Mo.show(bar);
+  $('#undoTxt').textContent = it.label;
+  if (btn) btn.setAttribute('aria-label', it.undoLabel || `${it.label} — Geri al`);
+  Mo.show(bar);
 }
-const pendingDel = Mo.createPending({ delay: 5000, onChange: () => queueMicrotask(renderUndoBar) });
+const pendingDel = window.VarakConfirmUndo
+  ? window.VarakConfirmUndo.createUndoQueue({ delay: 5000, onChange: () => queueMicrotask(renderUndoBar), onError: err => console.error(err) })
+  : Mo.createPending({ delay: 5000, onChange: () => queueMicrotask(renderUndoBar) });
 // Silinmeyi bekleyen kayıtlar hiçbir ekranda görünmez
 const allBooks = async () => (await DB.all('books')).filter(b => !pendingDel.has('book:' + b.id));
 const allSaved = async () => (await DB.all('saved')).filter(s => !pendingDel.has('saved:' + s.id) && !pendingDel.has('book:' + s.bookId));
@@ -952,14 +956,40 @@ let lastTapFrac = 0.8;
 const isBookDone = b => !!(b && (b.done === true || (b.done !== false && (b.pct || 0) >= (gp.donePct || 97) / 100)));
 async function setBookDone(b, done) {
   if (!b) return;
+  const bookId = b.id;
+  const snap = window.VarakConfirmUndo ? window.VarakConfirmUndo.snapshotBookShelf(b) : null;
   b.done = !!done;
   b.finishedAt = done ? (b.finishedAt || Date.now()) : null;
   if (done) { VarakSync.stampPosition(b, { pct: 1 }, Date.now()); b.pct = 1; }
   await DB.put('books', b);
-  if (cur && cur.id === b.id) { Object.assign(cur, { done: b.done, finishedAt: b.finishedAt, pct: b.pct, posAt: b.posAt }); paintFootStat(); }
+  if (cur && cur.id === bookId) { Object.assign(cur, { done: b.done, finishedAt: b.finishedAt, pct: b.pct, posAt: b.posAt }); paintFootStat(); }
   renderBooks();
   renderHome();
-  toast(done ? 'Kitap bitirildi olarak işaretlendi ✓' : 'Okunuyor durumuna alındı');
+  if (snap) {
+    pendingDel.add('book:shelf:' + bookId, {
+      label: done ? 'Bitirildi olarak işaretlendi' : 'Okunuyor rafına alındı',
+      undoLabel: done ? 'Bitirildi işaretini geri al' : 'Raf değişikliğini geri al',
+      hideKey: false,
+      commit: () => {},
+      undo: async () => {
+        if (cur && cur.id === bookId) clearTimeout(syncT);
+        const fresh = await DB.get('books', bookId);
+        if (!fresh) return;
+        window.VarakConfirmUndo.restoreBookShelf(fresh, snap);
+        await DB.put('books', fresh);
+        if (cur && cur.id === bookId) {
+          window.VarakConfirmUndo.restoreBookShelf(cur, snap);
+          paintFootStat();
+          if (Mo.isOpen($('#mMore'))) openMoreMenu();
+        }
+        if (Mo.isOpen($('#mBookAct')) && bookActTarget && bookActTarget.id === bookId) openBookAct(fresh);
+        await refreshBooks();
+        toast('Önceki raf durumu geri yüklendi');
+      },
+    });
+  } else {
+    toast(done ? 'Kitap bitirildi olarak işaretlendi ✓' : 'Okunuyor durumuna alındı');
+  }
 }
 function openFinishModal(b) {
   if (!b || !$('#mFinish')) return;
@@ -1541,6 +1571,7 @@ async function openLink(a, href) {
   go(note);
 }
 function closeUiOnEsc() {
+  if (isConfirmOpen()) { settleConfirm(false); return true; }
   if ($('#updBanner') && Mo.isOpen($('#updBanner'))) { dismissUpdateSheet(); return true; }
   if (askStepBack()) return true;
   if (anyModalOpen()) { closeModals(); return true; }
@@ -3782,6 +3813,9 @@ async function removeBook(id) {
   const wasLast = localStorage.getItem('varak.last') === id;
   pendingDel.add('book:' + id, {
     label: 'Silindi',
+    undoLabel: 'Kitap silmeyi geri al',
+    hiddenKeys: ['book:' + id],
+    commitOnReplace: true,
     commit: () => deleteBookNow(id),
     undo: () => { if (wasLast) localStorage.setItem('varak.last', id); return refreshBooks(); },
   });
@@ -3962,8 +3996,7 @@ $('#btnMark').onclick = async () => {
   const ex = await marksOnPage(loc);
   if (!session.active) return;
   if (ex.length) {
-    for (const m of ex) { await DB.del('saved', m.id); syncBookmarkPush(m, true, book); }
-    if (session.active) { setPageMarked(false); renderScrubMarks(); toast('Yer işareti kaldırıldı'); }
+    await removeSavedMarks(ex, book);
     return;
   }
   const text = await reader.getExcerpt();
@@ -4036,26 +4069,73 @@ async function refreshSaved() {
   if (session?.active) setPageMarked(marks.length > 0);
 }
 // Hemen gizlenir, 5 sn "Geri al" süresi dolunca kalıcı silinir
-async function removeSaved(s) {
-  const book = cur, isMark = s.type === 'mark', isAsk = s.type === 'ask';
-  const row = $$(`[data-fk="${CSS.escape('saved:' + s.id)}"]`);
+async function removeSavedMarks(marks, book = cur) {
+  const list = (Array.isArray(marks) ? marks : []).filter(m => m && !pendingDel.has('saved:' + m.id));
+  if (!list.length) return;
+  if (list.length === 1) { await removeSaved(list[0], 'Yer işareti kaldırıldı'); return; }
+  const snaps = list.map(m => (window.VarakConfirmUndo ? window.VarakConfirmUndo.snapshotSaved(m) : { ...m }));
+  const hiddenKeys = snaps.map(m => 'saved:' + m.id);
+  const key = 'saved-marks:' + snaps.map(m => m.id).join(',');
+  const owner = DB.get('books', snaps[0].bookId);
+  pendingDel.add(key, {
+    label: 'Yer işaretleri kaldırıldı',
+    undoLabel: 'Yer işaretlerini geri al',
+    hiddenKeys,
+    commitOnReplace: true,
+    commit: async () => {
+      const of = await owner.catch(() => null) || book;
+      for (const m of snaps) {
+        syncBookmarkPush(m, true, of);
+        await DB.del('saved', m.id);
+      }
+    },
+    undo: async () => {
+      const of = await owner.catch(() => null) || book;
+      for (const m of snaps) {
+        if (of) cancelQueuedSyncDelete('mark', docHash(of), m.id);
+        await DB.put('saved', m);
+      }
+      await refreshSaved();
+      await renderScrubMarks();
+      toast('Yer işaretleri geri yüklendi');
+    },
+  });
+  await refreshSaved();
+  renderScrubMarks();
+}
+async function removeSaved(s, customLabel) {
+  if (!s || pendingDel.has('saved:' + s.id)) return;
+  const snap = window.VarakConfirmUndo ? window.VarakConfirmUndo.snapshotSaved(s) : { ...s };
+  const book = cur, isMark = snap.type === 'mark', isAsk = snap.type === 'ask';
+  const row = $$(`[data-fk="${CSS.escape('saved:' + snap.id)}"]`);
   await Mo.exit(row);
-  const owner = DB.get('books', s.bookId); // Kaydedilenler'den başka kitabın kaydı da silinebilir
-  pendingDel.add('saved:' + s.id, {
-    label: isMark ? 'Yer işareti silindi' : isAsk ? 'Sohbet notu silindi' : 'Vurgu silindi',
+  if (pendingDel.has('saved:' + snap.id)) return;
+  const owner = DB.get('books', snap.bookId); // Kaydedilenler'den başka kitabın kaydı da silinebilir
+  const label = customLabel || (isMark ? 'Yer işareti silindi' : isAsk ? 'Sohbet notu silindi' : 'Vurgu silindi');
+  pendingDel.add('saved:' + snap.id, {
+    label,
+    undoLabel: isMark ? 'Yer işaretini geri al' : isAsk ? 'Sohbet notunu geri al' : 'Vurguyu geri al',
+    hiddenKeys: ['saved:' + snap.id],
+    commitOnReplace: true,
     commit: async () => {
       // Önce kuyruğa (arada uygulama kapanırsa silme unutulmasın), sonra cihazdan
       const of = await owner.catch(() => null) || book;
-      if (isMark) syncBookmarkPush(s, true, of); else if (!isAsk) syncClippingPush(s, true, of);
-      await DB.del('saved', s.id);
+      if (isMark) syncBookmarkPush(snap, true, of); else if (!isAsk) syncClippingPush(snap, true, of);
+      await DB.del('saved', snap.id);
     },
     undo: async () => {
-      if (!isMark && !isAsk && fv && s.cfi && cur && cur.id === s.bookId) paint(s.cfi, s.color, s);
+      const of = await owner.catch(() => null) || book;
+      if (of && !isAsk) {
+        cancelQueuedSyncDelete(isMark ? 'mark' : 'clip', docHash(of), isMark ? snap.id : VarakSync.serverId(snap));
+      }
+      await DB.put('saved', snap);
+      if (!isMark && !isAsk && fv && snap.cfi && cur && cur.id === snap.bookId) paint(snap.cfi, snap.color, snap);
       await refreshSaved();
       if (isMark) await renderScrubMarks();
+      toast(isMark ? 'Yer işareti geri yüklendi' : isAsk ? 'Sohbet notu geri yüklendi' : 'Vurgu geri yüklendi');
     },
   });
-  if (!isMark && !isAsk && fv && s.cfi && cur && cur.id === s.bookId) fv.removeAnnotation(s.cfi);
+  if (!isMark && !isAsk && fv && snap.cfi && cur && cur.id === snap.bookId) fv.removeAnnotation(snap.cfi);
   await refreshSaved();
   if (isMark) renderScrubMarks();
 }
@@ -4306,6 +4386,7 @@ const restoreDialogFocus = prev => {
 };
 const topOpenDialog = () => {
   if ($('#updBanner') && Mo.isOpen($('#updBanner'))) return $('#updBanner');
+  if ($('#mConfirm') && Mo.isOpen($('#mConfirm'))) return $('#mConfirm');
   const open = $$('.modal').filter(Mo.isOpen);
   if (open.length) return open[open.length - 1];
   if ($('#drawer') && $('#drawer').classList.contains('on')) return $('#drawer');
@@ -4356,6 +4437,10 @@ const askStepBack = () => {
 };
 const hideModal = m => {
   if (!m) return;
+  if (m.id === 'mConfirm' && !confirmHiding && confirmMgr.isOpen()) {
+    settleConfirm(false);
+    return;
+  }
   const prev = modalLastFocus.get(m);
   modalLastFocus.delete(m);
   if (m.id === 'mAsk') document.body.classList.remove('askSheetOpen');
@@ -4377,6 +4462,10 @@ const hideModal = m => {
 };
 const closeModals = () => {
   askSetReturn = false;
+  if (confirmMgr.isOpen()) {
+    confirmHiding = true;
+    try { confirmMgr.cancelAll(); } finally { confirmHiding = false; }
+  }
   const open = $$('.modal').filter(Mo.isOpen);
   const target = lastFocus || (open[0] && modalLastFocus.get(open[0])) || null;
   lastFocus = null;
@@ -4391,9 +4480,40 @@ const closeModals = () => {
 };
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) hideModal(m); }));
 $$('.mClose').forEach(b => (b.onclick = () => hideModal(b.closest('.modal'))));
+let confirmHiding = false;
+const confirmMgr = window.VarakConfirmUndo.createConfirmManager({
+  show: spec => {
+    const el = $('#mConfirm');
+    if (!el) return;
+    if ($('#confirmTitle')) $('#confirmTitle').textContent = spec.title;
+    if ($('#confirmMsg')) $('#confirmMsg').textContent = spec.message;
+    if ($('#confirmCancel')) $('#confirmCancel').textContent = spec.cancelText;
+    if ($('#confirmOk')) {
+      $('#confirmOk').textContent = spec.confirmText;
+      $('#confirmOk').classList.toggle('danger', !!spec.danger);
+    }
+    openModal('#mConfirm');
+  },
+  hide: () => {
+    const el = $('#mConfirm');
+    if (!el) return;
+    confirmHiding = true;
+    try { hideModal(el); } finally { confirmHiding = false; }
+  },
+});
+const isConfirmOpen = () => confirmMgr.isOpen() || ($('#mConfirm') && Mo.isOpen($('#mConfirm')));
+const settleConfirm = ok => {
+  if (confirmMgr.isOpen()) return confirmMgr.settle(!!ok);
+  if ($('#mConfirm') && Mo.isOpen($('#mConfirm'))) { hideModal($('#mConfirm')); return true; }
+  return false;
+};
+const askConfirm = spec => confirmMgr.ask(spec);
+if ($('#confirmOk')) $('#confirmOk').onclick = () => settleConfirm(true);
+if ($('#confirmCancel')) $('#confirmCancel').onclick = () => settleConfirm(false);
 if ($('#mImg')) $('#mImg').onclick = () => { Mo.hide($('#mImg')); syncVol(); };
 let lastBackAt = 0;
 window.varakBack = () => {
+  if (isConfirmOpen()) { settleConfirm(false); return '1'; }
   if (Mo.isOpen($('#mImg'))) { Mo.hide($('#mImg')); syncVol(); return '1'; }
   if ($('#selBar') && !$('#selBar').hidden) { $('#selBar').hidden = true; pendingSel = null; return '1'; }
   if (Mo.isOpen($('#mNote'))) { hideModal($('#mNote')); return '1'; }
@@ -4623,7 +4743,13 @@ $('#backupFile').onchange = async e => {
     }
     if (d.conn) {
       const changedSrv = (d.conn.opds && d.conn.opds !== conn.opds) || (d.conn.sync && d.conn.sync !== conn.sync) || (d.conn.pdfSvc && d.conn.pdfSvc !== conn.pdfSvc);
-      if (!changedSrv || confirm(`Yedekteki sunucu adresleri uygulansın mı?\nOPDS: ${d.conn.opds || '-'}\nSync: ${d.conn.sync || '-'}`)) {
+      const applyBackupServers = !changedSrv || await askConfirm({
+        title: 'Yedekteki sunucu adresleri',
+        message: `Yedekteki sunucu adresleri uygulansın mı?\nOPDS: ${d.conn.opds || '-'}\nSync: ${d.conn.sync || '-'}${d.conn.pdfSvc ? `\nPDF: ${d.conn.pdfSvc}` : ''}`,
+        confirmText: 'Uygula',
+        cancelText: 'Mevcutları koru',
+      });
+      if (applyBackupServers) {
         const { opdsPass: _op, syncPass: _sp, pdfPass: _pp, lore: _l, loreToken: _lt, geminiKey: _gk, deepseekKey: _dk, askCode: _ac, askUrl: _au, ...safeIn } = d.conn;
         for (const k of ['opds', 'sync', 'pdfSvc', 'opdsUser', 'syncUser', 'pdfUser', 'device', 'docId', 'askModel', 'deepseekModel']) {
           if (safeIn[k] !== undefined) safeIn[k] = String(safeIn[k] || '').trim().slice(0, 512);
@@ -5279,14 +5405,78 @@ $('#perBook').onchange = e => {
   else reflow(60);
   renderAa();
 };
-$('#aaReset').onclick = () => {
-  if (!confirm('Tüm okuma ve sistem ayarları varsayılanlara sıfırlansın mı?')) return;
-  const p = P(); const wasView = p.view, wasDir = p.pageDir; Object.assign(p, DEF); savePrefs(); applyLayout(); restyleAll();
+async function applyPrefsSnapshot(targetBookId, snapshot, prevHomeView, prevPdfSend) {
+  const clean = window.VarakSettings.sanitizePrefs(window.VarakConfirmUndo.clonePrefs(snapshot), !!window.VarakNative);
+  const wasView = P().view, wasDir = P().pageDir, wasTheme = P().theme;
+  if (targetBookId) {
+    if (cur && cur.id === targetBookId && cur.prefs) {
+      for (const k of Object.keys(cur.prefs)) delete cur.prefs[k];
+      Object.assign(cur.prefs, clean);
+      await flushMeta();
+    } else {
+      const fresh = await DB.get('books', targetBookId);
+      if (fresh) {
+        fresh.prefs = clean;
+        await DB.put('books', fresh);
+      }
+      return;
+    }
+  } else {
+    for (const k of Object.keys(gp)) delete gp[k];
+    Object.assign(gp, clean);
+    try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {}
+    homeView = prevHomeView || gp.homeView || homeView;
+    $$('#hViewSeg button').forEach(x => {
+      const on = x.dataset.v === homeView;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-pressed', String(on));
+    });
+    if ($('#pdfSendOrbit')) $('#pdfSendOrbit').checked = !!gp.pdfSendOrbit;
+    try {
+      if (prevPdfSend === null || prevPdfSend === undefined) localStorage.removeItem('varak.pdfSendOrbit');
+      else localStorage.setItem('varak.pdfSendOrbit', prevPdfSend);
+    } catch {}
+  }
+  const active = P();
+  syncVol();
+  applyLayout();
+  restyleAll();
+  paintPreview();
+  if (wasTheme !== active.theme) repaintHighlights();
+  if (cur) {
+    if (typeof paintFootStat === 'function') paintFootStat();
+    if ($('#mMore') && !$('#mMore').hidden && typeof paintMoreEta === 'function') paintMoreEta(cur);
+  }
   syncReadingReminderPrefs();
-  if (p.wakeLock) reqWakeLock(); else relWakeLock();
+  if (active.wakeLock) reqWakeLock(); else relWakeLock();
   if (!cur) renderHome();
-  if (wasView !== p.view || wasDir !== p.pageDir) rebuild(); else reflow(60);
-  renderAa(); toast('Ayarlar sıfırlandı');
+  if (wasView !== active.view || wasDir !== active.pageDir) rebuild(); else reflow(60);
+  renderAa();
+}
+$('#aaReset').onclick = async () => {
+  if (!(await askConfirm({
+    title: 'Ayarları sıfırla',
+    message: 'Tüm okuma ve sistem ayarları varsayılanlara sıfırlansın mı?',
+    confirmText: 'Sıfırla',
+    cancelText: 'Vazgeç',
+    danger: true,
+  }))) return;
+  const targetBookId = cur && cur.prefs ? cur.id : null;
+  const prevPrefs = window.VarakConfirmUndo.clonePrefs(P());
+  const prevHomeView = homeView;
+  let prevPdfSend = null;
+  try { prevPdfSend = localStorage.getItem('varak.pdfSendOrbit'); } catch {}
+  await applyPrefsSnapshot(targetBookId, DEF, DEF.homeView, DEF.pdfSendOrbit ? '1' : '0');
+  pendingDel.add('prefs:reset' + (targetBookId ? ':' + targetBookId : ''), {
+    label: 'Ayarlar sıfırlandı',
+    undoLabel: 'Ayarları sıfırlamayı geri al',
+    hideKey: false,
+    commit: () => {},
+    undo: async () => {
+      await applyPrefsSnapshot(targetBookId, prevPrefs, prevHomeView, prevPdfSend);
+      toast('Önceki ayarlar geri yüklendi');
+    },
+  });
 };
 $('#fontFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -5365,9 +5555,15 @@ const flushQueue = keepalive => (syncOn() && conn.syncPass ? syncQueue.flush(kee
 window.addEventListener('online', () => { flushQueue(); });
 setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && syncQueue.size()) flushQueue(); }, 60000);
 const deletedThisRun = new Set();
+function cancelQueuedSyncDelete(kind, doc, id) {
+  if (id) deletedThisRun.delete(id);
+  if (!syncOn() || !doc || !id || typeof syncQueue.remove !== 'function') return false;
+  return syncQueue.remove(kind, doc, id);
+}
 function queueSync(kind, doc, id, payload) {
   if (!syncOn() || !doc) return Promise.resolve();
   if (payload.deleted) deletedThisRun.add(id);
+  else deletedThisRun.delete(id);
   if (!syncQueue.put(kind, doc, id, payload)) toast('Eşitleme kuyruğu yazılamadı', 4000);
   return flushQueue(kind === 'session' && document.visibilityState === 'hidden');
 }
@@ -5560,7 +5756,12 @@ async function syncAllBooks() {
       await DB.put('books', Object.assign(fresh, { pct, cfi, cfiPrev, posAt, last, syncBase }));
       return true;
     },
-    ask: async (b, remote) => confirm(`"${b.title}": konumlar farklı.\nBu cihaz: %${Math.round((b.pct || 0) * 100)}\n${remote.device || 'Diğer cihaz'}: %${Math.round(remote.percentage * 100)}\n\nTamam: sunucudaki konuma geç\nVazgeç: bu cihazdaki kalsın`),
+    ask: (b, remote) => askConfirm({
+      title: 'Konumlar farklı',
+      message: `"${b.title}": konumlar farklı.\nBu cihaz: %${Math.round((b.pct || 0) * 100)}\n${remote.device || 'Diğer cihaz'}: %${Math.round(remote.percentage * 100)}`,
+      confirmText: 'Sunucudakine geç',
+      cancelText: 'Bu cihazdaki kalsın',
+    }),
   });
   await renderBooks();
   if (!cur) await renderHome();
@@ -5572,7 +5773,13 @@ async function syncAllBooks() {
 async function resetBookSync(b) {
   if (!b) return;
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
-  if (!confirm(`"${b.title}" kitabının sunucudaki (CrossPoint Sync) ilerleme kaydı sıfırlansın mı?\n\nCihazındaki kitap ve yerel notların silinmez.`)) return;
+  if (!(await askConfirm({
+    title: 'Sunucu Sync kaydını sıfırla',
+    message: `"${b.title}" kitabının sunucudaki (CrossPoint Sync) ilerleme kaydı sıfırlansın mı?\n\nCihazındaki kitap ve yerel notların silinmez.`,
+    confirmText: 'Sıfırla',
+    cancelText: 'Vazgeç',
+    danger: true,
+  }))) return;
   toast('Sunucu senkron kaydı sıfırlanıyor…', 10000);
   try {
     const r = await ks('/api/v1/progress/' + encodeURIComponent(docHash(b)), { method: 'DELETE' });
@@ -5851,8 +6058,14 @@ function renderAskUsageSettings() {
   if (cur) addRow(cur.title ? `Bu kitap (${cur.title})` : 'Bu kitap', fmt(sum && sum.book));
 }
 if ($('#sAskShowUsage')) $('#sAskShowUsage').onchange = () => renderAskUsageSettings();
-if ($('#sAskUsageReset')) $('#sAskUsageReset').onclick = () => {
-  if (!window.confirm('Oturum ve bu kitap için kayıtlı kullanım sayacı sıfırlansın mı?')) return;
+if ($('#sAskUsageReset')) $('#sAskUsageReset').onclick = async () => {
+  if (!(await askConfirm({
+    title: 'Kullanım sayacını sıfırla',
+    message: 'Oturum ve bu kitap için kayıtlı kullanım sayacı sıfırlansın mı?',
+    confirmText: 'Sıfırla',
+    cancelText: 'Vazgeç',
+    danger: true,
+  }))) return;
   if (window.VarakAsk && window.VarakAsk.resetUsage) window.VarakAsk.resetUsage(cur && cur.id);
   renderAskUsageSettings();
   toast('Kullanım sayacı sıfırlandı');
@@ -6702,6 +6915,11 @@ async function enrichLibraryMetadata() {
 if ($('#metaSave')) $('#metaSave').onclick = async () => {
   const b = metaTarget || cur;
   if (!b) return;
+  const bookId = b.id;
+  const snap = window.VarakConfirmUndo ? window.VarakConfirmUndo.snapshotBookMeta(b) : null;
+  const prevGenresSig = JSON.stringify(Array.isArray(b.genres) ? b.genres : []);
+  const prevSeries = b.series || '', prevSeriesIdx = b.seriesIndex || '';
+  const coverChanged = !!metaPendingCover;
   b.title = $('#metaTitle').value.trim() || b.title;
   b.author = $('#metaAuthor').value.trim();
   b.isbn = $('#metaIsbn').value.trim();
@@ -6728,7 +6946,32 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   renderBooks();
   if (!cur) renderHome();
   closeModals();
-  toast('Kitap künyesi güncellendi');
+  if (snap) {
+    const shelfChanged = JSON.stringify(b.genres) !== prevGenresSig || b.series !== prevSeries || b.seriesIndex !== prevSeriesIdx;
+    pendingDel.add('book:meta:' + bookId, {
+      label: shelfChanged ? 'Raf ve kategori güncellendi' : 'Kitap künyesi güncellendi',
+      undoLabel: shelfChanged ? 'Raf ve kategori değişikliğini geri al' : 'Kitap künyesi değişikliğini geri al',
+      hideKey: false,
+      commit: () => {},
+      undo: async () => {
+        const fresh = await DB.get('books', bookId);
+        if (!fresh) return;
+        window.VarakConfirmUndo.restoreBookMeta(fresh, snap);
+        if (coverChanged && coverCache.has(bookId)) { URL.revokeObjectURL(coverCache.get(bookId)); coverCache.delete(bookId); }
+        await DB.put('books', fresh);
+        if (cur && cur.id === bookId) {
+          window.VarakConfirmUndo.restoreBookMeta(cur, snap);
+          $('#barTitle').textContent = cur.title;
+          $('#barAuthor').textContent = cur.author;
+        }
+        if (Mo.isOpen($('#mBookAct')) && bookActTarget && bookActTarget.id === bookId) openBookAct(fresh);
+        await refreshBooks();
+        toast('Önceki kitap bilgileri geri yüklendi');
+      },
+    });
+  } else {
+    toast('Kitap künyesi güncellendi');
+  }
 };
 
 const APP_VERSION = '105.03';

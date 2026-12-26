@@ -121,6 +121,14 @@
       return write(rest);
     }
 
+    function remove(kind, doc, id) {
+      const a = account();
+      const list = read();
+      const rest = list.filter(e => !(e.a === a && e.kind === kind && e.doc === doc && e.id === id));
+      if (rest.length === list.length) return false;
+      return write(rest);
+    }
+
     // Aynı kimlikle yeniden gönderim sunucuda zararsızdır; yanıt gelmeden kayıt silinmez.
     function flush(keepalive) {
       if (busy) return busy;
@@ -147,7 +155,7 @@
     }
 
     return {
-      put, flush, pending,
+      put, remove, flush, pending,
       size: () => mine().length,
       deletedIds: () => new Set(read().filter(isDelete).map(e => e.id)),
     };

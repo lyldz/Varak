@@ -28,6 +28,7 @@ on:
       - 'paper-ink-core.js'
       - 'ask.js'
       - 'motion.js'
+      - 'confirm-undo-core.js'
       - 'foliate-bridge.js'
       - 'reader-session.js'
       - 'app.js'

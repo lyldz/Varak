@@ -2,8 +2,9 @@ importScripts('sw-guard-core.js');
 
 // Aynı uygulama sürümünde kabuk değişirse pwa revizyonunu artır.
 const CACHE = 'varak-v105-03-pwa1';
-const VARAK_CACHE = /^varak-v\d+-\d+(?:-pwa\d+)?$/;
-const INSTALL_TIMEOUT_MS = 20000;
+// Eski tek parçalı sürümler ile v103 döneminin iki -sor adı da Varak'a ait.
+const VARAK_CACHE = /^varak-v(?:\d+(?:-\d+(?:-pwa[1-9]\d*)?)?|103-(?:12|13)-sor)$/;
+const INSTALL_TIMEOUT_MS = 60000;
 const FETCH_TIMEOUT_MS = 3000;
 const SHELL = [
   'index.html', 'boot.js', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
@@ -27,16 +28,6 @@ function catalogFonts(css) {
     .map(([, path]) => path))];
 }
 
-async function withTimeout(ms, run) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    return await run(controller.signal);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function installShell() {
   // Yeni revizyon kendi önbelleğini kullanır. Hatalı kurulum bekleyen
   // worker oluşturmaz ve etkin worker'ın kabuğunu olduğu gibi bırakır.
@@ -44,21 +35,23 @@ async function installShell() {
   if (await caches.match(installed, { cacheName: CACHE })) return;
   await caches.delete(CACHE);
   const cache = await caches.open(CACHE);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), INSTALL_TIMEOUT_MS);
   try {
-    await withTimeout(INSTALL_TIMEOUT_MS, async signal => {
-      const request = path => new Request(new URL(path, self.registration.scope), {
-        cache: 'reload', signal,
-      });
-      await cache.addAll(SHELL.map(request));
-      const css = await cache.match(request('fonts/catalog.css'));
-      const fonts = catalogFonts(await css.text());
-      if (!fonts.length) throw new Error('Varak font catalog is empty');
-      await cache.addAll(fonts.map(request));
-      await cache.put(installed, new Response('ready'));
+    const request = path => new Request(new URL(path, self.registration.scope), {
+      cache: 'reload', signal: controller.signal,
     });
+    await cache.addAll(SHELL.map(request));
+    const css = await cache.match(request('fonts/catalog.css'));
+    const fonts = catalogFonts(await css.text());
+    if (!fonts.length) throw new Error('Varak font catalog is empty');
+    await cache.addAll(fonts.map(request));
+    await cache.put(installed, new Response('ready'));
   } catch (error) {
     await caches.delete(CACHE);
     throw error;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

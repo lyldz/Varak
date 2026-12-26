@@ -57,6 +57,9 @@ test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur',
   await tab.evaluate(async () => {
     await (await caches.open('other-app-cache')).put('/unrelated', new Response('owned elsewhere'));
     await caches.open('varak-v104-02');
+    await caches.open('varak-v58');
+    await caches.open('varak-v103-13-sor');
+    await caches.open('varak-v105-03-preview');
   });
   const second = await context.newPage();
   await second.goto(server.url);
@@ -139,7 +142,7 @@ test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur',
   }, cfi);
   assert.ok(restored.overlap, `Kaydedilen konum ${cfi}, yeniden açılan konum ${restored.current}`);
   assert.match(await reopening.evaluate(() => fetch('style.css?test=new').then(r => r.text())), /release 2 \*\/$/);
-  assert.deepEqual((await reopening.evaluate(() => caches.keys())).sort(), ['other-app-cache', nextCache].sort());
+  assert.deepEqual((await reopening.evaluate(() => caches.keys())).sort(), ['other-app-cache', 'varak-v105-03-preview', nextCache].sort());
   assert.equal(await reopening.evaluate(async () =>
     (await (await caches.open('other-app-cache')).match('/unrelated')).text()), 'owned elsewhere');
 

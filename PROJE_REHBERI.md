@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v105-03-pwa1'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v105-03-pwa5'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -102,6 +102,11 @@
 ---
 
 ## 6. Son Oturum Notları
+
+### Veri ve gizlilik, yedek hatırlatması, not araması (henüz sürüm numarası verilmedi)
+- **Tüm verimi sil:** "Veri ve gizlilik" penceresi (Orbit → Yedek & Ayarlar ve Okuma ayarları → Sistem). İki onaydan sonra `varak.wipe` işareti yazılır ve `wipe.html`'e geçilir; silme (`data-wipe-core.js` + `wipe.js`) uygulama kodu çalışmayan bu sayfada yapılır: güvenli depo, hatırlatıcı, IndexedDB `varak`, `varak.*` yerel/oturum anahtarları (eşitleme kuyruğu dahil). Yarım kalırsa `boot.js` sonraki açılışta sayfaya döner. Sunucu verisi silinmez. **Yeni bir depolama alanı eklenirse silmeye de eklenmeli.**
+- **Yedek:** `varak.lastBackupAt` bu cihazdaki son başarılı yedek (tarayıcıda indirme başlatılınca, Android'de kayıt onaylanınca). `backupReminderOn` (varsayılan açık): yedek yoksa ya da 30 günden eskiyse ana sayfada kart.
+- **Not araması:** boşken açık kitabın kayıtları; yazılınca tüm kitaplarda alıntı, not ve kitap adı (`VarakShelfCore.searchSaved`, Türkçe İ/ı).
 
 ### Veri güvenliği ve eşitleme (henüz sürüm numarası verilmedi)
 - **Konum:** `books.posAt` konumun değiştiği zamandır (`last` yalnız son açılış/etkinlik); `books.syncBase` sunucuyla en son anlaşılan konumdur. "Tümünü senkronla" / kitap kapalıyken "Senkronla" (`VarakSync.decide`): yalnız uzak değiştiyse alınır, yerel yeniyse gönderilir, ikisi de değiştiyse ya da bilinmiyorsa sorulur ("Vazgeç" hiçbir tarafı değiştirmez). CFI'siz (KOReader/CrossPoint) uzak konum, yerel o hesapla son eşitlemeden beri değişmediyse sorulmadan yüzde olarak alınır (eski CFI `books.cfiPrev`'de durur, mesajda "yüzde olarak" yazar); gerçek çakışmada sorulur. Yalnız yeniden dizilim (döndürme, yazı boyutu; relocate `reason: 'anchor'`) konum değişikliği sayılmaz ve gönderim başlatmaz. Ağ/401/5xx hatasında sayı gösterilir, "güncel ✓" denmez.

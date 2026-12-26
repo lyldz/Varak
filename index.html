@@ -50,6 +50,11 @@
   <div class="homeInner">
     <!-- Sekme 1: Ana Sayfa (İki raflı kitaplık) -->
     <div id="paneHome" class="hPane">
+      <div id="hBackup" class="hBackup" role="status" hidden>
+        <span id="hBackupTxt"></span>
+        <button type="button" id="hBackupGo" class="outline">Yedek al</button>
+        <button type="button" id="hBackupLater" class="outline">Sonra</button>
+      </div>
       <div id="hCont"></div>
       <div id="hStats"></div>
       <div id="hRows"></div>
@@ -344,6 +349,8 @@
         <button id="savedTabReading" type="button" role="tab" aria-controls="savedReading" aria-selected="true">Okuma notları</button>
         <button id="savedTabAnswers" type="button" role="tab" aria-controls="savedAnswers" aria-selected="false">Sor cevapları</button>
       </div>
+      <input id="savedQ" class="savedQ" type="search" placeholder="Metin, not ya da kitap adı ara" aria-label="Notlarda ara" autocomplete="off">
+      <p id="savedQHint" class="savedQHint" hidden>Tüm kitaplarda aranıyor</p>
     </div>
     <div class="savedBody">
       <div id="savedReading" role="tabpanel" aria-labelledby="savedTabReading"></div>
@@ -507,12 +514,46 @@
         <div class="t"><span data-ic="close"></span>Yedeklenmeyenler</div>
         <p>EPUB kitap dosyaları ve parolalar</p>
       </div>
+      <p id="bkLast" class="note bkLast" role="status"></p>
       <p class="note bkNote">Yedek, tek bir JSON dosyası olarak indirilir; istediğin zaman geri yükleyebilirsin.</p>
       <p id="storageNote" class="note" role="status" aria-live="polite"></p>
     </div>
     <div class="mFoot row bkFoot">
       <button id="btnBackup" class="primary bkBtn"><span data-ic="download"></span>Yedeği indir (JSON)</button>
       <button id="btnRestore" class="outline bkBtn"><span data-ic="upload"></span>Yedekten geri yükle</button>
+    </div>
+  </div>
+</section>
+
+<!-- Veri ve gizlilik -->
+<section id="mPrivacy" class="modal" role="dialog" aria-modal="true" aria-labelledby="privacyTitle" hidden>
+  <div class="card">
+    <div class="mHead"><h2 id="privacyTitle">Veri ve gizlilik</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody privBody">
+      <div class="bkGroup">
+        <div class="t">Bu cihazda saklananlar</div>
+        <p>Kitap dosyaları, kapak ve künyeler, okuma yeri, notlar, vurgular, yer işaretleri, okuma istatistikleri, Varak'a Sor sohbetleri, ayarlar ve sunucu adresleri. Parolalar Android'de şifreli güvenli depoda, tarayıcıda tarayıcının yerel deposunda durur.</p>
+      </div>
+      <div class="bkGroup">
+        <div class="t">Sunucuya gidenler (yalnız sen bağlarsan)</div>
+        <p><b>BookOrbit:</b> giriş bilgileri, arama ve indirme istekleri; "Orbit'e gönder" dersen kitap dosyası.</p>
+        <p><b>KOSync / CrossPoint:</b> kitap kimliği, adı, yazarı, dosya adı, okuma yeri, cihaz adı ve kimliği, vurgu metinleri, notlar, yer işaretleri, okuma oturumları.</p>
+        <p><b>PDF çevirici:</b> seçtiğin dosya; künye aramasında kitap adı, yazar ve ISBN.</p>
+        <p><b>Varak'a Sor:</b> sorun ve kitabın okuduğun (ya da onayladığın) kısmı Google, DeepSeek ya da kendi sunucuna.</p>
+        <p>Güncelleme denetimi yalnız sürüm dosyasını indirir.</p>
+      </div>
+      <div class="bkGroup">
+        <div class="t">Cihazda kalanlar</div>
+        <p>Sunucu bağlamadıysan verilerin cihazdan çıkmaz. Ayarlar, sohbet geçmişi, özel yazı tipleri ve kitap dosyaları eşitlenmez (dosya yalnız sen gönderirsen ya da çevirtirsen gider).</p>
+      </div>
+      <p id="privLast" class="note bkLast" role="status"></p>
+      <label class="privToggle"><input type="checkbox" id="privRemind"><span>Yedek hatırlatması</span></label>
+      <button type="button" id="privBackup" class="outline privBtn">Yedeği indir (JSON)</button>
+      <div class="bkGroup no">
+        <div class="t">Tüm verimi sil</div>
+        <p>Bu cihazdaki her şeyi ve bekleyen eşitleme kuyruğunu siler. BookOrbit, KOSync ve CrossPoint sunucularındaki veriler silinmez; dışa aktardığın yedek ve Markdown dosyaları da durur.</p>
+        <button type="button" id="privWipe" class="outline privBtn privDanger">Tüm verimi sil</button>
+      </div>
     </div>
   </div>
 </section>
@@ -945,6 +986,7 @@
 <script type="module" src="foliate-bridge.js?v=67"></script>
 <script src="motion.js?v=2"></script>
 <script src="confirm-undo-core.js"></script>
+<script src="data-wipe-core.js"></script>
 <script src="curl.js?v=6"></script>
 <script src="curl-gl.js?v=3"></script>
 <script src="reader-session.js"></script>

@@ -268,7 +268,16 @@
     return { width: Math.max(27, Math.min(48, 20 + pages * 0.036)), tall: (h >>> 5) % 101 / 100, kind: (h >>> 3) % 4 };
   }
 
+  const foldTr = s => String(s || '').replace(/\u00AD/g, '').normalize('NFC').toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
+
+  // Kayıtlı notlarda alıntı/soru, not/cevap ve kitap adı araması (İ/i ve I/ı Türkçe kurallarla)
+  function searchSaved(list, query, titles = {}) {
+    const q = foldTr(query);
+    return q ? list.filter(s => [s.text, s.note, titles[s.bookId]].some(v => foldTr(v).includes(q))) : list;
+  }
+
   return {
+    searchSaved,
     defaultSortDir,
     collectShelfFacets,
     filterShelfBooks,

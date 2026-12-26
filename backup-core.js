@@ -156,5 +156,15 @@
     return parts.join('. ') + '.';
   }
 
-  return { validate, restore, restoreMessage, attachFile };
+  const DAY = 86400000, STALE_DAYS = 30;
+  const lastBackupText = at => (at ? 'Son yedek: ' + new Date(at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Henüz yedek alınmadı');
+  // '' = hatırlatma yok
+  function reminder({ on, lastAt, now = Date.now(), hasData }) {
+    if (!on || !hasData) return '';
+    if (!lastAt) return 'Henüz yedek almadın.';
+    const days = Math.floor((now - lastAt) / DAY);
+    return days >= STALE_DAYS ? `Son yedeğin ${days} gün önce.` : '';
+  }
+
+  return { validate, restore, restoreMessage, attachFile, reminder, lastBackupText };
 });

@@ -8,12 +8,12 @@ const { EINK_THEME_ENABLED, createDefaults, sanitizePrefs } = require('../settin
 const BOOL_KEYS = [
   'publisher', 'bw', 'bwAutoOnOpen', 'showTop', 'showBot', 'fullRead', 'edgeTap', 'swipe', 'textSel',
   'wakeLock', 'autoSync', 'footnotePopup', 'keyNav', 'showEta',
-  'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn',
+  'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn', 'backupReminderOn',
 ];
 
-test('all 66 settings are present with valid defaults', () => {
+test('all 67 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 66);
+  assert.equal(Object.keys(def).length, 67);
   assert.equal(def.paperTex, 'none');
   assert.equal(def.inkTex, 'none');
   assert.equal(def.inkStrength, 60);

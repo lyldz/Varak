@@ -1,7 +1,7 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-26 • **Sürüm:** `v105.03` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
-> **Son Birleştirmeler:** PR #113–#116 (onay/geri al, veri ve gizlilik, tek elle okuyucu çubuğu, tema token temizliği; henüz sürüm numarası verilmedi) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
+> **Son Güncelleme:** 2026-12-26 • **Sürüm:** `v105.04` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Birleştirmeler:** PR #109–#118 (v105.04 ile yayınlandı) • **Yedek:** `yedek-2026-12-26-v10504-oncesi`
 
 ---
 
@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v105-03-pwa8'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v105-04-pwa1'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -49,7 +49,7 @@
 | `motion.js`, `confirm-undo-core.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu) ve uygulama içi onay sheet'i (`#mConfirm` / `askConfirm`) ile 5 sn "Geri al" kuyruğu (`VarakConfirmUndo`); test: `tests/motion.test.js`, `tests/confirm-undo.test.js`. |
 | `sample-book-core.js`, `assets/sample-tr.epub` | İlk açılışta boş kitaplıkta `"Örnek kitapla dene"` akışı, özgün telifsiz Türkçe örnek EPUB (`Kâğıdın Sessizliği`, `< 30 KB`), `"Örnek"` etiketi, kalıcı silmede `varak.sampleDismissed` kaydı ve KOSync/BookOrbit yalıtımı; test: `tests/sample-book.test.js`. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
-| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v105-03-pwa8`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
+| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v105-04-pwa1`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |
 | `fonts/` & `fonts/catalog/` | UI yazı tipleri ve 22 çevrimdışı okuma yazı tipi (`fonts/catalog.css`). |
 
@@ -57,7 +57,7 @@
 | Dosya / Klasör | Görev |
 |---|---|
 | `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `test:pwa`, `www`, `sync`) ve `www/` paketleyici. |
-| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "105.03"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
+| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "105.04"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
 | `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
 | `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity.java` (`VarakNative` köprüsü), `VarakNotifications.java` (bildirim kanalları ve canlı indirme bildirimi), `UpdateCheckWorker.java` (WorkManager arka plan sürüm kontrolü). |
 | `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan + `ic_launcher_foreground.png`), `drawable/ic_stat_varak.xml` (saf beyaz vektör bildirim & monochrome ikonu), yeni splash ekranları. |
@@ -106,31 +106,31 @@
 
 ## 6. Son Oturum Notları
 
-### Sürüm numarası verilmemiş yeni ayarlar ve saklanan anahtarlar
+### v105.04 ile gelen ayarlar ve saklanan anahtarlar
 - `backupReminderOn` (varsayılan açık, genel): yedek hatırlatması; son yedek zamanı `localStorage` `varak.lastBackupAt`.
 - `varak.sampleDismissed` (`localStorage`, cihaz içi): kullanıcı örnek kitabı kalıcı sildiğinde (`#undoBar` 5 sn süresi dolunca; Undo ile geri alındıysa yazılmaz) `"1"` olarak kaydedilir ve boş kitaplıkta `"Örnek kitapla dene"` bir daha önerilmez. Cihaz içi onboarding tercihi olduğu için JSON yedeğine girmez; `"Tüm verimi sil"` (`data-wipe-core.js`) tüm `varak.*` anahtarlarıyla birlikte temizler.
 - `footMode` (`chapter` → `book` → `page`, varsayılan `chapter`): alt çubuk okuma süresi görünümü (`showEta` açıkken).
 - `askShowUsage` (varsayılan kapalı, bağlantı ayarı): Varak'a sor kullanım özeti.
 
-### İlk açılışta "Örnek kitapla dene" (henüz sürüm numarası verilmedi)
+### İlk açılışta "Örnek kitapla dene" (v105.04)
 - **Hafif telifsiz Türkçe EPUB (`assets/sample-tr.epub`, `scripts/generate-sample-epub.py`):** `Kâğıdın Sessizliği` (kapak SVG, künye, EPUB3 nav + EPUB2 NCX içindekiler ve 3 özgün kısa Türkçe deneme bölümü; `< 30 KB`). `sw.js` `SHELL`, `scripts/build-www.js` ve `.github/workflows/android.yml` kapsamındadır; çevrimdışı açılır.
 - **Boş kitaplık, etiket, 5 sn Undo & tekrar önerilmeme (`sample-book-core.js`, `app.js`, `style.css`):** Boş kitaplıkta ana ekleme düğmesinin yanında token uyumlu, `>= 44×44px` dokunma alanlı `"Örnek kitapla dene"` düğmesi görünür; tıklandığında örnek EPUB yerel olarak içe aktarılıp otomatik açılır ve kitaplıkta (ana sayfa, raf, kapak, liste, kitap detayı) `"Örnek"` etiketi taşır. Normal kitap gibi silinir ve 5 sn `"Geri al"` (`#undoBar`) ile çalışır; Undo yapılırsa `varak.sampleDismissed` yazılmaz, silme kesinleştiğinde yazılır ve bir daha önerilmez.
 - **Senkron ve BookOrbit yalıtımı (`sync-core.js`, `app.js`):** `isSample: true` / `sample: true` kayıtlar `VarakSync.decide`, `VarakSync.syncAll`, `syncQueue`, `syncPush`, `syncPull`, `syncAnnotationsPull`, `syncSessionPush`, `syncClippingPush`, `syncBookmarkPush`, `resetBookSync`, SW handover ve `sendBookToOrbit` akışlarından dışlanır; yedek hatırlatması yalnızca örnek kitap varken tetiklenmez. `sw.js` önbellek revizyonu `varak-v105-03-pwa8` olarak artırıldı.
 
-### Tema token temizliği ve tasarım sistemi dokümantasyonu (henüz sürüm numarası verilmedi)
+### Tema token temizliği ve tasarım sistemi dokümantasyonu (v105.04)
 - **Anlamsal CSS token'ları (`style.css`, `index.html`):** `:root` ve aktif 9 tema (`cream`, `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black`) + koyu tema ortak bloğu altında yüzey/overlay/gölge, çizgi/odak, metin/ters-vurgu üzeri, durum (`ok`/`warn`/`err`), seçim/vurgu paleti, bölüm kimliği ve raf/menü token'ları toplandı. `style.css` tema dışı sabit hex kullanımları ile `index.html` `.hlDot` inline `style="background:#..."` kuralları token'lara bağlandı (`data-c` değerleri, kapak paletleri, kâğıt/mürekkep dokuları, `<svg>` görselleri, pasif `eink` bloğu ve `"Varak'a Sor"` `#mAsk`/`.footAsk` kuralları korundu).
 - **Dokümantasyon & regresyon testi (`docs/DESIGN.md`, `tests/design-tokens.test.js`):** 9 aktif tema + `auto` + pasif `eink`, token tablosu, bilinçli istisnalar ve katkı kuralları (`>= 4.5:1`, `>= 11px`, `>= 44×44px`, `www/` ve `sw.js` `-pwaN`) belgelendi; `tests/design-tokens.test.js` `npm test` paketine eklendi ve `sw.js` önbelleği `varak-v105-03-pwa7` revizyonuna yükseltildi.
 
-### Tek elle okuma içi erişim kolaylığı (henüz sürüm numarası verilmedi)
+### Tek elle okuma içi erişim kolaylığı (v105.04)
 - **Alt başparmak erişim çubuğu (`#readerDock`):** Açık kitapta okuma araç çubuğu (`!chromeOff && !focus`) açıldığında `#foot` ve kaydırıcının hemen üstünde sakin 5'li başparmak çubuğu (`#dockBack` Kitaplık, `#dockToc` Bölümler → `#mQuickNav`, `#dockMark` Yer imi, `#dockAa` Ayarlar → `#mAa`, `#dockMore` Menü/okuma süresi → `#mMore`) görünür; normal okumada (`chromeOff`), odak modunda ve kaydırma önizlemesinde (`scrubbing`) gizlenerek okuma alanını daraltmaz ve metni örtmez.
 - **Korunanlar & erişilebilirlik:** Üst çubuğun 4 ikonlu sadeliği, `v105.02` alt panel okuma süresi düzeni (`#footStat`), `#footAsk` ("Varak'a Sor" tutamacı) ve pasif E-Ink (`EINK_THEME_ENABLED = false`) korunur; tüm alt erişim kontrolleri `>= 44×44px` etkin dokunma alanı, Türkçe `aria-label`, eşzamanlı `aria-pressed`/`aria-expanded`, `:focus-visible`, `inert`/`aria-hidden` ve modal kapanışında odak geri dönüşü (`restoreDialogFocus`) taşır; `#mQuickNav` bölüm ve yer imi satırları klavye ile odaklanabilir `<button>` öğelerine yükseltilmiştir.
 
-### Veri ve gizlilik, yedek hatırlatması, not araması (henüz sürüm numarası verilmedi)
+### Veri ve gizlilik, yedek hatırlatması, not araması (v105.04)
 - **Tüm verimi sil:** "Veri ve gizlilik" penceresi (Orbit → Yedek & Ayarlar ve Okuma ayarları → Sistem). İki onaydan sonra `varak.wipe` işareti yazılır ve `wipe.html`'e geçilir; silme (`data-wipe-core.js` + `wipe.js`) uygulama kodu çalışmayan bu sayfada yapılır: güvenli depo, hatırlatıcı, IndexedDB `varak`, `varak.*` yerel/oturum anahtarları (eşitleme kuyruğu dahil). Yarım kalırsa `boot.js` sonraki açılışta sayfaya döner. Sunucu verisi silinmez. **Yeni bir depolama alanı eklenirse silmeye de eklenmeli.**
 - **Yedek:** `varak.lastBackupAt` bu cihazdaki son başarılı yedek (tarayıcıda indirme başlatılınca, Android'de kayıt onaylanınca). `backupReminderOn` (varsayılan açık): yedek yoksa ya da 30 günden eskiyse ana sayfada kart.
 - **Not araması:** boşken açık kitabın kayıtları; yazılınca tüm kitaplarda alıntı, not ve kitap adı (`VarakShelfCore.searchSaved`, Türkçe İ/ı).
 
-### Veri güvenliği ve eşitleme (henüz sürüm numarası verilmedi)
+### Veri güvenliği ve eşitleme (v105.04)
 - **Konum:** `books.posAt` konumun değiştiği zamandır (`last` yalnız son açılış/etkinlik); `books.syncBase` sunucuyla en son anlaşılan konumdur. "Tümünü senkronla" / kitap kapalıyken "Senkronla" (`VarakSync.decide`): yalnız uzak değiştiyse alınır, yerel yeniyse gönderilir, ikisi de değiştiyse ya da bilinmiyorsa sorulur ("Vazgeç" hiçbir tarafı değiştirmez). CFI'siz (KOReader/CrossPoint) uzak konum, yerel o hesapla son eşitlemeden beri değişmediyse sorulmadan yüzde olarak alınır (eski CFI `books.cfiPrev`'de durur, mesajda "yüzde olarak" yazar); gerçek çakışmada sorulur. Yalnız yeniden dizilim (döndürme, yazı boyutu; relocate `reason: 'anchor'`) konum değişikliği sayılmaz ve gönderim başlatmaz. Ağ/401/5xx hatasında sayı gösterilir, "güncel ✓" denmez.
 - **Kuyruk:** not, yer imi ve oturum değişiklikleri `localStorage` `varak.syncQueue`'da sunucudan yanıt gelene kadar bekler (sunucu+kullanıcı etiketli, parola içermez, yedeğe girmez). Açılışta, `online`/görünür olunca, dakikada bir ve elle eşitlemede gönderilir; yalnız uygulama açıkken (OS arka plan işi yok). 404/405/501 (düz KOReader) kaydı düşürür. Bekleyen silme, sunucudan çekmede ve yedekten yüklemede notu geri getirmez.
 - **Yedek:** dosya önce tümden doğrulanır; kitap, not, istatistik, oturum ve sohbet tek IndexedDB işleminde yazılır. Konumda `posAt` yeni olan, istatistikte büyük değer, notta `mod` yeni olan kalır; hangisi yeni bilinmiyorsa iki metin de notta durur. Ayarlar ve sunucu bilgileri işlemden sonra uygulanır (boş alan eldekini silmez).

@@ -1,7 +1,11 @@
 {
-  "version": "105.03",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v105.03.apk",
+  "version": "105.04",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v105.04.apk",
   "notes": [
-    "Varak'a sor bağlantı ayarlarında aktif yapay zeka kaynağı ve model adı (ör. Google Gemini API veya sunucudaki etkin DeepSeek arka ucu) canlı olarak gösterilir."
+    "Eşitleme ve yedekten geri yükleme daha güvenli: gönderilemeyen not ve yer imleri sırada bekler, eski yedek yeni okuma yerinin üzerine yazmaz, başka cihazdan gelen vurgular metinden bulunur.",
+    "Silmeden önce uygulama içi onay ya da \"Geri al\" var; yeni \"Veri ve gizlilik\" ekranında \"Tüm verimi sil\", ayrıca yedek hatırlatması ve not araması eklendi.",
+    "Okuyucuya tek elle erişilen alt çubuk geldi; kitap açıp kapatma daha dayanıklı, çevrimdışı açılış daha güvenilir.",
+    "Yazılar ve kontrast daha okunaklı, düğmelerin dokunma alanları daha geniş, ekran okuyucu desteği daha iyi.",
+    "Kitaplığınız boşsa \"Örnek kitapla dene\" ile hemen okumaya başlayabilirsiniz."
   ]
 }

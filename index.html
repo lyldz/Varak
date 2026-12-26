@@ -41,7 +41,7 @@
   <div id="viewer"></div>
   <div id="pageTurnFx" aria-hidden="true"></div>
   <div id="pageDogEar" aria-hidden="true" hidden></div>
-  <div id="readerLoad" hidden><div class="spin"></div><span>Kitap açılıyor…</span></div>
+  <div id="readerLoad" role="status" aria-live="polite" hidden><div class="spin"></div><span>Kitap açılıyor…</span></div>
   <button id="navNext" class="navEdge next" aria-label="Sonraki sayfa" data-ic="chev"></button>
 </main>
 <div id="paperTexLayer" aria-hidden="true" hidden></div>
@@ -63,7 +63,7 @@
           <small id="libCount"></small>
         </div>
         <div class="libTopActs">
-          <button type="button" id="btnLibSearch" class="libIcBtn" aria-label="Ara ve filtrele">
+          <button type="button" id="btnLibSearch" class="libIcBtn" aria-label="Ara ve filtrele" aria-expanded="false" aria-controls="libToolsDrawer">
             <svg viewBox="0 0 24 24" class="i" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           </button>
           <button type="button" id="hAll" class="libGhostBtn">Liste</button>
@@ -71,17 +71,17 @@
         </div>
       </div>
       <div class="hViewSeg full" id="hViewSeg" role="group" aria-label="Kitaplık görünümü">
-        <button type="button" data-v="spine" class="on">Raflar</button>
-        <button type="button" data-v="cover">Kapaklar</button>
-        <button type="button" data-v="collections">Koleksiyonlar</button>
+        <button type="button" data-v="spine" class="on" aria-pressed="true">Raflar</button>
+        <button type="button" data-v="cover" aria-pressed="false">Kapaklar</button>
+        <button type="button" data-v="collections" aria-pressed="false">Koleksiyonlar</button>
       </div>
       <div id="libBar" class="libBar">
-        <div id="hTabs" class="hTabs" style="margin:0">
-          <button data-st="all" class="on">Tümü</button>
-          <button data-st="reading">Okunuyor</button>
-          <button data-st="unread">Okunacak</button>
-          <button data-st="done">Bitirildi</button>
-          <button data-st="translated">🌐 Çeviri</button>
+        <div id="hTabs" class="hTabs" role="group" aria-label="Kitap durumu filtresi" style="margin:0">
+          <button type="button" data-st="all" class="on" aria-pressed="true">Tümü</button>
+          <button type="button" data-st="reading" aria-pressed="false">Okunuyor</button>
+          <button type="button" data-st="unread" aria-pressed="false">Okunacak</button>
+          <button type="button" data-st="done" aria-pressed="false">Bitirildi</button>
+          <button type="button" data-st="translated" aria-pressed="false">🌐 Çeviri</button>
         </div>
         <div class="libSortRow">
           <select id="hSort" class="libSortSel" aria-label="Sırala">
@@ -94,7 +94,7 @@
             <option value="readTime">Okuma süresi</option>
             <option value="pages">Sayfa sayısı</option>
           </select>
-          <button type="button" id="hSortDir" class="libDirBtn" aria-label="Sıralama yönü" title="Sıralama yönü">↓</button>
+          <button type="button" id="hSortDir" class="libDirBtn" aria-label="Azalan sıralama" aria-pressed="false" title="Azalan sıralama">↓</button>
         </div>
       </div>
       <div id="libActiveFilters" class="libActiveFilters" hidden></div>
@@ -112,10 +112,10 @@
         </div>
       </div>
       <div id="colWrap" hidden>
-        <div class="hTabs" id="colTabs">
-          <button data-c="series" class="on">Seriler</button>
-          <button data-c="authors">Yazarlar</button>
-          <button data-c="genres">Türler</button>
+        <div class="hTabs" id="colTabs" role="tablist" aria-label="Koleksiyon türü">
+          <button type="button" data-c="series" class="on" role="tab" aria-selected="true">Seriler</button>
+          <button type="button" data-c="authors" role="tab" aria-selected="false">Yazarlar</button>
+          <button type="button" data-c="genres" role="tab" aria-selected="false">Türler</button>
         </div>
         <div id="colBody"></div>
       </div>
@@ -229,7 +229,7 @@
 
 <!-- Yüzen 4 Sekmeli Alt Navigasyon Çubuğu (Yalnızca Ana Ekranda) -->
 <nav id="bnav" aria-label="Ana gezinme">
-  <button type="button" data-p="home" class="on"><span data-ic="home"></span><small>Ana Sayfa</small></button>
+  <button type="button" data-p="home" class="on" aria-current="page"><span data-ic="home"></span><small>Ana Sayfa</small></button>
   <button type="button" data-p="lib"><span data-ic="sidebar"></span><small>Kitaplık</small></button>
   <button type="button" data-p="orbit"><span data-ic="cloud"></span><small>Orbit</small></button>
   <button type="button" data-p="stats"><span data-ic="chart"></span><small>İstatistik</small></button>
@@ -256,11 +256,11 @@
 
 <!-- Kitap çekmecesi (İçindekiler / Kaydedilenler / Kitap listesi) -->
 <div id="scrim" hidden></div>
-<aside id="drawer" aria-hidden="true">
+<aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true">
   <div class="dHead"><h2 id="drawerTitle">İçindekiler</h2><button id="btnDrawerClose" class="ib" aria-label="Kapat" data-ic="close"></button></div>
-  <nav class="seg tabs" id="tabs">
-    <button data-tab="toc" class="on">İçindekiler</button>
-    <button data-tab="saved">Kaydedilenler</button>
+  <nav class="seg tabs" id="tabs" role="tablist" aria-label="Kitap bölümleri">
+    <button type="button" data-tab="toc" class="on" role="tab" aria-selected="true">İçindekiler</button>
+    <button type="button" data-tab="saved" role="tab" aria-selected="false">Kaydedilenler</button>
   </nav>
   <div class="dBody">
     <div id="tabBooks" hidden><div class="cap"><span>Tüm kitaplar</span><span id="bookCount">00</span></div><div id="bookList"></div></div>
@@ -270,7 +270,7 @@
 </aside>
 
 <!-- "…" menüsü (Modern Bottom Sheet) -->
-<section id="mMore" class="modal sheet" role="dialog" aria-modal="true" aria-label="Menü" hidden>
+<section id="mMore" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="moreTitle" hidden>
   <div class="card bookMenuSheet">
     <div class="bmHomeOnly" data-home-only>
       <div class="aaGrab"></div>
@@ -367,7 +367,7 @@
       </nav>
       <div class="mBody" id="aaBody"></div>
       <div class="mFoot">
-        <label class="aaBookToggle"><input type="checkbox" id="perBook"><span class="orbSw" aria-hidden="true"></span><span>Bu kitap için özel</span></label>
+        <label class="aaBookToggle"><input type="checkbox" id="perBook" role="switch" aria-checked="false"><span class="orbSw" aria-hidden="true"></span><span>Bu kitap için özel</span></label>
         <button id="aaReset" class="outline">Sıfırla</button>
       </div>
     </div>
@@ -394,7 +394,7 @@
         <div class="connField"><label for="sOpds">Sunucu adresi</label><input id="sOpds" placeholder="https://ornek.com/opds" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
         <div class="connField"><label for="sOpdsUser">Kullanıcı adı</label><input id="sOpdsUser" placeholder="kullanıcı adın" autocapitalize="off" autocomplete="username"></div>
         <div class="connField"><label for="sOpdsPass">Parola</label><div class="passWrap"><input id="sOpdsPass" placeholder="••••••••" type="password" autocomplete="current-password"><button type="button" class="passEye" data-for="sOpdsPass" aria-label="Parolayı göster" data-ic="eye"></button></div></div>
-        <div class="connTestRow"><button type="button" id="sTestOpds" class="outline connTestBtn"><span data-ic="check"></span>Bağlantıyı dene</button><span id="sOpdsMsg" class="note" role="status"></span></div>
+        <div class="connTestRow"><button type="button" id="sTestOpds" class="outline connTestBtn"><span data-ic="check"></span>Bağlantıyı dene</button><span id="sOpdsMsg" class="note" role="status" aria-live="polite"></span></div>
       </div>
       <div class="connPanel" data-panel="sync" role="tabpanel" hidden>
         <div class="connIntro">
@@ -405,7 +405,7 @@
         <div class="connField"><label for="sSync">Sunucu adresi</label><input id="sSync" placeholder="https://ornek.com/kosync" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
         <div class="connField"><label for="sSyncUser">Kullanıcı adı</label><input id="sSyncUser" placeholder="kullanıcı adın" autocapitalize="off" autocomplete="username"></div>
         <div class="connField"><label for="sSyncPass">Parola</label><div class="passWrap"><input id="sSyncPass" placeholder="••••••••" type="password" autocomplete="current-password"><button type="button" class="passEye" data-for="sSyncPass" aria-label="Parolayı göster" data-ic="eye"></button></div></div>
-        <div class="connTestRow"><button type="button" id="sTestSync" class="outline connTestBtn"><span data-ic="check"></span>Bağlantıyı dene</button><span id="sSyncMsg" class="note" role="status"></span></div>
+        <div class="connTestRow"><button type="button" id="sTestSync" class="outline connTestBtn"><span data-ic="check"></span>Bağlantıyı dene</button><span id="sSyncMsg" class="note" role="status" aria-live="polite"></span></div>
         <details class="adv connAdv">
           <summary>Gelişmiş</summary>
           <div class="connAdvBody">
@@ -423,9 +423,9 @@
         <div class="connField"><label for="sPdf">Dönüştürücü adresi</label><input id="sPdf" placeholder="https://ornek.com" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
         <div class="connField"><label for="sPdfUser">Kullanıcı adı</label><input id="sPdfUser" placeholder="kullanıcı adın" autocapitalize="off" autocomplete="username"></div>
         <div class="connField"><label for="sPdfPass">Parola</label><div class="passWrap"><input id="sPdfPass" placeholder="••••••••" type="password" autocomplete="current-password"><button type="button" class="passEye" data-for="sPdfPass" aria-label="Parolayı göster" data-ic="eye"></button></div></div>
-        <div class="connTestRow"><button type="button" id="sTestPdf" class="outline connTestBtn"><span data-ic="check"></span>Bağlantıyı dene</button><span id="sPdfMsg" class="note" role="status"></span></div>
+        <div class="connTestRow"><button type="button" id="sTestPdf" class="outline connTestBtn"><span data-ic="check"></span>Bağlantıyı dene</button><span id="sPdfMsg" class="note" role="status" aria-live="polite"></span></div>
       </div>
-      <p id="sMsg" class="note connNote" role="status"></p>
+      <p id="sMsg" class="note connNote" role="status" aria-live="polite"></p>
     </div>
     <div class="mFoot connFoot">
       <span class="connFootHint">Tüm sekmeler birlikte kaydedilir</span>
@@ -495,9 +495,9 @@
 
 
 <!-- Yedekleme -->
-<section id="mBackup" class="modal" role="dialog" aria-modal="true" hidden>
+<section id="mBackup" class="modal" role="dialog" aria-modal="true" aria-labelledby="backupTitle" hidden>
   <div class="card bkCard">
-    <div class="mHead"><h2>Yedekleme</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2 id="backupTitle">Yedekleme</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody bkBody">
       <div class="bkGroup yes">
         <div class="t"><span data-ic="check"></span>Yedeklenenler</div>
@@ -508,7 +508,7 @@
         <p>EPUB kitap dosyaları ve parolalar</p>
       </div>
       <p class="note bkNote">Yedek, tek bir JSON dosyası olarak indirilir; istediğin zaman geri yükleyebilirsin.</p>
-      <p id="storageNote" class="note"></p>
+      <p id="storageNote" class="note" role="status" aria-live="polite"></p>
     </div>
     <div class="mFoot row bkFoot">
       <button id="btnBackup" class="primary bkBtn"><span data-ic="download"></span>Yedeği indir (JSON)</button>
@@ -518,16 +518,16 @@
 </section>
 
 <!-- Not / Vurgu Düzenle -->
-<section id="mNote" class="modal" role="dialog" aria-modal="true" hidden>
+<section id="mNote" class="modal" role="dialog" aria-modal="true" aria-labelledby="noteTitle" hidden>
   <div class="card">
-    <div class="mHead"><h2>Vurgu & Not</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2 id="noteTitle">Vurgu & Not</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
       <div id="noteQuote" class="noteQuote"></div>
-      <div class="noteColors" id="noteColors">
-        <button type="button" class="hlDot" data-c="#e0b84a" style="background:#e0b84a" aria-label="Sarı"></button>
-        <button type="button" class="hlDot" data-c="#6bb577" style="background:#6bb577" aria-label="Yeşil"></button>
-        <button type="button" class="hlDot" data-c="#639cd9" style="background:#639cd9" aria-label="Mavi"></button>
-        <button type="button" class="hlDot" data-c="#d9789b" style="background:#d9789b" aria-label="Pembe"></button>
+      <div class="noteColors" id="noteColors" role="group" aria-label="Vurgu rengi">
+        <button type="button" class="hlDot" data-c="#e0b84a" style="background:#e0b84a" aria-label="Sarı" aria-pressed="false"></button>
+        <button type="button" class="hlDot" data-c="#6bb577" style="background:#6bb577" aria-label="Yeşil" aria-pressed="false"></button>
+        <button type="button" class="hlDot" data-c="#639cd9" style="background:#639cd9" aria-label="Mavi" aria-pressed="false"></button>
+        <button type="button" class="hlDot" data-c="#d9789b" style="background:#d9789b" aria-label="Pembe" aria-pressed="false"></button>
       </div>
       <textarea id="noteIn" rows="4" placeholder="Notunu buraya yaz…"></textarea>
     </div>
@@ -539,34 +539,34 @@
 </section>
 
 <!-- İstatistikler -->
-<section id="mStats" class="modal" hidden>
+<section id="mStats" class="modal" role="dialog" aria-modal="true" aria-labelledby="statsTitle" hidden>
   <div class="card tall">
-    <div class="mHead"><h2>İstatistikler</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2 id="statsTitle">İstatistikler</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody" id="statsBody"></div>
   </div>
 </section>
 
 <!-- PDF çevir -->
-<section id="mPdf" class="modal" hidden>
+<section id="mPdf" class="modal" role="dialog" aria-modal="true" aria-labelledby="pdfTitle" hidden>
   <div class="card">
-    <div class="mHead"><h2>Dönüştürücü</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2 id="pdfTitle">Dönüştürücü</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
       <p class="note" style="margin-top:0">Hedef cihazı seç; PDF, EPUB veya CBZ dosyan sunucuda otomatik analiz edilip seçtiğin formata çevrilir.</p>
       <div id="pdfSourceNote" class="pdfSourceNote" hidden></div>
       <div class="pdfTargetGrid" id="pdfTargets" role="radiogroup" aria-label="Hedef format">
-        <button type="button" data-t="generic" class="on"><b>Varak / Genel</b><small>.epub · Kitaplığa ekle</small></button>
-        <button type="button" data-t="kindle"><b>Kindle</b><small>.epub · Send to Kindle</small></button>
-        <button type="button" data-t="kobo"><b>Kobo E-Ink</b><small>.kepub.epub · koboSpan</small></button>
-        <button type="button" data-t="xtch"><b>Xteink (.xtch)</b><small>4-ton gri · X4/X3 yerel</small></button>
-        <button type="button" data-t="xtc"><b>Xteink (.xtc)</b><small>1-bit S/B · Küçük boyut</small></button>
-        <button type="button" data-t="xteink"><b>Xteink EPUB</b><small>480×800 Gri JPEG</small></button>
-        <button type="button" data-t="translate"><b>🌐 EN→TR Kitap Çevirisi</b><small>Yabancı kitap → Türkçe EPUB · Çeviri kitaplığı</small></button>
+        <button type="button" data-t="generic" class="on" role="radio" aria-checked="true"><b>Varak / Genel</b><small>.epub · Kitaplığa ekle</small></button>
+        <button type="button" data-t="kindle" role="radio" aria-checked="false"><b>Kindle</b><small>.epub · Send to Kindle</small></button>
+        <button type="button" data-t="kobo" role="radio" aria-checked="false"><b>Kobo E-Ink</b><small>.kepub.epub · koboSpan</small></button>
+        <button type="button" data-t="xtch" role="radio" aria-checked="false"><b>Xteink (.xtch)</b><small>4-ton gri · X4/X3 yerel</small></button>
+        <button type="button" data-t="xtc" role="radio" aria-checked="false"><b>Xteink (.xtc)</b><small>1-bit S/B · Küçük boyut</small></button>
+        <button type="button" data-t="xteink" role="radio" aria-checked="false"><b>Xteink EPUB</b><small>480×800 Gri JPEG</small></button>
+        <button type="button" data-t="translate" role="radio" aria-checked="false"><b>🌐 EN→TR Kitap Çevirisi</b><small>Yabancı kitap → Türkçe EPUB · Çeviri kitaplığı</small></button>
       </div>
       <div id="pdfTrOpts" class="metaGrid" style="margin:8px 0" hidden>
         <label class="fld">Çeviri modeli
           <select id="pdfTrModel"><option value="">Sunucu varsayılanı</option><option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option></select>
         </label>
-        <p class="note" id="pdfQuota" style="grid-column:1/-1;margin:0"></p>
+        <p class="note" id="pdfQuota" role="status" aria-live="polite" style="grid-column:1/-1;margin:0"></p>
       </div>
       <div id="pdfXtcOpts" class="metaGrid" style="margin:8px 0" hidden>
         <label class="fld">Xteink Modeli
@@ -580,7 +580,7 @@
       <label class="chk" id="pdfSaveWrap" style="margin:4px 0 10px"><input type="checkbox" id="pdfSaveFile"><span>Dosyayı İndirilenler'e de kaydet</span></label>
       <div id="pdfProg" hidden>
         <div class="pbar"><i id="pdfFill"></i></div>
-        <p class="note" id="pdfMsg"></p>
+        <p class="note" id="pdfMsg" role="status" aria-live="polite"></p>
         <div id="pdfModes" class="pdfModes"></div>
       </div>
     </div>
@@ -594,19 +594,19 @@
 </section>
 
 <!-- Arama -->
-<section id="mSearch" class="modal top" hidden>
+<section id="mSearch" class="modal top" role="dialog" aria-modal="true" aria-labelledby="searchTitle" hidden>
   <div class="card tall">
-    <div class="mHead"><h2>Kitapta ara</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2 id="searchTitle">Kitapta ara</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
       <input id="qIn" placeholder="Aranacak sözcük…" enterkeyhint="search" autocapitalize="off">
-      <p id="qMsg" class="note"></p>
+      <p id="qMsg" class="note" role="status" aria-live="polite"></p>
       <div id="qList"></div>
     </div>
   </div>
 </section>
 
 <!-- Sunucu (OPDS) -->
-<section id="mServer" class="modal" hidden>
+<section id="mServer" class="modal" role="dialog" aria-modal="true" aria-labelledby="srvTitle" hidden>
   <div class="card tall">
     <div class="mHead"><button id="srvBack" class="ib" aria-label="Geri" data-ic="back"></button><h2 id="srvTitle">Sunucu</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
@@ -626,7 +626,7 @@
   <button id="btnNoteSel">Not</button>
   <button id="btnAskSel" type="button">✦ Sor</button>
 </div>
-<section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-label="Varak'a sor" hidden>
+<section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="askName" hidden>
   <div class="card askSheet">
     <div id="askNav" class="askNav">
       <button type="button" id="askBackBook" class="askBackVarak">← Kitaba dön</button>
@@ -696,27 +696,28 @@
   </div>
 </section>
 <div id="dropZone" hidden><div><b>Bırakarak ekle</b><span>EPUB doğrudan kitaplığa eklenir, PDF dönüştürücüye gönderilir.</span></div></div>
-<div id="syncBanner" hidden><span id="syncBannerTxt"></span><div class="sbActs"><button id="syncGo" class="primary">Oraya git</button><button id="syncDismiss" class="outline">Kapat</button></div></div>
-<div id="fnPop" class="modal" hidden><div class="card"><div class="mHead"><h2>Dipnot</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div><div class="mBody" id="fnBody"></div><div class="mFoot row"><button id="fnGo" class="outline">Sayfaya git</button><button class="primary mClose">Kapat</button></div></div></div>
-<div id="brightHud" hidden></div>
+<div id="syncBanner" role="status" aria-live="polite" hidden><span id="syncBannerTxt"></span><div class="sbActs"><button id="syncGo" class="primary">Oraya git</button><button id="syncDismiss" class="outline">Kapat</button></div></div>
+<div id="fnPop" class="modal" role="dialog" aria-modal="true" aria-labelledby="fnTitle" hidden><div class="card"><div class="mHead"><h2 id="fnTitle">Dipnot</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div><div class="mBody" id="fnBody"></div><div class="mFoot row"><button id="fnGo" class="outline">Sayfaya git</button><button class="primary mClose">Kapat</button></div></div></div>
+<div id="brightHud" role="status" aria-live="polite" hidden></div>
 <div id="jumpCard" role="region" aria-label="Atlama koruması" hidden>
   <button type="button" id="jcClose" aria-label="Kapat" data-ic="close"></button>
   <i class="jcRib" aria-hidden="true"></i>
-  <div class="jcHead" role="status"><span id="jcLab"></span> <b id="jcPct"></b></div>
+  <div class="jcHead" role="status" aria-live="polite"><span id="jcLab"></span> <b id="jcPct"></b></div>
   <button type="button" id="jcBack">↩ Geri dön</button>
   <div class="jcDots" aria-hidden="true"><s></s><s></s><s></s></div>
   <small id="jcHint"></small>
 </div>
 <button id="jumpBack" hidden>← Önceki konuma dön</button>
-<div id="mImg" class="imgLight" hidden><img id="imgLightEl" alt=""></div>
+<div id="mImg" class="imgLight" role="dialog" aria-modal="true" aria-label="Görsel önizleme" tabindex="-1" hidden><img id="imgLightEl" alt=""></div>
 
 <!-- Hızlı Bölüm & Yer İmi Paneli (alt çubuktan açılır) -->
-<section id="mQuickNav" class="modal sheet" role="dialog" aria-modal="true" aria-label="Bölümler ve yer imleri" hidden>
+<section id="mQuickNav" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="qnTitle" hidden>
   <div class="card qnCard">
+    <h2 id="qnTitle" class="srOnly">Bölümler ve yer imleri</h2>
     <div class="mHead qnHead">
-      <nav class="seg qnTabs" id="qnTabs">
-        <button type="button" data-qn="toc" class="on">Bölümler</button>
-        <button type="button" data-qn="marks">Yer imleri</button>
+      <nav class="seg qnTabs" id="qnTabs" role="tablist" aria-label="Hızlı gezinme">
+        <button type="button" data-qn="toc" class="on" role="tab" aria-selected="true">Bölümler</button>
+        <button type="button" data-qn="marks" role="tab" aria-selected="false">Yer imleri</button>
       </nav>
       <button type="button" class="ib mClose" aria-label="Kapat" data-ic="close"></button>
     </div>
@@ -728,9 +729,9 @@
 </section>
 
 <!-- Kitap Künyesi & Seri -->
-<section id="mMeta" class="modal" role="dialog" aria-modal="true" hidden>
+<section id="mMeta" class="modal" role="dialog" aria-modal="true" aria-labelledby="metaTitleHead" hidden>
   <div class="card tall">
-    <div class="mHead"><h2>Kitap künyesi & seri</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2 id="metaTitleHead">Kitap künyesi & seri</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody">
       <div class="metaTop">
         <div id="metaCovPrev" class="metaCov"></div>
@@ -741,7 +742,7 @@
       </div>
       <div id="metaChips" class="metaChips"></div>
       <div id="metaSeriesBox" class="seriesBox" hidden></div>
-      <p id="metaMsg" class="note"></p>
+      <p id="metaMsg" class="note" role="status" aria-live="polite"></p>
       <div id="metaResults"></div>
       <div class="metaGrid">
         <label class="fld">Kitap adı <input id="metaTitle" placeholder="Kitap adı"></label>
@@ -769,7 +770,7 @@
   </div>
 </section>
 <!-- Kitap Detay Sayfası (Bulanık Kapaklı) -->
-<section id="mBookAct" class="modal" role="dialog" aria-modal="true" hidden>
+<section id="mBookAct" class="modal" role="dialog" aria-modal="true" aria-labelledby="baTitle" hidden>
   <div class="card tall detailCard">
     <div id="baHero" class="baHero">
       <div id="baBlur" class="baBlur"></div>
@@ -824,9 +825,9 @@
 </section>
 
 <!-- Kitap Bitti Kutlama Modalı -->
-<section id="mFinish" class="modal" role="dialog" aria-modal="true" hidden>
+<section id="mFinish" class="modal" role="dialog" aria-modal="true" aria-labelledby="finishTitle" hidden>
   <div class="card finishCard">
-    <div class="mHead"><h2>Kitap bitti</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2 id="finishTitle">Kitap bitti</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody finishBody">
       <div id="finCov" class="finCov"></div>
       <div class="finBadge">Tebrikler ✓</div>
@@ -842,9 +843,9 @@
 </section>
 
 <!-- Kitap Ekle Menüsü -->
-<section id="mAddBook" class="modal sheet" hidden>
+<section id="mAddBook" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="addBookTitle" hidden>
   <div class="card">
-    <div class="mHead"><h2>Kitap Ekle</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mHead"><h2 id="addBookTitle">Kitap Ekle</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
     <div class="mBody addList">
       <button type="button" class="addOpt" data-add="file">
         <span class="addIc" data-ic="plus"></span>
@@ -879,13 +880,13 @@
 <input id="backupFile" type="file" accept=".json,application/json,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
 
 <div id="updBanner" class="updOverlay" hidden>
-  <div class="updSheet" role="dialog" aria-modal="true" aria-label="Varak Güncellemesi">
+  <div class="updSheet" role="dialog" aria-modal="true" aria-labelledby="updTitle">
     <div class="updGrab"></div>
     <div class="updHead">
       <div class="updBrand">
         <img src="icon.svg" alt="" width="38" height="38">
         <div>
-          <div class="updTitle">Varak Güncellemesi</div>
+          <div id="updTitle" class="updTitle">Varak Güncellemesi</div>
           <div class="updVerRow"><span id="updCurVer"></span><i>→</i><b id="updVer"></b></div>
         </div>
       </div>
@@ -893,7 +894,7 @@
     </div>
     <ul id="updNotes" class="updNotes"></ul>
     <div id="updProg" class="updProg" hidden>
-      <div class="updProgTop"><span id="updMsg">İndiriliyor…</span><b id="updPct">%0</b></div>
+      <div class="updProgTop"><span id="updMsg" role="status" aria-live="polite">İndiriliyor…</span><b id="updPct">%0</b></div>
       <div class="pbar"><i id="updFill"></i></div>
     </div>
     <div class="updActs">

@@ -1541,6 +1541,7 @@ async function openLink(a, href) {
   go(note);
 }
 function closeUiOnEsc() {
+  if ($('#updBanner') && Mo.isOpen($('#updBanner'))) { dismissUpdateSheet(); return true; }
   if (askStepBack()) return true;
   if (anyModalOpen()) { closeModals(); return true; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return true; }
@@ -1905,6 +1906,8 @@ function buildStatsCalendar(S, books, goalMin) {
       cell.type = 'button';
       cell.className = 'calDay' + (k === calSelDay ? ' sel' : '') + (k === todayKey ? ' today' : '');
       cell.dataset.lv = String(lv);
+      cell.setAttribute('aria-pressed', String(k === calSelDay));
+      if (k === todayKey) cell.setAttribute('aria-current', 'date');
       cell.textContent = String(d);
       cell.onclick = () => { calSelDay = k; renderCal(); };
       grid.append(cell);
@@ -2249,10 +2252,15 @@ async function showStats(targetBox) {
   // 4'lü segment sekme çubuğu
   const seg = document.createElement('div');
   seg.className = 'statsSeg';
+  seg.setAttribute('role', 'tablist');
+  seg.setAttribute('aria-label', 'İstatistik sekmeleri');
   for (const [id, lab] of [['sum', 'Özet'], ['cal', 'Takvim'], ['books', 'Kitaplar'], ['time', 'Zaman']]) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = statsTab === id ? 'on' : '';
+    const on = statsTab === id;
+    btn.className = on ? 'on' : '';
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(on));
     btn.textContent = lab;
     btn.onclick = () => { statsTab = id; showStats(isEl ? targetBox : undefined); };
     seg.append(btn);
@@ -2819,7 +2827,12 @@ function switchHomePane(p) {
   document.body.dataset.pane = p;
   syncBrandText();
   $$('.hPane').forEach(el => { el.hidden = el.id !== 'pane' + p[0].toUpperCase() + p.slice(1); });
-  $$('#bnav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
+  $$('#bnav button').forEach(b => {
+    const on = b.dataset.p === p;
+    b.classList.toggle('on', on);
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   $('#home').scrollTop = 0;
   if (p === 'lib') renderShelf();
   if (p === 'stats') showStats($('#paneStatsBody'));
@@ -2860,7 +2873,11 @@ if ($('#mAddBook')) $('#mAddBook').addEventListener('click', e => {
 });
 $$('#colTabs button').forEach(b => (b.onclick = () => {
   colTab = b.dataset.c;
-  $$('#colTabs button').forEach(x => x.classList.toggle('on', x === b));
+  $$('#colTabs button').forEach(x => {
+    const on = x === b;
+    x.classList.toggle('on', on);
+    x.setAttribute('aria-selected', String(on));
+  });
   renderCollections();
 }));
 function renderCollections() {
@@ -2906,7 +2923,11 @@ function renderCollections() {
     it.append(left, r);
     it.onclick = () => {
       saveHomeView('spine');
-      $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === 'spine'));
+      $$('#hViewSeg button').forEach(x => {
+        const on = x.dataset.v === 'spine';
+        x.classList.toggle('on', on);
+        x.setAttribute('aria-pressed', String(on));
+      });
       homeSeriesFilter = '';
       homeGenreFilter = '';
       homeAuthorFilter = '';
@@ -2923,10 +2944,16 @@ function renderCollections() {
 }
 for (const sel of ['#tabs', '#aaTabs', '#connTabs', '#hTabs', '#hViewSeg', '#colTabs']) Mo.segment($(sel));
 $$('#hViewSeg button').forEach(btn => {
-  btn.classList.toggle('on', btn.dataset.v === homeView);
+  const initOn = btn.dataset.v === homeView;
+  btn.classList.toggle('on', initOn);
+  btn.setAttribute('aria-pressed', String(initOn));
   btn.onclick = () => {
     saveHomeView(btn.dataset.v);
-    $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x === btn));
+    $$('#hViewSeg button').forEach(x => {
+      const on = x === btn;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-pressed', String(on));
+    });
     renderShelf();
   };
 });
@@ -3090,6 +3117,7 @@ function syncSortControls() {
     dirEl.textContent = dir === 'asc' ? '↑' : '↓';
     const lab = dir === 'asc' ? 'Artan sıralama' : 'Azalan sıralama';
     dirEl.setAttribute('aria-label', lab);
+    dirEl.setAttribute('aria-pressed', String(dir === 'asc'));
     dirEl.title = lab;
   }
 }
@@ -3130,7 +3158,11 @@ function clearAllShelfFilters() {
   homeGenreFilter = '';
   homeAuthorFilter = '';
   if ($('#hFilter')) $('#hFilter').value = '';
-  $$('#hTabs button').forEach(x => x.classList.toggle('on', x.dataset.st === 'all'));
+  $$('#hTabs button').forEach(x => {
+    const on = x.dataset.st === 'all';
+    x.classList.toggle('on', on);
+    x.setAttribute('aria-pressed', String(on));
+  });
   renderShelf();
 }
 function renderActiveFilterChips(isCol) {
@@ -3146,7 +3178,11 @@ function renderActiveFilterChips(isCol) {
       label: statusLabels[homeStatus] || homeStatus,
       onClear: () => {
         homeStatus = 'all';
-        $$('#hTabs button').forEach(x => x.classList.toggle('on', x.dataset.st === 'all'));
+        $$('#hTabs button').forEach(x => {
+          const on = x.dataset.st === 'all';
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-pressed', String(on));
+        });
         renderShelf();
       },
     });
@@ -3199,6 +3235,7 @@ function renderShelf() {
     $('#btnLibSearch').hidden = isCol || !homeBooks.length;
     $('#btnLibSearch').classList.toggle('on', libDrawerOpen || hasDrawerFilter);
     $('#btnLibSearch').classList.toggle('hasDot', !libDrawerOpen && hasDrawerFilter);
+    $('#btnLibSearch').setAttribute('aria-expanded', String(!!libDrawerOpen));
   }
   $('#hTabs').hidden = isCol || !homeBooks.length;
   $('#hFilter').hidden = isCol || !homeBooks.length;
@@ -3243,6 +3280,7 @@ function renderShelf() {
     if (doneList.length) {
       const head = { key: 'archHead', sig: doneList.length + ':' + doneArchOpen, make: () => {
         const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'doneArchHead';
+        btn.setAttribute('aria-expanded', String(doneArchOpen));
         btn.innerHTML = `<span class="doneArchBadge">✓</span><b>Bitirilenler</b><span class="doneArchCnt">${doneList.length} kitap</span><span class="doneArchChev">${doneArchOpen ? '▴' : '▾'}</span>`;
         btn.onclick = () => { doneArchOpen = !doneArchOpen; renderShelf(); };
         return btn;
@@ -3263,7 +3301,11 @@ if ($('#btnLibSearch')) $('#btnLibSearch').onclick = () => {
 };
 $$('#hTabs button').forEach(b => (b.onclick = () => {
   homeStatus = b.dataset.st;
-  $$('#hTabs button').forEach(x => x.classList.toggle('on', x === b));
+  $$('#hTabs button').forEach(x => {
+    const on = x === b;
+    x.classList.toggle('on', on);
+    x.setAttribute('aria-pressed', String(on));
+  });
   renderShelf();
 }));
 $('#hSort').onchange = () => {
@@ -3343,7 +3385,11 @@ let pdfTarget = 'generic', pdfSourceFile = null;
 function setPdfTarget(t) {
   pdfTarget = t || 'generic';
   const isXtc = pdfTarget === 'xtch' || pdfTarget === 'xtc';
-  $$('#pdfTargets button').forEach(b => b.classList.toggle('on', b.dataset.t === pdfTarget));
+  $$('#pdfTargets button').forEach(b => {
+    const on = b.dataset.t === pdfTarget;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  });
   if ($('#pdfXtcOpts')) $('#pdfXtcOpts').hidden = !isXtc;
   if ($('#pdfOrbitWrap')) $('#pdfOrbitWrap').hidden = isXtc;
   if ($('#pdfSaveFile')) $('#pdfSaveFile').checked = pdfTarget !== 'generic' && pdfTarget !== 'translate';
@@ -3743,19 +3789,33 @@ async function removeBook(id) {
   if (wasLast) localStorage.removeItem('varak.last');
   await refreshBooks();
 }
+let drawerLastFocus = null;
 function openDrawer(tab = 'toc') {
   const isBooks = tab === 'books';
+  const wasOpen = $('#drawer').classList.contains('on');
+  if (!wasOpen && document.activeElement instanceof Element && !$('#drawer').contains(document.activeElement)) {
+    drawerLastFocus = document.activeElement;
+  }
   if ($('#drawerTitle')) $('#drawerTitle').textContent = isBooks ? 'Kitaplık' : ((cur && cur.title) || 'İçindekiler');
   if ($('#tabs')) $('#tabs').hidden = isBooks;
-  $('#scrim').hidden = false; requestAnimationFrame(() => { $('#scrim').classList.add('on'); $('#drawer').classList.add('on'); syncVol(); });
-  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#drawer').setAttribute('aria-hidden', 'false');
+  $('#scrim').hidden = false; requestAnimationFrame(() => { $('#scrim').classList.add('on'); $('#drawer').classList.add('on'); syncVol(); if (!wasOpen && $('#btnDrawerClose')) { try { $('#btnDrawerClose').focus({ preventScroll: true }); } catch {} } });
+  $$('#tabs button').forEach(b => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
   $('#tabBooks').hidden = !isBooks; $('#tabToc').hidden = tab !== 'toc'; $('#tabSaved').hidden = tab !== 'saved';
   if (isBooks) renderBooks(); if (tab === 'toc') renderToc(); if (tab === 'saved') renderSaved();
 }
 function closeDrawer() {
+  const prev = drawerLastFocus;
+  drawerLastFocus = null;
   $('#scrim').classList.remove('on'); $('#drawer').classList.remove('on');
+  $('#drawer').setAttribute('aria-hidden', 'true');
   syncVol();
   setTimeout(() => { if (!$('#drawer').classList.contains('on')) $('#scrim').hidden = true; }, 240);
+  restoreDialogFocus(prev);
 }
 $('#scrim').onclick = closeDrawer;
 if ($('#btnDrawerClose')) $('#btnDrawerClose').onclick = closeDrawer;
@@ -3818,7 +3878,11 @@ async function openQuickNav(tab = 'toc') {
   if (!cur) return;
   const session = readerSession.current;
   const isMarks = tab === 'marks';
-  $$('#qnTabs button').forEach(b => b.classList.toggle('on', b.dataset.qn === tab));
+  $$('#qnTabs button').forEach(b => {
+    const on = b.dataset.qn === tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
   if ($('#qnToc')) $('#qnToc').hidden = isMarks;
   if ($('#qnMarks')) $('#qnMarks').hidden = !isMarks;
   const marks = (await allSaved()).filter(s => s.bookId === session.id && s.type === 'mark').sort((a, b) => (a.pct || 0) - (b.pct || 0));
@@ -3919,7 +3983,11 @@ function openNoteModal(item, onNewSave) {
   $('#noteDel').hidden = !!onNewSave;
   $('#noteDel').textContent = isAsk ? 'Notu sil' : 'Vurguyu sil';
   if ($('#noteColors')) $('#noteColors').hidden = !!isAsk;
-  $$('#noteColors .hlDot').forEach(b => b.classList.toggle('on', b.dataset.c === noteCtx.color));
+  $$('#noteColors .hlDot').forEach(b => {
+    const on = b.dataset.c === noteCtx.color;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
   openModal('#mNote');
   setTimeout(() => { if (noteCtx === context) $('#noteIn').focus(); }, 60);
 }
@@ -3927,7 +3995,11 @@ $$('#noteColors .hlDot').forEach(b => (b.onclick = () => {
   if (!noteCtx) return;
   noteCtx.color = b.dataset.c;
   $('#noteQuote').style.borderLeftColor = noteCtx.color;
-  $$('#noteColors .hlDot').forEach(x => x.classList.toggle('on', x === b));
+  $$('#noteColors .hlDot').forEach(x => {
+    const on = x === b;
+    x.classList.toggle('on', on);
+    x.setAttribute('aria-pressed', String(on));
+  });
 }));
 $('#noteSave').onclick = async () => {
   if (!noteCtx) return;
@@ -4209,7 +4281,64 @@ if ($('#footAsk')) {
 }
 
 /* ---------- Modallar & Yedekleme ---------- */
-const openModal = id => { if (id === '#mAsk') document.body.classList.add('askSheetOpen'); Mo.show($(id)); syncVol(); };
+const FOCUSABLE_SEL = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const modalLastFocus = new WeakMap();
+let lastFocus = null;
+const getFocusable = root => root
+  ? [...root.querySelectorAll(FOCUSABLE_SEL)].filter(el => !el.hidden && !el.closest('[hidden]') && el.offsetParent !== null)
+  : [];
+const focusDialog = el => {
+  if (!el) return;
+  const card = el.querySelector('.card, .updSheet') || el;
+  if (!card.hasAttribute('tabindex')) card.setAttribute('tabindex', '-1');
+  requestAnimationFrame(() => {
+    if (!Mo.isOpen(el)) return;
+    if (document.activeElement && el.contains(document.activeElement) && document.activeElement !== document.body) return;
+    const list = getFocusable(el);
+    const target = list.find(x => !x.classList.contains('mClose')) || list[0] || card;
+    try { target.focus({ preventScroll: true }); } catch { try { target.focus(); } catch {} }
+  });
+};
+const restoreDialogFocus = prev => {
+  if (!prev || typeof prev.focus !== 'function' || !prev.isConnected) return;
+  if (prev.hidden || prev.closest('[hidden]') || prev.disabled) return;
+  try { prev.focus({ preventScroll: true }); } catch { try { prev.focus(); } catch {} }
+};
+const topOpenDialog = () => {
+  if ($('#updBanner') && Mo.isOpen($('#updBanner'))) return $('#updBanner');
+  const open = $$('.modal').filter(Mo.isOpen);
+  if (open.length) return open[open.length - 1];
+  if ($('#drawer') && $('#drawer').classList.contains('on')) return $('#drawer');
+  return null;
+};
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return;
+  const dlg = topOpenDialog();
+  if (!dlg) return;
+  const list = getFocusable(dlg);
+  if (!list.length) return;
+  const first = list[0], last = list[list.length - 1];
+  if (e.shiftKey) {
+    if (document.activeElement === first || !dlg.contains(document.activeElement)) {
+      e.preventDefault(); last.focus();
+    }
+  } else if (document.activeElement === last || !dlg.contains(document.activeElement)) {
+    e.preventDefault(); first.focus();
+  }
+});
+const openModal = id => {
+  const el = $(id);
+  if (!el) return;
+  const prev = document.activeElement instanceof Element && !el.contains(document.activeElement) ? document.activeElement : null;
+  if (prev) {
+    modalLastFocus.set(el, prev);
+    if (!anyModalOpen()) lastFocus = prev;
+  }
+  if (id === '#mAsk') document.body.classList.add('askSheetOpen');
+  Mo.show(el);
+  syncVol();
+  focusDialog(el);
+};
 // Kapanmakta olan pencere kapalı sayılır; çıkış animasyonu bitince hidden olur
 const anyModalOpen = () => $$('.modal').some(Mo.isOpen);
 const syncAaBtn = () => {
@@ -4225,8 +4354,41 @@ const askStepBack = () => {
   if (Mo.isOpen($('#mAskSet'))) { hideModal($('#mAskSet')); return true; }
   return !!(Mo.isOpen($('#mAsk')) && window.VarakAsk && VarakAsk.back && VarakAsk.back());
 };
-const hideModal = m => { if (!m) return; if (m.id === 'mAsk') document.body.classList.remove('askSheetOpen'); Mo.hide(m); if (m.id === 'mServer') clearSrvBlobs(); if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180); if (m.id === 'mAa') syncAaBtn(); syncVol(); if (m.id === 'mAskSet' && askSetReturn) { askSetReturn = false; returnToAsk(); } };
-const closeModals = () => { askSetReturn = false; const hadAsk = askPanelOpen(); if (hadAsk) document.body.classList.remove('askSheetOpen'); $$('.modal').forEach(m => Mo.hide(m)); clearSrvBlobs(); if (hadAsk) setTimeout(() => reflow(60, true), 180); syncAaBtn(); syncVol(); };
+const hideModal = m => {
+  if (!m) return;
+  const prev = modalLastFocus.get(m);
+  modalLastFocus.delete(m);
+  if (m.id === 'mAsk') document.body.classList.remove('askSheetOpen');
+  Mo.hide(m);
+  if (m.id === 'mServer') clearSrvBlobs();
+  if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180);
+  if (m.id === 'mAa') syncAaBtn();
+  syncVol();
+  if (m.id === 'mAskSet' && askSetReturn) { askSetReturn = false; returnToAsk(); return; }
+  const next = $$('.modal').filter(Mo.isOpen).pop();
+  if (next) {
+    if (prev && next.contains(prev)) restoreDialogFocus(prev);
+    else focusDialog(next);
+  } else {
+    const target = prev || lastFocus;
+    lastFocus = null;
+    restoreDialogFocus(target);
+  }
+};
+const closeModals = () => {
+  askSetReturn = false;
+  const open = $$('.modal').filter(Mo.isOpen);
+  const target = lastFocus || (open[0] && modalLastFocus.get(open[0])) || null;
+  lastFocus = null;
+  const hadAsk = askPanelOpen();
+  if (hadAsk) document.body.classList.remove('askSheetOpen');
+  $$('.modal').forEach(m => { modalLastFocus.delete(m); Mo.hide(m); });
+  clearSrvBlobs();
+  if (hadAsk) setTimeout(() => reflow(60, true), 180);
+  syncAaBtn();
+  syncVol();
+  restoreDialogFocus(target);
+};
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) hideModal(m); }));
 $$('.mClose').forEach(b => (b.onclick = () => hideModal(b.closest('.modal'))));
 if ($('#mImg')) $('#mImg').onclick = () => { Mo.hide($('#mImg')); syncVol(); };
@@ -4341,12 +4503,14 @@ async function paintMoreEta(book) {
 function openMoreMenu() {
   if (!cur) {
     const t = $('#moreTitle'); if (t) t.textContent = 'Seçenekler';
+    if ($('#mMore')) $('#mMore').setAttribute('aria-labelledby', 'moreTitle');
     const inst = $('#mMore [data-act="install"]');
     if (inst) inst.hidden = !!window.VarakNative;
     openModal('#mMore');
     return;
   }
   const titleEl = $('#moreBookTitle'); if (titleEl) titleEl.textContent = cur.title || 'Kitap';
+  if ($('#mMore')) $('#mMore').setAttribute('aria-labelledby', 'moreBookTitle');
   const authorEl = $('#moreBookAuthor'); if (authorEl) authorEl.textContent = cur.author || '';
   const covEl = $('#moreCov');
   if (covEl) {
@@ -4938,8 +5102,10 @@ function renderAaItems(items, container, p, opts = {}) {
       const ctl = document.createElement('span'); ctl.className = 'aaSwitchCtl';
       const dt = defTag(it, checkPrefs); if (dt) ctl.append(dt);
       const i = document.createElement('input'); i.type = 'checkbox'; i.checked = !!checkPrefs[it.k];
+      i.setAttribute('role', 'switch');
+      i.setAttribute('aria-checked', String(i.checked));
       const sw = document.createElement('span'); sw.className = 'orbSw'; sw.setAttribute('aria-hidden', 'true');
-      i.onchange = () => setPref(it.k, i.checked);
+      i.onchange = () => { i.setAttribute('aria-checked', String(i.checked)); setPref(it.k, i.checked); };
       ctl.append(i, sw);
       l.append(tw, ctl);
       container.append(l); continue;
@@ -5001,7 +5167,10 @@ function renderAa() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-selected', String(on));
   });
-  $('#perBook').checked = !!(cur && cur.prefs); $('#perBook').disabled = !cur;
+  const perBookOn = !!(cur && cur.prefs);
+  $('#perBook').checked = perBookOn;
+  $('#perBook').disabled = !cur;
+  $('#perBook').setAttribute('aria-checked', String(perBookOn));
   renderAaItems(SCHEMA[aaTab](p), box, p);
   box.scrollTop = top;
   paintPreview();
@@ -5069,7 +5238,14 @@ function setPref(k, v, live) {
   }
   if (k === 'homeSort' || k === 'showHomeStats' || k === 'donePct' || GLOBAL_KEYS.has(k)) {
     gp[k] = p[k];
-    if (k === 'homeView') { homeView = gp.homeView; $$('#hViewSeg button').forEach(x => x.classList.toggle('on', x.dataset.v === homeView)); }
+    if (k === 'homeView') {
+      homeView = gp.homeView;
+      $$('#hViewSeg button').forEach(x => {
+        const on = x.dataset.v === homeView;
+        x.classList.toggle('on', on);
+        x.setAttribute('aria-pressed', String(on));
+      });
+    }
     if (cur && cur.prefs) { try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} }
     if (!cur) renderHome();
   }
@@ -5095,6 +5271,7 @@ $$('#aaTabs button').forEach(b => (b.onclick = () => { aaTab = b.dataset.t; rend
 $('#btnAa').onclick = () => { openAdv.clear(); renderAa(); openModal('#mAa'); syncAaBtn(); };
 $('#perBook').onchange = e => {
   if (!cur) return;
+  e.target.setAttribute('aria-checked', String(!!e.target.checked));
   const wasView = P().view, wasDir = P().pageDir;
   if (e.target.checked) cur.prefs = { ...gp }; else delete cur.prefs;
   flushMeta(); applyLayout(); restyleAll();
@@ -5623,10 +5800,22 @@ $('#sSave').onclick = () => {
   const httpWarn = [conn.opds, conn.sync, conn.pdfSvc].some(isInsecureRemoteHttp);
   toast(httpWarn ? 'Kaydedildi · Uyarı: http:// adresi şifresiz bağlantı kullanır' : 'Kaydedildi', httpWarn ? 4200 : undefined);
 };
+for (const id of ['sAskShow', 'sAskWarn', 'sAskShowUsage']) {
+  const el = $('#' + id);
+  if (el && el.setAttribute) {
+    el.setAttribute('role', 'switch');
+    el.setAttribute('aria-checked', String(!!el.checked));
+    el.addEventListener('change', () => el.setAttribute('aria-checked', String(!!el.checked)));
+  }
+}
 function openAskSettings() {
   askSetReturn = false; if ($('#mAskSet')) $('#mAskSet').classList.remove('fromAsk');
   closeDrawer(); askUnlinkPending = false; $('#sAskShow').checked = !conn.askOff; $('#sAskWarn').checked = !conn.askNoWarn;
   if ($('#sAskShowUsage')) $('#sAskShowUsage').checked = !!conn.askShowUsage;
+  for (const id of ['sAskShow', 'sAskWarn', 'sAskShowUsage']) {
+    const el = $('#' + id);
+    if (el && el.setAttribute) { el.setAttribute('role', 'switch'); el.setAttribute('aria-checked', String(!!el.checked)); }
+  }
   $('#sGeminiKey').type = 'password'; if ($('#sDeepseekKey')) $('#sDeepseekKey').type = 'password';
   for (const [id, k] of Object.entries(ASK_FIELDS)) if ($('#' + id)) $('#' + id).value = conn[k] || '';
   if ($('#sAskProvider')) $('#sAskProvider').value = conn.askProvider === 'deepseek' ? 'deepseek' : 'gemini';
@@ -6588,9 +6777,13 @@ window.varakUpdateProgress = (pct, state, msg) => {
     toast(msg || 'Güncelleme indirilemedi', 3500);
   }
 };
+let updLastFocus = null;
 function showUpdateBanner(info) {
   if (!info) return;
   const bn = $('#updBanner'); if (!bn) return;
+  if (!Mo.isOpen(bn) && document.activeElement instanceof Element && !bn.contains(document.activeElement)) {
+    updLastFocus = document.activeElement;
+  }
   if ($('#updCurVer')) $('#updCurVer').textContent = 'v' + APP_VERSION;
   $('#updVer').textContent = 'v' + String(info.version || '').replace(/^v/i, '');
   const ul = $('#updNotes'); ul.innerHTML = '';
@@ -6615,10 +6808,14 @@ function showUpdateBanner(info) {
     }
   };
   Mo.show(bn);
+  focusDialog(bn);
 }
 function dismissUpdateSheet() {
   if (updDownloading) return;
+  const prev = updLastFocus;
+  updLastFocus = null;
   Mo.hide($('#updBanner'));
+  restoreDialogFocus(prev);
   if (latestUpdate && latestUpdate.version) {
     localStorage.setItem('varak.updDismissVer', String(latestUpdate.version));
     localStorage.setItem('varak.updDismissAt', String(Date.now()));

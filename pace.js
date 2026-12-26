@@ -45,19 +45,19 @@
   }
   async function ensureCounts() {
     if (!cur || !fv || st.counts || st.counting === cur.id) return;
-    const id = cur.id, total = fv.sectionCount();
+    const book = cur, id = book.id, gen = st.gen, total = fv.sectionCount();
     try {
       const c = JSON.parse(localStorage.getItem('varak.pw.' + id) || 'null');
       if (Array.isArray(c) && c.length === total && c.every(n => Number.isInteger(n) && n >= 0)) { setCounts(c); return; }
     } catch {}
     st.counting = id;
     try {
-      const c = await fv.paceCount(null, () => !cur || cur.id !== id);
-      if (c && cur && cur.id === id) {
+      const c = await fv.paceCount(null, () => cur !== book || st.gen !== gen);
+      if (c && cur === book && st.gen === gen) {
         setCounts(c);
         if (!c.failed) { try { localStorage.setItem('varak.pw.' + id, JSON.stringify(c)); } catch {} } // eksik sayımı önbelleğe alma
       }
-    } catch {} finally { if (st.counting === id) st.counting = null; }
+    } catch {} finally { if (st.gen === gen) st.counting = null; }
   }
 
   /* ---------- Konum → kitap başından kelime sırası ---------- */
@@ -73,16 +73,17 @@
     if (!st.counts) return null;
     const idx = fv.cfiSectionIndex(cfi);
     if (idx < 0 || idx >= st.counts.length) return null;
+    const prefix = st.prefix;
     const sc = await section(idx);
     const off = sc.offsetOfCfi(cfi);
-    return { w: st.prefix[idx] + sc.wordsBefore(off), idx };
+    return { w: prefix[idx] + sc.wordsBefore(off), idx };
   }
 
   /* ---------- Ölçüm ---------- */
   async function record(dW, dt) {
-    const id = cur.id;
+    const book = cur, id = book.id;
     await loadToday();
-    if (!cur || cur.id !== id) return;
+    if (cur !== book) return;
     PC.add(stat, dW, dt);
     if (!stat.bookRW) stat.bookRW = {};
     if (!stat.bookRS) stat.bookRS = {};

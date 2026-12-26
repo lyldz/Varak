@@ -85,7 +85,10 @@ function buildPaceText(doc, full) {
   return { text: parts.join(''), entries };
 }
 
-async function createView(container, file, callbacks = {}) {
+async function createView(container, file, callbacks = {}, signal) {
+  signal?.throwIfAborted();
+  const listeners = new AbortController();
+  const listen = (type, fn) => view.addEventListener(type, fn, { signal: listeners.signal });
   const view = document.createElement('foliate-view');
   view.style.cssText = 'display:block;width:100%;height:100%;overflow:hidden';
   container.innerHTML = '';
@@ -107,7 +110,7 @@ async function createView(container, file, callbacks = {}) {
         };
       })();
 
-  view.addEventListener('load', e => {
+  listen('load', e => {
     const { doc, index } = e.detail || {};
     if (doc) {
       if (loadedDocs.has(index)) loadedDocs.delete(index);
@@ -117,7 +120,7 @@ async function createView(container, file, callbacks = {}) {
     if (callbacks.onLoad) callbacks.onLoad(doc, index);
   });
 
-  view.addEventListener('relocate', e => {
+  listen('relocate', e => {
     const d = e.detail || {};
     lastDetail = d;
     const sec = view.book && view.book.sections && view.book.sections[d.index];
@@ -143,32 +146,53 @@ async function createView(container, file, callbacks = {}) {
   });
 
   // İptal edilmezse foliate bağlantıyı kendisi de açar (dipnot penceresinin arkasında sayfa kayar): gezinme uygulamada.
-  view.addEventListener('link', e => {
+  listen('link', e => {
     e.preventDefault();
     const { a, href } = e.detail || {};
     if (a && href && callbacks.onLink) callbacks.onLink(a, href);
   });
 
-  view.addEventListener('create-overlay', () => {
+  listen('create-overlay', () => {
     for (const ann of annotations.values()) {
       try { view.addAnnotation(ann); } catch {}
     }
   });
 
-  view.addEventListener('draw-annotation', e => {
+  listen('draw-annotation', e => {
     const { draw, annotation } = e.detail || {};
     if (draw && annotation) {
       draw(Overlayer.highlight, { color: annotation.color || '#e0b84a' });
     }
   });
 
-  view.addEventListener('show-annotation', e => {
+  listen('show-annotation', e => {
     const val = e.detail && e.detail.value;
     const ann = val ? annotations.get(val) : null;
     if (ann && callbacks.onShowAnnotation) callbacks.onShowAnnotation(ann.item, ann);
   });
 
-  await view.open(file);
+  function destroy() {
+    if (listeners.signal.aborted) return;
+    signal?.removeEventListener('abort', destroy);
+    listeners.abort();
+    try { view.close(); } catch {}
+    try { view.remove(); } catch {}
+    try { Promise.resolve(view.book?.destroy?.()).catch(() => {}); } catch {}
+    annotations.clear();
+    loadedDocs.clear();
+    previewCache.clear();
+    lastDetail = null;
+    lastLoc = null;
+  }
+  signal?.addEventListener('abort', destroy, { once: true });
+  try {
+    await view.open(file, signal);
+    signal?.throwIfAborted();
+  } catch (error) {
+    destroy();
+    throw error;
+  }
+
 
   const adapter = {
     view,
@@ -197,6 +221,7 @@ async function createView(container, file, callbacks = {}) {
       try {
         await view.init({ lastLocation: lastLocation || undefined, showTextStart: !lastLocation });
       } catch (e) {
+        if (signal?.aborted) return;
         if (lastLocation) await view.init({ showTextStart: true });
         else throw e;
       }
@@ -442,15 +467,7 @@ async function createView(container, file, callbacks = {}) {
       }
       return total;
     },
-    destroy() {
-      try { view.close(); } catch {}
-      try { view.remove(); } catch {}
-      annotations.clear();
-      loadedDocs.clear();
-      previewCache.clear();
-      lastDetail = null;
-      lastLoc = null;
-    },
+    destroy,
   };
 
   return adapter;
@@ -473,7 +490,7 @@ async function readBookInfo(blob, filename) {
       opf: book.resources?.opf || null,
     };
   } finally {
-    try { if (book && typeof book.destroy === 'function') book.destroy(); } catch {}
+    try { await book?.destroy?.(); } catch {}
   }
 }
 

@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
+const { setTimeout: delay } = require('node:timers/promises');
 const { test } = require('node:test');
 const { chromium } = require('playwright');
 const { serveVarak } = require('./support/web-server');
@@ -186,4 +187,158 @@ async function updateState(page) {
     await registration.update();
     return state;
   });
+}
+
+test('okuyucu oturumu kitap değişiminde kapanır ve çevrimdışı yeniden açılır', { timeout: 60000 }, async t => {
+  const fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'varak-reader-'));
+  t.after(() => fs.rm(fixtureDir, { recursive: true, force: true }));
+  execFileSync('python3', [path.join(__dirname, 'support/make-epubs.py'), fixtureDir, '2']);
+  const server = await serveVarak(www);
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 430, height: 850 }, reducedMotion: 'reduce' });
+  await context.addInitScript(() => {
+    const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+    window.chapterUrls = new Set();
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      if (/html/.test(blob.type)) chapterUrls.add(url);
+      return url;
+    };
+    URL.revokeObjectURL = url => { chapterUrls.delete(url); revoke(url); };
+    localStorage.setItem('varak.prefs', JSON.stringify({ autoResume: false, autoOpenImport: false, wakeLock: true }));
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(server.url);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.reload();
+  await page.locator('#file').setInputFiles([1, 2].map(i => path.join(fixtureDir, `varak-0${i}.epub`)));
+  await waitForDatabase(page, async () => (await DB.all('books')).length === 2, undefined, 'İki kitap içe aktarılmadı');
+  const [a, b] = await page.evaluate(async () => (await DB.all('books')).sort((x, y) => x.title.localeCompare(y.title)).map(book => book.id));
+
+  const firstUrls = await page.evaluate(async a => {
+    window.releasedLocks = [];
+    Object.defineProperty(navigator, 'wakeLock', { value: {
+      request() {
+        const lock = Object.assign(new EventTarget(), { release: () => releasedLocks.push('B') });
+        if (window.finishWakeA) return Promise.resolve(lock);
+        return new Promise(resolve => {
+          window.finishWakeA = () => resolve({ release: () => releasedLocks.push('A') });
+        });
+      },
+    } });
+    const createView = VarakFoliate.createView;
+    let reached;
+    const loading = new Promise(resolve => { reached = resolve; });
+    const hold = new Promise(resolve => { window.finishA = resolve; });
+    VarakFoliate.createView = async (...args) => {
+      const adapter = await createView(...args);
+      const init = adapter.init.bind(adapter);
+      adapter.init = async cfi => {
+        await init(cfi);
+        reached();
+        await hold;
+      };
+      window.oldReader = adapter;
+      VarakFoliate.createView = createView;
+      return adapter;
+    };
+    window.openingA = openBook(a);
+    await loading;
+    return [...chapterUrls];
+  }, a);
+  assert.ok(firstUrls.length > 0);
+  await page.evaluate(id => openBook(id).then(() => {}), b);
+  await readerReady(page);
+  const switched = await page.evaluate(async firstUrls => {
+    const cfi = cur.cfi;
+    finishA();
+    await openingA;
+    finishWakeA();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    oldReader.view.dispatchEvent(new CustomEvent('relocate', { detail: { cfi: 'stale', fraction: 0.99 } }));
+    return {
+      id: cur.id, cfi, after: cur.cfi, oldDetached: !oldReader.view.isConnected,
+      oldUrlsFreed: firstUrls.every(url => !chapterUrls.has(url)),
+      views: document.querySelectorAll('#viewer foliate-view').length, released: [...releasedLocks],
+    };
+  }, firstUrls);
+  assert.deepEqual(switched, { id: b, cfi: switched.cfi, after: switched.cfi, oldDetached: true, oldUrlsFreed: true, views: 1, released: ['A'] });
+
+  // Bozuk yerel kayıt, sağlam kitabın yeniden açılmasını engellememeli.
+  await page.evaluate(async () => {
+    await DB.put('books', { id: 'broken', title: 'Bozuk', filename: 'broken.epub' });
+    await DB.put('files', { id: 'broken', blob: new Blob(['PK\x03\x04broken'], { type: 'application/epub+zip' }) });
+    await openBook('broken');
+  });
+  assert.equal(await page.evaluate(() => !cur && !fv && chapterUrls.size === 0 && !document.querySelector('#viewer foliate-view')), true);
+  assert.ok((await page.evaluate(() => releasedLocks)).includes('B'));
+
+  // A'nın ağ yanıtı, iptali yok sayan bir taşıyıcıdan B açıldıktan sonra geliyor.
+  await page.evaluate(async a => {
+    conn.sync = location.origin;
+    conn.syncUser = 'test';
+    const fetcher = window.fetch;
+    window.fetch = (url, options) => {
+      if (String(url).includes('/syncs/progress/') && String(url).endsWith(a)) {
+        return new Promise(resolve => { window.finishSyncA = () => resolve(new Response(JSON.stringify({ percentage: 0.94, device: 'A' }))); });
+      }
+      if (/\/(syncs|api\/v1)\//.test(String(url))) return Promise.reject(new TypeError('Çevrimdışı'));
+      return fetcher(url, options);
+    };
+    await openBook(a);
+  }, a);
+  await readerReady(page);
+  await page.waitForFunction(() => typeof window.finishSyncA === 'function');
+
+  await context.setOffline(true);
+  await page.evaluate(id => openBook(id).then(() => {}), b);
+  await readerReady(page);
+  await page.evaluate(async () => { finishSyncA(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  assert.equal(await page.locator('#syncBanner').isHidden(), true);
+
+  const cfi = await page.evaluate(() => cur.cfi);
+  await page.evaluate(() => fv.view.renderer.getContents()[0].doc.fonts.ready.then(() => true));
+  await page.evaluate(() => turn('n'));
+  await page.waitForFunction(before => !!cur.cfi && cur.cfi !== before, cfi);
+  await page.evaluate(() => {
+    const place = fv.currentLocation();
+    pendingSel = { cfiRange: place.start.cfi, text: 'Deneme vurgusu' };
+    return saveSelection('#e0b84a', true);
+  });
+  await page.locator('#noteIn').fill('Çevrimdışı not');
+  await page.locator('#noteSave').click();
+  await page.waitForFunction(() => readerSession.current?.reading.sec >= 5);
+  const savedPosition = await page.evaluate(() => {
+    const cfi = cur.cfi;
+    closeBook();
+    return cfi;
+  });
+  await waitForDatabase(page, async ({ id, cfi }) => (await DB.get('books', id)).cfi === cfi &&
+    (await DB.all('sessions')).some(s => s.bookId === id && s.secs >= 5),
+  { id: b, cfi: savedPosition }, 'Çevrimdışı konum veya okuma süresi kaydedilmedi');
+  assert.equal(await page.evaluate(() => chapterUrls.size), 0);
+  const note = await page.evaluate(async () => (await DB.all('saved')).find(item => item.note === 'Çevrimdışı not'));
+  assert.equal(note.bookId, b);
+  assert.ok(note.cfi.startsWith('epubcfi('));
+  await page.evaluate(id => openBook(id).then(() => {}), b);
+  await readerReady(page);
+  await page.evaluate(cfi => {
+    fv.view.dispatchEvent(new CustomEvent('show-annotation', { detail: { value: cfi } }));
+  }, note.cfi);
+  assert.equal(await page.locator('#noteIn').inputValue(), 'Çevrimdışı not');
+  assert.equal(await page.locator('#mNote').isVisible(), true);
+  assert.deepEqual(errors, []);
+});
+
+async function waitForDatabase(page, predicate, argument, message) {
+  const deadline = performance.now() + 10000;
+  do {
+    if (await page.evaluate(predicate, argument)) return;
+    await delay(100);
+  } while (performance.now() < deadline);
+  assert.fail(message);
 }

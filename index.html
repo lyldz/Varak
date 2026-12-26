@@ -870,10 +870,27 @@
     </div>
   </div>
 </section>
+<!-- Uygulama İçi Onay Sheet'i -->
+<section id="mConfirm" class="modal sheet confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg" hidden>
+  <div class="card confirmCard">
+    <div class="aaGrab" aria-hidden="true"></div>
+    <div class="mHead">
+      <h2 id="confirmTitle">Onay</h2>
+      <button type="button" id="confirmClose" class="ib mClose" aria-label="Vazgeç" data-ic="close"></button>
+    </div>
+    <div class="mBody confirmBody">
+      <p id="confirmMsg" class="confirmMsg"></p>
+    </div>
+    <div class="mFoot confirmFoot">
+      <button type="button" id="confirmCancel" class="outline confirmBtn">Vazgeç</button>
+      <button type="button" id="confirmOk" class="primary confirmBtn">Onayla</button>
+    </div>
+  </div>
+</section>
 <input id="metaCovFile" type="file" accept="image/*" hidden>
 <button id="pdfFloat" hidden><span class="spin sm"></span><span id="pdfFloatTxt">Çevriliyor…</span></button>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<div id="undoBar" role="status" aria-live="polite" hidden><span id="undoTxt"></span><button type="button" id="undoBtn">· Geri al</button></div>
+<div id="undoBar" role="status" aria-live="polite" hidden><span id="undoTxt"></span><button type="button" id="undoBtn" aria-label="Son işlemi geri al">· Geri al</button></div>
 <input id="file" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf,*/*" multiple style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
 <input id="pdfFile" type="file" accept=".pdf,.epub,.cbz,.zip,application/pdf,application/epub+zip,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
 <input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2,*/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0">
@@ -927,6 +944,7 @@
 <script src="paper-ink-core.js?v=1"></script>
 <script type="module" src="foliate-bridge.js?v=67"></script>
 <script src="motion.js?v=2"></script>
+<script src="confirm-undo-core.js"></script>
 <script src="curl.js?v=6"></script>
 <script src="curl-gl.js?v=3"></script>
 <script src="reader-session.js"></script>

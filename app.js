@@ -245,6 +245,7 @@ let _secretsReady = Promise.resolve();
 })();
 let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
+let wiping = VarakWipe.pending(localStorage); // "Tüm verimi sil" sürerken hiçbir şey gönderilmez
 
 let fv = null, cur = null, locReady = false, bookDirty = false, placeVer = 0, tocFlat = [], pendingSel = null, metaT, syncT, turning = false, deferredInstall = null;
 async function waitForFoliate(session) {
@@ -2669,6 +2670,7 @@ function drawHomeRows() {
 async function renderHome() {
   syncBrandText();
   homeBooks = await allBooks();
+  renderBackupStatus();
   let S = null;
   try { S = await statSummary(); } catch {}
   updateHomeMeta(S ? S.today : 0);
@@ -2899,7 +2901,7 @@ if ($('#mAddBook')) $('#mAddBook').addEventListener('click', e => {
   closeModals();
   if (a === 'pdf') openPdfModal();
   if (a === 'orbit') switchHomePane('orbit');
-  if (a === 'backup') openModal('#mBackup');
+  if (a === 'backup') { renderBackupStatus(); openModal('#mBackup'); }
   if (a === 'enrich') enrichLibraryMetadata();
 });
 $$('#colTabs button').forEach(b => (b.onclick = () => {
@@ -4241,6 +4243,7 @@ function openSavedView(origin = 'menu', tab) {
   closeModals();
   const backTxt = $('#savedBackTxt'); if (backTxt) backTxt.textContent = savedOrigin === 'ask' ? 'Ana ekran' : 'Kitap menüsü';
   const bookEl = $('#savedBookTitle'); if (bookEl) bookEl.textContent = cur.title || '';
+  $('#savedQ').value = '';
   openModal('#mSaved');
   setSavedTab(savedTab);
   renderSavedView();
@@ -4264,7 +4267,7 @@ function savedTypeLabel(s) {
 function savedEntryLabel(s) {
   return [savedChapterLabel(s), savedTypeLabel(s)].filter(Boolean).join(' · ');
 }
-function buildSavedEntry(s, titles = {}) {
+function buildSavedEntry(s, titles = {}, withTitle = !cur) {
   const isMark = s.type === 'mark', isAsk = s.type === 'ask';
   const el = document.createElement('article');
   el.className = 'savedEntry' + (isMark ? ' mark' : isAsk ? ' askSaved' : '');
@@ -4287,7 +4290,7 @@ function buildSavedEntry(s, titles = {}) {
   const ts = s.date || s.createdAt || Date.now();
   const pct = Number.isFinite(s.pct) ? '%' + Math.round(s.pct * 100) : '';
   const info = document.createElement('span');
-  info.textContent = [cur ? '' : (titles[s.bookId] || ''), pct, new Date(ts).toLocaleDateString('tr-TR')].filter(Boolean).join(' · ');
+  info.textContent = [withTitle ? (titles[s.bookId] || '') : '', pct, new Date(ts).toLocaleDateString('tr-TR')].filter(Boolean).join(' · ');
   meta.append(info);
   const acts = document.createElement('span'); acts.className = 'savedEntryActs';
   if (!isMark) {
@@ -4313,13 +4316,19 @@ function buildSavedEntry(s, titles = {}) {
   el.onkeydown = e => { if (e.target !== el) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
   return el;
 }
+let savedSeq = 0;
 async function renderSavedView() {
   if (!cur) return;
-  const bookId = cur.id;
+  const bookId = cur.id, seq = ++savedSeq;
   const books = await allBooks();
   const titles = Object.fromEntries(books.map(b => [b.id, b.title]));
-  const all = (await allSaved()).filter(s => s.bookId === bookId).sort((a, b) => (b.date || b.createdAt || 0) - (a.date || a.createdAt || 0));
-  if (!cur || cur.id !== bookId) return;
+  const q = $('#savedQ').value.trim();
+  // Arama boşken yalnız bu kitap; arama yazılınca kitap adıyla da bulunabilsin diye tüm kitaplar
+  const pool = (await allSaved()).filter(s => q || s.bookId === bookId);
+  if (!cur || cur.id !== bookId || seq !== savedSeq) return;
+  const all = window.VarakShelfCore.searchSaved(pool, q, titles).sort((a, b) => (b.date || b.createdAt || 0) - (a.date || a.createdAt || 0));
+  $('#savedQHint').hidden = !q;
+  const noHit = `“${q}” için sonuç bulunamadı.`;
   const reading = all.filter(s => s.type !== 'ask');
   const answers = all.filter(s => s.type === 'ask');
   const rBox = $('#savedReading'), aBox = $('#savedAnswers');
@@ -4327,21 +4336,22 @@ async function renderSavedView() {
     rBox.innerHTML = '';
     if (!reading.length) {
       const p = document.createElement('p'); p.className = 'savedEmpty';
-      p.textContent = 'Henüz vurgu, not veya yer işareti yok. Metin seçip vurgula ya da üstteki yer imi simgesine dokun.';
+      p.textContent = q ? noHit : 'Henüz vurgu, not veya yer işareti yok. Metin seçip vurgula ya da üstteki yer imi simgesine dokun.';
       rBox.append(p);
-    } else for (const s of reading) rBox.append(buildSavedEntry(s, titles));
+    } else for (const s of reading) rBox.append(buildSavedEntry(s, titles, !!q));
   }
   if (aBox) {
     aBox.innerHTML = '';
     if (!answers.length) {
       const p = document.createElement('p'); p.className = 'savedEmpty';
-      p.textContent = "Henüz kaydedilmiş Sor cevabı yok. Varak'a Sor'da bir cevabı Kaydet'e bas.";
+      p.textContent = q ? noHit : "Henüz kaydedilmiş Sor cevabı yok. Varak'a Sor'da bir cevabı Kaydet'e bas.";
       aBox.append(p);
-    } else for (const s of answers) aBox.append(buildSavedEntry(s, titles));
+    } else for (const s of answers) aBox.append(buildSavedEntry(s, titles, !!q));
   }
   setSavedTab(savedTab);
 }
 $('#savedBack').onclick = closeSavedView;
+$('#savedQ').oninput = () => renderSavedView();
 $('#savedTabReading').onclick = () => setSavedTab('reading');
 $('#savedTabAnswers').onclick = () => setSavedTab('answers');
 if ($('#askSavedBtn')) $('#askSavedBtn').onclick = () => { if (cur) openSavedView('ask', 'answers'); };
@@ -4673,16 +4683,17 @@ $('#mMore').addEventListener('click', e => {
         if (est && est.usage) $('#storageNote').textContent = `Cihazda kullanılan alan: ${(est.usage / 1048576).toFixed(1)} MB`;
       }).catch(() => {});
     }
+    renderBackupStatus();
     openModal('#mBackup');
   }
   if (a === 'install') installApp();
   if (a === 'remove') { if (cur) removeBook(cur.id); else toast('Açık kitap yok'); }
 });
-function exportTextFile(filename, mime, text, webToast) {
+function exportTextFile(filename, mime, text, webToast, onSaved = () => {}) {
   if (window.VarakNative && window.VarakNative.saveDocument) {
     window.varakFileSaved = (ok, status) => {
       window.varakFileSaved = null;
-      if (ok) toast('Dosya kaydedildi: ' + filename, 3500);
+      if (ok) { onSaved(); toast('Dosya kaydedildi: ' + filename, 3500); }
       else if (status && status !== 'cancelled') toast('Kaydedilemedi: ' + status, 4000);
     };
     if (window.VarakNative.saveDocument(filename, mime, text)) return;
@@ -4692,6 +4703,7 @@ function exportTextFile(filename, mime, text, webToast) {
     const b64 = btoaUtf8(text);
     const st = window.VarakNative.saveDownload(b64, filename, mime);
     if (String(st || '').startsWith('ok:')) {
+      onSaved();
       toast('İndirilenler/Varak klasörüne kaydedildi: ' + filename, 4500);
       return;
     }
@@ -4700,6 +4712,7 @@ function exportTextFile(filename, mime, text, webToast) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = filename; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  if (!window.VarakNative) onSaved(); // tarayıcı indirmenin sonucunu bildirmez; Android'de bu yol başarı sayılmaz
   toast(webToast);
 }
 $('#btnBackup').onclick = async () => {
@@ -4708,8 +4721,59 @@ $('#btnBackup').onclick = async () => {
   const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
     ask: window.VarakAskCore.askBackup(localStorage, await DB.all('askThreads')) };
   const jsonStr = JSON.stringify(data, null, 2);
-  exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi');
+  exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi', markBackup);
 };
+
+/* ---------- Son yedek, hatırlatma ve "Veri ve gizlilik" ---------- */
+const LAST_BACKUP_KEY = 'varak.lastBackupAt';
+const lastBackupAt = () => parseInt(localStorage.getItem(LAST_BACKUP_KEY) || '0', 10) || 0;
+let backupNudgeHidden = false; // "Sonra": uygulama yeniden açılana kadar
+function markBackup() {
+  try { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); } catch {}
+  renderBackupStatus();
+  if (orbitSub === 'backup') renderOrbitSubBackup();
+}
+function renderBackupStatus() {
+  const at = lastBackupAt(), label = VarakBackup.lastBackupText(at);
+  for (const id of ['#bkLast', '#privLast']) if ($(id)) $(id).textContent = label;
+  if ($('#privRemind')) $('#privRemind').checked = !!gp.backupReminderOn;
+  const msg = backupNudgeHidden ? '' : VarakBackup.reminder({ on: gp.backupReminderOn, lastAt: at, hasData: homeBooks.length > 0 });
+  $('#hBackup').hidden = !msg;
+  $('#hBackupTxt').textContent = msg;
+}
+$('#hBackupGo').onclick = () => $('#btnBackup').click();
+$('#hBackupLater').onclick = () => { backupNudgeHidden = true; renderBackupStatus(); };
+function openPrivacy() {
+  closeModals();
+  renderBackupStatus();
+  openModal('#mPrivacy');
+}
+$('#privRemind').onchange = e => { setPref('backupReminderOn', e.target.checked); renderBackupStatus(); };
+$('#privBackup').onclick = () => $('#btnBackup').click();
+async function wipeAllData() {
+  if (!(await askConfirm({
+    title: 'Tüm verimi sil',
+    message: 'Bu cihazdaki kitaplar, notlar, istatistikler, Sor sohbetleri, ayarlar, parolalar, anahtarlar ve bekleyen eşitleme kuyruğu silinir.\n\nSunucudaki veriler (BookOrbit, KOSync, CrossPoint) silinmez.',
+    confirmText: 'Devam et',
+    danger: true,
+  }))) return;
+  const waiting = syncQueue.size();
+  if (!(await askConfirm({
+    title: 'Bu işlem geri alınamaz',
+    message: 'Silinen veriler geri getirilemez. Saklamak istiyorsan vazgeçip önce yedek al.' + (waiting ? `\n\nSunucuya henüz gönderilmemiş ${waiting} not/oturum da kaybolur.` : ''),
+    confirmText: 'Kalıcı olarak sil',
+    danger: true,
+  }))) return;
+  VarakWipe.begin(localStorage);
+  leaveForWipe();
+}
+function leaveForWipe(page = 'wipe.html') {
+  wiping = true;
+  clearTimeout(syncT); clearTimeout(metaT);
+  location.replace(page);
+}
+$('#privWipe').onclick = wipeAllData;
+window.addEventListener('storage', e => { if (e.key === VarakWipe.FLAG && e.newValue) leaveForWipe('wipe.html#diger'); }); // silmeyi yalnız başlatan sekme yürütür
 $('#btnRestore').onclick = () => $('#backupFile').click();
 $('#backupFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -4978,6 +5042,10 @@ const SCHEMA = {
       { k: 'readingReminderTime', t: 'time', lab: 'Hatırlatma saati', show: !!window.VarakNative && p.readingReminderOn },
       { k: 'readingReminderDays', t: 'days', lab: 'Hatırlatma günleri', show: !!window.VarakNative && p.readingReminderOn },
     ]},
+    { t: 'group', lab: 'Yedek ve gizlilik', items: [
+      { k: 'backupReminderOn', t: 'check', lab: 'Yedek hatırlatması', desc: 'Yedek yoksa ya da 30 günden eskiyse ana ekranda' },
+      { t: 'action', lab: 'Veri ve gizlilik', run: () => openPrivacy() },
+    ]},
     { t: 'adv', lab: 'Görünüm ve başlangıç', desc: 'İçe aktarma, Orbit ve bildirim süresi seçenekleri.', items: [
       { k: 'showHomeStats', t: 'check', lab: 'Ana ekranda istatistik kartlarını göster' },
       { k: 'autoResume', t: 'check', lab: 'Açılışta son kitabı otomatik aç' },
@@ -5175,6 +5243,10 @@ function renderAaItems(items, container, p, opts = {}) {
     if (it.show === false) continue;
     if (it.t === 'preview') { renderAaPreviewCard(container); continue; }
     if (it.t === 'themePreview') { renderAaThemePreview(container); continue; }
+    if (it.t === 'action') {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'outline aaActionBtn';
+      b.textContent = it.lab; b.onclick = it.run; container.append(b); continue;
+    }
     if (it.t === 'layout') { renderAaLayout(container, it, p); continue; }
     if (it.t === 'themes') { renderAaThemes(container, it, p); continue; }
     if (it.t === 'font') { renderAaFont(container, it, p); continue; }
@@ -5346,7 +5418,7 @@ function syncVol() {
 }
 window.varakVol = d => { if (cur && !anyModalOpen() && !$('#drawer').classList.contains('on')) turn(d); };
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
-const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
+const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn']);
 function syncReadingReminderPrefs() {
   const native = window.VarakNative;
   if (!native || typeof native.setReadingReminder !== 'function') return;
@@ -5486,7 +5558,7 @@ $('#fontFile').onchange = async e => {
 };
 
 /* ---------- KOSync + CrossPoint Sync (Süre, Alıntı, Not, Yer İşareti) ---------- */
-const syncOn = () => !!(conn.sync && conn.syncUser);
+const syncOn = () => !wiping && !!(conn.sync && conn.syncUser);
 const docHash = m => (conn.docId === 'filename' ? m.hashName : m.hashContent);
 function ks(path, opts = {}) {
   return fetch(conn.sync.replace(/\/$/, '') + path, {
@@ -5826,6 +5898,7 @@ $('#syncGo').onclick = async () => {
 };
 $('#syncDismiss').onclick = () => { $('#syncBanner').hidden = true; };
 function persistPositionOnHide(includeSync) {
+  if (wiping) return;
   flushMeta();
   flushStats();
   const readSess = readerSession.current?.reading;
@@ -6447,12 +6520,16 @@ function renderOrbitSubBackup(testNote = '') {
     <div class="orbGroupLabel orbGroupLabelFirst">Yedekleme</div>
     <div class="orbListCard">
       <button type="button" class="orbLrow" id="orbBkExp">
-        <div class="orbLrowL"><span class="icTile">${ic('download')}</span><div class="txt"><b>Tam Yedek Al</b><small>Ayarlar, notlar, vurgular ve istatistikler</small></div></div>
+        <div class="orbLrowL"><span class="icTile">${ic('download')}</span><div class="txt"><b>Tam Yedek Al</b><small>${VarakBackup.lastBackupText(lastBackupAt())}</small></div></div>
         <span class="orbLinkTxt">İndir</span>
       </button>
       <button type="button" class="orbLrow" id="orbBkImp">
         <div class="orbLrowL"><span class="icTile green">${ic('upload')}</span><div class="txt"><b>Yedekten Geri Yükle</b><small>Daha önce alınmış JSON dosyasını seç</small></div></div>
         <span class="orbLinkTxt">Yükle</span>
+      </button>
+      <button type="button" class="orbLrow" id="orbBkPriv">
+        <div class="orbLrowL"><span class="icTile neutral">${ic('info')}</span><div class="txt"><b>Veri ve gizlilik</b><small>Yedek hatırlatması · tüm verimi sil</small></div></div>
+        <span class="orbRowAct">${ic('chev')}</span>
       </button>
     </div>
     <div class="orbGroupLabel">Bağlantılar</div>
@@ -6480,6 +6557,7 @@ function renderOrbitSubBackup(testNote = '') {
   $('#orbBkExp').onclick = () => { if ($('#btnBackup')) $('#btnBackup').click(); else openModal('#mBackup'); };
   $('#orbBkImp').onclick = () => { if ($('#btnRestore')) $('#btnRestore').click(); else openModal('#mBackup'); };
   $('#orbBkConn').onclick = () => openConnModal('opds');
+  $('#orbBkPriv').onclick = openPrivacy;
   $('#orbBkTest').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); testOrbitServices(); } };
   $('#orbBkNotif').onclick = async () => {
     if (window.VarakNative && window.VarakNative.requestNotificationPermission && !hasPerm && updNotifOn) {

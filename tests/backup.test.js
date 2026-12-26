@@ -119,3 +119,10 @@ test('G1: temiz kurulumda kitap kaydı kurulur; aynı EPUB eklenince konum, sür
   assert.equal(db.data.stats[0].books.h1, 100);
   assert.equal(db.data.sessions.length, 1);
 });
+
+test('hatırlatma ayarı olmayan eski yedek geçerlidir ve varsayılana (açık) döner', () => {
+  const S = require('../settings-core.js');
+  const old = full();
+  assert.equal(B.validate(old), '');
+  assert.equal(S.sanitizePrefs(old.prefs, false).backupReminderOn, true);
+});

@@ -57,7 +57,6 @@ on:
       - 'package-lock.json'
       - 'tests/**'
       - 'scripts/**'
-      - '.github/workflows/android.yml'
   workflow_dispatch:
 
 permissions:
@@ -80,26 +79,35 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: actions/cache@v4
-        with:
-          path: android/app/keystore
-          key: varak-keystore-v1
       - name: İmza anahtarı (repoda tutulmaz)
+        shell: bash
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # Yayın imza sertifikasının SHA-256 parmak izi (gizli değildir)
+          KS_SHA256: 2390595b6b0d1612bd69b70e48fd73439727bdeabfd95191c260267e0dfe64c1
         run: |
-          mkdir -p android/app/keystore
-          if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > android/app/keystore/varak.jks; PASS="$KS_PASS"
-          elif [ -f android/app/keystore/varak.jks ]; then
-            PASS=$(cat android/app/keystore/pass.txt)
-          else
-            PASS=$(openssl rand -hex 16)
-            keytool -genkeypair -keystore android/app/keystore/varak.jks -alias varak -keyalg RSA -keysize 2048 -validity 36500 -storepass "$PASS" -keypass "$PASS" -dname "CN=Varak, O=lyldz"
-            echo "$PASS" > android/app/keystore/pass.txt
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "::error::ANDROID_KEYSTORE_B64 ve ANDROID_KEYSTORE_PASSWORD secret'ları tanımlı olmalı; yeni anahtar üretilmez."
+            exit 1
           fi
-          printf 'storeFile=keystore/varak.jks\nstorePassword=%s\nkeyAlias=varak\nkeyPassword=%s\n' "$PASS" "$PASS" > android/app/keystore.properties
+          mkdir -p android/app/keystore
+          if ! printf '%s' "$KS_B64" | base64 -d > android/app/keystore/varak.jks; then
+            echo "::error::ANDROID_KEYSTORE_B64 geçerli base64 değil."
+            exit 1
+          fi
+          CERT="$RUNNER_TEMP/varak-cert.der"
+          # -storepass:env: parola komut satırında görünmez
+          if ! keytool -exportcert -keystore android/app/keystore/varak.jks -alias varak -storepass:env KS_PASS -file "$CERT" >/dev/null 2>&1; then
+            echo "::error::Sertifika okunamadı: anahtar deposu, parola veya alias (varak) hatalı."
+            exit 1
+          fi
+          GOT=$(sha256sum "$CERT" | cut -d' ' -f1)
+          if [ "$GOT" != "$KS_SHA256" ]; then
+            echo "::error::İmza sertifikasının parmak izi beklenenle eşleşmiyor (bulunan: $GOT)."
+            exit 1
+          fi
+          printf 'storeFile=keystore/varak.jks\nstorePassword=%s\nkeyAlias=varak\nkeyPassword=%s\n' "$KS_PASS" "$KS_PASS" > android/app/keystore.properties
       - run: npm ci
       - run: npm test
       - run: npm run sync

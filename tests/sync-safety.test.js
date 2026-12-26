@@ -69,12 +69,20 @@ test('D1: konum zamanı olmayan eski kayıt farklı konumla karşılaşınca sor
   assert.equal(w.db.get('b1').pct, 0.6);
 });
 
-test('D1: CFI taşımayan uzak konum yerel CFI yi sormadan silmez', async () => {
+test('D1: CFI taşımayan uzak konum, yerel o günden beri değişmediyse sorulmadan alınır ve bildirilir', async () => {
   const w = world([book({ pct: 0.3, syncBase: { a: ACCT, pct: 0.3, t: NOW } })], { b1: remote({ percentage: 0.5, progress: '/body/DocFragment[8]/body/p[4]', timestamp: NOW / 1000 + 10 }) });
+  const res = await w.run();
+  assert.deepEqual(w.asked, []);
+  const b = w.db.get('b1');
+  assert.deepEqual([b.pct, b.cfi, b.cfiPrev], [0.5, '', 'epubcfi(/6/8!/4/2)']);
+  assert.match(S.syncMessage(res), /1 konum alındı \(1 tanesi yüzde olarak\)/);
+});
+
+test('D1: CFI taşımayan uzak konumla gerçek çakışmada sorulur, yerel CFI kalır', async () => {
+  const w = world([book({ syncBase: { a: ACCT, pct: 0.3, t: NOW - 5 } })], { b1: remote({ percentage: 0.8, progress: '/body/x', timestamp: NOW / 1000 + 10 }) });
   await w.run();
   assert.deepEqual(w.asked, ['b1']);
   assert.equal(w.db.get('b1').cfi, 'epubcfi(/6/8!/4/2)');
-  assert.equal(w.db.get('b1').pct, 0.3);
 });
 
 test('D1: konumu olmayan kitap uzak konumu alır; aynı cihaz kimliği olsa da 0 sunucuya yazılmaz', async () => {
@@ -308,4 +316,77 @@ test('D3: not ucu olmayan düz KOReader sunucusunda kuyruk birikmez, çekme hata
   await q.flush();
   assert.equal(q.size(), 0);
   assert.deepEqual(await S.fetchAllItems(async () => ({ ok: false, status: 404 })), []);
+});
+
+/* ---------- Not kimliği ve sunucu alanları (crosspoint-sync davranışı) ---------- */
+const none = () => ({ deleted: new Set(), upsert: new Set() });
+const merge = (local, clips, pend = none()) => S.mergeRemote({ bookId: 'b1', local, clips, marks: [], pendingClips: pend, pendingMarks: none(), now: NOW });
+const SERVER_CLIP = { id: 'c0ffee0011223344', spine: 7, start_page: 12, end_page: 13, pages: 40, start_word: 5, end_word: 22, words: 30, para: 96, chapter: 'Bölüm 8', layout_signature: 9, start_offset: 100, end_offset: 160, source_order: null, text: 'alıntı', note: null, color: null, created_at: 1752300000, updated_at: 1752340000 };
+
+test('not düzenlenince sunucudaki yerleşim alanları korunur', () => {
+  const rec = merge([], [SERVER_CLIP]).put[0];
+  const p = S.clipPayload({ ...rec, note: 'yeni' });
+  for (const k of ['spine', 'start_page', 'end_page', 'pages', 'start_word', 'end_word', 'words', 'para', 'chapter', 'layout_signature', 'start_offset', 'end_offset']) assert.equal(p[k], SERVER_CLIP[k], k);
+  assert.equal(p.id, SERVER_CLIP.id);
+  assert.equal(p.created_at, SERVER_CLIP.created_at);
+  assert.ok(!('source_order' in p));
+});
+
+test('önceden çekilmiş eski kayda sunucu alanları sonraki çekmede eklenir, sonra yazma olmaz', () => {
+  const old = { id: SERVER_CLIP.id, type: 'hl', bookId: 'b1', text: 'alıntı', note: '', date: 1752300000000 };
+  const first = merge([old], [SERVER_CLIP]).put;
+  assert.equal(first.length, 1);
+  assert.equal(first[0].srv.para, 96);
+  assert.deepEqual(merge(first, [SERVER_CLIP]).put, []);
+});
+
+test('metinle eşlenen vurgu sunucu kimliğine bağlanır: düzenleme ve silme yineleme bırakmaz', () => {
+  const mine = { id: 'uuid-1', type: 'hl', bookId: 'b1', cfi: 'epubcfi(/6/4)', text: 'alıntı', note: '' };
+  const [linked] = merge([mine], [SERVER_CLIP]).put;
+  assert.equal(linked.id, 'uuid-1');
+  assert.equal(S.clipPayload(linked).id, SERVER_CLIP.id);
+  assert.deepEqual(S.clipPayload(linked, true), { id: SERVER_CLIP.id, deleted: 1 });
+  assert.deepEqual(merge([linked], [{ id: SERVER_CLIP.id, deleted: 1 }]).del, ['uuid-1']);
+  assert.deepEqual(merge([], [SERVER_CLIP], { deleted: new Set([SERVER_CLIP.id]), upsert: new Set() }).put, []);
+});
+
+test('sunucuda aynı metinden iki ayrı kayıt varsa biri diğerinin notunu ezmez', () => {
+  const mine = { id: 'uuid-1', type: 'hl', bookId: 'b1', text: 'alıntı', note: 'benim' };
+  const clips = [{ ...SERVER_CLIP, id: 'uuid-1', note: 'benim' }, { ...SERVER_CLIP, note: 'cihazın' }];
+  const res = merge([mine], clips);
+  const after = new Map([mine, ...res.put].map(s => [s.id, s]));
+  assert.deepEqual([after.get('uuid-1').note, after.get(SERVER_CLIP.id).note], ['benim', 'cihazın']);
+  assert.deepEqual(merge([...after.values()], clips).put, []);
+});
+
+test('not silinince note alanı null olarak gider (sunucu alanı görünce siler)', () => {
+  const p = S.clipPayload({ id: 'x', text: 'a', note: '' });
+  assert.ok(Object.hasOwn(p, 'note'));
+  assert.equal(p.note, null);
+});
+
+test('4096 baytı aşan vurgu kuyrukta takılmaz; uzun yerel not sunucudaki kısaltmayla ezilmez', () => {
+  const long = 'ş'.repeat(3000);
+  const p = S.clipPayload({ id: 'x', text: long, note: long });
+  assert.ok(Buffer.byteLength(p.text) <= 4096 && Buffer.byteLength(p.note) <= 4096);
+  assert.ok(long.startsWith(p.text) && p.text.length > 2000);
+  assert.deepEqual(merge([{ id: 'x', type: 'hl', bookId: 'b1', text: long, note: long, srv: {} }], [{ id: 'x', text: p.text, note: p.note }]).put.filter(r => r.note !== long), []);
+});
+
+test('D1: "Tümünü senkronla" yüzde olarak alınan konumda eski CFI\'yi kayda yazar (app.js)', async () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  const fn = src.match(/async function syncAllBooks\(\) \{[\s\S]*?\n\}\n/)[0];
+  const stored = book({ syncBase: { a: ACCT, pct: 0.6, t: NOW }, hashContent: 'h' });
+  let written = null;
+  const ctx = {
+    VarakSync: S, cur: null, deviceId: 'ME', syncQueue: { size: () => 0 },
+    syncOn: () => true, syncAccount: () => ACCT, docHash: b => b.hashContent,
+    toast() {}, flushQueue: async () => {}, renderBooks: async () => {}, renderHome: async () => {},
+    progressBody: () => '', confirm: () => false, allBooks: async () => [{ ...stored }],
+    ks: async () => ({ ok: true, status: 200, json: async () => remote({ progress: '/body/x', timestamp: NOW / 1000 + 60 }) }),
+    DB: { get: async () => ({ ...stored }), put: async (_, v) => { written = v; } },
+  };
+  require('node:vm').runInNewContext(fn + 'this.run = syncAllBooks;', ctx);
+  await ctx.run();
+  assert.deepEqual([written.pct, written.cfi, written.cfiPrev], [0.2, '', 'epubcfi(/6/8!/4/2)']);
 });

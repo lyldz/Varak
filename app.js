@@ -731,7 +731,8 @@ async function onRelocated(loc) {
   cur.last = Date.now();
   const pi = pageInfo(loc);
   if (pi && pi.total > 0 && cur.pages !== pi.total) cur.pages = pi.total;
-  if (locReady) {
+  // 'anchor': yalnız yeniden dizilim (yazı tipi, boyut, döndürme); konum değişmiş ya da okunmuş sayılmaz
+  if (locReady && loc.reason !== 'anchor') {
     const before = jump, saved = cur.pct || 0;
     const r = trustNav ? { state: null, save: true } : VarakJump.step(jump, saved, p, Date.now(), pi ? pi.total : 0);
     jump = r.state;
@@ -5137,10 +5138,8 @@ function syncClippingPush(item, deleted = false, book = cur) {
   if (!syncOn() || !book || !item) return;
   if (window.VarakAskCore && window.VarakAskCore.isSyncableClipping && !window.VarakAskCore.isSyncableClipping(item)) return;
   if (item.type === 'ask' || item.type === 'mark') return;
-  const payload = deleted
-    ? { id: item.id, deleted: 1 }
-    : { id: item.id, spine: item.spine || 0, text: item.text, note: item.note || null, color: item.color || '#e0b84a', created_at: Math.floor((item.date || Date.now()) / 1000) };
-  queueSync('clip', docHash(book), item.id, payload);
+  const payload = VarakSync.clipPayload(item, deleted);
+  queueSync('clip', docHash(book), payload.id, payload);
 }
 function syncBookmarkPush(item, deleted = false, book = cur) {
   if (!syncOn() || !book || !item) return;
@@ -5226,6 +5225,11 @@ async function syncPull(manual = false) {
       return true;
     }
     const diff = j.percentage - (manual ? viewPct() : cur.pct || 0);
+    // Açılışta: yerel gerçekten daha yeniyse (ör. çevrimdışı okuma) eski konum önerilmez, yerel gönderilir
+    if (!manual && Math.abs(diff) > 0.005 && P().autoSync && VarakSync.decide(cur, j, { account, deviceId }) === 'push') {
+      bookDirty = true;
+      return syncPush(false);
+    }
     if (Math.abs(diff) > 0.005) {
       pendingSyncTarget = (j.progress && j.progress.startsWith('epubcfi(')) ? j.progress : { fraction: j.percentage };
       $('#syncBannerTxt').textContent = `${j.device || 'Diğer cihaz'}: %${Math.round(j.percentage * 100)} konumunda`;
@@ -5258,8 +5262,8 @@ async function syncAllBooks() {
       const fresh = await DB.get('books', b.id);
       // Eşitleme sürerken açılan ya da konumu değişen kitaba dokunulmaz
       if (!fresh || (cur && cur.id === b.id) || fresh.posAt !== seenPosAt) return false;
-      const { pct, cfi, posAt, last, syncBase } = b;
-      await DB.put('books', Object.assign(fresh, { pct, cfi, posAt, last, syncBase }));
+      const { pct, cfi, cfiPrev, posAt, last, syncBase } = b;
+      await DB.put('books', Object.assign(fresh, { pct, cfi, cfiPrev, posAt, last, syncBase }));
       return true;
     },
     ask: async (b, remote) => confirm(`"${b.title}": konumlar farklı.\nBu cihaz: %${Math.round((b.pct || 0) * 100)}\n${remote.device || 'Diğer cihaz'}: %${Math.round(remote.percentage * 100)}\n\nTamam: sunucudaki konuma geç\nVazgeç: bu cihazdaki kalsın`),

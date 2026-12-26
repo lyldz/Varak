@@ -136,6 +136,7 @@ async function createView(container, file, callbacks = {}) {
       tocItem: d.tocItem || null,
       pageItem: d.pageItem || null,
       range: d.range || null,
+      reason: d.reason || '',
     };
     lastLoc = loc;
     if (callbacks.onRelocate) callbacks.onRelocate(loc);

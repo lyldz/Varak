@@ -33,12 +33,12 @@
     const changed = base ? num(book.posAt) !== num(base.t) : hasPos(book);
     if (!remote || typeof remote.percentage !== 'number') return hasPos(book) && changed ? 'push' : 'none';
     if (Math.abs(remote.percentage - local) <= SAME) return 'same';
-    const lostCfi = !!book.cfi && !isCfi(remote.progress);
     if (!hasPos(book)) return 'pull';
     if (remote.device_id === deviceId) return 'push'; // sunucudaki, bu cihazın eski yüklemesi
     // Yerel değişmemiş: yalnız sunucudaki gerçekten daha yeniyse kendiliğinden alınır
     const older = !!(book.posAt && remote.timestamp && book.posAt > remote.timestamp * 1000);
-    if (base && !changed) return lostCfi || older ? 'ask' : 'pull';
+    // CFI'siz uzak konum (KOReader/CrossPoint) burada çakışma değildir: yerel zaten sunucuya işlenmişti
+    if (base && !changed) return older ? 'ask' : 'pull';
     if (base && Math.abs(remote.percentage - num(base.pct)) <= SAME) return 'push';
     if (older) return 'push';
     return 'ask';
@@ -47,6 +47,7 @@
   function applyRemote(book, remote, account, now) {
     const at = remote.timestamp ? remote.timestamp * 1000 : now;
     book.pct = remote.percentage;
+    if (book.cfi && !isCfi(remote.progress)) book.cfiPrev = book.cfi; // yerini yüzde alan CFI kayıtta durur
     book.cfi = isCfi(remote.progress) ? remote.progress : '';
     book.posAt = at;
     book.last = Math.max(num(book.last), at);
@@ -55,7 +56,7 @@
 
   // getRemote(b) -> {ok,status,data}; push(b) -> {ok,status}; save(b, eskiPosAt) -> bool; ask(b, remote) -> true: uzaktakini al
   async function syncAll({ books, account, deviceId, getRemote, push, save, ask, now = Date.now }) {
-    const res = { pulled: 0, pushed: 0, same: 0, kept: 0, errors: 0, reason: '' };
+    const res = { pulled: 0, approx: 0, pushed: 0, same: 0, kept: 0, errors: 0, reason: '' };
     const fail = (reason, n = 1) => { res.errors += n; res.reason = reason; };
     for (let i = 0; i < books.length; i++) {
       const b = { ...books[i] }, seen = b.posAt;
@@ -69,7 +70,7 @@
         if (action === 'keep') res.kept++;
         else if (action === 'pull') {
           applyRemote(b, remote, account, now());
-          if (await save(b, seen)) res.pulled++;
+          if (await save(b, seen)) { res.pulled++; if (!b.cfi) res.approx++; }
         } else if (action === 'push') {
           const p = await push(b);
           if (p.status === 401) { fail('auth', books.length - i); break; }
@@ -93,7 +94,7 @@
   // waiting: kuyrukta gönderilemeden bekleyen not/yer imi/oturum sayısı
   function syncMessage(res, waiting = 0) {
     const done = [];
-    if (res.pulled) done.push(`${res.pulled} konum alındı`);
+    if (res.pulled) done.push(`${res.pulled} konum alındı` + (res.approx ? ` (${res.approx} tanesi yüzde olarak)` : ''));
     if (res.pushed) done.push(`${res.pushed} konum gönderildi`);
     const kept = res.kept ? [`${res.kept} kitapta konum farklı, değiştirilmedi`] : [];
     if (waiting) kept.push(`${waiting} not/oturum gönderilemedi, kuyrukta`);
@@ -171,24 +172,64 @@
     return [...byId.values()];
   }
 
+  /* Vurgunun sunucudaki kimliği. crosspoint-sync 1–64 karakterlik her kimliği kabul eder; CrossPoint de
+     vurguda sunucudan gelen kimliği saklayıp silmede onu kullanır. */
+  const serverId = s => s.remoteId || s.id;
+  const NOTE_BYTES = 4096; // sunucu sınırı: aşan metin reddedilir, aşan not silinmiş sayılır
+  const bytes = s => new TextEncoder().encode(s).length;
+  function clipText(s) {
+    s = String(s || '');
+    if (bytes(s) <= NOTE_BYTES) return s;
+    let out = '', n = 0;
+    for (const ch of s) { n += bytes(ch); if (n > NOTE_BYTES) break; out += ch; }
+    return out;
+  }
+  // Sunucunun tuttuğu yerleşim alanları; gönderimde geri yollanmazsa sunucu sıfırlar, cihaz vurgunun yerini kaybeder.
+  const LAYOUT = ['start_page', 'end_page', 'pages', 'start_word', 'end_word', 'words', 'para', 'chapter', 'layout_signature', 'start_offset', 'end_offset', 'source_order'];
+  const layoutOf = it => Object.fromEntries(LAYOUT.filter(k => it[k] !== undefined && it[k] !== null).map(k => [k, it[k]]));
+
+  function clipPayload(item, deleted = false, now = Date.now()) {
+    if (deleted) return { id: serverId(item), deleted: 1 };
+    return {
+      ...(item.srv || {}),
+      id: serverId(item), spine: item.spine || 0, text: clipText(item.text), note: clipText(item.note) || null,
+      color: item.color || '#e0b84a', created_at: Math.floor((item.date || now) / 1000),
+    };
+  }
+
   // Bekleyen (henüz gönderilmemiş) silme geri gelmez, bekleyen değişiklik ezilmez.
   function mergeRemote({ bookId, local, clips, marks, pendingClips, pendingMarks, now }) {
     const byId = new Map(local.map(s => [s.id, s]));
-    const byText = new Map(local.filter(s => s.type !== 'ask' && s.type !== 'mark' && s.text).map(s => [s.text, s]));
+    const byServer = new Map(local.map(s => [serverId(s), s]));
+    const onServer = new Set((clips || []).map(c => c.id));
+    // Metinle eşleme yalnız sunucuda kendi karşılığı olmayan kayda yapılır ve kimlik bağlanır
+    const byText = new Map(local.filter(s => s.type !== 'ask' && s.type !== 'mark' && s.text && !s.remoteId && !onServer.has(s.id) && !pendingClips.upsert.has(s.id))
+      .map(s => [clipText(s.text), s]));
     const put = [], del = [];
     let marksChanged = false;
     const secs = v => v || Math.floor(now / 1000);
     for (const it of clips || []) {
       if (pendingClips.deleted.has(it.id)) continue;
+      let ex = byServer.get(it.id);
       if (it.deleted) {
-        if (byId.has(it.id) && !pendingClips.upsert.has(it.id)) del.push(it.id);
+        if (ex && !pendingClips.upsert.has(it.id)) del.push(ex.id);
         continue;
       }
-      const ex = byId.get(it.id) || byText.get(it.text);
+      if (!ex && it.text) { ex = byText.get(it.text); byText.delete(it.text); }
+      const srv = layoutOf(it);
       if (ex) {
-        if (!pendingClips.upsert.has(ex.id) && (it.note || '') !== (ex.note || '')) put.push({ ...ex, note: it.note || '', mod: secs(it.updated_at) * 1000 });
+        const next = { ...ex };
+        let changed = false;
+        if (ex.id !== it.id && ex.remoteId !== it.id) { next.remoteId = it.id; changed = true; }
+        if (!pendingClips.upsert.has(it.id)) {
+          if (Object.keys(srv).length && JSON.stringify(ex.srv) !== JSON.stringify(srv)) { next.srv = srv; changed = true; }
+          const note = it.note || '', mine = ex.note || '';
+          // Sunucuya kısaltılarak gitmiş uzun yerel not geri gelince ezilmez
+          if (note !== mine && !(bytes(mine) > NOTE_BYTES && mine.startsWith(note))) { next.note = note; next.mod = secs(it.updated_at) * 1000; changed = true; }
+        }
+        if (changed) put.push(next);
       } else if (it.text) {
-        put.push({ id: it.id, type: 'hl', bookId, cfi: '', text: it.text, note: it.note || '', color: it.color || '#e0b84a', spine: it.spine || it.spine_index || 0, date: secs(it.created_at || it.updated_at) * 1000 });
+        put.push({ id: it.id, type: 'hl', bookId, cfi: '', text: it.text, note: it.note || '', color: it.color || '#e0b84a', spine: it.spine || it.spine_index || 0, date: secs(it.created_at || it.updated_at) * 1000, ...(Object.keys(srv).length ? { srv } : {}) });
       }
     }
     for (const it of marks || []) {
@@ -248,6 +289,6 @@
 
   return {
     SAME, MOVE, QUEUE_KEY, hasPos, stampPosition, setBase, decide, applyRemote, syncAll, syncMessage,
-    createQueue, fetchAllItems, mergeRemote, createLocator, locateQuotes,
+    createQueue, fetchAllItems, mergeRemote, serverId, clipPayload, createLocator, locateQuotes,
   };
 });

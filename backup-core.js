@@ -127,7 +127,7 @@
       const changed = new Map();
       for (const rec of incoming) {
         const id = rec[key], mine = changed.get(id) || have.get(id);
-        if (store === 'saved' && deleted.has(id)) continue;
+        if (store === 'saved' && (deleted.has(id) || deleted.has(rec.remoteId))) continue;
         let next;
         if (!mine) {
           next = store === 'books' ? shellBook(rec) : { ...rec };

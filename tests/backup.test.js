@@ -96,6 +96,13 @@ test('D3: silinmeyi bekleyen not yedekten geri gelmez', async () => {
   assert.deepEqual(db.data.saved.map(s => s.id), ['m1']);
 });
 
+test('D3: sunucu kimliğiyle silinmeyi bekleyen bağlı not yedekten geri gelmez', async () => {
+  const d = full(); d.saved[0].remoteId = 'srv-1';
+  const db = fakeDb();
+  await restore(db, d, { deleted: new Set(['srv-1']) });
+  assert.deepEqual(db.data.saved.map(s => s.id), ['m1']);
+});
+
 test('G1: temiz kurulumda kitap kaydı kurulur; aynı EPUB eklenince konum, süre, notlar yerinde kalır', async () => {
   const db = fakeDb();
   const rep = await restore(db, full());

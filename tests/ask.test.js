@@ -1698,6 +1698,7 @@ test('Kaydedilenler notu, Markdown dışa aktarımı ve CrossPoint syncClippingP
     syncOn: () => true,
     docHash: () => 'hash123',
     queueSync: (kind, doc, id, payload) => { pushed.push({ kind, doc, id, payload }); },
+    VarakSync: require('../sync-core.js'),
   });
   vm.runInContext(syncFnMatch[0], syncCtx);
   await syncCtx.syncClippingPush(note, false, { id: 'b1' });

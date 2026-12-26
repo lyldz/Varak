@@ -6679,13 +6679,7 @@ window.addEventListener('unhandledrejection', e => {
 });
 applyLayout();
 if ('serviceWorker' in navigator) {
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloaded) return;
-    if (cur) { toast('Uygulama güncellendi · Kitabı kapatınca yenilenecek', 4000); return; }
-    reloaded = true; location.reload();
-  });
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 (async () => {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

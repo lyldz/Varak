@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test tests/settings.test.js tests/settings-tam.test.js tests/shelf.test.js tests/toc.test.js tests/curl.test.js tests/pace.test.js tests/jump.test.js tests/scrub.test.js tests/curl-gl.test.js tests/ui-select.test.js tests/motion.test.js tests/ask.test.js tests/ask-redesign.test.js tests/ask-registry.test.js tests/ask-catalog.test.js tests/link.test.js tests/pdf-jobs.test.js tests/file-import.test.js tests/sw-guard.test.js tests/paper-ink.test.js tests/timeline.test.js tests/legibility.test.js tests/security-stage1.test.js tests/security-stage2.test.js tests/sync-safety.test.js tests/backup.test.js",
     "www": "node scripts/build-www.js",
-    "sync": "npm run www && npx cap sync android"
+    "sync": "npm run www && npx cap sync android",
+    "test:pwa": "node --test tests/pwa.browser.js"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
@@ -14,7 +15,8 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^7.0.0",
-    "lucide-static": "1.95.0"
+    "lucide-static": "1.95.0",
+    "playwright": "1.66.1"
   },
   "overrides": {
     "tar": "8.1.9"

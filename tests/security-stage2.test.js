@@ -498,7 +498,7 @@ test('app.js VarakSecrets (WebMessageListener) kanalı üzerinden şifreleri oku
 test('sanitize.js SW SHELL, paketleme ve CI listelerinde; SW CACHE sürümle eşleşir', () => {
   const sw = read('sw.js');
   const ver = JSON.parse(read('version.json')).version;
-  assert.match(sw, new RegExp(`const CACHE = 'varak-v${ver.replace(/\./g, '-')}';`));
+  assert.match(sw, new RegExp(`const CACHE = 'varak-v${ver.replace(/\./g, '-')}(-pwa[1-9][0-9]*)?';`));
   assert.match(sw, /'lib\/foliate\/sanitize\.js'/);
   assert.match(read('scripts/build-www.js'), /fs\.cpSync\(path\.join\(root, d\)/);
   assert.match(read('.github/workflows/android.yml'), /'lib\/\*\*'/);

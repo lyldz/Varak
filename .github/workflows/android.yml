@@ -47,6 +47,8 @@ on:
       - 'android/**'
       - 'capacitor.config.json'
       - 'package.json'
+      - 'package-lock.json'
+      - 'tests/**'
       - 'scripts/**'
       - '.github/workflows/android.yml'
   workflow_dispatch:

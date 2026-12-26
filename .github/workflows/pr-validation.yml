@@ -1,0 +1,33 @@
+name: PR doğrulaması
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  web-pwa:
+    name: Node ve çevrimdışı PWA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run www
+      - run: node scripts/check-pwa.js "$PR_BASE"
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:pwa

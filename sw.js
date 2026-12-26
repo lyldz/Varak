@@ -4,7 +4,7 @@ const CACHE = 'varak-v105-03';
 const SHELL = [
   './', 'index.html', 'boot.js', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
   'shelf-core.js', 'toc-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'lucide-icons.js', 'ask-registry.js', 'ask-core.js', 'ask-catalog-core.js',
-  'pdf-jobs-core.js', 'file-import-core.js', 'sw-guard-core.js', 'legibility.js', 'paper-ink-core.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
+  'pdf-jobs-core.js', 'file-import-core.js', 'sw-guard-core.js', 'sync-core.js', 'backup-core.js', 'legibility.js', 'paper-ink-core.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
   'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'icon.svg',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png',
   'apple-touch-icon.png', 'THIRD_PARTY_NOTICES.md', 'lib/foliate/view.js', 'lib/foliate/epub.js',

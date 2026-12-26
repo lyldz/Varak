@@ -1,0 +1,121 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const B = require('../backup-core.js');
+
+const clone = x => JSON.parse(JSON.stringify(x));
+const full = () => ({
+  v: 1, prefs: {}, conn: {},
+  books: [{ id: 'h1', hashContent: 'h1', hashName: 'n1', filename: 'a.epub', title: 'A', author: 'Y', cfi: 'epubcfi(/6/4)', pct: 0.4, posAt: 50, last: 60, readSec: 120 }],
+  saved: [{ id: 'n1', type: 'hl', bookId: 'h1', cfi: 'epubcfi(/6/4)', text: 'alıntı', note: 'not', date: 10 }, { id: 'm1', type: 'mark', bookId: 'h1', cfi: 'epubcfi(/6/4)', date: 11 }],
+  stats: [{ day: '2026-01-02', sec: 100, pages: 5, books: { h1: 100 }, bookPages: { h1: 5 }, bookSpans: { h1: ['10:00', '10:30'] } }],
+  sessions: [{ id: 's1', bookId: 'h1', secs: 100, from: 0.1, to: 0.4, start: 1 }],
+});
+// Sahte depo: tek "işlem" — ya hepsi ya hiçbiri
+function fakeDb(init = {}) {
+  const data = { books: [], saved: [], stats: [], sessions: [], ...clone(init) };
+  const key = s => (s === 'stats' ? 'day' : 'id');
+  const db = {
+    data, fail: false, writes: 0,
+    all: async s => clone(data[s]),
+    putMany: async ops => {
+      if (db.fail) throw new Error('quota');
+      db.writes++;
+      for (const [s, list] of Object.entries(ops)) for (const v of list) {
+        const i = data[s].findIndex(x => x[key(s)] === v[key(s)]);
+        if (i < 0) data[s].push(clone(v)); else data[s][i] = clone(v);
+      }
+    },
+  };
+  return db;
+}
+const restore = (db, data, o) => B.restore(data, db, o);
+
+test('D2: dosya tümden doğrulanmadan hiçbir şey yazılmaz', async () => {
+  const bad = full(); bad.sessions.push({ secs: 4 });
+  for (const d of [bad, { ...full(), saved: 'x' }, { ...full(), books: [null] }, { ...full(), stats: [{ day: '2026-01-01', sec: 'çok' }] }, { v: 2, books: [] }, {}, [], null]) {
+    assert.ok(B.validate(d), JSON.stringify(d));
+    const db = fakeDb();
+    await assert.rejects(restore(db, d));
+    assert.equal(db.writes, 0);
+  }
+  assert.equal(B.validate(full()), '');
+});
+
+test('D2: yazma tek işlemde; hata olursa hiçbir depo değişmez', async () => {
+  const db = fakeDb(); db.fail = true;
+  await assert.rejects(restore(db, full()));
+  assert.deepEqual(db.data.books, []);
+  db.fail = false;
+  await restore(db, full());
+  assert.equal(db.writes, 1);
+});
+
+test('D2: aynı yedek iki kez yüklenince sonuç aynıdır', async () => {
+  const db = fakeDb({ saved: [{ id: 'n1', type: 'hl', bookId: 'h1', text: 'alıntı', note: 'başka', date: 10 }] });
+  await restore(db, full());
+  const once = clone(db.data);
+  const rep = await restore(db, full());
+  assert.deepEqual(db.data, once);
+  assert.equal(rep.written, 0);
+});
+
+test('D2: eski yedek yeni konumu, istatistiği, oturumu ve notu ezmez', async () => {
+  const db = fakeDb({
+    books: [{ id: 'h1', title: 'A', cfi: 'epubcfi(/6/10)', pct: 0.9, posAt: 500, last: 1, readSec: 999 }],
+    saved: [{ id: 'n1', type: 'hl', bookId: 'h1', text: 'alıntı', note: 'yeni not', mod: 400, date: 10 }],
+    stats: [{ day: '2026-01-02', sec: 300, pages: 2, books: { h1: 250, h2: 50 }, bookPages: { h1: 2 }, bookSpans: { h1: ['09:00', '09:10'] } }],
+    sessions: [{ id: 's1', bookId: 'h1', secs: 400, to: 0.9 }],
+  });
+  const rep = await restore(db, full());
+  const b = db.data.books[0];
+  assert.deepEqual([b.cfi, b.pct, b.posAt, b.readSec, b.last], ['epubcfi(/6/10)', 0.9, 500, 999, 60]);
+  assert.equal(db.data.saved.find(s => s.id === 'n1').note, 'yeni not');
+  assert.equal(rep.conflicts, 1);
+  const st = db.data.stats[0];
+  assert.deepEqual([st.sec, st.pages, st.books, st.bookPages.h1, st.bookSpans.h1], [300, 5, { h1: 250, h2: 50 }, 5, ['09:00', '10:30']]);
+  assert.deepEqual([db.data.sessions[0].secs, db.data.sessions[0].to], [400, 0.9]);
+});
+
+test('D2: yedek daha yeniyse alınır; hangisi yeni bilinmiyorsa iki not da görünür kalır', async () => {
+  const newer = full(); newer.saved[0].mod = 900; newer.books[0].posAt = 900;
+  const db = fakeDb({ books: [{ id: 'h1', cfi: 'eski', pct: 0.1, posAt: 5 }], saved: [{ id: 'n1', type: 'hl', bookId: 'h1', note: 'eski', mod: 100 }] });
+  await restore(db, newer);
+  assert.equal(db.data.saved[0].note, 'not');
+  assert.equal(db.data.books[0].pct, 0.4);
+
+  const tie = fakeDb({ saved: [{ id: 'n1', type: 'hl', bookId: 'h1', note: 'yerel', date: 10 }] });
+  const rep = await restore(tie, full());
+  assert.equal(tie.data.saved[0].note, 'yerel\n\n[Yedekteki not] not');
+  assert.equal(rep.conflicts, 1);
+});
+
+test('D3: silinmeyi bekleyen not yedekten geri gelmez', async () => {
+  const db = fakeDb();
+  await restore(db, full(), { deleted: new Set(['n1']) });
+  assert.deepEqual(db.data.saved.map(s => s.id), ['m1']);
+});
+
+test('D3: sunucu kimliğiyle silinmeyi bekleyen bağlı not yedekten geri gelmez', async () => {
+  const d = full(); d.saved[0].remoteId = 'srv-1';
+  const db = fakeDb();
+  await restore(db, d, { deleted: new Set(['srv-1']) });
+  assert.deepEqual(db.data.saved.map(s => s.id), ['m1']);
+});
+
+test('G1: temiz kurulumda kitap kaydı kurulur; aynı EPUB eklenince konum, süre, notlar yerinde kalır', async () => {
+  const db = fakeDb();
+  const rep = await restore(db, full());
+  assert.equal(rep.booksAdded, 1);
+  const shell = db.data.books[0];
+  assert.equal(shell.noFile, true);
+  assert.match(B.restoreMessage(rep), /EPUB dosyaları yedekte yok/);
+
+  const imported = { id: 'h1', hashContent: 'h1', hashName: 'z', filename: 'farkli.epub', title: 'Dosya başlığı', author: 'Z', cover: 'KAPAK', coverPalette: ['#111'], spineColor: '#111', cfi: '', pct: 0, last: 0, added: 999 };
+  const merged = B.attachFile(shell, imported);
+  assert.deepEqual([merged.cfi, merged.pct, merged.readSec, merged.title, merged.filename, merged.cover], ['epubcfi(/6/4)', 0.4, 120, 'A', 'a.epub', 'KAPAK']);
+  assert.equal(merged.noFile, undefined);
+  assert.equal(db.data.saved.length, 2);
+  assert.equal(db.data.stats[0].books.h1, 100);
+  assert.equal(db.data.sessions.length, 1);
+});

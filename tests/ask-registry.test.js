@@ -192,6 +192,6 @@ test('app.js yedeği askBackup ile yazar ve geri yükler; yedek penceresi bunu s
   const out = app.slice(app.indexOf("$('#btnBackup').onclick"), app.indexOf("$('#btnRestore').onclick"));
   assert.ok(out.includes("askBackup(localStorage, await DB.all('askThreads'))") && out.includes('ask:'));
   const back = app.slice(app.indexOf("$('#backupFile').onchange"), app.indexOf("window.addEventListener('beforeinstallprompt'"));
-  for (const part of ['restoreAskFavs(localStorage, d.ask)', 'mergeThread(', "DB.put('askThreads'", 'VarakAsk.onRestore']) assert.ok(back.includes(part), part);
+  for (const part of ['restoreAskFavs(localStorage, d.ask)', 'mergeThread(', 'extra: { askThreads: threads }', 'VarakAsk.onRestore']) assert.ok(back.includes(part), part);
   assert.match(read('index.html'), /Yedeklenenler<\/div>\s*<p>[^<]*sohbet geçmişi[^<]*kayıtlı sorular/);
 });

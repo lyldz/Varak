@@ -22,6 +22,8 @@ on:
       - 'pdf-jobs-core.js'
       - 'file-import-core.js'
       - 'sw-guard-core.js'
+      - 'sync-core.js'
+      - 'backup-core.js'
       - 'legibility.js'
       - 'paper-ink-core.js'
       - 'ask.js'

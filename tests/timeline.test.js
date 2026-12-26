@@ -188,7 +188,8 @@ test('timeline-core.js tüm paket, SW, HTML, CI ve yedekleme noktalarında kayı
   assert.match(app, /indexedDB\.open\('varak', [3-9]\d*\)/);
   assert.match(app, /\['sessions', 'id'\]/);
   assert.match(app, /sessions:\s*await DB\.all\('sessions'\)/);
-  assert.match(app, /if \(Array\.isArray\(d\.sessions\)\)/);
+  assert.match(app, /VarakBackup\.restore\(d, DB/);
+  assert.match(fs.readFileSync(path.join(root, 'backup-core.js'), 'utf8'), /STORES = \[[^\]]*'sessions'/);
   assert.match(app, /\/api\/v1\/stats\/sessions\/export\?tz=/);
   assert.match(app, /\['time', 'Zaman'\]/);
 });

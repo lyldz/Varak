@@ -1,0 +1,160 @@
+/* Güvenli yedek geri yükleme (saf mantık, testli): dosya önce tümden doğrulanır, sonra
+   eldeki veriyle birleştirilip TEK işlemde yazılır. Eski yedek yeni veriyi ezmez; aynı yedek
+   ikinci kez yüklenince hiçbir şey değişmez. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.VarakBackup = factory();
+})(typeof self !== 'undefined' ? self : globalThis, function () {
+  'use strict';
+
+  const CONFLICT_TAG = '[Yedekteki not] ';
+  const STORES = ['books', 'saved', 'stats', 'sessions'];
+
+  const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const isId = v => typeof v === 'string' && !!v;
+  const optNum = v => v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v));
+  const optStr = v => v === undefined || v === null || typeof v === 'string';
+  const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  const max = (a, b) => Math.max(num(a), num(b));
+  const hasPos = b => !!(b && (b.posAt || num(b.pct) > 0.005));
+  const stable = v => JSON.stringify(v, (k, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map(n => [n, x[n]])) : x));
+
+  const CHECKS = {
+    books: b => isId(b.id) && optStr(b.cfi) && ['pct', 'last', 'posAt', 'added', 'readSec', 'readPages'].every(k => optNum(b[k])),
+    saved: s => isId(s.id) && ['bookId', 'cfi', 'text', 'note', 'type'].every(k => optStr(s[k])) && optNum(s.date) && optNum(s.mod),
+    stats: s => /^\d{4}-\d{2}-\d{2}$/.test(s.day) && optNum(s.sec) && optNum(s.pages)
+      && ['books', 'bookPages', 'bookSpans'].every(k => s[k] === undefined || isObj(s[k])),
+    sessions: s => isId(s.id) && optNum(s.secs) && optNum(s.start),
+  };
+  const NAMES = { books: 'kitaplar', saved: 'notlar', stats: 'istatistikler', sessions: 'oturumlar' };
+
+  // '' = geçerli; değilse kullanıcıya gösterilecek neden
+  function validate(d) {
+    if (!isObj(d)) return 'Geçersiz yedek dosyası';
+    if (d.v !== undefined && d.v !== 1) return 'Bu yedek daha yeni bir Varak sürümüyle alınmış';
+    if (!['prefs', ...STORES].some(k => d[k] !== undefined)) return 'Bu dosya bir Varak yedeği değil';
+    for (const k of ['prefs', 'conn', 'ask']) if (d[k] !== undefined && d[k] !== null && !isObj(d[k])) return 'Yedek bozuk: ' + k;
+    for (const k of STORES) {
+      if (d[k] === undefined) continue;
+      if (!Array.isArray(d[k]) || !d[k].every(r => isObj(r) && CHECKS[k](r))) return 'Yedek bozuk: ' + NAMES[k];
+    }
+    return '';
+  }
+
+  const fillMissing = (target, from, skip = []) => {
+    for (const k of Object.keys(from)) if (!skip.includes(k) && (target[k] === undefined || target[k] === null || target[k] === '')) target[k] = from[k];
+    return target;
+  };
+
+  function mergeBook(mine, theirs) {
+    const out = { ...mine };
+    // Konum: değişim zamanı yeni olan; iki tarafta da yoksa (eski yedek) son açılış
+    const timed = num(theirs.posAt) || num(mine.posAt);
+    const newer = timed ? num(theirs.posAt) > num(mine.posAt) : num(theirs.last) > num(mine.last) && !(mine.cfi && !theirs.cfi);
+    if (hasPos(theirs) && (!hasPos(mine) || newer)) {
+      out.cfi = theirs.cfi || '';
+      out.pct = Math.min(1, Math.max(0, num(theirs.pct)));
+      if (theirs.posAt) out.posAt = theirs.posAt;
+      if (theirs.syncBase) out.syncBase = theirs.syncBase;
+    }
+    for (const k of ['last', 'readSec', 'readPages']) if (max(mine[k], theirs[k]) > num(mine[k])) out[k] = max(mine[k], theirs[k]);
+    return fillMissing(out, theirs, ['noFile', 'cfi', 'pct', 'posAt', 'syncBase', 'cover']);
+  }
+
+  // Yedekten kurulan, EPUB dosyası henüz eklenmemiş kitap kaydı
+  const shellBook = b => ({
+    hashContent: b.id, hashName: '', filename: '', title: 'Adsız kitap', author: '', locs: '', added: 0,
+    ...b, cfi: b.cfi || '', pct: Math.min(1, Math.max(0, num(b.pct))), last: num(b.last), noFile: true,
+  });
+
+  // Aynı EPUB sonradan eklenince: kayıttaki konum/süre/künye korunur, dosyadan yalnız eksikler gelir
+  function attachFile(shell, imported) {
+    const out = fillMissing({ ...shell }, imported);
+    if (!hasPos(shell) && hasPos(imported)) { out.cfi = imported.cfi; out.pct = imported.pct; }
+    delete out.noFile;
+    return out;
+  }
+
+  function mergeSaved(mine, theirs, report) {
+    const a = mine.note || '', b = theirs.note || '';
+    const differs = a !== b || (mine.color || '') !== (theirs.color || '');
+    const out = fillMissing({ ...mine }, theirs, ['note']);
+    if (!differs) return out;
+    const am = num(mine.mod), bm = num(theirs.mod);
+    if (bm > am) return { ...out, note: b, color: theirs.color || out.color, mod: bm };
+    if (am > bm) { report.conflicts++; return out; }
+    // Hangisinin yeni olduğu bilinmiyor: iki metin de görünür kalsın
+    if (!a) out.note = b;
+    else if (b && !a.includes(b)) { out.note = `${a}\n\n${CONFLICT_TAG}${b}`; report.conflicts++; }
+    return out;
+  }
+
+  const mergeMap = (a = {}, b = {}, pick) => {
+    const out = { ...a };
+    for (const [k, v] of Object.entries(b)) out[k] = k in out ? pick(out[k], v) : v;
+    return out;
+  };
+  const sumOf = m => Object.values(m || {}).reduce((n, v) => n + num(v), 0);
+  const span = (a, b) => (Array.isArray(a) && Array.isArray(b) ? [a[0] < b[0] ? a[0] : b[0], a[1] > b[1] ? a[1] : b[1]] : a);
+
+  function mergeStat(mine, theirs) {
+    const books = mergeMap(mine.books, theirs.books, max);
+    const bookPages = mergeMap(mine.bookPages, theirs.bookPages, max);
+    return {
+      ...mine,
+      sec: Math.max(max(mine.sec, theirs.sec), sumOf(books)),
+      pages: Math.max(max(mine.pages, theirs.pages), sumOf(bookPages)),
+      books, bookPages, bookSpans: mergeMap(mine.bookSpans, theirs.bookSpans, span),
+    };
+  }
+
+  function mergeSession(mine, theirs) {
+    const longer = num(theirs.secs) > num(mine.secs);
+    return fillMissing(longer ? { ...mine, secs: theirs.secs, to: theirs.to } : { ...mine }, theirs);
+  }
+
+  // db: { all(store), putMany({store: [kayıt]}) }. deleted: sunucuya silinmesi bekleyen not kimlikleri.
+  async function restore(data, db, { deleted = new Set(), extra = {} } = {}) {
+    const why = validate(data);
+    if (why) throw new Error(why);
+    const report = { booksAdded: 0, savedAdded: 0, conflicts: 0, written: 0, noFile: 0 };
+    const ops = {};
+    for (const store of STORES) {
+      const incoming = data[store] || [];
+      if (!incoming.length) continue;
+      const key = store === 'stats' ? 'day' : 'id';
+      const have = new Map((await db.all(store)).map(r => [r[key], r]));
+      const changed = new Map();
+      for (const rec of incoming) {
+        const id = rec[key], mine = changed.get(id) || have.get(id);
+        if (store === 'saved' && (deleted.has(id) || deleted.has(rec.remoteId))) continue;
+        let next;
+        if (!mine) {
+          next = store === 'books' ? shellBook(rec) : { ...rec };
+          if (store === 'books') report.booksAdded++;
+          if (store === 'saved') report.savedAdded++;
+        } else {
+          next = store === 'books' ? mergeBook(mine, rec) : store === 'saved' ? mergeSaved(mine, rec, report)
+            : store === 'stats' ? mergeStat(mine, rec) : mergeSession(mine, rec);
+          if (stable(next) === stable(mine)) continue;
+        }
+        changed.set(id, next);
+      }
+      if (store === 'books') report.noFile = incoming.filter(r => (changed.get(r.id) || have.get(r.id) || {}).noFile).length;
+      if (changed.size) { ops[store] = [...changed.values()]; report.written += changed.size; }
+    }
+    for (const [store, list] of Object.entries(extra)) if (list.length) ops[store] = list;
+    if (Object.keys(ops).length) await db.putMany(ops);
+    return report;
+  }
+
+  function restoreMessage(r) {
+    const parts = ['Yedek geri yüklendi'];
+    if (r.booksAdded) parts.push(`${r.booksAdded} kitap kaydı kuruldu`);
+    if (r.conflicts) parts.push(`${r.conflicts} notta çakışma: yeni olan korundu, bilinmiyorsa iki metin de notta`);
+    if (r.noFile) parts.push('EPUB dosyaları yedekte yok; aynı dosyaları yeniden ekleyince konum ve notlar yerine gelir');
+    return parts.join('. ') + '.';
+  }
+
+  return { validate, restore, restoreMessage, attachFile };
+});

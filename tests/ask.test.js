@@ -1689,7 +1689,7 @@ test('Kaydedilenler notu, Markdown dışa aktarımı ve CrossPoint syncClippingP
 
   const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
   const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-  const syncFnMatch = appSrc.match(/async function syncClippingPush\([\s\S]*?\n\}/);
+  const syncFnMatch = appSrc.match(/function syncClippingPush\([\s\S]*?\n\}/);
   assert.ok(syncFnMatch, 'syncClippingPush bulunmalı');
   const pushed = [];
   const syncCtx = vm.createContext({
@@ -1697,7 +1697,8 @@ test('Kaydedilenler notu, Markdown dışa aktarımı ve CrossPoint syncClippingP
     cur: { id: 'b1' },
     syncOn: () => true,
     docHash: () => 'hash123',
-    ks: async (u, o) => { pushed.push({ u, o }); },
+    queueSync: (kind, doc, id, payload) => { pushed.push({ kind, doc, id, payload }); },
+    VarakSync: require('../sync-core.js'),
   });
   vm.runInContext(syncFnMatch[0], syncCtx);
   await syncCtx.syncClippingPush(note, false, { id: 'b1' });

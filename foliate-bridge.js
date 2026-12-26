@@ -382,6 +382,44 @@ async function createView(container, file, callbacks = {}) {
       }
       return out;
     },
+    // CFI'siz alıntılar: bütün kitapta tek eşleşeni CFI'ye çevirir; diğerleri ''. Yarıda kesilirse null.
+    async locateQuotes(quotes, shouldStop) {
+      const secs = (view.book && view.book.sections) || [];
+      const locator = window.VarakSync.createLocator(quotes);
+      const textNodes = doc => {
+        const nodes = [];
+        if (!doc || !doc.body) return nodes;
+        const tw = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = tw.nextNode())) if (!(node.parentElement && node.parentElement.closest('script,style,noscript'))) nodes.push(node);
+        return nodes;
+      };
+      try {
+        for (let i = 0; i < secs.length; i++) {
+          if (shouldStop && shouldStop()) return null;
+          if (!secs[i] || !secs[i].createDocument) continue;
+          const blocks = new Map();
+          locator.add(i, textNodes(await secs[i].createDocument()).map(node => {
+            const el = node.parentElement && node.parentElement.closest(PACE_BLOCK);
+            if (!blocks.has(el)) blocks.set(el, blocks.size);
+            return { text: node.nodeValue || '', block: blocks.get(el) };
+          }));
+          await new Promise(r => setTimeout(r, 0));
+        }
+        const out = [];
+        for (const hit of locator.results()) {
+          if (!hit) { out.push(''); continue; }
+          const doc = await secs[hit.section].createDocument(), nodes = textNodes(doc);
+          const range = doc.createRange();
+          range.setStart(nodes[hit.start.seg], hit.start.off);
+          range.setEnd(nodes[hit.end.seg], hit.end.off);
+          out.push(view.getCFI(hit.section, range) || '');
+        }
+        return out;
+      } catch {
+        return null; // bir bölüm okunamazsa teklik kanıtlanamaz
+      }
+    },
     async searchTr(qNorm, onHit, shouldStop) {
       const secs = (view.book && view.book.sections) || [];
       let total = 0;

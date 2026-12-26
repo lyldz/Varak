@@ -84,6 +84,17 @@ const DB = (() => {
     all: s => tx(s, 'readonly', o => o.getAll()),
     byIndex: (s, idx, val) => tx(s, 'readonly', o => o.index(idx).getAll(val)),
     put: (s, v) => tx(s, 'readwrite', o => o.put(v)),
+    // Birden çok depoya tek işlemde yazar: ya hepsi ya hiçbiri (yedek geri yükleme)
+    putMany: async ops => {
+      const d = await open();
+      return new Promise((res, rej) => {
+        const t = d.transaction(Object.keys(ops), 'readwrite');
+        t.oncomplete = () => res();
+        t.onerror = t.onabort = () => rej(t.error || new Error('yazılamadı'));
+        try { for (const [store, list] of Object.entries(ops)) for (const v of list) t.objectStore(store).put(v); }
+        catch (e) { try { t.abort(); } catch {} rej(e); }
+      });
+    },
     del: (s, k) => tx(s, 'readwrite', o => o.delete(k)),
     clear: s => tx(s, 'readwrite', o => o.clear()),
   };
@@ -498,7 +509,7 @@ function closeBook(keepHome) {
   setTimeout(() => syncVol(), 0);
   if (readSess && cur && readSess.bookId === cur.id) readSess.toPct = viewPct();
   saveLocalSession(readSess);
-  syncPush(true); syncSessionPush(true); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
+  syncPush(true); syncSessionPush(); flushMeta(); flushStats(); relWakeLock(); prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
   readSess = null;
   if (typeof b3 !== 'undefined' && (b3.active || turning || (b3.cv && !b3.cv.hidden) || (b3.gcv && !b3.gcv.hidden))) {
     try { book3dEnd(); } catch {}
@@ -530,7 +541,7 @@ function adoptView() { // ekrandaki yer "kaldığın yer" olur
   if (view.cfi) cur.cfi = view.cfi;
   cur.pct = view.pct;
 }
-function savePlace() { adoptView(); queueMeta(); placeVer++; bookDirty = true; scheduleSync(); }
+function savePlace() { VarakSync.stampPosition(cur, view, Date.now()); adoptView(); queueMeta(); placeVer++; bookDirty = true; scheduleSync(); }
 
 /* Atlama koruması kartı: yalnız bekleyen atlamayı (jump) gösterir, karar jump-core.js'indir.
    Büyük açılır; atlanan yerde okumaya başlayınca ya da süre dolunca küçülür. */
@@ -590,7 +601,7 @@ async function openBook(id) {
   const mySeq = ++openSeq;
   const meta = await DB.get('books', id), file = await DB.get('files', id);
   if (mySeq !== openSeq) return;
-  if (!meta || !file) { toast('Kitap bulunamadı'); renderHome(); return; }
+  if (!meta || !file) { toast(meta ? 'EPUB dosyası bu cihazda yok (yedeğe girmez). Aynı dosyayı yeniden ekle; konum ve notlar yerine gelir.' : 'Kitap bulunamadı', meta ? 6000 : 0); renderHome(); return; }
   cur = meta; const my = meta;
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; if (!meta.prefs.volKeys) meta.prefs.volKeys = gp.volKeys; }
   if (meta.prefs && !EINK_THEME_ENABLED && meta.prefs.theme === 'eink') meta.prefs.theme = 'cream';
@@ -644,6 +655,7 @@ async function openBook(id) {
     locReady = true;
     await restoreHighlights();
     if (mySeq !== openSeq || cur !== my) return;
+    anchorHighlights().catch(() => {});
     renderScrubMarks();
     $('#readerLoad').hidden = true;
     meta.last = Date.now(); queueMeta();
@@ -905,9 +917,9 @@ async function setBookDone(b, done) {
   if (!b) return;
   b.done = !!done;
   b.finishedAt = done ? (b.finishedAt || Date.now()) : null;
-  if (done) b.pct = 1;
+  if (done) { VarakSync.stampPosition(b, { pct: 1 }, Date.now()); b.pct = 1; }
   await DB.put('books', b);
-  if (cur && cur.id === b.id) { Object.assign(cur, { done: b.done, finishedAt: b.finishedAt, pct: b.pct }); paintFootStat(); }
+  if (cur && cur.id === b.id) { Object.assign(cur, { done: b.done, finishedAt: b.finishedAt, pct: b.pct, posAt: b.posAt }); paintFootStat(); }
   renderBooks();
   renderHome();
   toast(done ? 'Kitap bitirildi olarak işaretlendi ✓' : 'Okunuyor durumuna alındı');
@@ -1518,18 +1530,21 @@ async function importBlob(blob, filename) {
   ]);
   const cover = md.cover;
   const hash = await koreaderHash(blob);
-  if (await DB.get('books', hash)) return { dup: true, id: hash };
+  const known = await DB.get('books', hash);
+  // Yedekten kurulan kaydın dosyası yoktur: aynı EPUB gelince kayda bağlanır
+  if (known && !known.noFile && await DB.get('files', hash)) return { dup: true, id: hash };
   const extras = extractOpfExtras(md.opf);
   const coverPalette = cover ? await extractCoverPalette(cover) : [];
   const spineColor = coverPalette[0] || '';
   const name = filename || (md.title + '.epub');
   await DB.put('files', { id: hash, blob });
   try {
-    await DB.put('books', {
+    const record = {
       id: hash, hashContent: hash, hashName: md5(name), filename: name,
       title: md.title || name.replace(/\.epub$/i, ''), author: md.creator || '',
       cover, spineColor, coverPalette, ...extras, cfi: '', pct: 0, locs: '', added: Date.now(), last: 0,
-    });
+    };
+    await DB.put('books', known ? VarakBackup.attachFile(known, record) : record);
   } catch (err) {
     await DB.del('files', hash).catch(() => {});
     throw err;
@@ -1710,7 +1725,7 @@ setInterval(async () => {
     readSess.toPct = viewPct();
     if (readSess.sec % 60 === 0) {
       saveLocalSession(readSess);
-      syncSessionPush(false);
+      syncSessionPush();
     }
   }
 }, 5000);
@@ -3826,9 +3841,10 @@ $('#noteSave').onclick = async () => {
     const isAsk = s.type === 'ask';
     const colorChanged = !isAsk && s.color !== noteCtx.color;
     s.note = note;
+    s.mod = Date.now(); // yedek geri yüklemede hangi notun yeni olduğu buradan anlaşılır
     if (!isAsk) s.color = noteCtx.color;
     await DB.put('saved', s);
-    if (!isAsk) syncClippingPush(s, false);
+    if (!isAsk) syncClippingPush(s, false, await DB.get('books', s.bookId));
     if (colorChanged && fv && s.cfi) {
       fv.removeAnnotation(s.cfi);
       paint(s.cfi, s.color, s);
@@ -3850,11 +3866,14 @@ async function removeSaved(s) {
   const book = cur, isMark = s.type === 'mark', isAsk = s.type === 'ask';
   const row = $$(`[data-fk="${CSS.escape('saved:' + s.id)}"]`);
   await Mo.exit(row);
+  const owner = DB.get('books', s.bookId); // Kaydedilenler'den başka kitabın kaydı da silinebilir
   pendingDel.add('saved:' + s.id, {
     label: isMark ? 'Yer işareti silindi' : isAsk ? 'Sohbet notu silindi' : 'Vurgu silindi',
     commit: async () => {
+      // Önce kuyruğa (arada uygulama kapanırsa silme unutulmasın), sonra cihazdan
+      const of = await owner.catch(() => null) || book;
+      if (isMark) syncBookmarkPush(s, true, of); else if (!isAsk) syncClippingPush(s, true, of);
       await DB.del('saved', s.id);
-      if (isMark) syncBookmarkPush(s, true, book); else if (!isAsk) syncClippingPush(s, true, book);
     },
     undo: async () => {
       if (!isMark && !isAsk && fv && s.cfi && cur && cur.id === s.bookId) paint(s.cfi, s.color, s);
@@ -4305,59 +4324,56 @@ $('#btnBackup').onclick = async () => {
 $('#btnRestore').onclick = () => $('#backupFile').click();
 $('#backupFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let d, report = null;
   try {
-    const d = JSON.parse(await f.text());
+    // Önce dosyanın tümü denetlenir; geçmezse hiçbir şey yazılmaz
+    d = JSON.parse(await f.text());
+    const why = VarakBackup.validate(d);
+    if (why) { toast(why, 5000); return; }
+    const okSrvUrl = u => {
+      if (!u) return true;
+      try { const p = new URL(String(u)); return p.protocol === 'https:' || p.protocol === 'http:'; } catch { return false; }
+    };
+    if (d.conn && (!okSrvUrl(d.conn.opds) || !okSrvUrl(d.conn.sync) || !okSrvUrl(d.conn.pdfSvc))) { toast('Yedekteki sunucu adresi geçersiz'); return; }
+  } catch { toast('Geçersiz yedek dosyası'); return; }
+  try {
+    if (cur) closeBook(true); // açık kitabın bellekteki kaydı geri yüklenenin üstüne yazılmasın
+    await pendingDel.flush();
+    await flushStats();
+    const threads = [];
+    for (const t of d.ask && Array.isArray(d.ask.threads) ? d.ask.threads : []) {
+      const merged = window.VarakAskCore.mergeThread(t && t.id ? await DB.get('askThreads', t.id) : undefined, t);
+      if (merged) threads.push(merged);
+    }
+    report = await VarakBackup.restore(d, DB, { deleted: syncQueue.deletedIds(), extra: { askThreads: threads } });
+    stat = null; statDirty = false; statsRows = null;
     if (d.prefs) {
       Object.assign(gp, window.VarakSettings.sanitizePrefs(d.prefs, !!window.VarakNative));
       try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {}
       if ($('#pdfSendOrbit')) $('#pdfSendOrbit').checked = !!gp.pdfSendOrbit;
     }
-    if (d.conn && typeof d.conn === 'object') {
-      const okSrvUrl = u => {
-        if (!u) return true;
-        try { const p = new URL(String(u)); return p.protocol === 'https:' || p.protocol === 'http:'; } catch { return false; }
-      };
-      if (!okSrvUrl(d.conn.opds) || !okSrvUrl(d.conn.sync) || !okSrvUrl(d.conn.pdfSvc)) throw new Error('Geçersiz sunucu adresi');
+    if (d.conn) {
       const changedSrv = (d.conn.opds && d.conn.opds !== conn.opds) || (d.conn.sync && d.conn.sync !== conn.sync) || (d.conn.pdfSvc && d.conn.pdfSvc !== conn.pdfSvc);
       if (!changedSrv || confirm(`Yedekteki sunucu adresleri uygulansın mı?\nOPDS: ${d.conn.opds || '-'}\nSync: ${d.conn.sync || '-'}`)) {
         const { opdsPass: _op, syncPass: _sp, pdfPass: _pp, lore: _l, loreToken: _lt, geminiKey: _gk, deepseekKey: _dk, askCode: _ac, askUrl: _au, ...safeIn } = d.conn;
         for (const k of ['opds', 'sync', 'pdfSvc', 'opdsUser', 'syncUser', 'pdfUser', 'device', 'docId', 'askModel', 'deepseekModel']) {
           if (safeIn[k] !== undefined) safeIn[k] = String(safeIn[k] || '').trim().slice(0, 512);
         }
+        for (const k of Object.keys(safeIn)) if (safeIn[k] === '') delete safeIn[k]; // yedekteki boş alan eldekini silmesin
         Object.assign(conn, safeIn); saveConn();
       }
     }
-    if (Array.isArray(d.saved)) for (const s of d.saved) if (s && typeof s.id === 'string' && s.id) await DB.put('saved', s);
-    if (d.ask && typeof d.ask === 'object') { // eski yedeklerde yok
+    if (d.ask) { // eski yedeklerde yok
       window.VarakAskCore.restoreAskFavs(localStorage, d.ask);
-      for (const t of Array.isArray(d.ask.threads) ? d.ask.threads : []) {
-        const merged = window.VarakAskCore.mergeThread(t && t.id ? await DB.get('askThreads', t.id) : undefined, t);
-        if (merged) await DB.put('askThreads', merged);
-      }
       window.VarakAsk && VarakAsk.onRestore && VarakAsk.onRestore();
     }
-    if (Array.isArray(d.stats)) { for (const st of d.stats) if (st && typeof st.day === 'string' && st.day) await DB.put('stats', st); statsRows = null; }
-    if (Array.isArray(d.sessions)) { for (const ss of d.sessions) if (ss && typeof ss.id === 'string' && ss.id) await DB.put('sessions', ss); }
-    if (Array.isArray(d.books)) {
-      for (const b of d.books) {
-        if (!b || typeof b.id !== 'string' || !b.id) continue;
-        const ex = await DB.get('books', b.id);
-        if (ex) {
-          const bLast = typeof b.last === 'number' && Number.isFinite(b.last) ? b.last : 0;
-          const exLast = typeof ex.last === 'number' && Number.isFinite(ex.last) ? ex.last : 0;
-          if (bLast >= exLast) {
-            if (typeof b.cfi === 'string' && b.cfi) ex.cfi = b.cfi;
-            if (typeof b.pct === 'number' && Number.isFinite(b.pct)) ex.pct = Math.min(1, Math.max(0, b.pct));
-            ex.last = Math.max(exLast, bLast);
-          }
-          if (typeof b.readSec === 'number' && Number.isFinite(b.readSec)) ex.readSec = Math.max(ex.readSec || 0, b.readSec);
-          await DB.put('books', ex);
-        }
-      }
-    }
     applyLayout(); restyleAll(); renderHome(); closeModals();
-    toast('Yedek geri yüklendi');
-  } catch { toast('Geçersiz yedek dosyası'); }
+    toast(VarakBackup.restoreMessage(report), report.noFile || report.conflicts ? 9000 : 3500);
+  } catch (err) {
+    console.error(err);
+    renderHome();
+    toast(report ? 'Kitap, not ve istatistikler yüklendi; ayarların bir kısmı uygulanamadı' : 'Geri yüklenemedi: hiçbir kayıt değiştirilmedi', 7000);
+  }
 };
 
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; });
@@ -5008,18 +5024,29 @@ function ks(path, opts = {}) {
   });
 }
 function scheduleSync() { if (!syncOn() || !P().autoSync) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), P().syncDebounceMs || 4000); }
+const syncAccount = () => (syncOn() ? conn.sync.replace(/\/$/, '') + '|' + conn.syncUser : '');
+function progressBody(b) {
+  const prog = b.cfi || ('pct:' + (b.pct || 0).toFixed(4));
+  const metadata = { title: b.title || undefined, authors: b.author || undefined, filename: b.filename || undefined };
+  return JSON.stringify({ document: docHash(b), progress: prog, percentage: b.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata });
+}
 function buildSyncProgressRequest(force = false) {
   if (!syncOn() || !cur) return null;
-  const prog = cur.cfi || ('pct:' + (cur.pct || 0).toFixed(4));
-  const metadata = { title: cur.title || undefined, authors: cur.author || undefined, filename: cur.filename || undefined };
-  const body = JSON.stringify({ document: docHash(cur), progress: prog, percentage: cur.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata });
   const path = force ? '/api/v1/progress' : '/syncs/progress';
   return {
     url: conn.sync.replace(/\/$/, '') + path,
     authUser: conn.syncUser,
     authKey: md5(conn.syncPass),
-    body,
+    body: progressBody(cur),
   };
+}
+// Sunucunun aldığı konumu "anlaşılan konum" olarak yazar (kitap bu arada kapanmış olabilir)
+async function markSynced(id, account, pct, at) {
+  const open = cur && cur.id === id;
+  const b = open ? cur : await DB.get('books', id);
+  if (!b) return;
+  VarakSync.setBase(b, account, pct, at);
+  if (open) queueMeta(); else await DB.put('books', b);
 }
 async function syncPush(keep, force = false) {
   if (!syncOn() || !cur) return false;
@@ -5028,15 +5055,36 @@ async function syncPush(keep, force = false) {
   if (!req) return false;
   const sentVer = placeVer;
   const sentBookId = cur.id;
+  const sent = { account: syncAccount(), pct: cur.pct || 0, at: cur.posAt };
   try {
     let r = await ks(force ? '/api/v1/progress' : '/syncs/progress', { method: 'PUT', keepalive: !!keep, body: req.body });
     if (force && r.status === 404) {
       r = await ks('/syncs/progress', { method: 'PUT', keepalive: !!keep, body: req.body });
     }
     if (r.ok && cur && cur.id === sentBookId && placeVer === sentVer) bookDirty = false;
+    if (r.ok) markSynced(sentBookId, sent.account, sent.pct, sent.at).catch(() => {});
     $('#syncDot').className = r.ok ? 'ok' : 'err';
     return r.ok;
   } catch { $('#syncDot').className = 'err'; return false; }
+}
+/* Not, yer imi ve okuma oturumu: gönderilene kadar cihazda bekleyen kuyruk (parola içermez).
+   Yalnız uygulama açıkken gönderilir; işletim sistemi arka plan işi yoktur. */
+const syncQueue = VarakSync.createQueue({
+  storage: localStorage,
+  account: syncAccount,
+  send: (e, keepalive) => (e.kind === 'session'
+    ? ks('/api/v1/stats/sessions', { method: 'PUT', keepalive: !!keepalive, body: JSON.stringify({ device_id: deviceId, items: [e.payload] }) })
+    : ks(`/api/v1/${e.kind === 'clip' ? 'clippings' : 'bookmarks'}/${e.doc}`, { method: 'PUT', keepalive: !!keepalive, body: JSON.stringify({ items: [e.payload] }) })),
+});
+const flushQueue = keepalive => (syncOn() && conn.syncPass ? syncQueue.flush(keepalive) : Promise.resolve());
+window.addEventListener('online', () => { flushQueue(); });
+setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && syncQueue.size()) flushQueue(); }, 60000);
+const deletedThisRun = new Set();
+function queueSync(kind, doc, id, payload) {
+  if (!syncOn() || !doc) return Promise.resolve();
+  if (payload.deleted) deletedThisRun.add(id);
+  if (!syncQueue.put(kind, doc, id, payload)) toast('Eşitleme kuyruğu yazılamadı', 4000);
+  return flushQueue(kind === 'session' && document.visibilityState === 'hidden');
 }
 function saveLocalSession(sess = readSess) {
   if (!sess || sess.sec < 5) return;
@@ -5073,96 +5121,109 @@ async function fetchRemoteSessions(force = false) {
     return { items: tlRemoteCache ? tlRemoteCache.items : [], offline: true, synced: false };
   }
 }
-async function syncSessionPush(keep) {
+function syncSessionPush() {
   if (!syncOn() || !readSess || readSess.sec < 10) return;
   const now = Math.floor(Date.now() / 1000);
-  const s = {
+  queueSync('session', readSess.doc, readSess.id, {
     session_id: readSess.id,
     document: readSess.doc,
     started_at: readSess.startedAt,
     ended_at: Math.max(readSess.startedAt + readSess.sec, now),
     seconds: readSess.sec,
     utc_offset_minutes: -new Date().getTimezoneOffset(),
-  };
-  try { await ks('/api/v1/stats/sessions', { method: 'PUT', keepalive: !!keep, body: JSON.stringify({ device_id: deviceId, items: [s] }) }); } catch {}
+  });
 }
-async function syncClippingPush(item, deleted = false, book = cur) {
+function syncClippingPush(item, deleted = false, book = cur) {
   if (!syncOn() || !book || !item) return;
   if (window.VarakAskCore && window.VarakAskCore.isSyncableClipping && !window.VarakAskCore.isSyncableClipping(item)) return;
   if (item.type === 'ask' || item.type === 'mark') return;
   const payload = deleted
     ? { id: item.id, deleted: 1 }
     : { id: item.id, spine: item.spine || 0, text: item.text, note: item.note || null, color: item.color || '#e0b84a', created_at: Math.floor((item.date || Date.now()) / 1000) };
-  try { await ks('/api/v1/clippings/' + docHash(book), { method: 'PUT', body: JSON.stringify({ items: [payload] }) }); } catch {}
+  queueSync('clip', docHash(book), item.id, payload);
 }
-async function syncBookmarkPush(item, deleted = false, book = cur) {
+function syncBookmarkPush(item, deleted = false, book = cur) {
   if (!syncOn() || !book || !item) return;
   const payload = deleted
     ? { id: item.id, deleted: 1 }
     : { id: item.id, xpath: item.cfi || '', percentage: item.pct || 0, summary: item.text || '', si: item.spine || 0 };
-  try { await ks('/api/v1/bookmarks/' + docHash(book), { method: 'PUT', body: JSON.stringify({ items: [payload] }) }); } catch {}
+  queueSync('mark', docHash(book), item.id, payload);
 }
 async function syncAnnotationsPull() {
   if (!syncOn() || !cur) return;
   const bookId = cur.id, doc = docHash(cur);
   try {
-    const [rc, rb] = await Promise.all([
-      ks('/api/v1/clippings/' + doc + '?limit=200').then(r => r.ok ? r.json() : null).catch(() => null),
-      ks('/api/v1/bookmarks/' + doc + '?limit=200').then(r => r.ok ? r.json() : null).catch(() => null),
-    ]);
-    const localAll = (await DB.all('saved')).filter(s => s.bookId === bookId);
-    const byId = new Map(localAll.map(s => [s.id, s]));
-    const byText = new Map(localAll.filter(s => s.type !== 'ask' && s.type !== 'mark' && s.text).map(s => [s.text, s]));
-    let changed = false, bookmarksChanged = false;
-    if (rc && Array.isArray(rc.items)) {
-      for (const it of rc.items) {
-        if (it.deleted) {
-          if (byId.has(it.id)) { await DB.del('saved', it.id); changed = true; }
-          continue;
-        }
-        const ex = byId.get(it.id) || byText.get(it.text);
-        if (ex) {
-          if ((it.note || '') !== (ex.note || '')) { ex.note = it.note || ''; await DB.put('saved', ex); changed = true; }
-        } else if (it.text) {
-          await DB.put('saved', { id: it.id, type: 'hl', bookId, cfi: '', text: it.text, note: it.note || '', color: it.color || '#e0b84a', spine: it.spine_index || 0, date: (it.created_at || it.updated_at || Math.floor(Date.now() / 1000)) * 1000 });
-          changed = true;
-        }
-      }
-    }
-    if (rb && Array.isArray(rb.items)) {
-      for (const it of rb.items) {
-        if (it.deleted) {
-          if (byId.has(it.id)) { await DB.del('saved', it.id); changed = true; bookmarksChanged = true; }
-          continue;
-        }
-        if (!byId.has(it.id)) {
-          await DB.put('saved', { id: it.id, type: 'mark', bookId, cfi: it.xpath || '', text: it.summary || it.name || 'Yer işareti', pct: it.percentage || 0, spine: it.si || 0, date: (it.updated_at || Math.floor(Date.now() / 1000)) * 1000 });
-          changed = true; bookmarksChanged = true;
-        }
-      }
-    }
+    await flushQueue();
+    const before = { clip: syncQueue.pending('clip', doc), mark: syncQueue.pending('mark', doc) };
+    const all = kind => VarakSync.fetchAllItems(async q => {
+      const r = await ks(`/api/v1/${kind}/${doc}?${q}`);
+      return { ok: r.ok, status: r.status, data: r.ok ? await r.json() : null };
+    }).catch(() => null);
+    const [clips, marks] = await Promise.all([all('clippings'), all('bookmarks')]);
+    const complete = !!(clips && marks);
+    const local = (await DB.all('saved')).filter(s => s.bookId === bookId);
+    // Çekme sürerken gönderilmiş silmeler de sayılır: eski liste silineni geri getirmesin
+    const pend = kind => {
+      const now = syncQueue.pending(kind, doc);
+      return { deleted: new Set([...before[kind].deleted, ...now.deleted, ...deletedThisRun]), upsert: new Set([...before[kind].upsert, ...now.upsert]) };
+    };
+    const res = VarakSync.mergeRemote({ bookId, local, clips, marks, pendingClips: pend('clip'), pendingMarks: pend('mark'), now: Date.now() });
+    for (const id of res.del) await DB.del('saved', id);
+    for (const item of res.put) await DB.put('saved', item);
+    const changed = res.put.length + res.del.length > 0;
     if (changed && !$('#tabSaved').hidden) renderSaved();
     if (changed) { const sv = $('#mSaved'); if (sv && !sv.hidden) renderSavedView(); }
-    if (bookmarksChanged && cur && cur.id === bookId && fv) await renderScrubMarks();
-  } catch {}
+    if (res.marksChanged && cur && cur.id === bookId && fv) await renderScrubMarks();
+    if (cur && cur.id === bookId && fv && locReady) await anchorHighlights();
+    return complete;
+  } catch { return false; }
+}
+let notesPull = Promise.resolve(true);
+/* Başka cihazdan CFI'siz gelen vurgu: metni kitapta tek yerde geçiyorsa konumlandırılıp boyanır */
+const anchorTried = new Set();
+let anchorRun = Promise.resolve();
+function anchorHighlights() {
+  anchorRun = anchorRun.catch(() => {}).then(async () => {
+    if (!fv || !cur || !fv.locateQuotes) return;
+    const book = cur, reader = fv;
+    const list = (await allSaved()).filter(s => s.bookId === book.id && (!s.type || s.type === 'hl') && !s.cfi && s.text && !anchorTried.has(book.id + '|' + s.id));
+    if (!list.length) return;
+    const cfis = await reader.locateQuotes(list.map(s => s.text), () => cur !== book);
+    if (!cfis) return;
+    for (let i = 0; i < list.length; i++) {
+      anchorTried.add(book.id + '|' + list[i].id);
+      if (!cfis[i]) continue;
+      const fresh = await DB.get('saved', list[i].id);
+      if (!fresh || fresh.cfi) continue;
+      fresh.cfi = cfis[i];
+      await DB.put('saved', fresh);
+      if (cur === book && !pendingDel.has('saved:' + fresh.id)) paint(fresh.cfi, fresh.color, fresh);
+    }
+  });
+  return anchorRun;
 }
 let pendingSyncTarget = null;
 // Elle gönderme bekletmez: ekrandaki yer gider
 function pushHere() { savePlace(); return syncPush(false, true); }
 async function syncPull(manual = false) {
-  if (!syncOn() || !cur) { if (manual) toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
-  syncAnnotationsPull();
-  if (manual) syncSessionPush(false);
+  if (!syncOn() || !cur) { if (manual) toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return false; }
+  notesPull = syncAnnotationsPull();
+  if (manual) syncSessionPush();
+  const bookId = cur.id, account = syncAccount();
   try {
     const r = await ks('/syncs/progress/' + docHash(cur));
-    if (!r.ok) { if (manual) toast('Senkron hatası (' + r.status + ')'); return; }
+    if (!r.ok) { if (manual) toast('Senkron hatası (' + r.status + ')'); return false; }
     const j = await r.json();
-    if (!j || typeof j.percentage !== 'number' || j.device_id === deviceId) {
+    if (!cur || cur.id !== bookId) return false;
+    // Henüz okunmamış (yeni eklenen) kitabın başlangıç konumu sunucudakinin üstüne yazılmaz
+    const unread = !cur.posAt && viewPct() <= VarakSync.SAME && j && j.percentage > VarakSync.SAME;
+    if (!j || typeof j.percentage !== 'number' || (j.device_id === deviceId && !unread)) {
       if (manual) {
         const ok = await pushHere();
         toast(ok ? `Sunucuya gönderildi (%${Math.round((cur.pct || 0) * 100)}) ✓` : 'Sunucuya gönderilemedi');
+        return ok;
       }
-      return;
+      return true;
     }
     const diff = j.percentage - (manual ? viewPct() : cur.pct || 0);
     if (Math.abs(diff) > 0.005) {
@@ -5173,33 +5234,42 @@ async function syncPull(manual = false) {
     } else if (manual) {
       const ok = await pushHere();
       toast(ok ? `Senkron güncel (%${Math.round((cur.pct || 0) * 100)}) ✓` : 'Sunucuya gönderilemedi');
+      return ok;
+    } else {
+      await markSynced(bookId, account, cur.pct, cur.posAt);
     }
-  } catch { if (manual) toast('Senkron sunucusuna ulaşılamadı'); }
+    return true;
+  } catch { if (manual) toast('Senkron sunucusuna ulaşılamadı'); return false; }
 }
 async function syncAllBooks() {
-  if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
-  const all = await allBooks();
-  if (!all.length) { toast('Kitaplık boş'); return; }
+  if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return false; }
+  const all = (await allBooks()).filter(b => docHash(b));
+  if (!all.length) { toast('Kitaplık boş'); return false; }
   toast('Kitaplık senkronlanıyor…', 15000);
-  let updated = 0;
-  for (const b of all) {
-    try {
+  await flushQueue();
+  const res = await VarakSync.syncAll({
+    books: all, account: syncAccount(), deviceId,
+    getRemote: async b => {
       const r = await ks('/syncs/progress/' + docHash(b));
-      if (!r.ok) continue;
-      const j = await r.json();
-      if (!j || typeof j.percentage !== 'number' || j.device_id === deviceId) continue;
-      if (Math.abs(j.percentage - (b.pct || 0)) > 0.005) {
-        b.pct = j.percentage;
-        b.cfi = (j.progress && j.progress.startsWith('epubcfi(')) ? j.progress : '';
-        b.last = Math.max(b.last || 0, (j.timestamp || Math.floor(Date.now() / 1000)) * 1000);
-        await DB.put('books', b);
-        updated++;
-      }
-    } catch {}
-  }
+      return { ok: r.ok, status: r.status, data: r.ok ? await r.json() : null };
+    },
+    push: b => ks('/syncs/progress', { method: 'PUT', body: progressBody(b) }),
+    save: async (b, seenPosAt) => {
+      const fresh = await DB.get('books', b.id);
+      // Eşitleme sürerken açılan ya da konumu değişen kitaba dokunulmaz
+      if (!fresh || (cur && cur.id === b.id) || fresh.posAt !== seenPosAt) return false;
+      const { pct, cfi, posAt, last, syncBase } = b;
+      await DB.put('books', Object.assign(fresh, { pct, cfi, posAt, last, syncBase }));
+      return true;
+    },
+    ask: async (b, remote) => confirm(`"${b.title}": konumlar farklı.\nBu cihaz: %${Math.round((b.pct || 0) * 100)}\n${remote.device || 'Diğer cihaz'}: %${Math.round(remote.percentage * 100)}\n\nTamam: sunucudaki konuma geç\nVazgeç: bu cihazdaki kalsın`),
+  });
   await renderBooks();
   if (!cur) await renderHome();
-  toast(updated ? `${updated} kitabın konumu güncellendi ✓` : 'Tüm kitaplar güncel ✓', 3500);
+  await flushQueue();
+  const waiting = syncQueue.size();
+  toast(VarakSync.syncMessage(res, waiting), res.errors || res.kept || waiting ? 6000 : 3500);
+  return !res.errors && !waiting;
 }
 async function resetBookSync(b) {
   if (!b) return;
@@ -5209,6 +5279,8 @@ async function resetBookSync(b) {
   try {
     const r = await ks('/api/v1/progress/' + encodeURIComponent(docHash(b)), { method: 'DELETE' });
     if (r.ok || r.status === 404) {
+      const now = cur && cur.id === b.id ? cur : await DB.get('books', b.id);
+      if (now) await markSynced(now.id, syncAccount(), now.pct, now.posAt); // sıfırlanan kayıt kendiliğinden geri yazılmasın
       if (cur && cur.id === b.id) { $('#syncBanner').hidden = true; $('#syncDot').className = ''; }
       toast('Sunucu Sync kaydı sıfırlandı ✓', 3500);
     } else {
@@ -5219,14 +5291,19 @@ async function resetBookSync(b) {
 async function syncNow() {
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
   if (!cur) {
-    await syncAllBooks();
-    localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+    if (await syncAllBooks()) localStorage.setItem('varak.lastSyncAt', String(Date.now()));
     if (orbitSub === 'sync') renderOrbitSubSync();
     return;
   }
   toast('Senkronlanıyor…', 1500);
-  await syncPull(true);
-  localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+  if (await syncPull(true)) {
+    const notesOk = await notesPull;
+    await flushQueue();
+    const waiting = syncQueue.size();
+    if (waiting) toast(`Konum eşitlendi; ${waiting} not/oturum gönderilemedi, kuyrukta`, 6000);
+    else if (!notesOk) toast('Konum eşitlendi; notlar ve yer imleri sunucudan alınamadı', 6000);
+    else localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+  }
   if (orbitSub === 'sync') renderOrbitSubSync();
 }
 $('#syncGo').onclick = async () => {
@@ -5253,12 +5330,13 @@ function persistPositionOnHide(includeSync) {
   }
   if (includeSync) {
     if (!syncHandedOff) syncPush(true);
-    syncSessionPush(true);
+    syncSessionPush();
   }
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { relWakeLock(); persistPositionOnHide(!!P().autoSync); }
-  else if (document.visibilityState === 'visible' && cur) { lastResizeAt = Date.now(); reqWakeLock(); if (locReady && P().autoSync) syncPull(false); }
+  else if (document.visibilityState === 'visible') flushQueue();
+  if (document.visibilityState === 'visible' && cur) { lastResizeAt = Date.now(); reqWakeLock(); if (locReady && P().autoSync) syncPull(false); }
 });
 window.addEventListener('pagehide', () => { persistPositionOnHide(true); });
 
@@ -6609,6 +6687,7 @@ if ('serviceWorker' in navigator) {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   await Promise.all([loadCatalogFonts(), loadCustomFonts(), _secretsReady]).catch(() => {});
   renderHome();
+  flushQueue();
   if (window.varakCheckIncoming) await window.varakCheckIncoming();
   const lastId = !cur && gp.autoResume ? localStorage.getItem('varak.last') : null;
   if (lastId) openBook(lastId).catch(() => {});

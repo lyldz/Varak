@@ -92,7 +92,8 @@
       pages = Math.min(MAX_PAGES, Math.trunc(raw.pages));
     }
 
-    return { bookId, cfi, pct, last, pages };
+    const posAt = typeof raw.posAt === 'number' && Number.isFinite(raw.posAt) && raw.posAt > 0 ? Math.trunc(raw.posAt) : 0;
+    return { bookId, cfi, pct, last, pages, ...(posAt ? { posAt } : {}) };
   }
 
   function sanitizeKosync(raw) {
@@ -144,6 +145,7 @@
         pct: typeof cur.pct === 'number' ? cur.pct : 0,
         last: typeof cur.last === 'number' && cur.last > 0 ? cur.last : fallbackNow,
         pages: typeof cur.pages === 'number' && cur.pages > 0 ? cur.pages : 0,
+        posAt: cur.posAt,
       },
       kosync: kosync || null,
     }, fallbackNow);
@@ -177,6 +179,7 @@
       last: incoming.last,
     };
     if (incoming.pages > 0) next.pages = incoming.pages;
+    if (incoming.posAt > 0) next.posAt = incoming.posAt;
     return next;
   }
 

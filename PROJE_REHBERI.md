@@ -38,6 +38,7 @@
 | `index.html`, `style.css` | Kütüphane, okuyucu arayüzü, diyaloglar ve 11 okuma teması. |
 | `app.js` | Ana kontrolcü: IndexedDB, kütüphane, okuyucu, yer imi/vurgular, istatistikler, OPDS/KOSync/BookOrbit/`pdf-epub`, JSON yedekleme, bildirim ayarları ve güncelleyici (`APP_VERSION`). |
 | `settings-core.js`, `shelf-core.js`, `pace-core.js`, `pace.js`, `timeline-core.js`, `jump-core.js`, `scrub-core.js`, `md5.js` | Ayar şeması/migrasyonları, raf filtre/sıralama, WPM & bitiş tarihi, zaman çizelgesi (birleştirme/tekilleştirme/kilometre taşı/boşluk), atlama koruması, alt çubuk önizleme/yapışma, KOSync MD5 yardımcısı. |
+| `sync-core.js`, `backup-core.js` | Eşitleme güvenliği (konum kararı, kalıcı gönderim kuyruğu, not sayfalama, CFI'siz vurguyu metinden bulma) ve güvenli yedek geri yükleme; test: `tests/sync-safety.test.js`, `tests/backup.test.js`. |
 | `toc-core.js` | Kitabın içindekiler ağacını gösterim sırası ve derinliği korunarak düzleştirir. |
 | `pdf-jobs-core.js`, `file-import-core.js`, `sw-guard-core.js`, `paper-ink-core.js` | PDF iş takibi; EPUB/PDF dosyalarını sınıflandırma ve sıralı PDF kuyruğu; `foliate-js/paginator.js` yükleme yarışı filtresi ve PWA kapanış konum devri doğrulaması; opsiyonel kâğıt/mürekkep dokuları (`Inks.kt`/`PaperInk.kt` esinli). |
 | `legibility.js` | Kitap bölümlerinde çok ince veya ana metnin %80'inden küçük yazıları düzeltir; dipnot işaretlerini, üst/alt simgeleri ve görselleri korur. Okuyucu ayarları değişince düzeltmeler yeniden hesaplanabilir veya kapatılabilir. |
@@ -94,12 +95,19 @@
 
 ### KOSync arka plan kapsamı
 - Otomatik eşitleme açıkken konum değişiklikleri gecikmeli gönderilir; uygulama gizlenirken konum kaydı ve gönderim denenir, geri görünürken sunucu konumu sorgulanır. `pagehide` sırasında ayardan bağımsız gönderim de denenir. Service Worker varsa konum ve uygun KOSync isteği ona devredilir; yoksa `keepalive` isteği denenir.
-- Bunlar en iyi çaba denemeleridir: yaşam döngüsü olayı, Service Worker veya ağ isteğinin süreç kapatıldıktan sonra tamamlanması garanti değildir. Başarısız gönderimler için kalıcı kuyruk ve yeniden deneme yoktur. Mevcut Android WorkManager işi yalnızca sürüm kontrolü içindir; KOSync için OS arka plan işi değildir.
+- Bunlar en iyi çaba denemeleridir: yaşam döngüsü olayı, Service Worker veya ağ isteğinin süreç kapatıldıktan sonra tamamlanması garanti değildir. Konum gönderimi kuyruğa girmez (sonraki eşitlemede karar yeniden verilir); not, yer imi ve oturum gönderimleri kalıcı kuyruktadır (aşağıda). Mevcut Android WorkManager işi yalnızca sürüm kontrolü içindir; KOSync için OS arka plan işi değildir.
 - Gerçek arka plan eşitlemesi ayrı bir iş olarak tanımlanmadan önce hedef platformlar, teslim/yeniden deneme beklentisi ve zorla durdurma sınırları; kalıcı kuyruk ve güvenli kimlik bilgisi erişimi; bağlantı, pil/veri koşulları ve cihazlar arası konum çakışmaları kararlaştırılmalıdır. Android WorkManager seçilse bile çalıştırma zamanı OS koşullarına bağlıdır ve anlık teslim garantisi vermez. Çevrimdışı, süreç sonlanması, kimlik bilgisi değişimi ve çakışan cihazlar cihaz üzerinde ayrıca doğrulanmalıdır.
 
 ---
 
 ## 6. Son Oturum Notları
+
+### Veri güvenliği ve eşitleme (henüz sürüm numarası verilmedi)
+- **Konum:** `books.posAt` konumun değiştiği zamandır (`last` yalnız son açılış/etkinlik); `books.syncBase` sunucuyla en son anlaşılan konumdur. "Tümünü senkronla" / kitap kapalıyken "Senkronla" (`VarakSync.decide`): yalnız uzak değiştiyse alınır, yerel yeniyse gönderilir, ikisi de değiştiyse ya da bilinmiyorsa sorulur ("Vazgeç" hiçbir tarafı değiştirmez). CFI'siz uzak konum yerel CFI'nin yerine yalnız onayla geçer. Ağ/401/5xx hatasında sayı gösterilir, "güncel ✓" denmez.
+- **Kuyruk:** not, yer imi ve oturum değişiklikleri `localStorage` `varak.syncQueue`'da sunucudan yanıt gelene kadar bekler (sunucu+kullanıcı etiketli, parola içermez, yedeğe girmez). Açılışta, `online`/görünür olunca, dakikada bir ve elle eşitlemede gönderilir; yalnız uygulama açıkken (OS arka plan işi yok). 404/405/501 (düz KOReader) kaydı düşürür. Bekleyen silme, sunucudan çekmede ve yedekten yüklemede notu geri getirmez.
+- **Yedek:** dosya önce tümden doğrulanır; kitap, not, istatistik, oturum ve sohbet tek IndexedDB işleminde yazılır. Konumda `posAt` yeni olan, istatistikte büyük değer, notta `mod` yeni olan kalır; hangisi yeni bilinmiyorsa iki metin de notta durur. Ayarlar ve sunucu bilgileri işlemden sonra uygulanır (boş alan eldekini silmez).
+- **Temiz kurulum:** yedekteki kitaplar `noFile` kaydı olarak kurulur; aynı EPUB eklenince kayda bağlanır. EPUB ve font dosyaları yedekte yoktur.
+- **CFI'siz vurgu:** metni bütün kitapta tek yerde geçiyorsa CFI verilip boyanır; yoksa listede kalır. Sunucu notları `since`/`more` ile 100'erli sayfalarla tamamen alınır.
 
 ### v105.03 — Varak'a sor aktif API arka uç etiketi
 - `ask-core.js`, `ask-catalog-core.js`, `ask.js`, `app.js`, `index.html`, `style.css`, `tests/ask.test.js`: DeepSeek sunucu proxy yanıtlarındaki gizli olmayan `X-Varak-Backend` / `X-Varak-Model` başlıkları (`parseBackendHeaders`) ve ayar açılışındaki `GET <askUrl>/backend-info` isteği (`fetchBackendInfo`, 5 sn zaman aşımı, sessiz hata) `localStorage` (`varak.askBackendInfo`) içinde `askUrl` kapsamlı saklanır; bağlantı kaldırılınca veya sunucu adresi değişince temizlenir.

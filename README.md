@@ -38,7 +38,8 @@ Varak şunlar için uygundur:
 - Yazı tipi, boyut, kalınlık, satır/harf/kelime aralığı, hizalama, heceleme, kerning, ligatür, dil ve yön ayarları.
 - İsteğe bağlı okunurluk düzeltmesi: çok ince veya belirgin küçük metinleri büyütüp kalınlaştırır; resimleri, kodu ve üst/alt simgeleri korur.
 - 22 gömülü çevrimdışı yazı tipi ailesi (varsayılan Literata; OpenDyslexic ve Atkinson Hyperlegible dahil) ve kendi yazı tipini içe aktarma.
-- 11 tema: `cream`, `eink` (E-Paper), `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black` ve sistemi izleyen `auto`; ayrıca siyah-beyaz mod, isteğe bağlı kâğıt/mürekkep dokuları ve karanlık temada görsel seçenekleri (orijinal / kıs / ters çevir).
+- 9 tema: `cream`, `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black` ve sistemi izleyen `auto` seçeneği (`eink` / E-Paper teması şimdilik pasif); ayrıca siyah-beyaz mod, isteğe bağlı kâğıt/mürekkep dokuları ve karanlık temada görsel seçenekleri (orijinal / kıs / ters çevir).
+- Tek elle okuma için alt hızlı erişim çubuğu (Kitaplık, Bölümler, Yer imi, Ayarlar, Menü); sayfanın ortasına dokununca açılır.
 - Kitap başına ayar, dipnot açılır penceresi, ses tuşlarıyla (Android) ve kenara dokunarak sayfa çevirme.
 
 ### Sayfa çevirme efektleri
@@ -55,7 +56,14 @@ Varak şunlar için uygundur:
 ### İstatistik ve okuma hızı
 - Okuma süresi, okunan sayfa, seri ve kitap başına süre; günlük hedef. Veriler cihazda tutulur.
 - Sayfa geçişlerinden kitap başına kelime/dk ölçümü, kalan süre ve tahmini bitiş tarihi. Sayfa numaraları 1800 karakterlik sabit "sayfa"lardır; yazı boyutu değişince değişmez. Süre, ekran açıkken ve son 90 sn içinde dokunma varsa sayılır.
-- JSON yedekleme ve geri yükleme.
+- JSON yedekleme ve geri yükleme (EPUB ve yazı tipi dosyaları yedeğe girmez); yedek yoksa ya da 30 günden eskiyse ana sayfada kapatılabilir hatırlatma.
+
+### Veri güvenliği
+- Silme ve ayar sıfırlama gibi işlemlerde 5 saniyelik "Geri al".
+- "Veri ve gizlilik" penceresinden, iki onayla bu cihazdaki tüm Varak verisini silme (sunucudaki veriler silinmez).
+
+### Varak'a Sor
+- Okunan yere kadarki metinle yapay zekâya (Google Gemini ya da DeepSeek) soru sorma; kendi anahtarınız ya da kendi sunucunuz gerekir.
 
 ### Bağlantılar (hepsi kullanıcı tanımlı)
 - **OPDS / BookOrbit:** sunucudaki kütüphaneden kitap arama ve indirme; kitabı tek dokunuşla BookOrbit'e gönderme.
@@ -116,8 +124,12 @@ Varak/
 ├── index.html, style.css, app.js     # arayüz ve ana denetleyici
 ├── settings-core.js, shelf-core.js,
 │   pace-core.js, jump-core.js        # ayar, raf, okuma hızı ve konum koruma
-├── ask-core.js, pdf-jobs-core.js,
-│   file-import-core.js               # soru, PDF işleri ve dosya içe aktarma
+├── reader-session.js                 # açık kitabın oturum yaşam döngüsü
+├── sync-core.js, backup-core.js      # eşitleme güvenliği ve yedek geri yükleme
+├── confirm-undo-core.js,
+│   data-wipe-core.js, wipe.html/js   # onay, "Geri al" ve tüm verimi sil
+├── ask.js, ask-*.js, pdf-jobs-core.js,
+│   file-import-core.js               # Varak'a Sor, PDF işleri ve dosya içe aktarma
 ├── pace.js                           # okuma hızı
 ├── foliate-bridge.js, lib/foliate/   # EPUB motoru ve köprü
 ├── curl.js, curl-gl.js               # sayfa çevirme efektleri
@@ -125,8 +137,10 @@ Varak/
 ├── fonts/                            # arayüz + 22 çevrimdışı okuma yazı tipi
 ├── android/                          # Capacitor Android projesi
 ├── scripts/build-www.js              # www/ paketleyici
-├── tests/                            # Node birim testleri (npm test)
-└── .github/workflows/android.yml     # test + APK derleme
+├── tests/                            # Node birim testleri (npm test) + PWA testi (npm run test:pwa)
+└── .github/workflows/
+    ├── pr-validation.yml             # PR doğrulaması
+    └── android.yml                   # test + APK derleme
 ```
 
 Ayrıntılı mimari notlar için [PROJE_REHBERI.md](PROJE_REHBERI.md) dosyasına bakın.
@@ -137,7 +151,7 @@ Ayrıntılı mimari notlar için [PROJE_REHBERI.md](PROJE_REHBERI.md) dosyasına
 
 | Araç | Sürüm | Ne için |
 |---|---|---|
-| Node.js | 22 (CI bunu kullanır; testler Node 18+ ile de çalışır) | test, `www/` üretimi |
+| Node.js | 22 (CI bunu kullanır; Capacitor CLI en az 20 ister) | test, `www/` üretimi |
 | JDK | 21 (CI: Temurin) | yalnız Android derlemesi |
 | Android SDK | `minSdk 23`, `compileSdk`/`targetSdk 35` | yalnız Android derlemesi |
 
@@ -157,12 +171,16 @@ Ardından `http://localhost:8080` adresini açın. GitHub Pages ile yayınlamak 
 
 ```bash
 npm install
-npm test
+npm test                              # Node birim testleri
+npx playwright install chromium       # bir kez
+npm run test:pwa                      # PWA geçişi ve çevrimdışı açılış (Chromium)
 ```
+
+`main` hedefli pull request'lerde [`pr-validation.yml`](.github/workflows/pr-validation.yml) bu testleri ve `www/` / sürüm kontrolünü (`scripts/check-pwa.js`) çalıştırır. Telefonda elle doğrulama listesi: [docs/CIHAZ-TESTI.md](docs/CIHAZ-TESTI.md).
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName`: **105.03** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 
@@ -173,7 +191,7 @@ cd android
 ./gradlew assembleDebug       # Varak Deneme (.deneme) APK
 ```
 
-Release derlemesi `android/app/keystore.properties` içindeki imza bilgisini bekler; bu dosya ve anahtar deposu repoda tutulmaz (`.gitignore`). CI'da anahtar, GitHub Secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`) üzerinden sağlanır.
+Release derlemesi `android/app/keystore.properties` içindeki imza bilgisini bekler; bu dosya ve anahtar deposu repoda tutulmaz (`.gitignore`). CI, `ANDROID_KEYSTORE_B64` ve `ANDROID_KEYSTORE_PASSWORD` secret'ları tanımlıysa onları, değilse Actions önbelleğindeki anahtarı kullanır; önbellek de boşsa yeni anahtar üretir (bu durumda eski kurulumlar güncellenemez).
 
 ### Ortam değişkenleri
 
@@ -182,8 +200,8 @@ Uygulama `.env` kullanmaz; sunucu adresleri ve anahtarlar uygulamada **Bağlant�
 | Değişken | Zorunlu mu? | Açıklama | Örnek Değer |
 |---|---|---|---|
 | `GITHUB_RUN_NUMBER` | Hayır | Android `versionCode` değeri; verilmezse `1` olur. | `123` |
-| `ANDROID_KEYSTORE_B64` | CI'da imzalı release için | Base64 kodlu imza anahtarı deposu (GitHub Secret). | `your-base64-keystore` |
-| `ANDROID_KEYSTORE_PASSWORD` | CI'da imzalı release için | Anahtar deposu parolası (GitHub Secret). | `your-keystore-password` |
+| `ANDROID_KEYSTORE_B64` | Hayır (yoksa önbellekteki anahtar) | Base64 kodlu imza anahtarı deposu (GitHub Secret). | `your-base64-keystore` |
+| `ANDROID_KEYSTORE_PASSWORD` | `ANDROID_KEYSTORE_B64` varsa evet | Anahtar deposu parolası (GitHub Secret). | `your-keystore-password` |
 
 Docker veya `docker-compose` yapılandırması bulunmamaktadır.
 
@@ -202,7 +220,7 @@ PWA'yı GitHub Pages üzerinden kullanıyorsanız OPDS, KOSync ve `pdf-epub` sun
 ```caddyfile
 header Access-Control-Allow-Origin "https://lyldz.github.io"
 header Access-Control-Allow-Headers "authorization, x-auth-user, x-auth-key, content-type, accept"
-header Access-Control-Allow-Methods "GET, PUT, POST, OPTIONS"
+header Access-Control-Allow-Methods "GET, PUT, POST, DELETE, OPTIONS"
 @options method OPTIONS
 respond @options 204
 ```

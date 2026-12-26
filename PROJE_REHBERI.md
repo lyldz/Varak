@@ -1,7 +1,7 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
 > **Son Güncelleme:** 2026-12-26 • **Sürüm:** `v105.03` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
-> **Son Birleştirmeler:** PR #54 (yazı boyutları, su damlası güncelleme uyarısı, minik sayfa önizlemesi) + PR #55 (yer imi iyileştirmeleri) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
+> **Son Birleştirmeler:** PR #113–#116 (onay/geri al, veri ve gizlilik, tek elle okuyucu çubuğu, tema token temizliği; henüz sürüm numarası verilmedi) • **Yedek:** `yedek-2026-12-15-oncesi-v102.11`
 
 ---
 
@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v105-03-pwa6'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v105-03-pwa7'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -26,7 +26,7 @@
    - Tam ekran (`hideSystemBars`, `SHORT_EDGES`, IME alt boşluğu), ses tuşlarıyla sayfa çevirme (`setVolKeys`), ekran parlaklığı (`setBrightness`), sistem paylaşımı, harici tarayıcı, MediaStore indirme (`Downloads/Varak/`).
    - `.epub` ve `.pdf` "Varak ile Aç / Paylaş" (`ACTION_VIEW` / `ACTION_SEND`) intent alıcısı (`cacheDir/incoming/`).
    - Uygulama içi APK güncelleyici + **Arka Plan Güncelleme Bildirimi**: `UpdateCheckWorker` (AndroidX WorkManager, 12 saatte bir, yalnızca internet varken) `version.json` kontrol eder; yeni sürüm varsa `VarakNotifications` üzerinden yeni saf beyaz `ic_stat_varak.xml` vektör ikonuyla sistem bildirimi gönderir, bildirime dokununca doğrudan güncelleme ekranı açılır; APK indirilirken canlı ilerleme bildirimi gösterir.
-5. **Dış Entegrasyonlar & Yazı Tipleri:** OPDS, KOSync (KOReader/CrossPoint uyumlu), BookOrbit ve `pdf-epub` (tamamı kullanıcı tanımlı, kod içinde kişisel URL yok). 2 arayüz yazı tipi (`DM Sans`, `Fraunces`) + `fonts/catalog/` altında **22 gömülü çevrimdışı okuma yazı tipi** (varsayılan `Literata`) + 11 tema (`eink`, `cream`, `sepia`, `dark`, `black`, `auto` vb.).
+5. **Dış Entegrasyonlar & Yazı Tipleri:** OPDS, KOSync (KOReader/CrossPoint uyumlu), BookOrbit ve `pdf-epub` (tamamı kullanıcı tanımlı, kod içinde kişisel URL yok). 2 arayüz yazı tipi (`DM Sans`, `Fraunces`) + `fonts/catalog/` altında **22 gömülü çevrimdışı okuma yazı tipi** (varsayılan `Literata`) + 9 aktif tema (`cream`, `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black`) ve sistemi izleyen `auto`; `eink` teması pasiftir (`EINK_THEME_ENABLED = false`).
 
 ---
 
@@ -35,10 +35,12 @@
 ### A. Web / PWA & Okuma Motoru
 | Dosya / Klasör | Görev |
 |---|---|
-| `index.html`, `style.css` | Kütüphane, okuyucu arayüzü, diyaloglar ve 11 okuma teması. |
+| `index.html`, `style.css` | Kütüphane, okuyucu arayüzü, diyaloglar ve okuma temaları (9 aktif + `auto` + pasif `eink`; bkz. `docs/DESIGN.md`). |
 | `app.js` | Ana kontrolcü: IndexedDB, kütüphane, okuyucu, yer imi/vurgular, istatistikler, OPDS/KOSync/BookOrbit/`pdf-epub`, JSON yedekleme, bildirim ayarları ve güncelleyici (`APP_VERSION`). |
 | `settings-core.js`, `shelf-core.js`, `pace-core.js`, `pace.js`, `timeline-core.js`, `jump-core.js`, `scrub-core.js`, `md5.js` | Ayar şeması/migrasyonları, raf filtre/sıralama, WPM & bitiş tarihi, zaman çizelgesi (birleştirme/tekilleştirme/kilometre taşı/boşluk), atlama koruması, alt çubuk önizleme/yapışma, KOSync MD5 yardımcısı. |
 | `sync-core.js`, `backup-core.js` | Eşitleme güvenliği (konum kararı, kalıcı gönderim kuyruğu, not sayfalama, CFI'siz vurguyu metinden bulma) ve güvenli yedek geri yükleme; test: `tests/sync-safety.test.js`, `tests/backup.test.js`. |
+| `reader-session.js` | Açık kitabın oturum kapsamı (`VarakReaderSession`): kitap kapanınca/değişince bekleyen işler iptal edilir, kaynaklar bırakılır; test: `tests/reader-session.test.js`. |
+| `data-wipe-core.js`, `wipe.html`, `wipe.js` | "Tüm verimi sil": uygulama kodunun çalışmadığı ayrı sayfada güvenli depo, hatırlatıcı, IndexedDB `varak` ve `varak.*` anahtarlarını siler; test: `tests/data-safety.test.js`. |
 | `toc-core.js` | Kitabın içindekiler ağacını gösterim sırası ve derinliği korunarak düzleştirir. |
 | `pdf-jobs-core.js`, `file-import-core.js`, `sw-guard-core.js`, `paper-ink-core.js` | PDF iş takibi; EPUB/PDF dosyalarını sınıflandırma ve sıralı PDF kuyruğu; `foliate-js/paginator.js` yükleme yarışı filtresi ve PWA kapanış konum devri doğrulaması; opsiyonel kâğıt/mürekkep dokuları (`Inks.kt`/`PaperInk.kt` esinli). |
 | `legibility.js` | Kitap bölümlerinde çok ince veya ana metnin %80'inden küçük yazıları düzeltir; dipnot işaretlerini, üst/alt simgeleri ve görselleri korur. Okuyucu ayarları değişince düzeltmeler yeniden hesaplanabilir veya kapatılabilir. |
@@ -46,20 +48,20 @@
 | `ask-core.js`, `ask.js` | "Varak'a sor": okunan yere kadarki metinle Gemini'ye soru; saf mantık `ask-core.js` (testli), arayüz `ask.js`. Tasarım: `docs/superpowers/specs/2026-12-12-kitaba-sor-design.md`. |
 | `motion.js`, `confirm-undo-core.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu) ve uygulama içi onay sheet'i (`#mConfirm` / `askConfirm`) ile 5 sn "Geri al" kuyruğu (`VarakConfirmUndo`); test: `tests/motion.test.js`, `tests/confirm-undo.test.js`. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
-| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v105-03-pwa1`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
+| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v105-03-pwa7`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |
 | `fonts/` & `fonts/catalog/` | UI yazı tipleri ve 22 çevrimdışı okuma yazı tipi (`fonts/catalog.css`). |
 
 ### B. Android (Capacitor 7), Testler & CI/CD
 | Dosya / Klasör | Görev |
 |---|---|
-| `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `www`, `sync`) ve `www/` paketleyici. |
-| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "102.10"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
+| `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `test:pwa`, `www`, `sync`) ve `www/` paketleyici. |
+| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "105.03"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
 | `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
 | `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity.java` (`VarakNative` köprüsü), `VarakNotifications.java` (bildirim kanalları ve canlı indirme bildirimi), `UpdateCheckWorker.java` (WorkManager arka plan sürüm kontrolü). |
 | `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan + `ic_launcher_foreground.png`), `drawable/ic_stat_varak.xml` (saf beyaz vektör bildirim & monochrome ikonu), yeni splash ekranları. |
-| `tests/*.test.js` | Node yerleşik test paketi; `npm test` ayarlar, raf, sayfa efektleri, konum koruma, kitapla soru-cevap, PDF işleri, dosya içe aktarma ve diğer saf modülleri çalıştırır. |
-| `.github/workflows/pr-validation.yml` | `main` hedefli PR’larda Node, kök/www varlık ve sürüm kontrolü, Chromium çevrimdışı geçiş testi. |
+| `tests/*.test.js` | Node yerleşik test paketi; `npm test` ayarlar, raf, sayfa efektleri, konum koruma, kitapla soru-cevap, PDF işleri, dosya içe aktarma ve diğer saf modülleri çalıştırır. `npm run test:pwa` (`tests/pwa.browser.js`, Playwright Chromium) PWA geçişi ve çevrimdışı açılışı ayrıca sınar; `npm test` içinde değildir. |
+| `.github/workflows/pr-validation.yml` | `main` hedefli PR’larda `npm ci` → `npm test` → `npm run www` → `scripts/check-pwa.js` (kök/www varlık ve sürüm kontrolü) → `npm run test:pwa`. İmza anahtarı kullanmaz, APK üretmez. |
 | `.github/workflows/android.yml` | Kapsam içindeki `main` ve `deneme/**` push'larında `npm test` + `npm run sync`; `main`'de imzalı release APK (`android-latest` release), `deneme/**`'de `.deneme` debug artifact üretir. |
 
 ---
@@ -92,7 +94,7 @@
 - **Yeni Dosyayı 3 Yere Kaydet:** Kök dizine eklenen her yeni JS/CSS/varlık dosyası **mutlaka** `scripts/build-www.js` (`files`), `sw.js` (`SHELL`) ve `.github/workflows/android.yml` (`paths`) listelerine eklenmelidir (`www/` gitignore'ludur).
 - **Kişisel Sunucu URL'si Yasağı:** v101.37'de temizlendi; varsayılan OPDS/KOSync/BookOrbit/`pdf-epub` adresleri boş/kullanıcı tanımlı kalmalıdır.
 - **3D/Curl Uyumluluğu:** `play3d` kaldırılmıştır; `settings-core.js` içindeki `play3d -> book2` geçişi ve kıvrım hareketi sırasındaki Foliate yatay kaydırma kilidi korunmalıdır.
-- **Test & İmza:** Değişikliklerle ilgili `npm test` çalıştırılmalı; saf mantık modülleri Node'da test edilebilir kalmalıdır. `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` (veya önbellekteki `varak-keystore-v1`) sürekliliği bozulmamalıdır.
+- **Test & İmza:** Değişikliklerle ilgili `npm test` çalıştırılmalı; saf mantık modülleri Node'da test edilebilir kalmalıdır. 2026-12-26 itibarıyla depoda `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` secret'ları **tanımlı değildir**; release imzası Actions önbelleğindeki `varak-keystore-v1` anahtarından gelir. Bu önbellek silinirse (GitHub 7 gün erişilmeyen önbelleği siler) `android.yml` yeni bir anahtar üretir ve kurulu uygulamalar güncellenemez. Anahtar secret'lara taşınana kadar önbellek silinmemeli, anahtar adı değiştirilmemelidir. Cihazda doğrulama adımları: `docs/CIHAZ-TESTI.md`.
 
 ### KOSync arka plan kapsamı
 - Otomatik eşitleme açıkken konum değişiklikleri gecikmeli gönderilir; uygulama gizlenirken konum kaydı ve gönderim denenir, geri görünürken sunucu konumu sorgulanır. `pagehide` sırasında ayardan bağımsız gönderim de denenir. Service Worker varsa konum ve uygun KOSync isteği ona devredilir; yoksa `keepalive` isteği denenir.
@@ -102,6 +104,11 @@
 ---
 
 ## 6. Son Oturum Notları
+
+### Sürüm numarası verilmemiş yeni ayarlar ve saklanan anahtarlar
+- `backupReminderOn` (varsayılan açık, genel): yedek hatırlatması; son yedek zamanı `localStorage` `varak.lastBackupAt`.
+- `footMode` (`chapter` → `book` → `page`, varsayılan `chapter`): alt çubuk okuma süresi görünümü (`showEta` açıkken).
+- `askShowUsage` (varsayılan kapalı, bağlantı ayarı): Varak'a sor kullanım özeti.
 
 ### Tema token temizliği ve tasarım sistemi dokümantasyonu (henüz sürüm numarası verilmedi)
 - **Anlamsal CSS token'ları (`style.css`, `index.html`):** `:root` ve aktif 9 tema (`cream`, `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black`) + koyu tema ortak bloğu altında yüzey/overlay/gölge, çizgi/odak, metin/ters-vurgu üzeri, durum (`ok`/`warn`/`err`), seçim/vurgu paleti, bölüm kimliği ve raf/menü token'ları toplandı. `style.css` tema dışı sabit hex kullanımları ile `index.html` `.hlDot` inline `style="background:#..."` kuralları token'lara bağlandı (`data-c` değerleri, kapak paletleri, kâğıt/mürekkep dokuları, `<svg>` görselleri, pasif `eink` bloğu ve `"Varak'a Sor"` `#mAsk`/`.footAsk` kuralları korundu).

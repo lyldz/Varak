@@ -126,3 +126,17 @@ test('hatırlatma ayarı olmayan eski yedek geçerlidir ve varsayılana (açık)
   assert.equal(B.validate(old), '');
   assert.equal(S.sanitizePrefs(old.prefs, false).backupReminderOn, true);
 });
+
+test('varak.sampleDismissed cihaz içi tercihtir: JSON yedeğine girmez, isSample kitap kaydı yedeği bozmaz', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const Sample = require('../sample-book-core.js');
+  const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const backupClick = appSrc.match(/\$\('#btnBackup'\)\.onclick = async \(\) => \{[\s\S]*?\n\};/);
+  assert.ok(backupClick, '#btnBackup dışa aktarım bloğu bulunmalı');
+  assert.equal(backupClick[0].includes(Sample.DISMISSED_KEY), false, 'varak.sampleDismissed cihaz içi tercihtir, JSON yedeğine girmemeli');
+
+  const withSample = full();
+  withSample.books.push({ id: 'sample1', title: 'Kâğıdın Sessizliği', isSample: true, cfi: '', pct: 0.2, posAt: 40, last: 50 });
+  assert.equal(B.validate(withSample), '');
+});

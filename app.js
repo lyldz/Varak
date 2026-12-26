@@ -112,6 +112,15 @@ const pendingDel = window.VarakConfirmUndo
   ? window.VarakConfirmUndo.createUndoQueue({ delay: 5000, onChange: () => queueMicrotask(renderUndoBar), onError: err => console.error(err) })
   : Mo.createPending({ delay: 5000, onChange: () => queueMicrotask(renderUndoBar) });
 // Silinmeyi bekleyen kayıtlar hiçbir ekranda görünmez
+const pendingSampleDeletes = new Set();
+const isSampleBook = b => Boolean(window.VarakSampleBook ? window.VarakSampleBook.isSampleBook(b) : (b && (b.isSample === true || b.sample === true)));
+const shouldOfferSampleBook = () => Boolean(
+  window.VarakSampleBook && window.VarakSampleBook.shouldOfferSample({
+    books: homeBooks,
+    storage: localStorage,
+    pendingSampleDelete: pendingSampleDeletes.size > 0,
+  })
+);
 const allBooks = async () => (await DB.all('books')).filter(b => !pendingDel.has('book:' + b.id));
 const allSaved = async () => (await DB.all('saved')).filter(s => !pendingDel.has('saved:' + s.id) && !pendingDel.has('book:' + s.bookId));
 $('#undoBtn').onclick = () => pendingDel.undo();
@@ -671,10 +680,10 @@ const readerSession = VarakReaderSession.create({
     saveStats: flushStats,
   },
   device: {
-    documentId: book => docHash(book),
+    documentId: book => (isSampleBook(book) ? '' : docHash(book)),
     connect: () => { syncVol(); return reqWakeLock(); },
-    syncClosing: ({ reading }) => Promise.all([syncPush(true), syncSessionPush(reading)]),
-    syncOpened: () => syncPull(),
+    syncClosing: ({ book, reading }) => (isSampleBook(book) ? Promise.resolve() : Promise.all([syncPush(true), syncSessionPush(reading)])),
+    syncOpened: ({ book }) => (isSampleBook(book) ? Promise.resolve() : syncPull()),
   },
   reader: {
     async create(file, session) {
@@ -1647,6 +1656,7 @@ function extractOpfExtras(xml) {
       if (nm === 'varak:translated' && ct) out.translated = ct;
       if (nm === 'varak:origin-title' && ct) out.originTitle = ct;
       if (nm === 'varak:origin-lang' && ct) out.originLang = ct;
+      if (nm === 'varak:sample' && ct === '1') out.isSample = true;
     }
   } catch {}
   return out;
@@ -1658,7 +1668,7 @@ function isBookTranslated(b) {
   if (/\(TR\)\s*$/i.test((b.title || '').trim())) return true;
   return false;
 }
-async function importBlob(blob, filename) {
+async function importBlob(blob, filename, opts = {}) {
   const VF = await waitForFoliate();
   const md = await Promise.race([
     VF.readBookInfo(blob, filename),
@@ -1667,25 +1677,65 @@ async function importBlob(blob, filename) {
   const cover = md.cover;
   const hash = await koreaderHash(blob);
   const known = await DB.get('books', hash);
+  const markSample = Boolean(opts && opts.isSample);
   // Yedekten kurulan kaydın dosyası yoktur: aynı EPUB gelince kayda bağlanır
-  if (known && !known.noFile && await DB.get('files', hash)) return { dup: true, id: hash };
+  if (known && !known.noFile && await DB.get('files', hash)) {
+    if (markSample && !isSampleBook(known)) {
+      await DB.put('books', window.VarakSampleBook ? window.VarakSampleBook.markSampleRecord(known) : { ...known, isSample: true });
+    }
+    return { dup: true, id: hash };
+  }
   const extras = extractOpfExtras(md.opf);
   const coverPalette = cover ? await extractCoverPalette(cover) : [];
   const spineColor = coverPalette[0] || '';
   const name = filename || (md.title + '.epub');
   await DB.put('files', { id: hash, blob });
   try {
-    const record = {
+    const baseRecord = {
       id: hash, hashContent: hash, hashName: md5(name), filename: name,
       title: md.title || name.replace(/\.epub$/i, ''), author: md.creator || '',
       cover, spineColor, coverPalette, ...extras, cfi: '', pct: 0, locs: '', added: Date.now(), last: 0,
     };
+    const record = (markSample || isSampleBook(extras))
+      ? (window.VarakSampleBook ? window.VarakSampleBook.markSampleRecord(baseRecord) : { ...baseRecord, isSample: true })
+      : baseRecord;
     await DB.put('books', known ? VarakBackup.attachFile(known, record) : record);
   } catch (err) {
     await DB.del('files', hash).catch(() => {});
     throw err;
   }
   return { id: hash };
+}
+let sampleImporting = false;
+async function openSampleBook(triggerBtn) {
+  if (sampleImporting || !window.VarakSampleBook) return;
+  sampleImporting = true;
+  const origLabel = triggerBtn ? triggerBtn.textContent : '';
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = 'Örnek kitap açılıyor…';
+  }
+  try {
+    const resp = await fetch(window.VarakSampleBook.ASSET_PATH);
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const rawBlob = await resp.blob();
+    const epubBlob = rawBlob.type === 'application/epub+zip'
+      ? rawBlob
+      : new Blob([await rawBlob.arrayBuffer()], { type: 'application/epub+zip' });
+    const r = await importBlob(epubBlob, window.VarakSampleBook.FILENAME, { isSample: true });
+    await renderBooks();
+    await renderHome();
+    await openBook(r.id);
+  } catch (err) {
+    console.error(err);
+    toast('Örnek kitap yüklenemedi', 3500);
+  } finally {
+    sampleImporting = false;
+    if (triggerBtn && triggerBtn.isConnected) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = origLabel || 'Örnek kitapla dene';
+    }
+  }
 }
 async function importFiles(files) {
   await pendingDel.flush(); // aynı kitap yeniden eklenirse bekleyen silme yenisini götürmesin
@@ -1776,8 +1826,9 @@ async function renderBooks() {
   const box = $('#bookList');
   const specs = list.map(m => {
     const isCur = !!(cur && cur.id === m.id);
+    const sample = isSampleBook(m);
     const sub = [isBookDone(m) ? 'Bitti ✓' : (m.pct ? '%' + Math.round(m.pct * 100) : ''), m.readSec ? fmtDur(m.readSec) : ''].filter(Boolean).join(' · ');
-    return { key: 'l:' + m.id, sig: JSON.stringify([m.title, m.author, sub, isCur, m.spineColor, m.cover ? m.cover.size : 0]), make: () => {
+    return { key: 'l:' + m.id, sig: JSON.stringify([m.title, m.author, sub, isCur, sample, m.spineColor, m.cover ? m.cover.size : 0]), make: () => {
       const el = document.createElement('div'); el.className = 'book' + (isCur ? ' cur' : '');
       el.dataset.fk = m.id;
       const cv = coverEl(m, true);
@@ -1785,8 +1836,13 @@ async function renderBooks() {
       meta.innerHTML = '<div class="t"></div><div class="a"></div><div class="p"></div>';
       meta.children[0].textContent = m.title; meta.children[1].textContent = m.author;
       meta.children[2].textContent = sub;
+      if (sample) {
+        const tag = document.createElement('span'); tag.className = 'sampleTag'; tag.textContent = 'Örnek';
+        meta.append(tag);
+      }
       const orb = document.createElement('button'); orb.className = 'x'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
       orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(m.id); };
+      orb.hidden = sample;
       const del = document.createElement('button'); del.className = 'x'; del.setAttribute('aria-label', 'Sil'); del.innerHTML = ic('trash');
       del.onclick = e => { e.stopPropagation(); removeBook(m.id); };
       const go = document.createElement('span'); go.className = 'go'; go.innerHTML = ic('chev');
@@ -2492,7 +2548,7 @@ function bindBookPress(el, b, tap) {
 function buildHomeCase() {
   const w = document.createElement('div'); w.className = 'hWrap';
   w.innerHTML = `<div class="hCase"><div class="hShelf hTop"></div><div class="hPlank"></div><div class="hShelf hLow"></div><div class="hPlank"></div></div>
-    <div class="hNow"><h2></h2><p class="hAuthor"></p><p class="hMeta"><b></b><span></span></p>
+    <div class="hNow"><div class="hNowHead"><h2></h2><span class="sampleTag" hidden>Örnek</span></div><p class="hAuthor"></p><p class="hMeta"><b></b><span></span></p>
     <div class="hAct"><button type="button" class="hCta"><i></i><span></span></button><button type="button" class="hMore" aria-label="Kitap menüsü">${ic('more')}</button></div></div>`;
   homeCaseSig = '';
   // Okuyucu açıkken ana sayfa ölçülemez; görünür olunca ve ekran dönünce yeniden dizilir
@@ -2536,7 +2592,7 @@ function drawHomeCase(force) {
   const base = VarakShelfCore.homeShelves(homeBooks, { isDone: isBookDone, top: Math.max(3, Math.floor((W - 150) / 36)), bottom: Math.max(6, Math.floor(W / 36)) });
   if (homePickBase !== base.front.id) { homePickBase = base.front.id; homePicks = []; }
   const L = VarakShelfCore.swapToFront(base, homePicks), m = L.front;
-  const sig = JSON.stringify([W, [m, ...L.top, null, ...L.bottom].map(b => b && [b.id, b.title, b.author, b.pct, b.last, isBookDone(b), b.spineColor, b.coverPalette, b.pages, b.readSec, b.readPages, b.cover ? b.cover.size : 0])]);
+  const sig = JSON.stringify([W, [m, ...L.top, null, ...L.bottom].map(b => b && [b.id, b.title, b.author, b.pct, b.last, isBookDone(b), isSampleBook(b), b.spineColor, b.coverPalette, b.pages, b.readSec, b.readPages, b.cover ? b.cover.size : 0])]);
   if (sig === homeCaseSig && !force) return;
   homeCaseSig = sig;
   const top = wrap.querySelector('.hTop'), low = wrap.querySelector('.hLow');
@@ -2561,6 +2617,8 @@ function drawHomeCase(force) {
 
   const now = wrap.querySelector('.hNow'), [status, eta] = now.querySelector('.hMeta').children;
   now.querySelector('h2').textContent = m.title;
+  const sampleTag = now.querySelector('.hNowHead .sampleTag');
+  if (sampleTag) sampleTag.hidden = !isSampleBook(m);
   const author = now.querySelector('.hAuthor');
   author.textContent = m.author || '';
   author.hidden = !m.author;
@@ -2670,8 +2728,9 @@ function drawHomeRows() {
     { key: 'addR', sig: '1', make: () => { const d = document.createElement('div'); d.className = 'hRow'; return d; }, children: added.map(b => ({
       key: 'add:' + b.id, sig: bookSig(b) + isNew(b),
       make: () => {
-        const e = document.createElement('button'); e.type = 'button'; e.className = 'hCov'; e.append(coverEl(b)); e.setAttribute('aria-label', [b.title, b.author].filter(Boolean).join(', '));
-        if (isNew(b)) { const n = document.createElement('span'); n.className = 'hNew'; n.textContent = 'Yeni'; e.append(n); }
+        const e = document.createElement('button'); e.type = 'button'; e.className = 'hCov'; e.append(coverEl(b)); e.setAttribute('aria-label', [b.title, b.author, isSampleBook(b) ? 'örnek kitap' : ''].filter(Boolean).join(', '));
+        if (isSampleBook(b)) { const n = document.createElement('span'); n.className = 'hSample'; n.textContent = 'Örnek'; e.append(n); }
+        else if (isNew(b)) { const n = document.createElement('span'); n.className = 'hNew'; n.textContent = 'Yeni'; e.append(n); }
         bindBookPress(e, b, () => openBook(b.id));
         return e;
       },
@@ -2690,6 +2749,38 @@ function drawHomeRows() {
   })));
   Mo.patch($('#hRows'), specs);
 }
+function buildEmptyLibraryCard({ withIds = false, offerSample = false } = {}) {
+  const d = document.createElement('div');
+  d.className = 'homeEmpty' + (withIds ? '' : ' libEmpty');
+  const logo = document.createElement('img');
+  logo.src = 'icon.svg'; logo.alt = ''; logo.width = 56; logo.height = 56; logo.className = 'emptyLogo';
+  const title = document.createElement('b');
+  title.textContent = 'Kitaplığın henüz boş';
+  const desc = document.createElement('p');
+  desc.textContent = 'EPUB dosyasını sürükleyip bırak, PDF çevir ya da cihazından hemen bir kitap ekle.';
+  const acts = document.createElement('div');
+  acts.className = 'emptyActs';
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  if (withIds) addBtn.id = 'emptyAddBtn';
+  addBtn.className = 'emptyAddBtn';
+  addBtn.textContent = '+ EPUB / PDF Ekle';
+  addBtn.setAttribute('aria-label', 'Cihazdan EPUB veya PDF kitap ekle');
+  addBtn.onclick = () => $('#file')?.click();
+  acts.append(addBtn);
+  if (offerSample) {
+    const sampleBtn = document.createElement('button');
+    sampleBtn.type = 'button';
+    if (withIds) sampleBtn.id = 'emptySampleBtn';
+    sampleBtn.className = 'emptySampleBtn';
+    sampleBtn.textContent = 'Örnek kitapla dene';
+    sampleBtn.setAttribute('aria-label', "Örnek Türkçe kitapla Varak'ı dene");
+    sampleBtn.onclick = () => openSampleBook(sampleBtn);
+    acts.append(sampleBtn);
+  }
+  d.append(logo, title, desc, acts);
+  return d;
+}
 async function renderHome() {
   syncBrandText();
   homeBooks = await allBooks();
@@ -2699,15 +2790,12 @@ async function renderHome() {
   updateHomeMeta(S ? S.today : 0);
   const cont = $('#hCont');
   if (!homeBooks.length) {
+    const offerSample = shouldOfferSampleBook();
     $('#hShelf').replaceChildren();
     $('#hStats').replaceChildren(); $('#hRows').replaceChildren();
-    Mo.patch(cont, [{ key: 'empty', sig: '1', make: () => {
-      const d = document.createElement('div'); d.className = 'homeEmpty';
-      d.innerHTML = `<img src="icon.svg" alt="" width="56" height="56" class="emptyLogo"><b>Kitaplığın henüz boş</b><p>EPUB dosyasını sürükleyip bırak, PDF çevir ya da cihazından hemen bir kitap ekle.</p><button type="button" id="emptyAddBtn" class="emptyAddBtn">+ EPUB / PDF Ekle</button>`;
-      d.querySelector('button').onclick = () => $('#file')?.click();
-      return d;
-    } }]);
+    Mo.patch(cont, [{ key: 'empty', sig: offerSample ? 'sample' : 'plain', make: () => buildEmptyLibraryCard({ withIds: true, offerSample }) }]);
     $('#hShelfHead').hidden = true; $('#hFilter').hidden = true; $('#hTabs').hidden = true;
+    if (homePane === 'lib') renderShelf();
     return;
   }
   $('#hShelfHead').hidden = false;
@@ -2844,11 +2932,15 @@ function openBookAct(b) {
 
   const chips = $('#baChips'); chips.innerHTML = '';
   const addC = (t, cls = '') => { if (!t) return; const s = document.createElement('span'); s.className = 'metaChip' + (cls ? ' ' + cls : ''); s.textContent = t; chips.append(s); };
+  const sample = isSampleBook(b);
+  if (sample) addC('Örnek kitap');
   if (isBookTranslated(b)) addC(b.originLang ? `🌐 ${String(b.originLang).toUpperCase()}→TR` : '🌐 Çeviri');
   if (b.series) addC(`Seri: ${b.series}${b.seriesIndex ? ' #' + b.seriesIndex : ''}`);
   if (b.isbn) addC('ISBN: ' + b.isbn);
   if (b.publisher) addC(b.publisher);
   for (const g of (Array.isArray(b.genres) ? b.genres : []).slice(0, 4)) addC(g);
+  if ($('#baOrbit')) $('#baOrbit').hidden = sample;
+  if ($('#baSyncReset')) $('#baSyncReset').hidden = sample;
   openModal('#mBookAct');
   const baBody = $('#mBookAct .mBody');
   if (baBody) baBody.scrollTop = 0;
@@ -3014,7 +3106,7 @@ $$('#hViewSeg button').forEach(btn => {
   };
 });
 function spineHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0; return Math.abs(h); }
-const bookSig = b => JSON.stringify([b.title, b.author, b.series, b.seriesIndex, Math.round((b.pct || 0) * 100), isBookDone(b), isBookTranslated(b), b.originLang, b.originTitle, b.readSec ? fmtDur(b.readSec) : '', b.pages, b.spineColor, b.cover ? b.cover.size : 0]);
+const bookSig = b => JSON.stringify([b.title, b.author, b.series, b.seriesIndex, Math.round((b.pct || 0) * 100), isBookDone(b), isBookTranslated(b), isSampleBook(b), b.originLang, b.originTitle, b.readSec ? fmtDur(b.readSec) : '', b.pages, b.spineColor, b.cover ? b.cover.size : 0]);
 // Düğüm yeniden kullanılır; olaylar her zaman güncel kitabı el._book'tan okur
 const spineSpec = b => ({ key: 's:' + b.id, sig: bookSig(b), make: () => buildSpine(b), update: el => { el._book = b; } });
 const rackSpec = (prefix, i, chunk) => ({
@@ -3035,7 +3127,8 @@ function buildSpine(b) {
   const bgc = b.spineColor || fbBg;
   const fgc = b.spineColor ? contrastColor(b.spineColor) : fbFg;
   const pg = b.pages || (200 + (h % 180));
-  const bw = Math.round(Math.max(32, Math.min(78, 26 + pg * 0.085)));
+  const sample = isSampleBook(b);
+  const bw = Math.round(Math.max(sample ? 48 : 32, Math.min(78, 26 + pg * 0.085)));
   const hh = b.series ? spineHash(b.series.toLocaleLowerCase('tr')) : h;
   const bh = 182 + (hh % 40);
   const done = isBookDone(b);
@@ -3054,6 +3147,9 @@ function buildSpine(b) {
   if (done) {
     const db = document.createElement('span'); db.className = 'sp-done'; db.textContent = '✓'; db.title = 'Bitirildi';
     sp.append(db);
+  } else if (sample) {
+    const sb = document.createElement('span'); sb.className = 'sp-sample'; sb.textContent = 'Örnek'; sb.title = 'Örnek kitap';
+    sp.append(sb);
   } else if (b.seriesIndex) {
     const idxBadge = document.createElement('span'); idxBadge.className = 'sp-idx'; idxBadge.textContent = b.seriesIndex;
     sp.append(idxBadge);
@@ -3082,13 +3178,18 @@ let doneArchOpen = false;
 function buildCoverCard(b) {
   const el = document.createElement('div'); el.className = 'shelf-b';
   el.dataset.fk = b.id; el._book = b;
+  const sample = isSampleBook(b);
   const cv = coverEl(b);
   const orb = document.createElement('button'); orb.className = 'cv-act orb'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
   orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(b.id); };
+  orb.hidden = sample;
   const del = document.createElement('button'); del.className = 'cv-act del'; del.setAttribute('aria-label', 'Kitabı sil'); del.title = 'Kitabı sil'; del.innerHTML = ic('trash');
   del.onclick = e => { e.stopPropagation(); removeBook(b.id); };
   cv.append(orb, del);
-  if (b.series || b.seriesIndex) {
+  if (sample) {
+    const sb = document.createElement('span'); sb.className = 'cv-sample'; sb.textContent = 'Örnek'; sb.title = 'Örnek kitap';
+    cv.append(sb);
+  } else if (b.series || b.seriesIndex) {
     const sb = document.createElement('span'); sb.className = 'cv-ser';
     sb.textContent = b.seriesIndex ? ('#' + b.seriesIndex) : (b.series || '').slice(0, 10);
     cv.append(sb);
@@ -3306,6 +3407,11 @@ function renderShelf() {
   renderActiveFilterChips(isCol);
   if (isCol) { renderCollections(); return; }
   shelf.classList.toggle('spineMode', homeView === 'spine');
+  if (!homeBooks.length) {
+    const offerSample = shouldOfferSampleBook();
+    drawBooks(shelf, [{ key: 'lib-empty', sig: offerSample ? 'sample' : 'plain', make: () => buildEmptyLibraryCard({ withIds: false, offerSample }) }]);
+    return;
+  }
   const sort = $('#hSort') ? $('#hSort').value : (gp.homeSort || 'recent');
   const dir = gp.homeSortDir === 'asc' ? 'asc' : 'desc';
   let list = window.VarakShelfCore
@@ -3821,7 +3927,10 @@ function refreshBooks() {
   if (homePane === 'stats') showStats($('#paneStatsBody'));
   return renderHome();
 }
-async function deleteBookNow(id) {
+async function deleteBookNow(id, opts = {}) {
+  pendingSampleDeletes.delete(id);
+  const existing = opts.wasSample !== undefined ? null : await DB.get('books', id);
+  const wasSample = opts.wasSample !== undefined ? Boolean(opts.wasSample) : isSampleBook(existing);
   if (coverCache.has(id)) { URL.revokeObjectURL(coverCache.get(id)); coverCache.delete(id); }
   await DB.del('books', id); await DB.del('files', id);
   window.Pace && Pace.onBookDeleted(id);
@@ -3831,18 +3940,29 @@ async function deleteBookNow(id) {
     for (const c of await DB.byIndex('askCatalog', 'bookId', id)) await DB.del('askCatalog', c.id);
   } catch {}
   window.VarakAsk && VarakAsk.onBookDeleted && VarakAsk.onBookDeleted(id);
+  if (wasSample) {
+    if (window.VarakSampleBook) window.VarakSampleBook.markDismissed(localStorage);
+    else { try { localStorage.setItem('varak.sampleDismissed', '1'); } catch {} }
+    if (!cur) refreshBooks();
+  }
 }
 async function removeBook(id) {
   const m = await DB.get('books', id); if (!m || pendingDel.has('book:' + id)) return;
+  const wasSample = isSampleBook(m);
   await Mo.exit($$(`[data-fk="${CSS.escape(id)}"]`));
   const wasLast = localStorage.getItem('varak.last') === id;
+  if (wasSample) pendingSampleDeletes.add(id);
   pendingDel.add('book:' + id, {
     label: 'Silindi',
     undoLabel: 'Kitap silmeyi geri al',
     hiddenKeys: ['book:' + id],
     commitOnReplace: true,
-    commit: () => deleteBookNow(id),
-    undo: () => { if (wasLast) localStorage.setItem('varak.last', id); return refreshBooks(); },
+    commit: () => deleteBookNow(id, { wasSample }),
+    undo: () => {
+      pendingSampleDeletes.delete(id);
+      if (wasLast) localStorage.setItem('varak.last', id);
+      return refreshBooks();
+    },
   });
   if (cur && cur.id === id) closeBook();
   if (wasLast) localStorage.removeItem('varak.last');
@@ -4716,6 +4836,11 @@ function openMoreMenu() {
     doneBtn.classList.toggle('isDone', done);
     doneBtn.textContent = done ? 'Bitirildi ✓' : 'Bitirildi yap';
   }
+  const sample = isSampleBook(cur);
+  for (const act of ['sync', 'syncReset', 'orbit']) {
+    const btn = $(`#mMore [data-act="${act}"]`);
+    if (btn) btn.hidden = sample;
+  }
   const det = $('#mMore details.bmDetails');
   if (det) { det.open = false; det.classList.remove('show'); }
   paintMoreEta(cur);
@@ -4799,7 +4924,7 @@ function renderBackupStatus() {
   const at = lastBackupAt(), label = VarakBackup.lastBackupText(at);
   for (const id of ['#bkLast', '#privLast']) if ($(id)) $(id).textContent = label;
   if ($('#privRemind')) $('#privRemind').checked = !!gp.backupReminderOn;
-  const msg = backupNudgeHidden ? '' : VarakBackup.reminder({ on: gp.backupReminderOn, lastAt: at, hasData: homeBooks.length > 0 });
+  const msg = backupNudgeHidden ? '' : VarakBackup.reminder({ on: gp.backupReminderOn, lastAt: at, hasData: homeBooks.some(b => !isSampleBook(b)) });
   $('#hBackup').hidden = !msg;
   $('#hBackupTxt').textContent = msg;
 }
@@ -5634,7 +5759,7 @@ function ks(path, opts = {}) {
     headers: { Accept: 'application/vnd.koreader.v1+json', 'Content-Type': 'application/json', 'x-auth-user': conn.syncUser, 'x-auth-key': md5(conn.syncPass), ...(opts.headers || {}) },
   });
 }
-function scheduleSync() { if (!syncOn() || !P().autoSync) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), P().syncDebounceMs || 4000); }
+function scheduleSync() { if (!syncOn() || !P().autoSync || isSampleBook(cur)) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), P().syncDebounceMs || 4000); }
 const syncAccount = () => (syncOn() ? conn.sync.replace(/\/$/, '') + '|' + conn.syncUser : '');
 function progressBody(b) {
   const prog = b.cfi || ('pct:' + (b.pct || 0).toFixed(4));
@@ -5642,7 +5767,7 @@ function progressBody(b) {
   return JSON.stringify({ document: docHash(b), progress: prog, percentage: b.pct || 0, device: conn.device || 'Varak', device_id: deviceId, metadata });
 }
 function buildSyncProgressRequest(force = false) {
-  if (!syncOn() || !cur) return null;
+  if (!syncOn() || !cur || isSampleBook(cur)) return null;
   const path = force ? '/api/v1/progress' : '/syncs/progress';
   return {
     url: conn.sync.replace(/\/$/, '') + path,
@@ -5655,12 +5780,12 @@ function buildSyncProgressRequest(force = false) {
 async function markSynced(id, account, pct, at) {
   const open = cur && cur.id === id;
   const b = open ? cur : await DB.get('books', id);
-  if (!b) return;
+  if (!b || isSampleBook(b)) return;
   VarakSync.setBase(b, account, pct, at);
   if (open) queueMeta(); else await DB.put('books', b);
 }
 async function syncPush(keep, force = false) {
-  if (!syncOn() || !cur) return false;
+  if (!syncOn() || !cur || isSampleBook(cur)) return false;
   if (!force && !bookDirty) return false;
   const req = buildSyncProgressRequest(force);
   if (!req) return false;
@@ -5743,7 +5868,8 @@ async function fetchRemoteSessions(force = false) {
   }
 }
 function syncSessionPush(readSess = readerSession.current?.reading) {
-  if (!syncOn() || !readSess || readSess.sec < 10) return;
+  if (!syncOn() || !readSess || readSess.sec < 10 || !readSess.doc) return;
+  if (cur && cur.id === readSess.bookId && isSampleBook(cur)) return;
   const now = Math.floor(Date.now() / 1000);
   return queueSync('session', readSess.doc, readSess.id, {
     session_id: readSess.id,
@@ -5755,21 +5881,21 @@ function syncSessionPush(readSess = readerSession.current?.reading) {
   });
 }
 function syncClippingPush(item, deleted = false, book = cur) {
-  if (!syncOn() || !book || !item) return;
+  if (!syncOn() || !book || !item || VarakSync.isSampleBook(book)) return;
   if (window.VarakAskCore && window.VarakAskCore.isSyncableClipping && !window.VarakAskCore.isSyncableClipping(item)) return;
   if (item.type === 'ask' || item.type === 'mark') return;
   const payload = VarakSync.clipPayload(item, deleted);
   queueSync('clip', docHash(book), payload.id, payload);
 }
 function syncBookmarkPush(item, deleted = false, book = cur) {
-  if (!syncOn() || !book || !item) return;
+  if (!syncOn() || !book || !item || VarakSync.isSampleBook(book)) return;
   const payload = deleted
     ? { id: item.id, deleted: 1 }
     : { id: item.id, xpath: item.cfi || '', percentage: item.pct || 0, summary: item.text || '', si: item.spine || 0 };
   queueSync('mark', docHash(book), item.id, payload);
 }
 async function syncAnnotationsPull() {
-  if (!syncOn() || !cur) return;
+  if (!syncOn() || !cur || VarakSync.isSampleBook(cur)) return false;
   const session = readerSession.current, bookId = cur.id, doc = docHash(cur), account = syncAccount();
   const active = () => session.active && syncAccount() === account;
   try {
@@ -5834,6 +5960,7 @@ let pendingSyncTarget = null;
 function pushHere() { savePlace(); return syncPush(false, true); }
 async function syncPull(manual = false) {
   if (!syncOn() || !cur) { if (manual) toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return false; }
+  if (isSampleBook(cur)) { if (manual) toast('Örnek kitap senkronlanmaz', 2800); return false; }
   notesPull = syncAnnotationsPull();
   if (manual) syncSessionPush();
   const session = readerSession.current, book = cur, account = syncAccount();
@@ -5877,8 +6004,8 @@ async function syncPull(manual = false) {
 }
 async function syncAllBooks() {
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return false; }
-  const all = (await allBooks()).filter(b => docHash(b));
-  if (!all.length) { toast('Kitaplık boş'); return false; }
+  const all = (await allBooks()).filter(b => !VarakSync.isSampleBook(b) && docHash(b));
+  if (!all.length) { toast('Eşitlenecek kitap yok'); return false; }
   toast('Kitaplık senkronlanıyor…', 15000);
   await flushQueue();
   const res = await VarakSync.syncAll({
@@ -5912,6 +6039,7 @@ async function syncAllBooks() {
 }
 async function resetBookSync(b) {
   if (!b) return;
+  if (isSampleBook(b)) { toast('Örnek kitap senkronlanmaz', 2800); return; }
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
   if (!(await askConfirm({
     title: 'Sunucu Sync kaydını sıfırla',
@@ -5935,6 +6063,7 @@ async function resetBookSync(b) {
 }
 async function syncNow() {
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return; }
+  if (cur && isSampleBook(cur)) { toast('Örnek kitap senkronlanmaz', 2800); return; }
   if (!cur) {
     if (await syncAllBooks()) localStorage.setItem('varak.lastSyncAt', String(Date.now()));
     if (orbitSub === 'sync') renderOrbitSubSync();
@@ -6817,6 +6946,7 @@ async function sendBlobToOrbit(blob, filename, title, author = '') {
 }
 async function sendBookToOrbit(id) {
   const meta = await DB.get('books', id);
+  if (isSampleBook(meta)) { toast("Örnek kitap BookOrbit'e gönderilmez", 3000); return; }
   const file = await DB.get('files', id);
   if (!meta || !file || !file.blob) { toast('Kitap dosyası bulunamadı'); return; }
   return sendBlobToOrbit(file.blob, meta.filename || (meta.title + '.epub'), meta.title, meta.author || '');

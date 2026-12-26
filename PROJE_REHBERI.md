@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v105-03-pwa7'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v105-03-pwa8'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -47,8 +47,9 @@
 | `foliate-bridge.js`, `lib/foliate/*` | Gömülü `foliate-js` EPUB motoru ve Türkçe arama/hız köprüsü. |
 | `ask-core.js`, `ask.js` | "Varak'a sor": okunan yere kadarki metinle Gemini'ye soru; saf mantık `ask-core.js` (testli), arayüz `ask.js`. Tasarım: `docs/superpowers/specs/2026-12-12-kitaba-sor-design.md`. |
 | `motion.js`, `confirm-undo-core.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu) ve uygulama içi onay sheet'i (`#mConfirm` / `askConfirm`) ile 5 sn "Geri al" kuyruğu (`VarakConfirmUndo`); test: `tests/motion.test.js`, `tests/confirm-undo.test.js`. |
+| `sample-book-core.js`, `assets/sample-tr.epub` | İlk açılışta boş kitaplıkta `"Örnek kitapla dene"` akışı, özgün telifsiz Türkçe örnek EPUB (`Kâğıdın Sessizliği`, `< 30 KB`), `"Örnek"` etiketi, kalıcı silmede `varak.sampleDismissed` kaydı ve KOSync/BookOrbit yalıtımı; test: `tests/sample-book.test.js`. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
-| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v105-03-pwa7`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
+| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v105-03-pwa8`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |
 | `fonts/` & `fonts/catalog/` | UI yazı tipleri ve 22 çevrimdışı okuma yazı tipi (`fonts/catalog.css`). |
 
@@ -107,8 +108,14 @@
 
 ### Sürüm numarası verilmemiş yeni ayarlar ve saklanan anahtarlar
 - `backupReminderOn` (varsayılan açık, genel): yedek hatırlatması; son yedek zamanı `localStorage` `varak.lastBackupAt`.
+- `varak.sampleDismissed` (`localStorage`, cihaz içi): kullanıcı örnek kitabı kalıcı sildiğinde (`#undoBar` 5 sn süresi dolunca; Undo ile geri alındıysa yazılmaz) `"1"` olarak kaydedilir ve boş kitaplıkta `"Örnek kitapla dene"` bir daha önerilmez. Cihaz içi onboarding tercihi olduğu için JSON yedeğine girmez; `"Tüm verimi sil"` (`data-wipe-core.js`) tüm `varak.*` anahtarlarıyla birlikte temizler.
 - `footMode` (`chapter` → `book` → `page`, varsayılan `chapter`): alt çubuk okuma süresi görünümü (`showEta` açıkken).
 - `askShowUsage` (varsayılan kapalı, bağlantı ayarı): Varak'a sor kullanım özeti.
+
+### İlk açılışta "Örnek kitapla dene" (henüz sürüm numarası verilmedi)
+- **Hafif telifsiz Türkçe EPUB (`assets/sample-tr.epub`, `scripts/generate-sample-epub.py`):** `Kâğıdın Sessizliği` (kapak SVG, künye, EPUB3 nav + EPUB2 NCX içindekiler ve 3 özgün kısa Türkçe deneme bölümü; `< 30 KB`). `sw.js` `SHELL`, `scripts/build-www.js` ve `.github/workflows/android.yml` kapsamındadır; çevrimdışı açılır.
+- **Boş kitaplık, etiket, 5 sn Undo & tekrar önerilmeme (`sample-book-core.js`, `app.js`, `style.css`):** Boş kitaplıkta ana ekleme düğmesinin yanında token uyumlu, `>= 44×44px` dokunma alanlı `"Örnek kitapla dene"` düğmesi görünür; tıklandığında örnek EPUB yerel olarak içe aktarılıp otomatik açılır ve kitaplıkta (ana sayfa, raf, kapak, liste, kitap detayı) `"Örnek"` etiketi taşır. Normal kitap gibi silinir ve 5 sn `"Geri al"` (`#undoBar`) ile çalışır; Undo yapılırsa `varak.sampleDismissed` yazılmaz, silme kesinleştiğinde yazılır ve bir daha önerilmez.
+- **Senkron ve BookOrbit yalıtımı (`sync-core.js`, `app.js`):** `isSample: true` / `sample: true` kayıtlar `VarakSync.decide`, `VarakSync.syncAll`, `syncQueue`, `syncPush`, `syncPull`, `syncAnnotationsPull`, `syncSessionPush`, `syncClippingPush`, `syncBookmarkPush`, `resetBookSync`, SW handover ve `sendBookToOrbit` akışlarından dışlanır; yedek hatırlatması yalnızca örnek kitap varken tetiklenmez. `sw.js` önbellek revizyonu `varak-v105-03-pwa8` olarak artırıldı.
 
 ### Tema token temizliği ve tasarım sistemi dokümantasyonu (henüz sürüm numarası verilmedi)
 - **Anlamsal CSS token'ları (`style.css`, `index.html`):** `:root` ve aktif 9 tema (`cream`, `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black`) + koyu tema ortak bloğu altında yüzey/overlay/gölge, çizgi/odak, metin/ters-vurgu üzeri, durum (`ok`/`warn`/`err`), seçim/vurgu paleti, bölüm kimliği ve raf/menü token'ları toplandı. `style.css` tema dışı sabit hex kullanımları ile `index.html` `.hlDot` inline `style="background:#..."` kuralları token'lara bağlandı (`data-c` değerleri, kapak paletleri, kâğıt/mürekkep dokuları, `<svg>` görselleri, pasif `eink` bloğu ve `"Varak'a Sor"` `#mAsk`/`.footAsk` kuralları korundu).

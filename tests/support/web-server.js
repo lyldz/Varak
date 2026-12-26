@@ -6,7 +6,7 @@ const { once } = require('node:events');
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
-  '.woff2': 'font/woff2',
+  '.woff2': 'font/woff2', '.epub': 'application/epub+zip',
 };
 
 async function serveVarak(root, options = {}) {

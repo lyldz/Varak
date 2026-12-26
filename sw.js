@@ -1,11 +1,16 @@
 importScripts('sw-guard-core.js');
 
-const CACHE = 'varak-v105-03';
+// Aynı uygulama sürümünde kabuk değişirse pwa revizyonunu artır.
+const CACHE = 'varak-v105-03-pwa1';
+// Eski tek parçalı sürümler ile v103 döneminin iki -sor adı da Varak'a ait.
+const VARAK_CACHE = /^varak-v(?:\d+(?:-\d+(?:-pwa[1-9]\d*)?)?|103-(?:12|13)-sor)$/;
+const INSTALL_TIMEOUT_MS = 60000;
+const FETCH_TIMEOUT_MS = 3000;
 const SHELL = [
-  './', 'index.html', 'boot.js', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
+  'index.html', 'boot.js', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js',
   'shelf-core.js', 'toc-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'lucide-icons.js', 'ask-registry.js', 'ask-core.js', 'ask-catalog-core.js',
   'pdf-jobs-core.js', 'file-import-core.js', 'sw-guard-core.js', 'sync-core.js', 'backup-core.js', 'legibility.js', 'paper-ink-core.js', 'ask.js', 'motion.js', 'foliate-bridge.js',
-  'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'icon.svg',
+  'app.js', 'curl.js', 'curl-gl.js', 'md5.js', 'manifest.json', 'version.json', 'icon.svg',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-badge.png',
   'apple-touch-icon.png', 'THIRD_PARTY_NOTICES.md', 'lib/foliate/view.js', 'lib/foliate/epub.js',
   'lib/foliate/zip-guard.js', 'lib/foliate/sanitize.js',
@@ -18,59 +23,72 @@ const SHELL = [
   'fonts/fraunces-latin-wght-normal.woff2'
 ];
 
+function catalogFonts(css) {
+  return [...new Set([...css.matchAll(/url\(__BASE__(fonts\/catalog\/[^)]+)\)/g)]
+    .map(([, path]) => path))];
+}
+
+async function installShell() {
+  // Yeni revizyon kendi önbelleğini kullanır. Hatalı kurulum bekleyen
+  // worker oluşturmaz ve etkin worker'ın kabuğunu olduğu gibi bırakır.
+  const installed = new URL('.varak-shell-installed', self.registration.scope);
+  if (await caches.match(installed, { cacheName: CACHE })) return;
+  await caches.delete(CACHE);
+  const cache = await caches.open(CACHE);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), INSTALL_TIMEOUT_MS);
+  try {
+    const request = path => new Request(new URL(path, self.registration.scope), {
+      cache: 'reload', signal: controller.signal,
+    });
+    await cache.addAll(SHELL.map(request));
+    const css = await cache.match(request('fonts/catalog.css'));
+    const fonts = catalogFonts(await css.text());
+    if (!fonts.length) throw new Error('Varak font catalog is empty');
+    await cache.addAll(fonts.map(request));
+    await cache.put(installed, new Response('ready'));
+  } catch (error) {
+    await caches.delete(CACHE);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 self.addEventListener('install', e => {
-  e.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    await cache.addAll(SHELL);
-
-    // Katalog CSS'indeki tüm fontları ilk kurulumda önbelleğe al; böylece
-    // kullanıcı daha önce seçmemiş olsa bile fontlar çevrimdışı kullanılabilir.
-    const css = await cache.match(new URL('fonts/catalog.css', self.registration.scope));
-    if (css) {
-      const text = await css.text();
-      const fonts = [...text.matchAll(/url\(__BASE__(fonts\/catalog\/[^)]+)\)/g)]
-        .map(([, path]) => new URL(path, self.registration.scope).href);
-      await Promise.allSettled(fonts.map(u => cache.add(u)));
-    }
-
-    await self.skipWaiting();
-  })());
+  // Tarayıcı, eski worker'ı kullanan son sekme kapanana kadar bekler.
+  e.waitUntil(installShell());
 });
 
 self.addEventListener('activate', e => {
   e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
+    caches.keys().then(keys => Promise.all(keys
+      .filter(key => key !== CACHE && VARAK_CACHE.test(key))
+      .map(key => caches.delete(key))))
   );
 });
 
+const SHELL_PATHS = new Set(SHELL);
+
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET') return;
+  const scope = self.registration.scope;
+  if (req.method !== 'GET' || !req.url.startsWith(scope)) return;
   const url = new URL(req.url);
-  if (url.origin !== location.origin) return;
-  if (url.pathname.includes('/opds') || url.pathname.includes('/kosync')) return;
+  let path = url.pathname.slice(new URL(scope).pathname.length);
+  if (req.mode === 'navigate' && path === '') path = 'index.html';
+  if (!SHELL_PATHS.has(path) && !path.startsWith('fonts/catalog/')) return;
 
-  const isAppShell = req.mode === 'navigate' || /\.(html|js|css|json)(\?|$)/i.test(url.pathname) || url.pathname.endsWith('/');
-  if (isAppShell) {
-    e.respondWith(
-      fetch(req).then(res => {
-        if (res.ok) caches.open(CACHE).then(c => c.put(req, res.clone())).catch(() => {});
-        return res;
-      }).catch(() => caches.match(req, { ignoreSearch: true }))
-    );
-    return;
-  }
-
-  e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(hit => {
-      const net = fetch(req).then(res => {
-        if (res.ok) caches.open(CACHE).then(c => c.put(req, res.clone()));
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
-  );
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(new URL(path, scope));
+    if (hit) return hit;
+    // Önbellek girdisi kaybolmuşsa sınırlandırılmış ağ denemesi yap.
+    const controller = new AbortController();
+    // Başlıklar geldikten sonra yanıt gövdesi de ağda takılabilir.
+    setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    return fetch(req, { signal: controller.signal }).catch(() => Response.error());
+  })());
 });
 
 function savePositionInIdb(position) {

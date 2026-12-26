@@ -1,7 +1,7 @@
 importScripts('sw-guard-core.js');
 
 // Aynı uygulama sürümünde kabuk değişirse pwa revizyonunu artır.
-const CACHE = 'varak-v105-03-pwa6';
+const CACHE = 'varak-v105-03-pwa7';
 // Eski tek parçalı sürümler ile v103 döneminin iki -sor adı da Varak'a ait.
 const VARAK_CACHE = /^varak-v(?:\d+(?:-\d+(?:-pwa[1-9]\d*)?)?|103-(?:12|13)-sor)$/;
 const INSTALL_TIMEOUT_MS = 60000;

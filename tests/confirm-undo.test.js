@@ -82,7 +82,7 @@ test('index.html ve style.css onay sheet ve #undoBar erişilebilirlik sözleşme
   assert.match(css, /\.confirmBtn\{[^}]*min-height:44px;min-width:44px/);
   assert.match(css, /#undoBtn\{[^}]*min-width:44px;min-height:44px/);
   assert.match(css, /#undoBtn:focus-visible\{[^}]*outline:/);
-  assert.match(css, /\.confirmBtn\.danger\{[^}]*background:#b91c1c;[^}]*color:#fff/);
+  assert.match(css, /\.confirmBtn\.danger\{[^}]*background:var\(--err-solid\);[^}]*color:var\(--on-accent\)/);
 
   // Escape, geri tuşu, odak geri dönüşü ve modal kapatma bağlantıları
   assert.match(app, /if\s*\(isConfirmOpen\(\)\)\s*\{\s*settleConfirm\(false\);\s*return true;\s*\}/);

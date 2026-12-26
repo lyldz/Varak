@@ -2094,7 +2094,33 @@ button.dflt::after{
 .passEye{min-width:44px;min-height:44px}
 .passWrap input,.connField .passWrap input{padding-right:50px}
 #homeBrand{min-height:44px;align-items:center}
-#footTitle{height:44px;line-height:44px;padding:0 6px 0 0}
+#footTitle{height:44px;min-width:44px;line-height:44px;padding:0 6px 0 0}
+#footStat{min-width:44px;justify-content:flex-end}
+button.item{display:block;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);min-height:44px}
+button.item:hover{background:var(--soft)}
+button.item.act{background:var(--accentSoft)}
+button.item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+/* Tek elle okuma içi başparmak erişim çubuğu: yalnız kontrol çubuğu açıkken görünür, okuma alanını daraltmaz */
+#readerDock{position:fixed;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px),var(--native-safe-right,0px));bottom:calc(max(var(--sab),var(--native-safe-bottom,0px)) + 60px);z-index:20;max-width:520px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:4px 5px;border-radius:20px;background:var(--card);border:1px solid var(--line);box-shadow:0 8px 26px rgba(0,0,0,.14);will-change:transform,opacity;transition:transform var(--dur-2) var(--ease-out),opacity var(--dur-2) var(--ease-out),visibility 0s linear 0s,background-color .22s ease,border-color .22s ease}
+body:not(.hasBook) #readerDock,body.focus #readerDock,body.chromeOff #readerDock{opacity:0;transform:translateY(18px);pointer-events:none;visibility:hidden;transition:transform var(--dur-2) var(--ease-out),opacity var(--dur-1) var(--ease-out),visibility 0s linear var(--dur-2)}
+body:not(.hasBook) #readerDock{display:none}
+body.scrubbing #readerDock{opacity:0;pointer-events:none}
+body[data-theme=dark] #readerDock,body[data-theme=black] #readerDock,body[data-theme=navy] #readerDock,body[data-theme=forest] #readerDock{box-shadow:0 10px 30px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07)}
+body[data-theme=eink] #readerDock{box-shadow:none;transition:none}
+@media (prefers-reduced-motion:reduce){#readerDock{transition:none}}
+#readerDock button{position:relative;min-width:44px;min-height:46px;padding:5px 2px;border:0;border-radius:15px;background:none;color:var(--fg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-weight:600;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:background-color .15s,color .15s,scale var(--dur-1) var(--ease-out)}
+#readerDock button:hover{background:var(--soft)}
+#readerDock button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#readerDock button span{display:grid;place-items:center;height:20px;line-height:1}
+#readerDock svg.i{width:19px;height:19px;color:currentColor}
+#readerDock .dockAaGlyph{font-family:var(--disp);font-size:17px;font-weight:700;letter-spacing:-.02em;color:currentColor}
+#readerDock small{font-size:11px;line-height:1.1;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#readerDock button.on,#readerDock button[aria-pressed="true"],#readerDock button[aria-expanded="true"]{background:var(--accentSoft);color:var(--accent)}
+#readerDock button.on small,#readerDock button[aria-pressed="true"] small,#readerDock button[aria-expanded="true"] small{color:var(--fg);font-weight:700}
+#readerDock #dockMark[aria-pressed="true"] svg.i path{fill:currentColor}
+body.hasBook:not(.chromeOff):not(.focus) #jumpCard{bottom:calc(max(var(--sab),var(--native-safe-bottom,0px)) + 126px)}
+body.hasBook:not(.chromeOff):not(.focus) #jumpBack,body.hasBook:not(.chromeOff):not(.focus) #selBar,body.hasBook:not(.chromeOff):not(.focus) #undoBar{bottom:calc(max(var(--sab),var(--native-safe-bottom,0px)) + 128px)}
 #selBar{gap:4px}
 #selBar button:not(.hlDot){min-height:44px;padding:7px 10px;white-space:nowrap}
 .seg button,button.primary,.hViewSeg.full button,.statsSeg button,.hTabs button,#bnav button,.orbSubActBtn,.orbPrimaryBtn{min-height:44px}

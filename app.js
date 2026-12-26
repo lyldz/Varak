@@ -501,8 +501,21 @@ function relWakeLock() {
 // Odak modu gerçek tam ekranı da açar (Chrome'da adres çubuğu + Android gezinme tuşları gizlenir).
 // Kullanıcı sistemden (geri / yukarı-aşağı kaydırma) tam ekrandan çıkarsa odak modu da kapanır.
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+function syncReaderChrome() {
+  const dock = $('#readerDock');
+  if (!dock) return;
+  const visible = document.body.classList.contains('hasBook')
+    && !document.body.classList.contains('chromeOff')
+    && !document.body.classList.contains('focus');
+  dock.setAttribute('aria-hidden', String(!visible));
+  if ('inert' in dock) dock.inert = !visible;
+  if (!visible && document.activeElement && dock.contains(document.activeElement)) {
+    try { document.activeElement.blur(); } catch {}
+  }
+}
 function setFocus(on) {
   document.body.classList.toggle('focus', on);
+  syncReaderChrome();
   try {
     const de = document.documentElement;
     if (on && !fsEl()) { const r = de.requestFullscreen || de.webkitRequestFullscreen; if (r) { const p = r.call(de, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } }
@@ -511,7 +524,10 @@ function setFocus(on) {
   reflow(60, true);
 }
 ['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
-  if (!fsEl() && document.body.classList.contains('focus')) document.body.classList.remove('focus');
+  if (!fsEl() && document.body.classList.contains('focus')) {
+    document.body.classList.remove('focus');
+    syncReaderChrome();
+  }
   lastResizeAt = Date.now(); reflow(700);
 }));
 
@@ -556,7 +572,8 @@ function resetReader(keepHome) {
   scrubBookmarks = [];
   if ($('#mImg')) $('#mImg').hidden = true;
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
-  document.body.classList.remove('hasBook', 'focus', 'chromeOff');
+  document.body.classList.remove('hasBook', 'focus', 'chromeOff', 'scrubbing');
+  syncReaderChrome();
   resetHeader(); applyLayout(); syncVol();
   if (!keepHome) renderHome();
 }
@@ -636,6 +653,7 @@ function mountReader({ id, book: meta }) {
   if (meta.prefs && !EINK_THEME_ENABLED && meta.prefs.theme === 'eink') meta.prefs.theme = 'cream';
   try { localStorage.setItem('varak.last', id); } catch {}
   document.body.classList.add('hasBook', 'chromeOff'); // tam ekran başla: üst/alt menüler yalnızca ortaya dokununca gelsin
+  syncReaderChrome();
   $('#readerLoad').hidden = false;
   $('#barTitle').textContent = meta.title; $('#barAuthor').textContent = meta.author;
   $('#footTitle').textContent = meta.title; $('#footAuthor').textContent = meta.author;
@@ -866,6 +884,7 @@ function hideScrubTip(restore) {
   scrubSeq++;
   const orig = scrubOrig;
   scrubbing = false;
+  document.body.classList.remove('scrubbing');
   scrubOrig = null;
   scrubTarget = null;
   if ($('#scrubTip')) $('#scrubTip').hidden = true;
@@ -886,6 +905,7 @@ $('#scrubber').oninput = e => {
   const tip = $('#scrubTip');
   if (!scrubbing) {
     scrubbing = true;
+    document.body.classList.add('scrubbing');
     scrubOrig = {
       title: $('#footTitle').textContent,
       page: $('#footPage').textContent,
@@ -1143,6 +1163,7 @@ function book3dStart(dir, img, p0y) {
   const s = { ...c, dir, img, ready: false, f: dir === 'n' ? c.W : -c.W, startKey: book3dKey(), style, p0y: p0y == null ? c.H * 0.62 : p0y, dy: 0 };
   b3.active = true; turning = true;
   document.body.classList.add('chromeOff');
+  syncReaderChrome();
   if (s.style === 'gl') {
     s.cv = book3dGlCanvas(c.W, c.H);
     if (window.VarakCurlGL && window.VarakCurlGL.draw(s)) { s.cv.hidden = false; return s; }
@@ -1311,7 +1332,7 @@ function book3dHookDoc(doc, signal, isOuter = false) {
   const px = (t, g) => (g && g.sx0 != null && Number.isFinite(t.screenX) ? g.sx + (t.screenX - g.sx0) : t.clientX + ox());
   doc.addEventListener('touchstart', e => {
     if (!book3dOn() || b3.active || e.touches.length > 1) { b3.drag = null; return; }
-    if (isOuter && e.target && e.target.closest && e.target.closest('#bar,#foot,.modal,#drawer,#selBar,button,input,a')) return;
+    if (isOuter && e.target && e.target.closest && e.target.closest('#bar,#foot,#readerDock,.modal,#drawer,#selBar,button,input,a')) return;
     const t = e.changedTouches[0];
     b3.drag = { sx: (t.clientX + ox()), sx0: t.screenX, sy: (t.clientY + oy()), dir: null, s: null, hist: [[(t.clientX + ox()), e.timeStamp]], nav: null };
     if (!(b3.img && b3.key === book3dKey())) book3dCapture();
@@ -1402,6 +1423,7 @@ async function turn(dir) {
   if (!fv || turning) return;
   const session = readerSession.current, reader = fv;
   document.body.classList.add('chromeOff');
+  syncReaderChrome();
   const p = P(), v = $('#viewer');
   const beforeLoc = dir === 'n' ? fv.currentLocation() : null;
   const beforeCfi = beforeLoc && beforeLoc.start ? (beforeLoc.start.cfi || '') : '';
@@ -1517,6 +1539,7 @@ function hookFoliateDoc(doc, index, session) {
     else if (document.body.classList.contains('focus')) setFocus(false);
     else {
       const hidden = document.body.classList.toggle('chromeOff');
+      syncReaderChrome();
       if (hidden) { b3.dirty++; b3.img = null; book3dIdleCapture(); }
     }
   });
@@ -3905,10 +3928,17 @@ async function marksOnPage(loc) {
   });
 }
 function setPageMarked(on) {
+  const marked = !!on;
   const b = $('#btnMark');
-  if (b) { b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  if (b) { b.classList.toggle('on', marked); b.setAttribute('aria-pressed', marked ? 'true' : 'false'); }
+  const dm = $('#dockMark');
+  if (dm) {
+    dm.classList.toggle('on', marked);
+    dm.setAttribute('aria-pressed', marked ? 'true' : 'false');
+    dm.setAttribute('aria-label', marked ? 'Yer işaretini kaldır' : 'Yer işareti ekle');
+  }
   const ear = $('#pageDogEar');
-  if (ear) ear.hidden = !on;
+  if (ear) ear.hidden = !marked;
 }
 async function openQuickNav(tab = 'toc') {
   if (!cur) return;
@@ -3934,9 +3964,11 @@ async function openQuickNav(tab = 'toc') {
       const loc = fv && fv.currentLocation();
       const curHref = loc && loc.start && loc.start.href ? loc.start.href.split('#')[0] : '';
       for (const t of tocFlat) {
-        const el = document.createElement('div');
+        const el = document.createElement('button');
+        el.type = 'button';
         const isAct = curHref && t.href.split('#')[0] === curHref;
         el.className = 'item' + (isAct ? ' act' : '');
+        if (isAct) el.setAttribute('aria-current', 'location');
         el.textContent = t.label;
         el.style.paddingLeft = 8 + t.d * 18 + 'px';
         el.onclick = () => { closeModals(); pushJumpBack(); if (fv) fv.goTo(t.href); };
@@ -3948,10 +3980,11 @@ async function openQuickNav(tab = 'toc') {
   if (mBox) {
     mBox.innerHTML = '';
     if (!marks.length) {
-      mBox.innerHTML = '<p class="note" style="justify-content:flex-start">Henüz yer imi yok. Sağ üstteki yer imi simgesiyle ekleyebilirsin.</p>';
+      mBox.innerHTML = '<p class="note" style="justify-content:flex-start">Henüz yer imi yok. Yer imi simgesiyle ekleyebilirsin.</p>';
     } else {
       for (const s of marks) {
-        const el = document.createElement('div');
+        const el = document.createElement('button');
+        el.type = 'button';
         el.className = 'item mark';
         const q = document.createElement('q');
         q.textContent = '🔖 ' + (s.text || 'Yer işareti');
@@ -3991,7 +4024,7 @@ if ($('#footStat')) {
 }
 $$('#qnTabs button').forEach(b => (b.onclick = () => openQuickNav(b.dataset.qn)));
 
-$('#btnMark').onclick = async () => {
+async function togglePageBookmark() {
   if (!cur || !fv) return;
   const session = readerSession.current, book = cur, reader = fv, pct = viewPct();
   const loc = reader.currentLocation(); if (!loc || !loc.start) return;
@@ -4007,7 +4040,20 @@ $('#btnMark').onclick = async () => {
   await DB.put('saved', item);
   syncBookmarkPush(item, false, book);
   if (session.active) { setPageMarked(true); renderScrubMarks(); toast('Yer işareti eklendi'); }
-};
+}
+$('#btnMark').onclick = togglePageBookmark;
+if ($('#readerDock')) {
+  const dock = $('#readerDock');
+  dock.addEventListener('pointerdown', e => { if (e && e.stopPropagation) e.stopPropagation(); });
+  dock.addEventListener('touchstart', e => { if (e && e.stopPropagation) e.stopPropagation(); }, { passive: true });
+  dock.addEventListener('touchend', e => { if (e && e.stopPropagation) e.stopPropagation(); }, { passive: true });
+}
+if ($('#dockBack')) $('#dockBack').onclick = () => { closeBook(); localStorage.removeItem('varak.last'); };
+if ($('#dockToc')) $('#dockToc').onclick = () => { if (cur && !scrubbing) openQuickNav('toc'); };
+if ($('#dockMark')) $('#dockMark').onclick = togglePageBookmark;
+if ($('#dockAa')) $('#dockAa').onclick = () => openAaModal();
+if ($('#dockMore')) $('#dockMore').onclick = () => openMoreMenu();
+syncReaderChrome();
 let noteCtx = null;
 function openNoteModal(item, onNewSave) {
   const isAsk = item && item.type === 'ask';
@@ -4427,17 +4473,33 @@ const openModal = id => {
   }
   if (id === '#mAsk') document.body.classList.add('askSheetOpen');
   Mo.show(el);
+  syncReaderDockControls();
   syncVol();
   focusDialog(el);
 };
 // Kapanmakta olan pencere kapalı sayılır; çıkış animasyonu bitince hidden olur
 const anyModalOpen = () => $$('.modal').some(Mo.isOpen);
-const syncAaBtn = () => {
-  const b = $('#btnAa'); if (!b) return;
-  const open = Mo.isOpen($('#mAa'));
-  b.classList.toggle('on', open);
-  b.setAttribute('aria-expanded', String(open));
+const syncReaderDockControls = () => {
+  const aaOpen = Mo.isOpen($('#mAa'));
+  for (const b of [$('#btnAa'), $('#dockAa')]) {
+    if (!b) continue;
+    b.classList.toggle('on', aaOpen);
+    b.setAttribute('aria-expanded', String(aaOpen));
+  }
+  const qnOpen = Mo.isOpen($('#mQuickNav'));
+  if ($('#dockToc')) {
+    $('#dockToc').classList.toggle('on', qnOpen);
+    $('#dockToc').setAttribute('aria-expanded', String(qnOpen));
+  }
+  if ($('#footTitle')) $('#footTitle').setAttribute('aria-expanded', String(qnOpen));
+  const moreOpen = Mo.isOpen($('#mMore'));
+  if ($('#dockMore')) {
+    $('#dockMore').classList.toggle('on', moreOpen);
+    $('#dockMore').setAttribute('aria-expanded', String(moreOpen));
+  }
+  if ($('#btnMore')) $('#btnMore').setAttribute('aria-expanded', String(moreOpen));
 };
+const syncAaBtn = syncReaderDockControls;
 let askSetReturn = false; // Ayarlar Sor içinden açıldı: kapanınca Sor ana ekranına dönülür
 const returnToAsk = () => { if (window.VarakAsk && VarakAsk.showHome) VarakAsk.showHome(); openModal('#mAsk'); };
 // Sor içindeyken geri/Esc: önce bir üst ekran (Ayarlar/alt ekran → Sor ana ekranı)
@@ -4457,7 +4519,7 @@ const hideModal = m => {
   Mo.hide(m);
   if (m.id === 'mServer') clearSrvBlobs();
   if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180);
-  if (m.id === 'mAa') syncAaBtn();
+  syncReaderDockControls();
   syncVol();
   if (m.id === 'mAskSet' && askSetReturn) { askSetReturn = false; returnToAsk(); return; }
   const next = $$('.modal').filter(Mo.isOpen).pop();
@@ -5466,7 +5528,13 @@ async function rebuild() {
   restyleAll();
 }
 $$('#aaTabs button').forEach(b => (b.onclick = () => { aaTab = b.dataset.t; renderAa(); $('#aaBody').scrollTop = 0; }));
-$('#btnAa').onclick = () => { openAdv.clear(); renderAa(); openModal('#mAa'); syncAaBtn(); };
+function openAaModal() {
+  openAdv.clear();
+  renderAa();
+  openModal('#mAa');
+  syncReaderDockControls();
+}
+$('#btnAa').onclick = openAaModal;
 $('#perBook').onchange = e => {
   if (!cur) return;
   e.target.setAttribute('aria-checked', String(!!e.target.checked));

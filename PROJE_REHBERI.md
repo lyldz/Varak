@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v105-03-pwa5'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v105-03-pwa6'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -102,6 +102,10 @@
 ---
 
 ## 6. Son Oturum Notları
+
+### Tek elle okuma içi erişim kolaylığı (henüz sürüm numarası verilmedi)
+- **Alt başparmak erişim çubuğu (`#readerDock`):** Açık kitapta okuma araç çubuğu (`!chromeOff && !focus`) açıldığında `#foot` ve kaydırıcının hemen üstünde sakin 5'li başparmak çubuğu (`#dockBack` Kitaplık, `#dockToc` Bölümler → `#mQuickNav`, `#dockMark` Yer imi, `#dockAa` Ayarlar → `#mAa`, `#dockMore` Menü/okuma süresi → `#mMore`) görünür; normal okumada (`chromeOff`), odak modunda ve kaydırma önizlemesinde (`scrubbing`) gizlenerek okuma alanını daraltmaz ve metni örtmez.
+- **Korunanlar & erişilebilirlik:** Üst çubuğun 4 ikonlu sadeliği, `v105.02` alt panel okuma süresi düzeni (`#footStat`), `#footAsk` ("Varak'a Sor" tutamacı) ve pasif E-Ink (`EINK_THEME_ENABLED = false`) korunur; tüm alt erişim kontrolleri `>= 44×44px` etkin dokunma alanı, Türkçe `aria-label`, eşzamanlı `aria-pressed`/`aria-expanded`, `:focus-visible`, `inert`/`aria-hidden` ve modal kapanışında odak geri dönüşü (`restoreDialogFocus`) taşır; `#mQuickNav` bölüm ve yer imi satırları klavye ile odaklanabilir `<button>` öğelerine yükseltilmiştir.
 
 ### Veri ve gizlilik, yedek hatırlatması, not araması (henüz sürüm numarası verilmedi)
 - **Tüm verimi sil:** "Veri ve gizlilik" penceresi (Orbit → Yedek & Ayarlar ve Okuma ayarları → Sistem). İki onaydan sonra `varak.wipe` işareti yazılır ve `wipe.html`'e geçilir; silme (`data-wipe-core.js` + `wipe.js`) uygulama kodu çalışmayan bu sayfada yapılır: güvenli depo, hatırlatıcı, IndexedDB `varak`, `varak.*` yerel/oturum anahtarları (eşitleme kuyruğu dahil). Yarım kalırsa `boot.js` sonraki açılışta sayfaya döner. Sunucu verisi silinmez. **Yeni bir depolama alanı eklenirse silmeye de eklenmeli.**

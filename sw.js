@@ -41,10 +41,9 @@ async function installShell() {
   // Yeni revizyon kendi önbelleğini kullanır. Hatalı kurulum bekleyen
   // worker oluşturmaz ve etkin worker'ın kabuğunu olduğu gibi bırakır.
   const installed = new URL('.varak-shell-installed', self.registration.scope);
-  let cache = await caches.open(CACHE);
-  if (await cache.match(installed)) return;
+  if (await caches.match(installed, { cacheName: CACHE })) return;
   await caches.delete(CACHE);
-  cache = await caches.open(CACHE);
+  const cache = await caches.open(CACHE);
   try {
     await withTimeout(INSTALL_TIMEOUT_MS, async signal => {
       const request = path => new Request(new URL(path, self.registration.scope), {
@@ -92,8 +91,10 @@ self.addEventListener('fetch', e => {
     const hit = await cache.match(new URL(path, scope));
     if (hit) return hit;
     // Önbellek girdisi kaybolmuşsa sınırlandırılmış ağ denemesi yap.
-    return withTimeout(FETCH_TIMEOUT_MS, signal => fetch(req, { signal }))
-      .catch(() => Response.error());
+    const controller = new AbortController();
+    // Başlıklar geldikten sonra yanıt gövdesi de ağda takılabilir.
+    setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    return fetch(req, { signal: controller.signal }).catch(() => Response.error());
   })());
 });
 

@@ -28,6 +28,9 @@ test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur',
         req.socket.destroy();
         return true;
       }
+      if (network === 'stall' && name === 'icon-512.png') {
+        res.writeHead(200, { 'Content-Type': 'image/png' }).write('unfinished');
+      }
       return network === 'stall';
     },
     transform(name, data) {
@@ -62,9 +65,12 @@ test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur',
   await shelfButton.click();
   await tab.locator('#hShelf [data-fk]').first().click();
   await readerReady(tab);
-  const firstCfi = await tab.evaluate(() => cur.cfi);
-  await tab.evaluate(() => document.querySelector('#navNext').click());
-  await tab.waitForFunction(first => cur.cfi && cur.cfi !== first, firstCfi);
+  await tab.evaluate(() => fv.view.renderer.getContents()[0].doc.fonts.ready.then(() => true));
+  for (let page = 0; page < 2; page++) {
+    const previousCfi = await tab.evaluate(() => cur.cfi);
+    await tab.evaluate(() => document.querySelector('#navNext').click());
+    await tab.waitForFunction(previous => cur.cfi && cur.cfi !== previous, previousCfi);
+  }
   const cfi = await tab.evaluate(() => cur.cfi);
   await tab.waitForFunction(async saved => (await DB.get('books', cur.id)).cfi === saved, cfi);
 
@@ -74,6 +80,11 @@ test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur',
   assert.equal(interrupted, true);
   assert.equal(await second.evaluate(cache => caches.has(cache), nextCache), false);
   assert.equal(await second.evaluate(cache => caches.has(cache), oldCache), true);
+  // İkinci sekme rafı açık tutar, aynı kitabın konumunu yeniden yazmaz.
+  await second.evaluate(() => {
+    const prefs = JSON.parse(localStorage.getItem('varak.prefs'));
+    localStorage.setItem('varak.prefs', JSON.stringify({ ...prefs, autoResume: false }));
+  });
   await context.setOffline(true);
   await second.reload();
   assert.equal(await second.locator('html').getAttribute('data-release'), '1');
@@ -94,6 +105,10 @@ test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur',
   assert.match(await tab.evaluate(() => fetch('style.css?test=old').then(r => r.text())), /release 1 \*\/$/);
 
   // Kontrol edilen son istemciyi kapatırken çevrimdışı kal.
+  await tab.evaluate(() => {
+    const prefs = JSON.parse(localStorage.getItem('varak.prefs'));
+    localStorage.setItem('varak.prefs', JSON.stringify({ ...prefs, autoResume: true }));
+  });
   await context.setOffline(true);
   await tab.close();
   const reopening = await context.newPage();
@@ -110,11 +125,19 @@ test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur',
   });
   assert.match(font.family, /Lora/);
   assert.equal(font.loaded, true);
-  // Reflow can change the visible range's end. The reading anchor is its start.
-  assert.equal(await reopening.evaluate(async saved => {
-    const { collapse } = await import('./lib/foliate/epubcfi.js');
-    return collapse(cur.cfi) === collapse(saved);
-  }, cfi), true);
+  // Font yükleme ve sayfalama zamanlaması görünür aralığın sınırlarını
+  // değiştirebilir. Kaydedilmiş sayfanın metni ekranda kalmalı.
+  const restored = await reopening.evaluate(saved => {
+    const original = fv.view.resolveCFI(saved);
+    const location = fv.view.lastLocation;
+    const { range } = location;
+    if (original.index !== fv.currentLocation().start.index) return { current: location.cfi, overlap: false };
+    const prior = original.anchor(range.startContainer.ownerDocument);
+    const overlap = range.comparePoint(prior.startContainer, prior.startOffset) <= 0 &&
+      range.comparePoint(prior.endContainer, prior.endOffset) >= 0;
+    return { current: location.cfi, overlap };
+  }, cfi);
+  assert.ok(restored.overlap, `Kaydedilen konum ${cfi}, yeniden açılan konum ${restored.current}`);
   assert.match(await reopening.evaluate(() => fetch('style.css?test=new').then(r => r.text())), /release 2 \*\/$/);
   assert.deepEqual((await reopening.evaluate(() => caches.keys())).sort(), ['other-app-cache', nextCache].sort());
   assert.equal(await reopening.evaluate(async () =>
@@ -130,7 +153,8 @@ test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur',
     await (await caches.open(cache)).delete(new URL('icon-512.png', location.href));
     const started = performance.now();
     try {
-      await fetch('icon-512.png?miss=1');
+      const response = await fetch('icon-512.png?miss=1');
+      await response.arrayBuffer();
       return null;
     } catch {
       return performance.now() - started;

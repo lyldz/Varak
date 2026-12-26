@@ -29,6 +29,7 @@ on:
       - 'ask.js'
       - 'motion.js'
       - 'foliate-bridge.js'
+      - 'reader-session.js'
       - 'app.js'
       - 'curl.js'
       - 'curl-gl.js'

@@ -126,8 +126,10 @@ test('eşitlenen yer imleri yalnız açık kitapta alt çubuğu yeniler', async 
   const block = app.slice(app.indexOf('async function syncAnnotationsPull()'), app.indexOf('let pendingSyncTarget'));
   const saved = new Map();
   let items = [], renders = 0;
+  const controller = new AbortController();
+  const session = { signal: controller.signal, get active() { return !controller.signal.aborted; } };
   const ctx = vm.createContext({
-    cur: { id: 'a' }, fv: {}, syncOn: () => true, docHash: () => 'doc',
+    cur: { id: 'a' }, fv: {}, readerSession: { current: session }, syncOn: () => true, docHash: () => 'doc', syncAccount: () => 'account',
     ks: async url => ({ ok: true, json: async () => ({ items: url.includes('/bookmarks/') ? items : [] }) }),
     DB: {
       all: async () => [...saved.values()],
@@ -152,11 +154,12 @@ test('eşitlenen yer imleri yalnız açık kitapta alt çubuğu yeniler', async 
   assert.strictEqual(renders, 2);
 
   ctx.ks = async url => {
+    controller.abort();
     ctx.cur = { id: 'b' };
     return { ok: true, json: async () => ({ items: url.includes('/bookmarks/') ? [{ id: 'n', percentage: 0.8 }] : [] }) };
   };
   await ctx.syncAnnotationsPull();
-  assert.strictEqual(saved.get('n').bookId, 'a');
+  assert.strictEqual(saved.has('n'), false);
   assert.strictEqual(renders, 2);
 });
 

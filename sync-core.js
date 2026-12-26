@@ -15,6 +15,7 @@
 
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   const isCfi = s => typeof s === 'string' && s.startsWith('epubcfi(');
+  const isSample = b => Boolean(b && typeof b === 'object' && (b.isSample === true || b.sample === true));
   // Yalnız açılıp okunmamış kitabın başlangıç CFI'si "konum" sayılmaz.
   const hasPos = b => !!(b && (b.posAt || num(b.pct) > SAME));
 
@@ -28,6 +29,7 @@
 
   // 'same' | 'none' | 'push' | 'pull' | 'ask'
   function decide(book, remote, { account, deviceId }) {
+    if (isSample(book)) return 'none';
     const base = book.syncBase && book.syncBase.a === account ? book.syncBase : null;
     const local = num(book.pct);
     const changed = base ? num(book.posAt) !== num(base.t) : hasPos(book);
@@ -59,6 +61,7 @@
     const res = { pulled: 0, approx: 0, pushed: 0, same: 0, kept: 0, errors: 0, reason: '' };
     const fail = (reason, n = 1) => { res.errors += n; res.reason = reason; };
     for (let i = 0; i < books.length; i++) {
+      if (isSample(books[i])) continue;
       const b = { ...books[i] }, seen = b.posAt;
       try {
         const r = await getRemote(b);
@@ -114,7 +117,8 @@
     const write = list => { try { if (list.length) storage.setItem(key, JSON.stringify(list)); else storage.removeItem(key); return true; } catch { return false; } };
     const mine = () => { const a = account(); return read().filter(e => e.a === a); };
 
-    function put(kind, doc, id, payload) {
+    function put(kind, doc, id, payload, opts) {
+      if ((opts && opts.isSample) || isSample(payload)) return false;
       const a = account();
       const rest = read().filter(e => !(e.a === a && e.kind === kind && e.doc === doc && e.id === id));
       rest.push({ a, kind, doc, id, payload, v: `${Date.now().toString(36)}-${++seq}-${Math.random().toString(36).slice(2, 8)}` });
@@ -296,7 +300,7 @@
   }
 
   return {
-    SAME, MOVE, QUEUE_KEY, hasPos, stampPosition, setBase, decide, applyRemote, syncAll, syncMessage,
+    SAME, MOVE, QUEUE_KEY, isSampleBook: isSample, hasPos, stampPosition, setBase, decide, applyRemote, syncAll, syncMessage,
     createQueue, fetchAllItems, mergeRemote, serverId, clipPayload, createLocator, locateQuotes,
   };
 });

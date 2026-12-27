@@ -1,11 +1,12 @@
 {
-  "version": "105.04",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v105.04.apk",
+  "version": "106.00",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.00.apk",
   "notes": [
-    "Eşitleme ve yedekten geri yükleme daha güvenli: gönderilemeyen not ve yer imleri sırada bekler, eski yedek yeni okuma yerinin üzerine yazmaz, başka cihazdan gelen vurgular metinden bulunur.",
-    "Silmeden önce uygulama içi onay ya da \"Geri al\" var; yeni \"Veri ve gizlilik\" ekranında \"Tüm verimi sil\", ayrıca yedek hatırlatması ve not araması eklendi.",
-    "Okuyucuya tek elle erişilen alt çubuk geldi; kitap açıp kapatma daha dayanıklı, çevrimdışı açılış daha güvenilir.",
-    "Yazılar ve kontrast daha okunaklı, düğmelerin dokunma alanları daha geniş, ekran okuyucu desteği daha iyi.",
-    "Kitaplığınız boşsa \"Örnek kitapla dene\" ile hemen okumaya başlayabilirsiniz."
+    "Araçlar Varak Atölye’de toplandı. Sunucu kitaplığı BookOrbit adıyla gösteriliyor.",
+    "Atölye’deki Sesli Okuma kartından varsayılan Flash TTS veya Flash-Lite TTS seslerini «Örnek Dinle» ile deneyebilirsiniz. İki Google AI Studio anahtarı ekleyebilir, birincil anahtar kota veya erişim hatası verirse otomatik olarak yedeğe geçebilirsiniz.",
+    "Okuyucunun üst çubuğundaki kulaklık simgesi sesli okumayı başlatır. Mini oynatıcı okumayı denetler, dokuz temada metin vurguları bulunduğunuz yeri gösterir.",
+    "Android’de sesli okuma arka planda sürer ve bildirimden ya da kilit ekranından denetlenebilir. Başka bir uygulama ses odağını aldığında oynatma uyarlanır, kulaklık çıkarıldığında okuma duraklar.",
+    "Android’in Cihaz motoru Türkçe sesi önceliklendirir. Okuma boş bölümleri atlayarak sonraki okunabilir bölüme otomatik geçer.",
+    "Sesli okuma anahtarları Android’de şifreli olarak, web’de yalnızca oturum boyunca yerel olarak saklanır. Anahtarlar yedeklere eklenmez."
   ]
 }

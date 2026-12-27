@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -60,8 +61,13 @@ function footButton(htmlText, id) {
   return htmlText.slice(start, end + '</button>'.length);
 }
 function baseHtml() {
-  return execFileSync('git', ['show', 'ed78fe7:index.html'], { cwd: ROOT, encoding: 'utf8' });
+  try {
+    return execFileSync('git', ['show', 'ed78fe7:index.html'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    return null;
+  }
 }
+const sha256 = text => crypto.createHash('sha256').update(text).digest('hex');
 
 test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sırası', () => {
   assert.match(html, /<link rel="stylesheet" href="style\.css\?v=\d+">\s*<link rel="stylesheet" href="listen\.css\?v=1">/);
@@ -146,10 +152,16 @@ test('#footListen CSS görünürlük kuralı askOn kullanmaz; boyut, odak ve har
 });
 
 test("Varak'a Sor yüzeyleri (#footAsk, #mAsk, #mAskSet) temel sürümle birebir aynıdır", () => {
+  // Sığ klonlarda (ör. android.yml fetch-depth: 1) da birebir değişmezliği doğrula.
+  assert.equal(sha256(footButton(html, 'footAsk')), 'c96358d1f40071a621cdd4ccf82834546d3d3a3fe469128bd535d21f38037482', '#footAsk HTML bloğu değişmemeli');
+  assert.equal(sha256(section(html, 'mAsk')), 'd3693c5bdd96d85e323673b198535526c7c433a1d41d7d03f79957225d294c56', '#mAsk HTML bloğu değişmemeli');
+  assert.equal(sha256(section(html, 'mAskSet')), 'b39b07928ea6c781113e93ed1c84ea8fddd307478e632653118bb0ae8e9b3a37', '#mAskSet HTML bloğu değişmemeli');
   const base = baseHtml();
-  assert.equal(footButton(html, 'footAsk'), footButton(base, 'footAsk'), '#footAsk HTML bloğu değişmemeli');
-  assert.equal(section(html, 'mAsk'), section(base, 'mAsk'), '#mAsk HTML bloğu değişmemeli');
-  assert.equal(section(html, 'mAskSet'), section(base, 'mAskSet'), '#mAskSet HTML bloğu değişmemeli');
+  if (base) {
+    assert.equal(footButton(html, 'footAsk'), footButton(base, 'footAsk'), '#footAsk HTML bloğu değişmemeli');
+    assert.equal(section(html, 'mAsk'), section(base, 'mAsk'), '#mAsk HTML bloğu değişmemeli');
+    assert.equal(section(html, 'mAskSet'), section(base, 'mAskSet'), '#mAskSet HTML bloğu değişmemeli');
+  }
   assert.ok(!html.includes('id="footAsk"') || html.indexOf('id="footAsk"') < html.indexOf('id="footListen"'), '#footAsk, #footListen öncesinde kalmalı');
 });
 

@@ -115,6 +115,23 @@ test('kabuk ağ isteği zaman aşımında iptal edilir ve zamanlayıcı temizlen
   assert.equal(worker.timers.size, 0);
 });
 
+test('yanıt başlıkları gelse de takılan kabuk gövdesi zaman aşımına uğrar', async () => {
+  const worker = loadWorker({
+    fetch: async (_request, { signal }) => new Response(new ReadableStream({
+      start(stream) {
+        stream.enqueue(new Uint8Array([1]));
+        signal.addEventListener('abort', () => stream.error(signal.reason), { once: true });
+      },
+    })),
+  });
+  const pending = worker.run('fetch');
+  await setImmediate();
+  assert.equal(worker.timers.size, 1);
+  [...worker.timers.values()][0].callback();
+  assert.equal((await pending).type, 'error');
+  assert.equal(worker.timers.size, 0);
+});
+
 test('Android WebView kabuk hazır olunca beklemeyi atlar ve eski önbellek silinince sayfayı yeniler', async () => {
   const old = 'varak-v103-12-sor';
   const cacheKeys = [old, 'baska-uygulama'];

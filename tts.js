@@ -791,6 +791,8 @@ function updateUi() {
   if (next) next.setAttribute('aria-disabled', String(!active || activeIndex < 0 || (activeIndex >= playlist.length - 1 && !hasLinearSection(1))));
   const settings = byId('ttsSettings');
   if (settings) settings.hidden = status !== 'error';
+  const retry = byId('ttsRetryBtn');
+  if (retry) retry.hidden = status !== 'error';
   const bar = byId('ttsBar');
   if (bar) {
     bar.classList.toggle('error', status === 'error');

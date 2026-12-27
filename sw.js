@@ -97,7 +97,11 @@ self.addEventListener('fetch', e => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
-      return await fetch(req, { signal: controller.signal });
+      const response = await fetch(req, { signal: controller.signal });
+      // Başlıklardan sonra takılan gövdeyi de zaman aşımına dahil et.
+      // Özgün yanıtı döndürerek URL ve diğer yanıt bilgilerini koru.
+      if (response.body) await response.clone().arrayBuffer();
+      return response;
     } catch {
       return Response.error();
     } finally {

@@ -887,7 +887,7 @@ body[data-theme=eink] #jumpCard{box-shadow:none;border:2px solid var(--fg)}
 .seriesRow.cur{border-color:var(--accent);font-weight:700}
 .seriesRow.own{cursor:pointer}
 .seriesRow small{color:var(--mute);font-size:11.5px;white-space:nowrap}
-/* Konsept A — Sıcak Kütüphane Alt Bar, Bulanık Hero, Orbit & Koleksiyonlar */
+/* Konsept A — Sıcak Kütüphane Alt Bar, Kitap Detayı, Orbit & Koleksiyonlar */
 #bnav{position:fixed;left:14px;right:14px;bottom:calc(var(--sab) + 10px);z-index:22;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border:1px solid var(--line);border-radius:22px;padding:6px 6px;box-shadow:0 8px 28px rgba(0,0,0,.13);max-width:520px;margin:0 auto}
 #bnav button{background:none;border:0;border-radius:16px;padding:6px 4px;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--mute);font-weight:600;transition:background .15s,color .15s,scale var(--dur-1) var(--ease-out)}
 #bnav button.on{color:var(--accent);background:var(--accentSoft)}
@@ -909,7 +909,7 @@ body[data-theme=eink] #jumpCard{box-shadow:none;border:2px solid var(--fg)}
 .detailCard{overflow:hidden;padding:0}
 .baHero{position:relative;padding:18px 18px 16px;display:flex;flex-direction:column;gap:14px;overflow:hidden;border-bottom:1px solid var(--line)}
 .baHero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,color-mix(in srgb,var(--card) 22%,transparent),color-mix(in srgb,var(--card) 86%,transparent));pointer-events:none;z-index:1}
-.baBlur{position:absolute;inset:0;background:var(--soft) center/cover;opacity:1;pointer-events:none}
+.baHeroCover{position:absolute;inset:0;background:var(--soft) center/cover;opacity:1;pointer-events:none}
 .baClose{position:absolute;top:10px;right:10px;z-index:4;background:var(--card)!important;border-radius:999px!important}
 .baHeroRow{position:relative;z-index:2;display:flex;align-items:center;gap:14px;padding-right:34px}
 .baCov{width:76px;height:112px;flex:none;border-radius:9px;background:var(--line) center/cover;box-shadow:0 8px 22px rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.12)}
@@ -955,7 +955,7 @@ body[data-theme=eink] #jumpCard{box-shadow:none;border:2px solid var(--fg)}
 .baRow svg.i{width:17px;height:17px;color:var(--mute);flex:none}
 .baRow.danger{color:var(--err-rose)}
 .baRow.danger svg.i{color:var(--err-rose)}
-body[data-theme="eink"] .baBlur{display:none}
+body[data-theme="eink"] .baHeroCover{display:none}
 body[data-theme="eink"] .baHero::after{display:none}
 body[data-theme="eink"] .baPlay,body[data-theme="eink"] .baCov{box-shadow:none}
 body[data-theme="eink"] .baPaceCard,body[data-theme="eink"] .baQuickBtn,body[data-theme="eink"] .baList{background:transparent;border-color:#111}

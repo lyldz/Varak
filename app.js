@@ -2290,7 +2290,7 @@ function buildStatsCalendar(S, books, goalMin) {
 }
 let statsTab = 'sum';
 let tlBookFilter = '';
-function buildStatsTimeline(S, books) {
+function buildStatsTimeline(S, books, emptyGuide) {
   const TL = window.VarakTimeline;
   const wrap = document.createElement('div');
   wrap.className = 'tlWrap';
@@ -2435,7 +2435,9 @@ function buildStatsTimeline(S, books) {
       wrap.append(sumCard);
     }
 
+    if (emptyGuide && wrap.isConnected) emptyGuide.hidden = !!(tl.days.length || tlBookFilter);
     if (!tl.days.length) {
+      if (emptyGuide && !tlBookFilter) return;
       const emp = document.createElement('div');
       emp.className = 'calDetEmpty';
       emp.textContent = tlBookFilter
@@ -2621,6 +2623,10 @@ async function showStats(targetBox) {
   const isEl = targetBox instanceof Element;
   const S = await statSummary(), books = (await allBooks()).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
   const box = isEl ? targetBox : $('#statsBody'); box.innerHTML = '';
+  const statsEmptyGuide = isEl ? $('#statsEmptyGuide') : null;
+  const timeEmptyGuide = isEl ? $('#timeEmptyGuide') : null;
+  if (statsEmptyGuide) statsEmptyGuide.hidden = statsTab !== 'sum' || !!(S.total || S.pages);
+  if (timeEmptyGuide) timeEmptyGuide.hidden = true;
   const goalMin = getDailyGoalMin();
   const row = (a, b) => { const r = document.createElement('div'); r.className = 'srow'; r.innerHTML = '<span></span><span></span>'; r.children[0].textContent = a; r.children[1].textContent = b; return r; };
 
@@ -2646,7 +2652,7 @@ async function showStats(targetBox) {
   if (statsTab === 'cal') {
     box.append(buildStatsCalendar(S, books, goalMin));
   } else if (statsTab === 'time') {
-    box.append(buildStatsTimeline(S, books));
+    box.append(buildStatsTimeline(S, books, timeEmptyGuide));
   } else if (statsTab === 'books') {
     const readBooks = books.filter(b => b.readSec || b.readPages || S.listenByBook.get(b.id));
     const bCard = document.createElement('div'); bCard.className = 'statCard';
@@ -3137,8 +3143,8 @@ function openBookAct(b) {
   const covUrl = coverCache.get(b.id) || (b.cover ? (() => { const u = URL.createObjectURL(b.cover); coverCache.set(b.id, u); return u; })() : '');
   $('#baCov').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
   $('#baCov').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--line)');
-  $('#baBlur').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
-  $('#baBlur').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--soft)');
+  $('#baHeroCover').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
+  $('#baHeroCover').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--soft)');
 
   // Tahmini bitiş & okuma metrikleri
   const paceLab = $('#baPaceLab'), paceVal = $('#baPaceVal'), paceSub = $('#baPaceSub');

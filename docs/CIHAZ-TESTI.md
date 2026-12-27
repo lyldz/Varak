@@ -96,3 +96,10 @@ Bu bölümü CI'ın `assembleRelease` ile ürettiği imzalı **Varak** APK'sıyl
 - [ ] Takip kutusu için Gökyüzü, Sonbahar, Sarı ve Yeşil kartlarını seçin. → Seçilen renk okunmakta olan parçaya uygulanır. Bir parçayı durdurup aynı parçayı yeniden dinleyin. → Önbellekteki ses tekrar kullanılır.
 - [ ] Gemini anahtarı olmadan Gemini motorunu açın, ardından test hesabında 429 dakika sınırı ve kota hatası durumlarını ayrı ayrı doğrulayın. → Anahtar eksikliği, geçici dakika sınırı ve kota ayrı mesajlar gösterir. Otomatik yedek geçişi etkinse birincil anahtar sınırına ulaşıldığında yedek anahtarla oynatma ve durum mesajı görünür.
 - [ ] Sesli okumayı başlatın, bekleyin ve duraklatın. İstatistikler'deki günlük, 7 günlük ve 30 günlük dinleme özetlerini, 7 günlük grafiği ve en çok dinlenen kitaplar listesini kontrol edin. → Aktif dinleme ilgili özetlerde ve kitap kaydında görünür.
+
+## 11. Okuma serisi, kitaplık seçimi ve bölüm ilerlemesi
+
+- [ ] Boş profilde İstatistikler'in Özet ve Zaman sekmelerini açın. → Her sekme kendi yönlendirmesini gösterir. Bir okuma oturumu kaydedip günlük hedefi tamamlayın. → Boş durum metinleri kaybolur ve seri Ana Sayfa ile İstatistikler'de aynı görünür.
+- [ ] Kitaplıkta iki kitap seçin ve toplu olarak Bitirildi durumuna alın. → İki kitabın durumu güncellenir. Geri al'a dokunun. → Önceki durumlar geri gelir. Seçim çubuğunda üç raf durumu ve Vazgeç bulunur.
+- [ ] Çok bölümlü bir EPUB'da İçindekiler'i açın. Birkaç sayfa okuyup listeyi tekrar açın, sonra başka bir bölüme geçin. → Yüzde güncellenir ve etkin bölüm vurgusu yeni bölüme taşınır.
+- [ ] Test profilinde okunamayan EPUB'u açın. → Okuyucu hata mesajı Tekrar dene ve Kapat eylemlerini sunar. Kapat'a dokunun. → Okuyucu hatası kapanır ve kitaplığa dönülebilir.

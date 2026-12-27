@@ -1,11 +1,9 @@
 {
-  "version": "106.03",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.03.apk",
+  "version": "106.04",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.04.apk",
   "notes": [
-    "Üst çubuktaki kulaklık düğmesi sesli okumayı açık sayfanın ilk parçasından başlatır.",
-    "Metin seçince açılan menüdeki “Buradan dinle” düğmesi seçilen paragraftan okumaya başlar; açık oturum güvenle yenilenir.",
-    "Sesli okuma sayfa/satır sonunda otomatik sayfa çevirir; div paragraflı bölümlerde de takip artık kaymaz.",
-    "Kilit ekranı medya bildirimi kitap adı, bölüm adı, süre ve ilerlemeyi gösterir.",
-    "Seçim menüsü dar ekranlarda taşmadan sarar."
+    "Sesli okuma, bir cümle veya paragraf sayfa sınırını aşsa bile sayfalı ve kaydırmalı görünümde sıradaki metni ekrana getirir.",
+    "Mini oynatıcı açıkken okunan metin çubuğun üstünde kalır.",
+    "Elle sayfa çevirdikten sonra sesli okuma yeni sayfanın ilk görünen parçasından sürer."
   ]
 }

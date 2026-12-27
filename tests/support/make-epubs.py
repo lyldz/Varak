@@ -40,6 +40,20 @@ for number in range(1, int(sys.argv[2]) + 1):
                 sentence = 'Deneme metninde uzun yollar, geniş tarlalar ve küçük evler birbirini izler. '
                 body = '<p>' + sentence * 80 + '</p>'
                 heading = '86'
+            elif len(sys.argv) > 3 and sys.argv[3] == 'tts-boundary':
+                heading = '86'
+                body = ('<div><p>İlk işaret: Işıl, yağmur dinince istasyona giden taş yolu seçti. '
+                        'Çeşmenin yanında rüzgârın sürüklediği kâğıdı gördü.</p>'
+                        '<div id="passage">“Dönüş yolunu biliyor musun?” <span>diye sordu İpek.</span>'
+                        '<br/><br/>')
+                for j in range(1, 61):
+                    body += (f'<span>Sıra {j} — Işıl kâğıdı kaldırıp aşağıya baktığında, '
+                             'gölgelerin arasından güç\u00adlükle seçilen tabelayı gördü, '
+                             'bir an için oradaki yazının silinmiş olduğunu düşündü, '
+                             'sonra köprüye doğru yürüdü ve kıyıda bekleyen kişiye seslendi;</span> ')
+                body += ('“Buradayım!”</div><p id="after" style="break-before: column">Yeni sayfanın ilk paragrafı: '
+                         'İpek köprüyü geçip çantayı bankın üzerine bıraktı.</p>'
+                         '<p>Yeni sayfanın ikinci paragrafı: Işıl, trenin köprünün öteki ucundan geldiğini duydu.</p></div>')
             elif len(sys.argv) > 3 and sys.argv[3] == 'tts-div':
                 # Bölüm yalnız div paragraflarından oluşur; başlık/p yoktur (gövde yedeği).
                 heading = ''

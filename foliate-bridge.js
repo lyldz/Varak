@@ -231,9 +231,9 @@ async function createView(container, file, callbacks = {}, signal) {
         else throw e;
       }
     },
-    async goTo(target) {
+    async goTo(target, strict = false) {
       if (target == null) return;
-      await view.goTo(target);
+      await view.goTo(target, strict);
     },
     async goToFraction(frac) {
       await view.goToFraction(Math.max(0, Math.min(1, frac)));
@@ -524,6 +524,34 @@ async function createView(container, file, callbacks = {}, signal) {
     },
     ttsCfiForRange(index, range) {
       try { return view.getCFI(index, range) || ''; } catch { return ''; }
+    },
+    // Foliate's iframe coordinates include the offscreen columns/scroll content.
+    ttsViewport(doc) {
+      const renderer = view.renderer;
+      const frame = doc.defaultView?.frameElement;
+      if (!frame || !renderer?.size || !renderer.scrollProp) return null;
+      const bounds = view.getBoundingClientRect();
+      const iframe = frame.getBoundingClientRect();
+      const horizontal = renderer.scrollProp === 'scrollLeft';
+      const size = renderer.size;
+      const scrolled = renderer.scrolled;
+      const reversed = scrolled && horizontal;
+      const origin = !scrolled ? 0 : horizontal ? iframe.right - bounds.right : bounds.top - iframe.top;
+      return {
+        windowOf(rect) {
+          const center = horizontal ? (rect.left + rect.right) / 2 : (rect.top + rect.bottom) / 2;
+          const position = reversed ? iframe.width - center : center;
+          return Math.floor((position - origin) / size);
+        },
+        contains(rect) {
+          const x = iframe.left + (rect.left + rect.right) / 2;
+          const y = iframe.top + (rect.top + rect.bottom) / 2;
+          return x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+        },
+      };
+    },
+    ttsRender() {
+      view.renderer?.render?.();
     },
     destroy,
   };

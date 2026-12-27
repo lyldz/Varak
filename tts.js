@@ -310,13 +310,17 @@ function refreshHighlight() {
 
 function buildNormalizedMap(block) {
   const doc = block.ownerDocument;
-  const tw = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  const tw = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   let out = '';
   let pendingSpace = false;
   let started = false;
   const map = [];
   let node;
   while ((node = tw.nextNode())) {
+    if (node.nodeType === 1) {
+      if (started && node.localName === 'br') pendingSpace = true;
+      continue;
+    }
     const raw = node.nodeValue || '';
     for (let i = 0; i < raw.length; i++) {
       const ch = raw[i];
@@ -338,18 +342,48 @@ function buildNormalizedMap(block) {
   return { text: out, map };
 }
 
-function rangeForTarget(doc, data, text, offset) {
-  const start = data.text.indexOf(text, offset);
-  if (start < 0 || !data.map[start]) return null;
-  const from = data.map[start];
-  const end = start + text.length;
-  const to = data.map[end - 1];
+function rangeForOffsets(doc, map, start, end) {
+  const from = map[start];
+  const to = map[end - 1];
+  if (!from || !to) return null;
   try {
     const range = doc.createRange();
-    range.setStart(from.node, Math.max(0, Math.min(from.node.nodeValue.length, from.offset)));
-    range.setEnd(to.node, Math.max(0, Math.min(to.node.nodeValue.length, to.offset + 1)));
-    return { range, end };
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset + 1);
+    return range;
   } catch { return null; }
+}
+
+const textRects = range => Array.from(range?.getClientRects?.() || []).filter(r => r.width > 0 && r.height > 0);
+
+function* splitAtViewport(doc, mapped, text, offset, viewport) {
+  const range = (start, end) => mapped && offset >= 0
+    ? rangeForOffsets(doc, mapped.map, offset + start, offset + end) : null;
+  const piece = (start, end) => {
+    while (text[end - 1] === ' ') end--;
+    return { text: text.slice(start, end), range: range(start, end) };
+  };
+  const full = range(0, text.length);
+  const rects = viewport ? textRects(full) : [];
+  if (!rects.length || rects.every(rect => viewport.windowOf(rect) === viewport.windowOf(rects[0]))) {
+    yield { text, range: full };
+    return;
+  }
+  // These are audio boundaries for all engines, including Gemini audio without word timing.
+  // Use the first glyph of each word so layout hyphenation cannot split a spoken word.
+  let start = 0;
+  let currentWindow;
+  for (const { index: word } of text.matchAll(/[^ ]+/g)) {
+    const rect = textRects(range(word, word + 1))[0];
+    if (!rect) continue;
+    const nextWindow = viewport.windowOf(rect);
+    if (currentWindow != null && nextWindow !== currentWindow && word > start) {
+      yield piece(start, word);
+      start = word;
+    }
+    currentWindow = nextWindow;
+  }
+  yield piece(start, text.length);
 }
 
 function buildPlaylist(adapter, expectedIndex) {
@@ -365,38 +399,45 @@ function buildPlaylist(adapter, expectedIndex) {
   const languageCode = /^tr(?:-|$)/i.test(declaredLanguage || '') ? 'tr-TR' : undefined;
   const chunks = [];
   const headings = [];
+  const viewport = adapter.ttsViewport?.(section.doc);
   for (const para of paragraphs) {
     const mapped = para.block ? buildNormalizedMap(para.block) : null;
+    const source = mapped?.text || para.text;
     let parts = [];
-    try { parts = Core.splitTtsChunks(para.text, { minChars: 1, maxChars: 900 }); } catch { parts = []; }
-    if (!parts.length) parts = [para.text];
+    try { parts = Core.splitTtsChunks(source, { minChars: 1, maxChars: 900 }); } catch { parts = []; }
+    if (!parts.length) parts = [source];
     let offset = 0;
     for (const part of parts) {
       const text = String(part || '').trim();
       if (!text) continue;
-      const match = mapped && rangeForTarget(section.doc, mapped, text, offset);
-      const range = match?.range ?? null;
-      if (match) offset = match.end;
-      const sentCfi = range ? adapter.ttsCfiForRange?.(section.index, range) : '';
-      const chunk = {
-        text,
-        paraIndex: para.index,
-        paraCfi: para.cfi || '',
-        sentCfi: sentCfi || para.cfi || '',
-        range,
-      };
-      const shortHeading = text.length <= 28 && (/^\p{Nd}{1,6}[.)]?$/u.test(text) || /^h[1-6]$/i.test(para.block?.localName || ''));
-      if (shortHeading) {
-        if (headings.length === 3) chunks.push(headings.shift());
-        headings.push(chunk);
-        continue;
+      const start = source.indexOf(text, offset);
+      if (start >= 0) offset = start + text.length;
+      for (const piece of splitAtViewport(section.doc, mapped, text, start, viewport)) {
+        const sentCfi = piece.range ? adapter.ttsCfiForRange?.(section.index, piece.range) : '';
+        const chunk = { ...piece, paraIndex: para.index, paraCfi: para.cfi || '', sentCfi: sentCfi || para.cfi || '' };
+        const shortHeading = piece.text.length <= 28 && (/^\p{Nd}{1,6}[.)]?$/u.test(piece.text) || /^h[1-6]$/i.test(para.block?.localName || ''));
+        if (shortHeading) {
+          if (headings.length === 3) chunks.push(headings.shift());
+          headings.push(chunk);
+          continue;
+        }
+        // Pair a short heading with the following text only when they share a screen.
+        if (headings.length) {
+          const firstRect = viewport && textRects(piece.range)[0];
+          const sameScreen = heading => {
+            const rect = firstRect && textRects(heading.range)[0];
+            return !rect || viewport.windowOf(rect) === viewport.windowOf(firstRect);
+          };
+          const pair = headings.findIndex(sameScreen);
+          if (pair < 0) chunks.push(...headings);
+          else {
+            chunks.push(...headings.slice(0, pair));
+            chunk.text = [...headings.slice(pair).map(heading => heading.text), piece.text].join('\n\n');
+          }
+          headings.length = 0;
+        }
+        chunks.push(chunk);
       }
-      // Give short headings linguistic context. Keep the following text's anchors for the highlight and page turn.
-      if (headings.length) {
-        chunk.text = [...headings.map(heading => heading.text), text].join('\n\n');
-        headings.length = 0;
-      }
-      chunks.push(chunk);
     }
   }
   return { chunks: chunks.concat(headings), sectionIndex: section.index, languageCode };
@@ -415,7 +456,18 @@ function chunkCrossesPageStart(chunk, visible) {
   return chunk.range && hasPoint(chunk.range, visible?.startContainer, visible?.startOffset);
 }
 
-function visibleStartIndex(chunks) {
+function visibleStartIndex(chunks, adapter) {
+  const doc = chunks.find(chunk => chunk.range)?.range.startContainer.ownerDocument;
+  const viewport = doc && adapter.ttsViewport?.(doc);
+  if (viewport) {
+    const first = chunks.findIndex(({ range }) => {
+      if (!range) return false;
+      const start = range.cloneRange();
+      start.setEnd(range.startContainer, range.startOffset + 1);
+      return textRects(start).some(viewport.contains);
+    });
+    if (first >= 0) return first;
+  }
   return Core.visibleTtsChunkIndex(chunks, HOST().getVisibleRange?.());
 }
 
@@ -460,9 +512,12 @@ function releaseAudio() {
 
 async function navigateToChunk(chunk, keepVisible = false) {
   if (!chunk?.sentCfi || HOST().isScrubbing?.()) return;
+  const viewport = chunk.range && HOST().getReader?.()?.ttsViewport?.(chunk.range.startContainer.ownerDocument);
+  const rects = viewport ? textRects(chunk.range) : [];
   const visible = HOST().getVisibleRange?.();
-  if (chunkStartsInRange(chunk, visible) || (keepVisible && chunkCrossesPageStart(chunk, visible))) return;
-  try { await HOST().goToCfi?.(chunk.sentCfi); } catch {}
+  if (rects.length ? rects.every(rect => viewport.contains(rect)) : chunkStartsInRange(chunk, visible)) return;
+  if (keepVisible && chunkCrossesPageStart(chunk, visible)) return;
+  await HOST().goToCfi?.(chunk.sentCfi);
 }
 
 async function advanceAfterEnd(finishedIndex) {
@@ -846,10 +901,12 @@ async function startFromVisible(options = {}) {
     }
     return false;
   }
+  HOST().setTtsOn?.(true);
   const built = buildPlaylist(adapter);
   if (!built.chunks.length) {
     closeNative('reader');
     if (active) stopSession();
+    else HOST().setTtsOn?.(false);
     if (!options.silent) HOST().toast?.('Bu bölümde okunacak metin bulunamadı', 2800);
     return false;
   }
@@ -860,9 +917,8 @@ async function startFromVisible(options = {}) {
   createPrefetcher(book, built.sectionIndex, playlist, built.languageCode);
   active = true;
   const selected = options.selection ? selectionStartIndex(playlist, options.selection) : -1;
-  activeIndex = selected >= 0 ? selected : visibleStartIndex(playlist);
+  activeIndex = selected >= 0 ? selected : visibleStartIndex(playlist, adapter);
   userStopped = false;
-  HOST().setTtsOn?.(true);
   updateUi();
   try { HOST().updateOrbitStatus?.(); } catch {}
   if (!options.silent) announce(`Sesli okuma başladı. Paragraf ${activeIndex + 1} / ${playlist.length}`);

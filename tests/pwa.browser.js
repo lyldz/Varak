@@ -571,3 +571,176 @@ test('div paragraflı bölümde sesli okuma sayfalı ve kaydırmalı modda otoma
     });
   }
 });
+
+test('TTS, bölünen Türkçe cümleleri mini oynatıcı açıkken ilk üç ekranda takip eder', { timeout: 60000 }, async t => {
+  const fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'varak-tts-boundary-'));
+  t.after(() => fs.rm(fixtureDir, { recursive: true, force: true }));
+  execFileSync('python3', [path.join(__dirname, 'support/make-epubs.py'), fixtureDir, '1', 'tts-boundary']);
+  const server = await serveVarak(www);
+  const browser = await chromium.launch();
+  t.after(() => server.close());
+  t.after(() => browser.close());
+
+  for (const mode of ['paged', 'scroll']) {
+    await t.test(mode, async () => {
+      const context = await browser.newContext({ viewport: { width: 430, height: 650 }, reducedMotion: 'reduce' });
+      try {
+        await context.addInitScript(view => {
+          localStorage.setItem('varak.prefs', JSON.stringify({
+            view, ttsEnabled: true, ttsEngine: 'device', autoOpenImport: false,
+            fx: view === 'paged' ? 'slide' : 'none', size: 24, theme: 'cream',
+          }));
+          const spoken = window.ttsFixtureSpeech = [];
+          Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(text) { this.text = text; } } });
+          Object.defineProperty(window, 'speechSynthesis', { value: {
+            speak(utterance) { spoken.push(utterance); queueMicrotask(() => utterance.onstart?.()); },
+            cancel() {}, pause() {}, resume() {}, getVoices() { return []; },
+          } });
+        }, mode);
+        const page = await context.newPage();
+        page.setDefaultTimeout(10000);
+        await page.goto(server.url);
+        await page.locator('#file').setInputFiles(path.join(fixtureDir, 'varak-01.epub'));
+        await page.locator('button[data-p="lib"]').click();
+        await page.locator('#hShelf [data-fk]').first().click();
+        await readerReady(page);
+        const anchors = await page.evaluate(async () => {
+          const { view } = fv;
+          const { renderer } = view;
+          const { doc } = renderer.getContents()[0];
+          await doc.fonts.ready;
+          const before = renderer.start;
+          const passage = doc.querySelector('#passage');
+          const range = doc.createRange();
+          range.selectNodeContents(passage);
+          await view.goTo(view.getCFI(0, range), true);
+          const fromRange = renderer.start;
+          range.setStart(passage.lastElementChild.firstChild, 0);
+          range.collapse(true);
+          await view.goTo(view.getCFI(0, range), true);
+          const fromPoint = renderer.start;
+          await view.goTo(0, true);
+          return { before, fromRange, fromPoint };
+        });
+        if (mode === 'paged') assert.equal(anchors.fromRange, anchors.before);
+        assert.ok(anchors.fromPoint > anchors.fromRange);
+        await page.evaluate(async () => {
+          await fv.view.renderer.getContents()[0].doc.fonts.ready;
+          const addAnnotation = fv.addAnnotation;
+          fv.addAnnotation = (cfi, color, item) => {
+            if (item.type === 'tts-sent') window.ttsFixtureCfi = cfi;
+            return addAnnotation(cfi, color, item);
+          };
+        });
+        await page.locator('#btnTts').dispatchEvent('click');
+        await page.waitForFunction(() => VarakTts.getState().status === 'playing');
+        await page.evaluate(() => {
+          document.body.classList.remove('chromeOff');
+          syncReaderChrome();
+        });
+
+        const screens = [];
+        let previousStart = -1;
+        let nextButtonFrom;
+        for (let i = 0; i < 14 && screens.length < 3; i++) {
+          const frame = await page.evaluate(() => {
+            const renderer = fv.view.renderer;
+            const loc = fv.currentLocation();
+            const doc = renderer.getContents()[0].doc;
+            const iframe = doc.defaultView.frameElement.getBoundingClientRect();
+            const viewer = document.querySelector('#viewer').getBoundingClientRect();
+            const bar = document.querySelector('#ttsBar');
+            const bottom = Math.min(viewer.bottom, bar.getBoundingClientRect().top);
+            const range = fv.view.resolveCFI(window.ttsFixtureCfi).anchor(doc);
+            const rects = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+            return {
+              page: renderer.page, start: renderer.start, spoken: window.ttsFixtureSpeech.length,
+              index: loc.start.index, visible: loc.range.toString().trim(),
+              text: window.ttsFixtureSpeech.at(-1).text,
+              highlighted: range.toString().replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim(),
+              barVisible: getComputedStyle(bar).visibility === 'visible',
+              outside: rects.filter(r => {
+                const x = iframe.left + (r.left + r.right) / 2;
+                const y = iframe.top + (r.top + r.bottom) / 2;
+                return x < viewer.left - 1 || x > viewer.right + 1 || y < viewer.top - 1 || y > bottom + 1;
+              }).length,
+            };
+          });
+          assert.equal(frame.index, 0);
+          assert.equal(frame.barVisible, true);
+          assert.equal(frame.outside, 0, `Ekranın dışına taşan sesli parça (${mode}, ${frame.page}, ${frame.start}): ${frame.text.slice(0, 110)}`);
+          assert.equal(frame.text.split('\n\n').at(-1).replace('İpek. Sıra', 'İpek.Sıra'), frame.highlighted);
+          if (frame.start > previousStart) {
+            screens.push(frame);
+            previousStart = frame.start;
+          }
+          if (screens.length < 3) {
+            if (!nextButtonFrom && screens.length === 1 && frame.text.startsWith('Sıra 1 —')) {
+              nextButtonFrom = frame;
+              await page.locator('#ttsPlay').click();
+              await page.waitForFunction(() => VarakTts.getState().status === 'paused');
+              await page.locator('#ttsNext').click();
+            } else {
+              await page.evaluate(() => window.ttsFixtureSpeech.at(-1).onend());
+            }
+            await page.waitForFunction(n => window.ttsFixtureSpeech.length > n, frame.spoken);
+          }
+        }
+        assert.equal(screens.length, 3);
+        assert.ok(nextButtonFrom, 'İlk ekranın son parçasında sonraki düğmesi kullanılmalı');
+        assert.equal(screens[1].spoken, nextButtonFrom.spoken + 1);
+        assert.equal(new Set(screens.map(frame => frame.visible)).size, 3);
+        if (mode === 'paged') assert.deepEqual(screens.map(frame => frame.page), [1, 2, 3]);
+        assert.match(screens[0].visible, /İlk işaret/);
+        for (const screen of screens.slice(1)) assert.match(screen.visible, /Sıra \d+/);
+
+        const continuous = await page.evaluate(() => {
+          const doc = fv.view.renderer.getContents()[0].doc;
+          const paragraph = doc.querySelector('#passage');
+          const expected = paragraph.textContent.replace('İpek.Sıra', 'İpek. Sıra').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+          const spoken = window.ttsFixtureSpeech.map(utterance => utterance.text);
+          return { expected, actual: spoken.slice(spoken.findIndex(text => text.startsWith('“Dönüş'))).join(' ') };
+        });
+        assert.equal(continuous.actual, continuous.expected.slice(0, continuous.actual.length));
+
+        const last = screens.at(-1);
+        await page.keyboard.press('ArrowRight');
+        await page.waitForFunction(({ start, spoken }) => fv.view.renderer.start > start &&
+          window.ttsFixtureSpeech.length > spoken && VarakTts.getState().status === 'playing', last);
+        const manual = await page.evaluate(() => {
+          const { view } = fv;
+          const doc = view.renderer.getContents()[0].doc;
+          const highlight = view.resolveCFI(window.ttsFixtureCfi).anchor(doc);
+          return { page: view.renderer.page, spoken: highlight.toString().slice(0, 85),
+            onScreen: [...highlight.getClientRects()].filter(r => r.width && r.height).every(fv.ttsViewport(doc).contains) };
+        });
+        assert.equal(manual.onScreen, true, JSON.stringify(manual));
+        if (mode === 'paged') assert.equal(manual.page, 4);
+
+        const lastLine = await page.evaluate(async () => {
+          VarakTts.onBookClose();
+          const doc = fv.view.renderer.getContents()[0].doc;
+          const range = doc.createRange();
+          range.selectNodeContents(doc.querySelector('#passage').lastChild);
+          const cfi = fv.ttsCfiForRange(0, range);
+          await fv.goTo(cfi, true);
+          await VarakTts.startFromSelection({ cfi, range });
+          return {
+            spoken: window.ttsFixtureSpeech.length, text: window.ttsFixtureSpeech.at(-1).text,
+            page: fv.view.renderer.page,
+          };
+        });
+        assert.match(lastLine.text, /“Buradayım!”$/);
+        await page.locator('#ttsNext').click();
+        await page.waitForFunction(n => window.ttsFixtureSpeech.length > n, lastLine.spoken);
+        assert.match(await page.evaluate(() => window.ttsFixtureSpeech.at(-1).text), /^Yeni sayfanın ilk paragrafı:/);
+        if (mode === 'paged') assert.equal(await page.evaluate(() => fv.view.renderer.page), lastLine.page + 1);
+        await page.locator('#ttsNext').click();
+        await page.waitForFunction(n => window.ttsFixtureSpeech.length > n, lastLine.spoken + 1);
+        assert.match(await page.evaluate(() => window.ttsFixtureSpeech.at(-1).text), /^Yeni sayfanın ikinci paragrafı:/);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+});

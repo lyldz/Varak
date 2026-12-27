@@ -76,9 +76,10 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
-### Yayımlanmamış: Varak Dinle Aşama 1
+### v107.00 Varak Dinle
 
-- Kitabı baştan sona okuyan oynatıcı, takip vurguları, "Dinle" seçim düğmesi, dinleme istatistikleri, cihaz sesi ve arka plan oynatma servisi kaldırıldı. Atölye'deki Gemini anahtar/ses ayarları ve "Örnek Dinle" duruyor. Aşağıdaki v106 sesli okuma notları geçmişi anlatır.
+- Anlatıcı veya okunan yere kadar karşılaşılan kitap karakterleriyle (cinsiyet uyumlu Gemini sesleri, tek-dokunuş konuşma tuşu, başa sarmayan canlı metin vurgusu, aktif sahneye özel hazır sorular, tekrarsız sesli ara tepkiler ve ileri atlama onayıyla) sesli/yazılı sohbet eklendi.
+- Kitabı baştan sona okuyan eski oynatıcı, takip vurguları, "Dinle" seçim düğmesi, dinleme istatistikleri, cihaz sesi ve arka plan oynatma servisi kaldırıldı. Atölye'deki Gemini anahtar/ses ayarları ve "Örnek Dinle" duruyor. Aşağıdaki v106 sesli okuma notları geçmişi anlatır.
 
 ### v106.09 sesli okuma
 
@@ -202,7 +203,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.09** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.00** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

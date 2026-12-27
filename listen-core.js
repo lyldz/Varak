@@ -489,12 +489,36 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
     return out.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  /* ---------- İleri atlama onay metinleri ---------- */
+  function formatJumpNotice(jump) {
+    const j = jump && typeof jump === 'object' ? jump : {};
+    const rawChap = line(j.chapter, 42);
+    const savedChap = line(j.savedChapter, 36);
+    const pctNum = typeof j.pct === 'number' && Number.isFinite(j.pct) && j.pct > 0
+      ? Math.min(100, Math.max(1, Math.round(j.pct * 100)))
+      : 0;
+    const pctTag = pctNum ? ` (%${pctNum})` : '';
+    let where;
+    if (/^\d+$/.test(rawChap)) where = `Şu an ${rawChap}. bölümdesin${pctTag}.`;
+    else if (rawChap && /\bbölüm\b/iu.test(rawChap)) where = `Şu an ${rawChap} konumundasın${pctTag}.`;
+    else if (rawChap) where = `Şu an "${rawChap}" bölümündesin${pctTag}.`;
+    else if (pctNum) where = `Şu an kitabın %${pctNum} konumundasın.`;
+    else where = 'Şu an kayıtlı okuma yerinin ilerisindesin.';
+    const savedPart = savedChap ? ` Kayıtlı okuma yerin (${savedChap}) daha geride.` : (rawChap || pctNum ? ' Kayıtlı okuma yerin daha geride.' : '');
+    const confirmLabel = pctNum ? `Buradan devam et · %${pctNum}` : 'Buradan devam et';
+    const toast = /^\d+$/.test(rawChap) ? `${rawChap}. bölümden devam ediliyor.`
+      : rawChap ? `${rawChap} konumundan devam ediliyor.`
+      : pctNum ? `%${pctNum} konumundan devam ediliyor.`
+      : 'Konum güncellendi.';
+    return { text: where + savedPart, confirmLabel, stayLabel: 'Kayıtlı yerde kal', toast };
+  }
+
   return {
     NARRATOR_ID, CAST_VERSION, DEFAULT_SPEED, FEMALE_VOICES, MALE_VOICES,
     NARRATOR_FILLERS, CHARACTER_FILLERS, CASUAL_FILLERS,
     normalizeGender, voiceMeta, isCasualQuestion, fillerPoolFor, isSecondPersonQuestion,
     clampSpeed, pickCast, mergeCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
     buildChatPrompt, getCharacterStyle, nextState, classifyError, sanitizeThread, searchThreads,
-    greetingText, pickFiller, tokenizeSpeechWords, spokenWordCount,
+    greetingText, pickFiller, tokenizeSpeechWords, spokenWordCount, formatJumpNotice,
   };
 });

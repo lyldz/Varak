@@ -266,3 +266,27 @@ test('karşılama metni, rol bazlı ara tepki ve konuşmayla senkron kelime zama
   assert.equal(L.spokenWordCount(tokens, 2000, 2000), words.length);
   assert.equal(L.spokenWordCount([], 500, 1000), 0);
 });
+
+test('ileri atlama onay metinleri sade Türkçe, kısa düğme etiketli ve emojisizdir', () => {
+  const num = L.formatJumpNotice({ chapter: '86', pct: 0.72, savedChapter: 'Künye' });
+  assert.equal(num.text, 'Şu an 86. bölümdesin (%72). Kayıtlı okuma yerin (Künye) daha geride.');
+  assert.equal(num.confirmLabel, 'Buradan devam et · %72');
+  assert.equal(num.stayLabel, 'Kayıtlı yerde kal');
+  assert.equal(num.toast, '86. bölümden devam ediliyor.');
+  assert.doesNotMatch(num.text + num.confirmLabel + num.stayLabel, /\p{Extended_Pictographic}/u);
+
+  const bolum = L.formatJumpNotice({ chapter: '86. Bölüm', pct: 0.64 });
+  assert.equal(bolum.text, 'Şu an 86. Bölüm konumundasın (%64). Kayıtlı okuma yerin daha geride.');
+  assert.equal(bolum.confirmLabel, 'Buradan devam et · %64');
+
+  const named = L.formatJumpNotice({ chapter: 'KIRK BİR', pct: 0.67 });
+  assert.equal(named.text, 'Şu an "KIRK BİR" bölümündesin (%67). Kayıtlı okuma yerin daha geride.');
+
+  const pctOnly = L.formatJumpNotice({ pct: 0.51 });
+  assert.equal(pctOnly.text, 'Şu an kitabın %51 konumundasın. Kayıtlı okuma yerin daha geride.');
+  assert.equal(pctOnly.confirmLabel, 'Buradan devam et · %51');
+
+  const plain = L.formatJumpNotice({});
+  assert.equal(plain.text, 'Şu an kayıtlı okuma yerinin ilerisindesin.');
+  assert.equal(plain.confirmLabel, 'Buradan devam et');
+});

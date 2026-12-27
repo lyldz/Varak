@@ -138,7 +138,16 @@ function initMocks() {
     return Promise.resolve(rec);
   }
   window.VarakListenNet = {
-    collectReadContext: async () => { window.__listenMock.log('collectReadContext'); return { bookId: window.__listenMock.book.id, readLen: 500, text: 'Okunan metin.', chapter: 'Bölüm 1' }; },
+    collectReadContext: async () => {
+      window.__listenMock.log('collectReadContext');
+      if (typeof window.__listenMock.collectCustom === 'function') return window.__listenMock.collectCustom();
+      return { bookId: window.__listenMock.book.id, readLen: 500, text: 'Okunan metin.', chapter: 'Bölüm 1' };
+    },
+    confirmJump: async jump => {
+      window.__listenMock.log('confirmJump', jump);
+      if (typeof window.__listenMock.confirmJumpCustom === 'function') return window.__listenMock.confirmJumpCustom(jump);
+      return { bookId: window.__listenMock.book.id, readLen: 45000, text: '86. bölüm metni.', chapter: jump?.chapter || '86', pct: jump?.pct || 0.72, clipped: false };
+    },
     fetchCast: async ctx => {
       window.__listenMock.castCalls++;
       window.__listenMock.log('fetchCast', ctx);
@@ -1213,4 +1222,130 @@ test('uçtan uca entegrasyon: gerçek listen-core + listen-io + listen.js + sett
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.querySelector('#mListen').hidden);
   assert.deepEqual(pageErrors, [], `Entegrasyonda çalışma zamanı hatası olmamalı: ${pageErrors.join('; ')}`);
+});
+
+test('ileri atlama onayı: 86. bölümde Buradan devam et kartı, 320/360/430 taşmasız >=44px, Kayıtlı yerde kal, onay sonrası yenileme ve geri dönüş', async t => {
+  const { page } = await setup(t, { width: 320, height: 700 });
+  await page.evaluate(() => {
+    window.__jumpState = { confirmed: false, mode: 'kunye', chapter: '86', s: 88, o: 1200, pct: 0.72 };
+    window.__listenMock.collectCustom = async () => {
+      const st = window.__jumpState;
+      if (st.mode === 'linear') {
+        return { bookId: 'book-1', readLen: 5000, text: 'Bölüm 2 doğrusal metin.', chapter: '2', pct: 0.05, clipped: false };
+      }
+      if (st.mode === 'back20') {
+        return { bookId: 'book-1', readLen: 15000, text: 'Bölüm 20 metni.', chapter: '20', pct: 0.22, clipped: false };
+      }
+      if (st.confirmed) {
+        return { bookId: 'book-1', readLen: 68000, text: 'Bölüm 86: Maximilian Kohler ve Langdon.', chapter: '86', pct: 0.72, clipped: false };
+      }
+      if (st.mode === 'cover') {
+        const err = new Error('Burada henüz okunmuş metin yok.');
+        err.code = 'no-text';
+        err.jump = { bookId: 'book-1', s: st.s, o: st.o, chapter: st.chapter, pct: st.pct, savedChapter: '' };
+        throw err;
+      }
+      return {
+        bookId: 'book-1', readLen: 350, text: 'Orijinal adı ve yayın hakları künye metni.', chapter: 'Künye', pct: 0.01, clipped: true,
+        jump: { bookId: 'book-1', s: st.s, o: st.o, chapter: st.chapter, pct: st.pct, savedChapter: 'Künye' },
+      };
+    };
+    window.__listenMock.confirmJumpCustom = async jump => {
+      window.__jumpState.confirmed = true;
+      return { bookId: 'book-1', readLen: 68000, text: 'Bölüm 86: Maximilian Kohler ve Langdon.', chapter: jump.chapter, pct: jump.pct, clipped: false };
+    };
+    window.__listenMock.fetchQuestionsCustom = async q => {
+      if (q && q.context && q.context.chapter === '86') {
+        return { questions: ['Maximilian Kohler neden Langdon ile yüzleşti?', 'Vatikan arşivindeki ipucu neyi açığa çıkardı?'], context: q.context };
+      }
+      return { questions: ['Kitabın orijinal adı nedir?', 'Kapak düzenini kim yapmıştır?'], context: q.context };
+    };
+    window.__listenMock.cast = ['Maximilian Kohler', 'Robert Langdon'];
+  });
+
+  // 1. Yeni kitapta 86. bölüme atlama: onay kartı soru listesinin üstünde görünür, 320/360/430 px taşma yok, düğmeler >=44 px
+  await openListen(page);
+  await page.waitForSelector('#listenJumpCard:not([hidden])');
+  await page.waitForSelector('.listenQ');
+  const cardText = await page.locator('#listenJumpText').textContent();
+  assert.match(cardText, /86/);
+  assert.match(cardText, /%72/);
+  const layoutOrder = await page.evaluate(() => {
+    const card = document.querySelector('#listenJumpCard').getBoundingClientRect();
+    const qs = document.querySelector('#listenQuestions').getBoundingClientRect();
+    return { cardBottom: card.bottom, qsTop: qs.top };
+  });
+  assert.ok(layoutOrder.cardBottom <= layoutOrder.qsTop + 2, 'onay kartı soru listesinin üstünde olmalı');
+
+  for (const width of [320, 360, 430]) {
+    await page.setViewportSize({ width, height: 700 });
+    const metrics = await page.evaluate(() => {
+      const sheet = document.querySelector('#mListen .listenSheet');
+      const ok = document.querySelector('#listenJumpConfirm').getBoundingClientRect();
+      const stay = document.querySelector('#listenJumpStay').getBoundingClientRect();
+      const card = document.querySelector('#listenJumpCard').getBoundingClientRect();
+      return {
+        overflow: sheet.scrollWidth > sheet.clientWidth + 1,
+        cardOverflow: card.right > window.innerWidth + 1,
+        okH: ok.height, okW: ok.width, stayH: stay.height, stayW: stay.width,
+      };
+    });
+    assert.equal(metrics.overflow, false, `${width}px'te sheet yatay taşmamalı`);
+    assert.equal(metrics.cardOverflow, false, `${width}px'te onay kartı yatay taşmamalı`);
+    assert.ok(metrics.okH >= 44 && metrics.okW >= 44 && metrics.stayH >= 44 && metrics.stayW >= 44, `${width}px'te düğmeler >=44px olmalı: ${JSON.stringify(metrics)}`);
+  }
+
+  // 2. "Kayıtlı yerde kal": sınır ilerlemez, kart kapanır ve aynı konumda tekrar açınca rahatsız etmez
+  await page.locator('#listenJumpStay').click();
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
+  assert.equal(await page.evaluate(() => window.__jumpState.confirmed), false);
+  await page.locator('#listenClose').click();
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true, 'aynı konumda Kayıtlı yerde kal seçimi korunmalı');
+
+  // 3. Farklı bir ileri konuma geçince kart yeniden görünür; "Buradan devam et" ile 86. bölüm soruları + cast yenilenir
+  await page.locator('#listenClose').click();
+  await page.evaluate(() => { window.__jumpState.o = 1500; window.__listenMock.castCalls = 0; });
+  await openListen(page);
+  await page.waitForSelector('#listenJumpCard:not([hidden])');
+  await page.locator('#listenJumpConfirm').click();
+  await page.waitForFunction(() => document.querySelector('#listenJumpCard').hidden === true);
+  await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Maximilian Kohler'));
+  const qsAfter = await page.locator('#listenQuestions').textContent();
+  assert.doesNotMatch(qsAfter, /orijinal adı|Kapak düzeni/, 'künye soruları onay sonrası temizlenmeli');
+  assert.ok(await page.evaluate(() => window.__listenMock.castCalls >= 1), 'onay sonrası cast yenilenmeli');
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  assert.match(await page.locator('#listenCastList').textContent(), /Maximilian Kohler/);
+  await page.locator('#listenCastClose').click();
+
+  // 4. Tekrar açılışta 86. bölüm korunur, kart tekrar çıkmaz
+  await page.locator('#listenClose').click();
+  await openListen(page);
+  await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Maximilian Kohler'));
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
+
+  // 5. 20. bölüme geri dönüş ve normal doğrusal okuma: onay kartı çıkmaz
+  await page.locator('#listenClose').click();
+  await page.evaluate(() => { window.__jumpState.mode = 'back20'; });
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
+
+  await page.locator('#listenClose').click();
+  await page.evaluate(() => { window.__jumpState.mode = 'linear'; });
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
+
+  // 6. Kapak (<200 karakter, no-text + jump): bloke hata ekranı yerine onay kartı açılır ve onaylayınca 86 açılır
+  await page.locator('#listenClose').click();
+  await page.evaluate(() => { window.__jumpState = { confirmed: false, mode: 'cover', chapter: '86', s: 88, o: 2200, pct: 0.72 }; });
+  await openListen(page);
+  await page.waitForSelector('#listenJumpCard:not([hidden])');
+  assert.equal(await page.locator('#listenError').isHidden(), true);
+  await page.locator('#listenJumpConfirm').click();
+  await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Maximilian Kohler'));
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
 });

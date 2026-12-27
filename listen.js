@@ -51,6 +51,7 @@
     voice: 'Kore', speed: 1, orb: 'idle',
     listeningActive: false, stoppingMic: false, micPartial: '',
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null, hintText: '',
+    pendingJump: null, jumpHadNoSavedText: false, dismissedJumpKey: '',
     liveTurnIndex: -1, liveSync: null, fillerPlaying: false, fillerTimer: 0, fillerSeed: 0, recentFillers: [],
     castAbort: null, qAbort: null, askAbort: null, speakAbort: null, fillerAbort: null, greetAbort: null, preloadAbort: null, micAbort: null,
   };
@@ -474,6 +475,113 @@
     state.ttsRetryText = '';
     const box = $('listenTtsNote');
     if (box) box.hidden = true;
+  }
+  function jumpKeyOf(jump) {
+    if (!jump || typeof jump !== 'object') return '';
+    return `${String(jump.bookId || '')}|${Number(jump.s) || 0}:${Number(jump.o) || 0}`;
+  }
+  function formatJump(jump) {
+    const C = core();
+    if (C && typeof C.formatJumpNotice === 'function') {
+      try {
+        const res = C.formatJumpNotice(jump);
+        if (res && res.text) return res;
+      } catch {}
+    }
+    const j = jump && typeof jump === 'object' ? jump : {};
+    const chap = String(j.chapter || '').replace(/\s+/g, ' ').trim();
+    const pctNum = typeof j.pct === 'number' && Number.isFinite(j.pct) && j.pct > 0 ? Math.min(100, Math.max(1, Math.round(j.pct * 100))) : 0;
+    const pctTag = pctNum ? ` (%${pctNum})` : '';
+    const where = /^\d+$/.test(chap) ? `Şu an ${chap}. bölümdesin${pctTag}.`
+      : chap ? `Şu an ${chap} konumundasın${pctTag}.`
+      : pctNum ? `Şu an kitabın %${pctNum} konumundasın.`
+      : 'Şu an kayıtlı okuma yerinin ilerisindesin.';
+    return {
+      text: `${where} Kayıtlı okuma yerin daha geride.`,
+      confirmLabel: pctNum ? `Buradan devam et · %${pctNum}` : 'Buradan devam et',
+      stayLabel: 'Kayıtlı yerde kal',
+      toast: /^\d+$/.test(chap) ? `${chap}. bölümden devam ediliyor.` : chap ? `${chap} konumundan devam ediliyor.` : 'Konum güncellendi.',
+    };
+  }
+  function hideJumpCard() {
+    state.pendingJump = null;
+    state.jumpHadNoSavedText = false;
+    const card = $('listenJumpCard');
+    if (card) card.hidden = true;
+    const ok = $('listenJumpConfirm');
+    if (ok) ok.disabled = false;
+  }
+  function showJumpCard(jump, { noSavedText = false } = {}) {
+    if (!jump || typeof jump !== 'object') { hideJumpCard(); return false; }
+    const key = jumpKeyOf(jump);
+    if (key && state.dismissedJumpKey === key) { hideJumpCard(); return false; }
+    const card = $('listenJumpCard');
+    if (!card) return false;
+    const notice = formatJump(jump);
+    const txt = $('listenJumpText');
+    const ok = $('listenJumpConfirm');
+    const stay = $('listenJumpStay');
+    if (txt) txt.textContent = notice.text;
+    if (ok) { ok.textContent = notice.confirmLabel; ok.disabled = false; }
+    if (stay) stay.textContent = notice.stayLabel;
+    card.hidden = false;
+    state.pendingJump = jump;
+    state.jumpHadNoSavedText = !!noSavedText;
+    return true;
+  }
+  async function confirmJumpAndRefresh() {
+    const jump = state.pendingJump;
+    if (!jump || !state.open) return;
+    const N = net();
+    const H = host();
+    if (!N) { showServiceError(); return; }
+    const okBtn = $('listenJumpConfirm');
+    if (okBtn) okBtn.disabled = true;
+    const myOpen = state.openSeq;
+    const notice = formatJump(jump);
+    state.dismissedJumpKey = '';
+    clearError();
+    state.qSeq++;
+    abortKey('qAbort');
+    abortKey('castAbort');
+    renderQuestionsLoading();
+    let newCtx = null;
+    try {
+      if (typeof N.confirmJump === 'function') newCtx = await N.confirmJump(jump);
+      else if (typeof N.collectReadContext === 'function') newCtx = await N.collectReadContext();
+    } catch (err) {
+      if (!state.open || myOpen !== state.openSeq || isAbort(err)) return;
+      if (okBtn) okBtn.disabled = false;
+      const kind = classify(err);
+      showError(kind || 'generic', confirmJumpAndRefresh);
+      return;
+    }
+    if (!state.open || myOpen !== state.openSeq) return;
+    hideJumpCard();
+    if (newCtx) cacheContext(newCtx);
+    state.cast = [];
+    state.castLoaded = false;
+    state.castReadLen = -1;
+    await loadThreadForCurrent();
+    if (!state.open || myOpen !== state.openSeq) return;
+    renderThread();
+    setQuestionsOpen(true);
+    loadQuestionsFor(state.whoLabel, state.who);
+    loadCast({ force: true });
+    showHintNote(notice.toast);
+    if (H && typeof H.toast === 'function') H.toast(notice.toast);
+  }
+  function stayAtSavedPlace() {
+    const jump = state.pendingJump;
+    const hadNoSaved = state.jumpHadNoSavedText;
+    if (jump) state.dismissedJumpKey = jumpKeyOf(jump);
+    hideJumpCard();
+    if (hadNoSaved) {
+      showError('no-text');
+      return;
+    }
+    const savedChap = (state.context && state.context.chapter) || (jump && jump.savedChapter) || '';
+    showHintNote(savedChap ? `Kayıtlı okuma yerin (${savedChap}) korunuyor.` : 'Kayıtlı okuma yerin korunuyor.');
   }
   function clearError() {
     const box = $('listenError');
@@ -1604,6 +1712,7 @@
     hideSubEls();
     hideHintNote();
     hideTtsNote();
+    hideJumpCard();
     clearError();
     const castSheet = $('listenCastSheet');
     if (castSheet) castSheet.hidden = true;
@@ -1672,12 +1781,32 @@
         const ctx = await N.collectReadContext();
         if (!state.open || myOpen !== state.openSeq) return;
         cacheContext(ctx);
-        if (ctx && ctx.clipped) {
+        if (ctx && ctx.clipped && ctx.jump) {
+          const shown = showJumpCard(ctx.jump, { noSavedText: false });
+          if (shown) hideHintNote();
+          else showHintNote(ctx.chapter ? `Kayıtlı okuma yerin (${ctx.chapter}) esas alındı.` : 'Kayıtlı okuma yerin esas alındı.');
+        } else if (ctx && ctx.clipped) {
+          hideJumpCard();
           showHintNote(ctx.chapter ? `Kayıtlı okuma yerin (${ctx.chapter}) esas alındı.` : 'Kayıtlı okuma yerin esas alındı.');
+        } else {
+          hideJumpCard();
         }
       } catch (err) {
         if (!state.open || myOpen !== state.openSeq || isAbort(err)) return;
         const kind = classify(err);
+        if (kind === 'no-text' && err && err.jump) {
+          const shown = showJumpCard(err.jump, { noSavedText: true });
+          if (shown) {
+            clearError();
+            const greet = $('listenGreet');
+            if (greet) greet.textContent = greetingFor(currentCharacter());
+            const qBox = $('listenQuestions');
+            if (qBox) qBox.textContent = '';
+            return;
+          }
+          showError('no-text');
+          return;
+        }
         if (kind === 'no-text') { showError('no-text'); return; }
       }
     }
@@ -1726,6 +1855,7 @@
       if (H && typeof H.hideModal === 'function') { try { H.hideModal('#mListen'); } catch {} }
     }
     resetSession();
+    state.dismissedJumpKey = '';
     state.who = narratorId();
     state.whoLabel = 'Anlatıcı';
     state.threadId = '';
@@ -1734,6 +1864,26 @@
   function onLocationChange() {
     if (!state.open) return;
     state.context = null;
+    const N = net();
+    const myOpen = state.openSeq;
+    if (N && typeof N.collectReadContext === 'function') {
+      Promise.resolve(N.collectReadContext()).then(ctx => {
+        if (!state.open || myOpen !== state.openSeq) return;
+        cacheContext(ctx);
+        if (ctx && ctx.clipped && ctx.jump) {
+          const shown = showJumpCard(ctx.jump, { noSavedText: false });
+          if (shown) hideHintNote();
+        } else {
+          hideJumpCard();
+        }
+        if (state.castLoaded || state.castOpen) loadCast();
+        if (state.who === narratorId() || state.questionsFor === state.who) loadQuestionsFor(state.whoLabel, state.who);
+      }).catch(err => {
+        if (!state.open || myOpen !== state.openSeq || isAbort(err)) return;
+        if (classify(err) === 'no-text' && err && err.jump) showJumpCard(err.jump, { noSavedText: true });
+      });
+      return;
+    }
     if (state.castLoaded || state.castOpen) loadCast();
     if (state.who === narratorId() || state.questionsFor === state.who) loadQuestionsFor(state.whoLabel, state.who);
   }
@@ -1757,6 +1907,8 @@
   on('listenCastClose', 'click', () => closeCast(true));
   on('listenCastRefresh', 'click', () => loadCast({ force: true }));
   on('listenCastRetry', 'click', () => { showCastState('loading'); loadCast({ force: true }); });
+  on('listenJumpConfirm', 'click', confirmJumpAndRefresh);
+  on('listenJumpStay', 'click', stayAtSavedPlace);
   on('listenMore', 'click', () => { if (state.subSheet === 'menu') closeSub(true); else openSub('menu'); });
   on('listenMic', 'click', onMicTap);
   on('listenTextToggle', 'click', () => setTextMode(true));

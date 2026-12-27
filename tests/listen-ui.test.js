@@ -100,7 +100,7 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
   for (const id of [
     'listenTop', 'listenPerson', 'listenPersonName', 'listenQuestionsToggle', 'listenMore', 'listenClose',
     'listenCastSheet', 'listenCastRefresh', 'listenCastList', 'listenCastRetry',
-    'listenMain', 'listenWelcome', 'listenOrb', 'listenStateText', 'listenGreet', 'listenQuestions',
+    'listenMain', 'listenWelcome', 'listenOrb', 'listenStateText', 'listenJumpCard', 'listenJumpText', 'listenJumpConfirm', 'listenJumpStay', 'listenGreet', 'listenQuestions',
     'listenThread', 'listenTextPane', 'listenChatTab', 'listenHistTab', 'listenHistSearch', 'listenHistList', 'listenHistEmpty',
     'listenError', 'listenErrPrimary', 'listenErrRetry', 'listenErrSecondary',
     'listenBottom', 'listenVoiceBar', 'listenMic', 'listenMicHint', 'listenTextToggle',
@@ -197,6 +197,9 @@ test('dokunma hedefleri: üst bar ≥44 px, ana alt düğmeler 48 px, liste/soru
   }
   assert.match(block('#listenError'), /flex:none/);
   assert.match(block('.listenErrActs button'), /min-height:44px;min-width:44px/);
+  assert.match(block('.listenJumpConfirm,.listenJumpStay'), /min-height:44px;min-width:44px/);
+  assert.match(block('.listenJumpConfirm,.listenJumpStay'), /font-variant-numeric:tabular-nums/);
+  assert.match(block('.listenJumpText'), /font-variant-numeric:tabular-nums/);
 });
 
 test('hareket azaltma, süre sınırı ve yasaklı efektler (box-shadow geçişi, blur, backdrop-filter)', () => {

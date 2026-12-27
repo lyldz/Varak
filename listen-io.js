@@ -93,6 +93,38 @@
   };
   const validMark = m => (m && m.s >= 0 && m.o >= 0 ? m : null);
   const maxMark = (a, b) => (!a ? b : !b ? a : (a.s > b.s || (a.s === b.s && a.o >= b.o)) ? a : b);
+  const LISTEN_READ_PREFIX = 'varak.listenRead.';
+  const LISTEN_STORY_PREFIX = 'varak.listenStoryRead.';
+
+  function readListenMark(bookId, story, storyKey) {
+    if (!bookId) return null;
+    if (story) {
+      const map = stored(LISTEN_STORY_PREFIX + bookId);
+      return map && typeof map === 'object' ? validMark(map[storyKey]) : null;
+    }
+    return validMark(stored(LISTEN_READ_PREFIX + bookId));
+  }
+
+  function writeListenMark(bookId, mark, story, storyKey) {
+    const clean = validMark(mark);
+    if (!bookId || !clean) return null;
+    const prev = readListenMark(bookId, story, storyKey);
+    const next = maxMark(prev, { s: Math.floor(clean.s), o: Math.floor(clean.o) });
+    try {
+      if (story) {
+        const map = stored(LISTEN_STORY_PREFIX + bookId);
+        const obj = map && typeof map === 'object' ? { ...map } : {};
+        obj[storyKey || ''] = next;
+        root.localStorage?.setItem(LISTEN_STORY_PREFIX + bookId, JSON.stringify(obj));
+      } else {
+        root.localStorage?.setItem(LISTEN_READ_PREFIX + bookId, JSON.stringify(next));
+      }
+      if (!prev || next.s > prev.s || (next.s === prev.s && next.o > prev.o)) {
+        root.localStorage?.removeItem?.(CAST_CACHE_PREFIX + bookId);
+      }
+    } catch {}
+    return next;
+  }
 
   function isStory(cur) {
     let mode = '';
@@ -126,9 +158,14 @@
     let from = A.chapterStart(sections, index, start + 2);
     const storyFrom = from || { sec: index, offset: 0, label: '' };
     const storyKey = !story ? '' : from ? from.sec + ':' + from.offset : 'sec:' + index;
+    const liveIndex = index;
+    const liveEnd = end;
+    const liveChapter = (story ? storyFrom.label : from?.label) || '';
+    const livePct = typeof location.pct === 'number' && Number.isFinite(location.pct) ? location.pct : 0;
     let clipped = false;
+    let jump = null;
     if (host.cfg().warn) {
-      // Okuyucunun kayıtlı/senkronlu yeri (cur.cfi) ve askRead2 izinden ileri olanı esas alınır;
+      // Okuyucunun kayıtlı/senkronlu yeri (cur.cfi), askRead2 ve Varak Dinle'de onaylanan en ileri sınır esas alınır;
       // böylece KOSync/yedek/yeni kurulumda eski askRead2 yüzünden kitap kapak/künyeye kırpılmaz.
       let savedMark = null;
       if (saved) {
@@ -139,24 +176,45 @@
         }
       }
       const read = story ? validMark(stored('varak.askStoryRead.' + cur.id)?.[storyKey]) : validMark(stored('varak.askRead2.' + cur.id));
+      const listenMark = readListenMark(cur.id, story, storyKey);
       const trustedSaved = story ? (savedMark && savedMark.s >= storyFrom.sec ? savedMark : null) : savedMark;
-      const mark = maxMark(read, trustedSaved) || (story ? { s: storyFrom.sec, o: storyFrom.offset } : { s: 0, o: 0 });
+      const mark = maxMark(maxMark(read, listenMark), trustedSaved) || (story ? { s: storyFrom.sec, o: storyFrom.offset } : { s: 0, o: 0 });
       const beyond = index > mark.s || (index === mark.s && end > mark.o);
       if (beyond && (index - mark.s > 12 || A.gapAhead(sections.slice(mark.s, index + 1), mark.o, start) > A.SLACK_AHEAD)) {
         clipped = true;
         index = mark.s;
         end = mark.o;
         if (!story) from = A.chapterStart(sections.slice(0, index + 1), index, end);
+        const savedChapter = (story ? storyFrom.label : from?.label) || '';
+        jump = {
+          bookId: cur.id, s: liveIndex, o: liveEnd,
+          chapter: liveChapter, pct: livePct, savedChapter,
+          story, storyKey,
+        };
       }
     }
     const upTo = sections.slice(0, index + 1);
     let text = story ? (index >= storyFrom.sec ? A.chapterSlice(upTo, storyFrom, end) : '') : A.joinBook(upTo, end);
     if (clipped && text.trim().length < 200) text = ''; // yalnız kapak/başlık: okunmuş sayılmaz
-    if (!text.trim()) throw failure('no-text');
+    if (!text.trim()) {
+      const err = failure('no-text');
+      if (jump) err.jump = jump;
+      throw err;
+    }
+    const safePct = clipped ? (typeof cur.pct === 'number' && Number.isFinite(cur.pct) ? cur.pct : 0) : livePct;
     return {
       bookId: cur.id, title: cur.title || '', text, readLen: text.length, clipped, story, storyKey,
-      chapter: (story ? storyFrom.label : from?.label) || '', pct: location.pct || 0,
+      chapter: (story ? storyFrom.label : from?.label) || '', pct: safePct,
+      ...(jump ? { jump } : {}),
     };
+  }
+
+  async function confirmJump(jump) {
+    const cur = root.VarakAskHost?.getCur?.();
+    const bookId = (jump && jump.bookId) || cur?.id || '';
+    if (!bookId || !jump || !validMark(jump)) throw failure('no-text');
+    writeListenMark(bookId, { s: jump.s, o: jump.o }, !!jump.story, jump.storyKey || '');
+    return collectReadContext();
   }
 
   /* ---------- Yapay zekâ ---------- */
@@ -706,7 +764,7 @@
   const clearBookThreads = bookId => root.VarakListenHost.clearBookThreads(bookId);
 
   return {
-    collectReadContext, fetchCast, fetchQuestions, askCharacter, speakText, preloadClip, getCachedClipTexts, stopSpeaking,
+    collectReadContext, confirmJump, fetchCast, fetchQuestions, askCharacter, speakText, preloadClip, getCachedClipTexts, stopSpeaking,
     startListening, stopListening, cancelListening, isMicSupported,
     listThreads, getThread, saveThread, deleteThread, clearBookThreads, onNativeEvent,
   };

@@ -12,7 +12,11 @@ const json = (status, body) => new Response(JSON.stringify(body), { status });
 const answer = text => json(200, { candidates: [{ content: { parts: [{ text }] } }] });
 const speech = () => json(200, { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] });
 
-const storage = (init = {}) => ({ getItem: k => init[k] ?? null, setItem: (k, v) => { init[k] = v; } });
+const storage = (init = {}) => ({
+  getItem: k => init[k] ?? null,
+  setItem: (k, v) => { init[k] = v; },
+  removeItem: k => { delete init[k]; },
+});
 
 // Üç bölümlü sahte kitap; CFI "bölüm:başlangıç:son".
 function reader(texts) {
@@ -149,6 +153,131 @@ test('regresyon: 40+ bölümlü kitapta %67 (KIRK BİR) kayıtlı konumda eski/e
   assert.equal(peekCtx.clipped, true, 'kayıtlı yerin belirgin ilerisine göz atarken cur.cfi sınırında korunmalı');
   assert.equal(peekCtx.chapter, 'KIRK BİR', 'kayıtlı yer olan KIRK BİR korunmalı (kapak/künyeye düşmemeli)');
   assert.doesNotMatch(peekCtx.text, /GİZLİ FİNAL SPOILERI/);
+});
+
+test('regresyon: yeni kitapta doğrudan 86. bölüme atlama -> onay öncesi spoiler korunur, confirmJump kalıcı günceller ve geri dönüşte sınır gerilemez', async () => {
+  const titles = ['Kapak', 'Künye'];
+  const texts = [
+    'Melekler ve Şeytanlar — Dan Brown kapak.',
+    'Orijinal adı: Angels & Demons. Yayın hakları Altın Kitaplar Yayınevi. Kapak düzeni ve baskı bilgileri. '.repeat(4),
+  ];
+  for (let ch = 1; ch <= 87; ch++) {
+    titles.push(String(ch));
+    texts.push(
+      ch === 86
+        ? 'Bölüm 86: Robert Langdon ve Maximilian Kohler Vatikan arşivindeki sırrı tartıştı. '.repeat(15)
+        : ch === 87
+          ? 'GİZLİ 87 SPOILER: henüz okunmayan bir sonraki bölüm. '.repeat(15)
+          : `Bölüm ${ch}: CERN ve Roma arasındaki kovalamaca sürüyor. `.repeat(15),
+    );
+  }
+  const idxKunye = 1;
+  const idx20 = titles.indexOf('20');
+  const idx86 = titles.indexOf('86');
+  const cfiKunye = `${idxKunye}:0:${texts[idxKunye].length}`;
+  const cfi20 = `${idx20}:0:${texts[idx20].length}`;
+  const cfi86 = `${idx86}:0:${texts[idx86].length}`;
+
+  const local = {
+    'varak.listenCast.melekler': JSON.stringify({
+      v: L.CAST_VERSION, n: 350, pct: 0.01, chapter: 'Künye',
+      characters: [{ id: 'narrator', name: 'Anlatıcı', gender: 'u' }],
+    }),
+  };
+  let curCfi = cfiKunye;
+  let viewCfi = cfi86;
+  let viewPct = 0.72;
+  const makeWorld = () => world({
+    texts,
+    cfi: viewCfi,
+    warn: true,
+    local,
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(texts),
+        getCur: () => ({ id: 'melekler', title: 'Melekler ve Şeytanlar', cfi: curCfi, pct: 0.01 }),
+        getView: () => ({ cfi: viewCfi, pct: viewPct }),
+        getToc: () => titles.map((label, i) => ({ href: String(i), label })),
+        getLocation: () => ({ cfi: viewCfi, pct: viewPct }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+
+  // 1. Onay öncesi: 86. bölüm spoilerı sızmaz, künye sınırında kırpılır ve jump bilgisi döner
+  const w1 = makeWorld();
+  const before = await w1.net.collectReadContext();
+  assert.equal(before.clipped, true);
+  assert.equal(before.chapter, 'Künye');
+  assert.doesNotMatch(before.text, /Maximilian Kohler/);
+  assert.ok(before.jump, 'ileri atlama jump bilgisi dönmeli');
+  assert.equal(before.jump.s, idx86);
+  assert.equal(before.jump.chapter, '86');
+  assert.equal(before.jump.pct, 0.72);
+  assert.equal(before.jump.savedChapter, 'Künye');
+
+  // 2. "Buradan devam et" (confirmJump): sınır kalıcı kaydedilir, eski cast önbelleği silinir ve 86. bölüm açılır
+  const confirmed = await w1.net.confirmJump(before.jump);
+  assert.equal(confirmed.clipped, false);
+  assert.equal(confirmed.chapter, '86');
+  assert.equal(confirmed.pct, 0.72);
+  assert.equal(confirmed.jump, undefined);
+  assert.match(confirmed.text, /Maximilian Kohler/);
+  assert.doesNotMatch(confirmed.text, /GİZLİ 87 SPOILER/);
+  assert.equal(local['varak.listenCast.melekler'], undefined, 'eski künye cast önbelleği temizlenmeli');
+  assert.deepEqual(JSON.parse(local['varak.listenRead.melekler']), { s: idx86, o: texts[idx86].length });
+
+  // 3. Yeniden açılış (yeni net örneği, aynı localStorage): 86. bölüm korunur, tekrar sormaz
+  const reopened = await makeWorld().net.collectReadContext();
+  assert.equal(reopened.clipped, false);
+  assert.equal(reopened.chapter, '86');
+  assert.equal(reopened.jump, undefined);
+
+  // 4. 86 onaylandıktan sonra 20. bölüme geri dönüş: kart çıkmaz, metin 20'de biter, onaylı 86 sınırı gerilemez
+  viewCfi = cfi20;
+  viewPct = 0.22;
+  const back20 = await makeWorld().net.collectReadContext();
+  assert.equal(back20.clipped, false);
+  assert.equal(back20.chapter, '20');
+  assert.equal(back20.jump, undefined);
+  assert.doesNotMatch(back20.text, /Maximilian Kohler/, '20. bölüme dönünce 86 spoilerı sızmamalı');
+  assert.equal(JSON.parse(local['varak.listenRead.melekler']).s, idx86, 'onaylanan en ileri sınır gerilememeli');
+
+  // 86'ya tekrar dönünce yine onay istemez
+  viewCfi = cfi86;
+  viewPct = 0.72;
+  const back86 = await makeWorld().net.collectReadContext();
+  assert.equal(back86.clipped, false);
+  assert.equal(back86.jump, undefined);
+
+  // 5. Kayıtlı yer sadece Kapak (<200 karakter) iken doğrudan 86'ya atlama: no-text hatası jump bilgisi taşır, confirmJump çözer
+  const freshLocal = {};
+  const coverWorld = world({
+    texts,
+    cfi: cfi86,
+    warn: true,
+    local: freshLocal,
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(texts),
+        getCur: () => ({ id: 'melekler2', title: 'Melekler ve Şeytanlar', cfi: '0:0:40', pct: 0 }),
+        getView: () => ({ cfi: cfi86, pct: 0.72 }),
+        getToc: () => titles.map((label, i) => ({ href: String(i), label })),
+        getLocation: () => ({ cfi: cfi86, pct: 0.72 }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+  let caughtErr = null;
+  try { await coverWorld.net.collectReadContext(); } catch (e) { caughtErr = e; }
+  assert.ok(caughtErr && caughtErr.code === 'no-text' && caughtErr.jump, 'kapakta no-text hatası jump bilgisini taşımalı');
+  assert.equal(caughtErr.jump.chapter, '86');
+  const unlocked = await coverWorld.net.confirmJump(caughtErr.jump);
+  assert.equal(unlocked.clipped, false);
+  assert.equal(unlocked.chapter, '86');
+  assert.match(unlocked.text, /Maximilian Kohler/);
 });
 
 test('soru gerçek rota ile gider; ileri konumdaki geçmiş gönderilmez', async () => {

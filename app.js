@@ -76,7 +76,7 @@ const DB = (() => {
       const t = d.transaction(store, mode);
       const q = fn(t.objectStore(store));
       t.oncomplete = () => res(q && q.result);
-      t.onerror = () => rej(t.error);
+      t.onerror = t.onabort = () => rej(t.error || new Error('yazılamadı'));
     });
   };
   return {
@@ -84,6 +84,13 @@ const DB = (() => {
     all: s => tx(s, 'readonly', o => o.getAll()),
     byIndex: (s, idx, val) => tx(s, 'readonly', o => o.index(idx).getAll(val)),
     put: (s, v) => tx(s, 'readwrite', o => o.put(v)),
+    // Okuma ve dinleme alanlarını aynı günlük kayıtta, güncel değer üzerinden değiştir.
+    updateStats: (days, change) => tx('stats', 'readwrite', store => {
+      for (const day of days) {
+        const request = store.get(day);
+        request.onsuccess = () => store.put(change(day, request.result));
+      }
+    }),
     // Birden çok depoya tek işlemde yazar: ya hepsi ya hiçbiri (yedek geri yükleme)
     putMany: async ops => {
       const d = await open();
@@ -1938,7 +1945,58 @@ async function loadToday() {
   try { await loadTodayP; } finally { loadTodayP = null; }
 }
 let statsRows = null; // istatistik deposu önbelleği; bugünün kaydı `stat` ile üstüne yazılır
-async function flushStats() { if (stat && statDirty) { statDirty = false; if (statsRows) statsRows[stat.day] = stat; await DB.put('stats', stat).catch(() => {}); } }
+async function flushStats() {
+  if (!stat || !statDirty) return;
+  statDirty = false;
+  const { listenBooks: _, ...reading } = stat;
+  try {
+    await DB.updateStats([reading.day], (day, saved) => ({ ...saved, ...reading }));
+    statsRows = null;
+  } catch { if (stat?.day === reading.day) statDirty = true; }
+}
+
+let pendingListening = new Map(), listeningWrite = null, listeningFlushTimer = 0;
+const safeListenSec = n => Number.isFinite(n) && n > 0 ? Math.min(n, Number.MAX_SAFE_INTEGER) : 0;
+function queueListening(day, bookId, secs) {
+  if (!pendingListening.has(day)) pendingListening.set(day, new Map());
+  const books = pendingListening.get(day);
+  books.set(bookId, (books.get(bookId) || 0) + secs);
+}
+function recordListening(bookId, ms, at) {
+  if (wiping || typeof bookId !== 'string' || !bookId ||
+      !Number.isFinite(ms) || ms <= 0 || ms > 86400000 || !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) return;
+  let time = at - ms;
+  while (time < at) {
+    const day = new Date(time);
+    const midnight = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+    const end = Math.min(at, midnight);
+    if (!(end > time)) break;
+    queueListening(dayKey(day), bookId, (end - time) / 1000);
+    time = end;
+  }
+  if (!listeningFlushTimer) listeningFlushTimer = setTimeout(flushListening, 5000);
+}
+function flushListening() {
+  clearTimeout(listeningFlushTimer);
+  listeningFlushTimer = 0;
+  if (wiping) { pendingListening.clear(); return Promise.resolve(false); }
+  if (listeningWrite) return listeningWrite.then(ok => ok && flushListening());
+  if (!pendingListening.size) return Promise.resolve(true);
+  const batch = pendingListening;
+  pendingListening = new Map();
+  listeningWrite = DB.updateStats([...batch.keys()], (day, saved) => {
+    const books = new Map(Object.entries(saved?.listenBooks || {}));
+    for (const [id, secs] of batch.get(day)) books.set(id, safeListenSec(safeListenSec(books.get(id)) + secs));
+    return { day, sec: 0, pages: 0, ...saved, listenBooks: Object.fromEntries(books) };
+  }).then(() => {
+    statsRows = null;
+    return true;
+  }).catch(() => {
+    if (!wiping) for (const [day, books] of batch) for (const [id, secs] of books) queueListening(day, id, secs);
+    return false;
+  }).finally(() => { listeningWrite = null; });
+  return listeningWrite;
+}
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') statsRows = null; });
 async function countPage(pi) {
   if (!pi || !cur) return;
@@ -1986,10 +2044,28 @@ setInterval(async () => {
 ['touchstart', 'mousedown', 'keyup'].forEach(ev => document.addEventListener(ev, touch, { passive: true }));
 
 const fmtDur = sec => { if (!sec) return '0 dk'; if (sec < 60) return '<1 dk'; const m = Math.round(sec / 60); return m < 60 ? m + ' dk' : Math.floor(m / 60) + ' sa' + (m % 60 ? ' ' + (m % 60) + ' dk' : ''); };
+const fmtListen = secs => {
+  const n = Math.floor(safeListenSec(secs));
+  const minutes = Math.floor(n / 60) % 60, seconds = n % 60;
+  return [n >= 3600 ? Math.floor(n / 3600) + ' sa' : '', minutes ? minutes + ' dk' : '',
+    seconds || n < 60 ? seconds + ' sn' : ''].filter(Boolean).join(' ');
+};
 async function statSummary() {
+  await flushListening();
   if (!statsRows) statsRows = Object.fromEntries((await DB.all('stats')).map(d => [d.day, d]));
   const map = { ...statsRows };
-  if (stat) map[stat.day] = stat;
+  if (stat) map[stat.day] = { ...stat, listenBooks: map[stat.day]?.listenBooks };
+  const listenByBook = new Map();
+  const todayKey = dayKey(new Date());
+  let listenTotal = 0, listenToday = 0;
+  for (const [day, rec] of Object.entries(map)) {
+    for (const [id, value] of Object.entries(rec.listenBooks || {})) {
+      const sec = safeListenSec(value);
+      listenByBook.set(id, (listenByBook.get(id) || 0) + sec);
+      listenTotal += sec;
+      if (day === todayKey) listenToday += sec;
+    }
+  }
   const days = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d);
@@ -2002,7 +2078,8 @@ async function statSummary() {
   while (((map[dayKey(d)] || {}).sec || 0) >= minStreak) { streak++; d.setDate(d.getDate() - 1); }
   const total = Object.values(map).reduce((a, x) => a + (x.sec || 0), 0), pages = Object.values(map).reduce((a, x) => a + (x.pages || 0), 0);
   const weekPages = days.reduce((a, x) => a + x.pages, 0);
-  return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, total, pages };
+  return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, total, pages,
+    listenByBook, listenTotal, listenToday };
 }
 const getDailyGoalMin = () => gp.dailyGoalMin;
 const setDailyGoalMin = m => { gp.dailyGoalMin = Math.max(5, Math.min(240, m)); try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} };
@@ -2444,7 +2521,7 @@ async function showStats(targetBox) {
   } else if (statsTab === 'time') {
     box.append(buildStatsTimeline(S, books));
   } else if (statsTab === 'books') {
-    const readBooks = books.filter(b => b.readSec || b.readPages);
+    const readBooks = books.filter(b => b.readSec || b.readPages || S.listenByBook.get(b.id));
     const bCard = document.createElement('div'); bCard.className = 'statCard';
     const bCap = document.createElement('div'); bCap.className = 'statCardCap'; bCap.textContent = 'En Çok Okunan Kitaplar';
     bCard.append(bCap);
@@ -2461,6 +2538,8 @@ async function showStats(targetBox) {
         item.innerHTML = `<div class="statBookTop"><b></b><span></span></div><div class="statBookTrack"><i></i></div><div class="statBookPace" hidden></div>`;
         item.querySelector('b').textContent = b.title;
         item.querySelector('span').textContent = sub;
+        const listen = S.listenByBook.get(b.id);
+        if (listen) item.querySelector('span').textContent += ' · ' + fmtListen(listen) + ' dinlendi';
         item.querySelector('i').style.background = b.spineColor || 'var(--stats-accent,var(--accent))';
         Mo.bar(item.querySelector('i'), w, 'stat:' + b.id);
         if (window.Pace && Pace.bookWpm(b)) { const pe = item.querySelector('.statBookPace'); pe.textContent = Pace.summaryText(b, S.map, isBookDone(b)); pe.hidden = false; }
@@ -2518,6 +2597,10 @@ async function showStats(targetBox) {
       tile(fmtDur(S.total), 'Toplam', `${nf(S.pages)} sayfa`)
     );
     box.append(g);
+    const listening = document.createElement('div');
+    listening.className = 'sgrid';
+    listening.append(tile(fmtListen(S.listenTotal), 'Toplam dinleme'), tile(fmtListen(S.listenToday), 'Bugün dinlenen'));
+    box.append(listening);
 
     const max = Math.max(60, ...S.days.map(x => x.sec)), ch = document.createElement('div'); ch.className = 'chart';
     for (const x of S.days) {
@@ -4961,6 +5044,7 @@ function exportTextFile(filename, mime, text, webToast, onSaved = () => {}) {
   toast(webToast);
 }
 $('#btnBackup').onclick = async () => {
+  await flushListening();
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, geminiKey, deepseekKey, askCode, askUrl, ...safeConn } = conn;
   const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: _stripTtsSecrets(safeConn), books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
@@ -5040,6 +5124,7 @@ $('#backupFile').onchange = async e => {
     if (cur) closeBook(true); // açık kitabın bellekteki kaydı geri yüklenenin üstüne yazılmasın
     await pendingDel.flush();
     await flushStats();
+    await flushListening();
     const threads = [];
     for (const t of d.ask && Array.isArray(d.ask.threads) ? d.ask.threads : []) {
       const merged = window.VarakAskCore.mergeThread(t && t.id ? await DB.get('askThreads', t.id) : undefined, t);
@@ -6940,6 +7025,16 @@ function openTtsSettings() {
   const body = $('#mTtsBody'); if (!body) return;
   window.VarakTts?.stopSample?.();
   body.innerHTML = ttsFormHtml('tts', ttsPrefs());
+  const book = cur;
+  if (book) {
+    const total = document.createElement('p');
+    total.className = 'note';
+    total.textContent = 'Bu kitapta dinlenen: …';
+    body.prepend(total);
+    statSummary().then(summary => {
+      if (cur === book && total.isConnected) total.textContent = 'Bu kitapta dinlenen: ' + fmtListen(summary.listenByBook.get(book.id));
+    }).catch(() => { if (total.isConnected) total.textContent = 'Dinleme süresi alınamadı.'; });
+  }
   bindTtsForm(body, 'tts', { modal: true });
   openModal('#mTtsSet');
 }
@@ -7611,7 +7706,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '106.01';
+const APP_VERSION = '106.02';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -7895,6 +7990,8 @@ window.VarakTtsHost = {
   getTtsPrefs: () => ttsPrefs(),
   setTtsPref: (k, v) => setTtsPrefValue(k, v),
   setTtsOn: setTtsSessionActive,
+  recordListening,
+  flushListening,
   goToCfi: ttsNavigateTo,
   isTtsNavigating: ttsNavigationActive,
   isScrubbing: () => scrubbing,

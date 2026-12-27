@@ -21,6 +21,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.support.v4.media.MediaMetadataCompat;
@@ -50,7 +51,7 @@ public final class TtsPlaybackService extends Service {
     private static final Object CACHE_LOCK = new Object();
     private static TtsPlaybackService live;
 
-    interface Events { void send(String type, int track); }
+    interface Events { void send(String type, int track, long listenedMs, long at, boolean terminal); }
     final class LocalBinder extends Binder {
         TtsPlaybackService service() { return TtsPlaybackService.this; }
     }
@@ -69,12 +70,22 @@ public final class TtsPlaybackService extends Service {
         final String text;
         volatile boolean cancelled;
         int offset;
+        long listeningSince = -1;
+        long listenedMs;
+        int lastPosition;
         Track(int id, String text) { this.id = id; this.text = text; }
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ThreadPoolExecutor wavWriter = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1));
     private final Runnable timeout = () -> close(true);
+    private final Runnable listeningTick = new Runnable() {
+        @Override public void run() {
+            if (track == null || track.listeningSince < 0) return;
+            reportListening(false);
+            main.postDelayed(this, 1000);
+        }
+    };
     private final AudioAttributes speechAudio = new AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
     private final AudioManager.OnAudioFocusChangeListener focusListener = this::focusChanged;
@@ -235,6 +246,7 @@ public final class TtsPlaybackService extends Service {
                         }); }
                         @Override public void onDone(String id) { finishUtterance(id, true); }
                         @Override public void onError(String id) { finishUtterance(id, false); }
+                        @Override public void onStop(String id, boolean interrupted) { finishUtterance(id, false); }
                         @Override public void onRangeStart(String id, int start, int end, int frame) {
                             main.post(() -> { if (id.equals(utterance) && track != null) track.offset = utteranceOffset + start; });
                         }
@@ -330,6 +342,11 @@ public final class TtsPlaybackService extends Service {
         if (track == null || paused) return;
         main.removeCallbacks(timeout);
         playing = true;
+        if (track.listeningSince < 0) {
+            track.listeningSince = SystemClock.uptimeMillis();
+            if (player != null) track.lastPosition = player.getCurrentPosition();
+            main.postDelayed(listeningTick, 1000);
+        }
         emit("playing", track.id);
         publish();
     }
@@ -339,6 +356,7 @@ public final class TtsPlaybackService extends Service {
         resumeOnFocus = transientLoss && (!paused || resumeOnFocus);
         paused = true;
         playing = false;
+        stopListening(false);
         if (player != null && prepared) {
             try { player.pause(); }
             catch (IllegalStateException ignored) {}
@@ -364,6 +382,10 @@ public final class TtsPlaybackService extends Service {
 
     void setRate(float speed) {
         if (rate == speed) return;
+        if (track != null && track.listeningSince >= 0) {
+            if (track.text != null) stopListening(false);
+            else reportListening(false);
+        }
         rate = speed;
         if (!playing || track == null) return;
         if (track.text != null) {
@@ -390,6 +412,7 @@ public final class TtsPlaybackService extends Service {
     }
 
     private void clearTrack() {
+        stopListening(true);
         if (track != null) track.cancelled = true;
         track = null;
         wavWriter.getQueue().clear();
@@ -409,7 +432,32 @@ public final class TtsPlaybackService extends Service {
     }
 
     private void emit(String type, int id) {
-        if (events != null) events.send(type, id);
+        if (events != null) events.send(type, id, 0L, 0L, false);
+    }
+
+    private void stopListening(boolean terminal) {
+        main.removeCallbacks(listeningTick);
+        if (track == null) return;
+        if (terminal || track.listeningSince >= 0) reportListening(terminal);
+        track.listeningSince = -1;
+    }
+
+    private void reportListening(boolean terminal) {
+        long now = SystemClock.uptimeMillis();
+        if (track.listeningSince >= 0) {
+            long elapsed = Math.max(0L, now - track.listeningSince);
+            if (player != null) {
+                try {
+                    int position = player.getCurrentPosition();
+                    long progressed = (long) ((position - track.lastPosition) / (double) rate);
+                    track.lastPosition = position;
+                    elapsed = Math.max(0L, Math.min(elapsed, progressed));
+                } catch (IllegalStateException ignored) { elapsed = 0L; }
+            }
+            track.listenedMs += elapsed;
+            track.listeningSince = now;
+        }
+        if (events != null) events.send("listening", track.id, track.listenedMs, System.currentTimeMillis(), terminal);
     }
 
     private void waitForTrack() {
@@ -451,10 +499,10 @@ public final class TtsPlaybackService extends Service {
     }
 
     void close(boolean notify) {
+        clearTrack();
         if (notify) emit("closed", 0);
         events = null;
         main.removeCallbacks(timeout);
-        clearTrack();
         releaseFocus();
         releaseWake();
         session.setActive(false);

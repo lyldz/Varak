@@ -13,6 +13,7 @@
   const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const isId = v => typeof v === 'string' && !!v;
   const optNum = v => v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v));
+  const listenSeconds = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER;
   const optStr = v => v === undefined || v === null || typeof v === 'string';
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
   const max = (a, b) => Math.max(num(a), num(b));
@@ -23,6 +24,7 @@
     books: b => isId(b.id) && optStr(b.cfi) && ['pct', 'last', 'posAt', 'added', 'readSec', 'readPages'].every(k => optNum(b[k])),
     saved: s => isId(s.id) && ['bookId', 'cfi', 'text', 'note', 'type'].every(k => optStr(s[k])) && optNum(s.date) && optNum(s.mod),
     stats: s => /^\d{4}-\d{2}-\d{2}$/.test(s.day) && optNum(s.sec) && optNum(s.pages)
+      && (s.listenBooks === undefined || (isObj(s.listenBooks) && Object.values(s.listenBooks).every(listenSeconds)))
       && ['books', 'bookPages', 'bookSpans'].every(k => s[k] === undefined || isObj(s[k])),
     sessions: s => isId(s.id) && optNum(s.secs) && optNum(s.start),
   };
@@ -116,11 +118,14 @@
   function mergeStat(mine, theirs) {
     const books = mergeMap(mine.books, theirs.books, max);
     const bookPages = mergeMap(mine.bookPages, theirs.bookPages, max);
+    const listened = new Map(Object.entries(mine.listenBooks || {}));
+    for (const [id, sec] of Object.entries(theirs.listenBooks || {})) listened.set(id, max(listened.get(id), sec));
     return {
       ...mine,
       sec: Math.max(max(mine.sec, theirs.sec), sumOf(books)),
       pages: Math.max(max(mine.pages, theirs.pages), sumOf(bookPages)),
       books, bookPages, bookSpans: mergeMap(mine.bookSpans, theirs.bookSpans, span),
+      ...(listened.size ? { listenBooks: Object.fromEntries(listened) } : {}),
     };
   }
 

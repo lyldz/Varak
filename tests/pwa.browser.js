@@ -343,6 +343,75 @@ async function waitForDatabase(page, predicate, argument, message) {
   assert.fail(message);
 }
 
+test('dinleme sayacı, kitap toplamı ve istatistikler dar ekranda çalışır', { timeout: 45000 }, async t => {
+  const fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'varak-listen-pwa-'));
+  t.after(() => fs.rm(fixtureDir, { recursive: true, force: true }));
+  execFileSync('python3', [path.join(__dirname, 'support/make-epubs.py'), fixtureDir, '1']);
+  const server = await serveVarak(www);
+  const browser = await chromium.launch();
+  t.after(() => server.close());
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 430, height: 700 }, reducedMotion: 'reduce' });
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem('varak.prefs', JSON.stringify({ ttsEnabled: true, ttsEngine: 'device', autoOpenImport: false }));
+      let playing;
+      Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(text) { this.text = text; } } });
+      Object.defineProperty(window, 'speechSynthesis', { value: {
+        speak(utterance) { playing = utterance; queueMicrotask(() => utterance.onstart?.()); },
+        cancel() { playing = null; }, pause() { playing?.onpause?.(); }, resume() { playing?.onresume?.(); },
+        getVoices() { return []; },
+      } });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(server.url);
+    await page.locator('#file').setInputFiles(path.join(fixtureDir, 'varak-01.epub'));
+    await page.locator('button[data-p="lib"]').click();
+    await page.locator('#hShelf [data-fk]').first().click();
+    await readerReady(page);
+    const timer = page.locator('#ttsListenTimer');
+    assert.equal(await timer.textContent(), '00:00');
+    await page.locator('#btnTts').dispatchEvent('click');
+    await page.waitForFunction(() => document.querySelector('#ttsListenTimer').textContent !== '00:00');
+    await page.locator('#ttsPlay').click();
+    await page.waitForFunction(() => VarakTts.getState().status === 'paused');
+    const elapsed = await timer.textContent();
+    await delay(1200);
+    assert.equal(await timer.textContent(), elapsed);
+
+    for (const width of [320, 360, 430]) {
+      await page.setViewportSize({ width, height: 700 });
+      for (const error of [false, true]) {
+        const geometry = await page.evaluate(showSettings => {
+          document.querySelector('#ttsSettings').hidden = !showSettings;
+          const bar = document.querySelector('#ttsBar');
+          const bounds = bar.getBoundingClientRect();
+          const children = [...bar.querySelectorAll('button:not([hidden]), #ttsListenTimer')];
+          return {
+            contained: children.every(el => {
+              const rect = el.getBoundingClientRect();
+              return rect.left >= bounds.left && rect.right <= bounds.right;
+            }),
+            targets: children.filter(el => el.tagName === 'BUTTON').every(el => el.offsetWidth >= 44 && el.offsetHeight >= 44),
+            viewport: bounds.left >= 0 && bounds.right <= innerWidth,
+          };
+        }, error);
+        assert.deepEqual(geometry, { contained: true, targets: true, viewport: true }, String(width) + 'px');
+      }
+    }
+    await page.evaluate(() => VarakTtsHost.openSettings());
+    const bookTotal = page.locator('#mTtsBody').getByText(/^Bu kitapta dinlenen: [1-9]/);
+    await bookTotal.waitFor();
+    await page.evaluate(() => { hideModal(document.querySelector('#mTtsSet')); return showStats(); });
+    for (const label of ['Toplam dinleme', 'Bugün dinlenen']) {
+      const tile = page.locator('#statsBody .tile').filter({ hasText: label });
+      assert.match(await tile.textContent(), /[1-9]\d* sn/);
+      await tile.waitFor();
+    }
+  } finally { await context.close(); }
+});
+
 test('TTS oynatıcı durumunda gerçek SVG değişir ve uzun paragrafta okuma konumu ilerler', { timeout: 60000 }, async t => {
   const fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'varak-tts-pwa-'));
   t.after(() => fs.rm(fixtureDir, { recursive: true, force: true }));

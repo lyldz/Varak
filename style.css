@@ -2226,6 +2226,11 @@ body.ttsOn #readerDock{opacity:0;transform:translateY(18px);pointer-events:none;
 #ttsBar .ttsSpeedGlyph{font-family:var(--ui);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 #ttsBar #ttsSettings{color:var(--warn-text)}
 #ttsBar #ttsSettings[hidden]{display:none}
+#ttsListenTimer{flex:0 0 auto;min-width:4ch;text-align:center;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+@media (max-width:390px){
+  #ttsBar:has(#ttsSettings:not([hidden])){flex-wrap:wrap}
+  #ttsBar:has(#ttsSettings:not([hidden])) #ttsListenTimer{flex-basis:100%;order:-1}
+}
 @media (prefers-reduced-motion:reduce){#ttsBar,#ttsBar button{transition:none!important;animation:none!important}}
 
 @media (max-width:380px){

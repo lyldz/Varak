@@ -10,6 +10,37 @@ const KEY1 = 'sahte-test-anahtari-1';
 const KEY2 = 'sahte-test-anahtari-2';
 const PCM = Uint8Array.of(0, 0, 127, 0);
 
+test('dinleme saati yalnızca aktif oynatmayı sayar ve saat sıçramasını atlar', async () => {
+  const { createTtsListeningMeter } = await core;
+  let time = 0;
+  const deltas = [];
+  const meter = createTtsListeningMeter({ now: () => time, onDelta: (target, ms) => deltas.push([target, ms]) });
+  time += 1000; meter.tick(); // loading
+  meter.start('A');
+  time += 1200; meter.tick();
+  time += 100; meter.stop();
+  time += 4400; meter.tick(); // paused
+  meter.start('A');
+  time += 800; meter.tick();
+  time -= 600; meter.tick(); // backward sample
+  time += 600; meter.tick(); // no duplicate
+  time += 3600000; meter.tick(); // suspended speech
+  meter.stop();
+  assert.deepEqual(deltas, [['A', 1200], ['A', 100], ['A', 800]]);
+});
+
+test('uzun arka plan aralığında yalnızca ilerleyen ses ve gerçek oynatma hızı sayılır', async () => {
+  const { createTtsListeningMeter } = await core;
+  let time = 0, position = 0, counted = 0;
+  const meter = createTtsListeningMeter({ now: () => time, onDelta: (_, ms) => { counted += ms; } });
+  meter.start('A', { position: () => position, rate: () => 2 });
+  time += 60000; meter.tick();
+  time += 60000; position += 4; meter.tick();
+  meter.stop();
+  time += 3000; meter.tick();
+  assert.equal(counted, 2000);
+});
+
 test('ses önbelleği otomatik dil ile açık Türkçe sentezi birbirinden ayırır', async () => {
   const { createTtsAudioCache, createTtsPrefetcher } = await core;
   const cache = createTtsAudioCache({ indexedDB: null });

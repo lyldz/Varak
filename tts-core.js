@@ -284,6 +284,48 @@ export function createTtsSecretStore({ sessionStorage, readSecrets, writeSecrets
   return { getKeys, setKeys, clear: () => setKeys() };
 }
 
+// Media position proves playback across web timer throttling. SpeechSynthesis has
+// no playhead, so gaps longer than a few ticks are conservatively discarded.
+export function createTtsListeningMeter({ now = () => performance.now(), onDelta } = {}) {
+  let source = null;
+  let lastTime = 0;
+  let lastPosition;
+  function tick() {
+    if (!source) return;
+    const time = now();
+    const elapsed = time - lastTime;
+    if (!Number.isFinite(elapsed) || elapsed < 0) return;
+    lastTime = time;
+    const position = source.position?.();
+    let ms = elapsed <= 3000 ? elapsed : 0;
+    if (source.position) {
+      const played = (position - lastPosition) * 1000 / source.rate();
+      ms = Number.isFinite(played) ? Math.min(played, elapsed) : 0;
+    }
+    lastPosition = position;
+    if (ms > 0) onDelta(source.target, ms);
+  }
+  function stop() { tick(); source = null; }
+  function start(target, options = {}) {
+    if (!target || (source?.target === target && source.id === options.id)) return;
+    stop();
+    source = { target, ...options };
+    lastTime = now();
+    lastPosition = source.position?.();
+  }
+  return { start, tick, stop };
+}
+
+export function createNativeListeningReport(target, onDelta) {
+  let received = 0;
+  return (cumulative, at) => {
+    if (!Number.isSafeInteger(cumulative) || cumulative <= received) return;
+    const ms = cumulative - received;
+    received = cumulative;
+    onDelta(target, ms, at);
+  };
+}
+
 function audioCacheKey({ bookId, chapterId, model, voice, chunkHash, languageCode }) {
   const key = [bookId, chapterId, model, voice, chunkHash];
   if (languageCode) key.push(languageCode);

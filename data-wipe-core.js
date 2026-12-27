@@ -29,6 +29,7 @@
     await step('parolalar ve anahtarlar', clearSecrets);
     await step('hatırlatıcı', stopNative);
     await step('kitaplar, notlar ve istatistikler', () => deleteDb(DB_NAME));
+    await step('sesli okuma önbelleği', () => deleteDb('varak-tts-audio'));
     await step('ayarlar ve eşitleme kuyruğu', () => { clearKeys(session); clearKeys(local); });
     if (!failed.length) cancel(local);
     return { ok: !failed.length, skipped: false, failed };

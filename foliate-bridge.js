@@ -490,10 +490,11 @@ async function createView(container, file, callbacks = {}, signal) {
         const contents = view.renderer && view.renderer.getContents ? view.renderer.getContents() : [];
         const index = expectedIndex ?? lastDetail?.index;
         const live = contents.find(c => c?.doc?.body && (index == null || c.index === index));
-        if (live && typeof live.index === 'number') return { index: live.index, doc: live.doc };
+        const language = view.book?.metadata?.language;
+        if (live && typeof live.index === 'number') return { index: live.index, doc: live.doc, language };
         if (lastDetail?.index === index && index != null) {
           const doc = loadedDocs.get(index);
-          if (doc && doc.body) return { index, doc };
+          if (doc && doc.body) return { index, doc, language };
         }
       } catch {}
       return null;

@@ -318,12 +318,14 @@ test('örtüşen TTS gezinmeleri birbiri ve yeni kitap için atlama korumasını
   assert.equal(mock.ttsNavigationActive(), false);
 });
 
-async function readerHarness({ read, fetch, prefs, sections, goto, native } = {}) {
+async function readerHarness({ read, fetch, prefs, sections, goto, native, language, documentLanguage } = {}) {
   const core = await ttsCore;
   const book = { id: 'kitap' };
   let sectionIndex = 0;
   const reader = {
-    ttsCurrentSection: index => index == null || index === sectionIndex ? { index: sectionIndex, doc: {} } : null,
+    ttsCurrentSection: index => index == null || index === sectionIndex ? {
+      index: sectionIndex, doc: { documentElement: { getAttribute: key => key === 'lang' && documentLanguage } }, language,
+    } : null,
     ttsParagraphs: index => sections ? sections[index].texts.map(text => ({ text }))
       : [{ text: 'İlk paragraf.' }, { text: 'İkinci paragraf.' }],
     sectionCount: () => sections?.length ?? 1,
@@ -353,6 +355,66 @@ async function readerHarness({ read, fetch, prefs, sections, goto, native } = {}
     }, Audio);
   return { api: win.VarakTts, media, revoked };
 }
+
+test('kısa bölüm numarası sonraki metinle sentezlenir ve yalnız Türkçe kitapta dil kodu gönderilir', async () => {
+  for (const [language, paragraph, expected] of [
+    [['tr'], 'İstanbul’da yağmur başladı.', 'tr-TR'],
+    [['en-US'], 'The rain started over the city.', undefined],
+    [undefined, 'Anlatıcı, gölgelerin arasından geçti.', undefined],
+  ]) {
+    const requests = [];
+    const { api } = await readerHarness({
+      language, sections: [{ texts: ['86', paragraph] }],
+      // A rendering language override must not change the book's synthesis language.
+      documentLanguage: 'tr', prefs: { lang: 'tr' },
+      fetch: (_, { body }) => {
+        requests.push(JSON.parse(body));
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{
+          inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' },
+        }] } }] }));
+      },
+    });
+    assert.equal(await api.startFromVisible(), true);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].contents[0].parts[0].text, '86\n\n' + paragraph);
+    const speech = requests[0].generationConfig.speechConfig;
+    assert.equal(speech.languageCode, expected);
+    if (!expected) assert.equal('languageCode' in speech, false);
+    api.onBookClose();
+  }
+});
+
+test('ortak ses seçici Türkçe tonları gösterir ve kayıt değerlerini korur', () => {
+  const form = app.slice(app.indexOf('const TTS_VOICE_TONES'), app.indexOf('function bindTtsForm'));
+  const render = new Function('window', 'escHtml', 'ttsKeyRowHtml', form + '\nreturn ttsFormHtml;')(
+    { VarakSettings: Settings }, text => text, () => '',
+  );
+  for (const prefix of ['ttsSub', 'ttsModal']) {
+    const html = render(prefix, Settings.createDefaults(false));
+    const options = [...html.matchAll(/<option value="([^"]+)"(?: selected)?>([^<]+)<\/option>/g)];
+    assert.deepEqual(options.map(([, value]) => value), Settings.TTS_VOICES);
+    assert.ok(options.every(([, voice, label]) => label.startsWith(voice + ' — ') && label.length > voice.length + 3));
+    assert.match(html, /<option value="Kore" selected>Kore — Net, kararlı<\/option>/);
+  }
+});
+
+test('Android ses tuşları eski ayar ve TTS durumu ne olursa olsun sayfa çevirmez', () => {
+  const native = read('android/app/src/main/java/io/github/lyldz/varak/MainActivity.java');
+  assert.doesNotMatch(native, /KEYCODE_VOLUME_|volMode/);
+  assert.doesNotMatch(app, /k: 'volKeys'|setVolKeys\(|varakVol|varak\.mig102/);
+  for (const mode of ['up', 'down', 'off']) {
+    assert.equal(Settings.sanitizePrefs({ volKeys: mode }, true).volKeys, 'off');
+  }
+  const session = app.slice(app.indexOf('function setTtsSessionActive(on)'), app.indexOf('window.VarakTtsHost'));
+  const streams = [];
+  const window = { VarakNative: { setTtsVolumeActive: on => streams.push(on) } };
+  const document = { body: { classList: { toggle() {} } } };
+  const setTtsSessionActive = new Function('window', 'document', 'syncReaderChrome',
+    session + '\nreturn setTtsSessionActive;')(window, document, () => {});
+  setTtsSessionActive(true);
+  setTtsSessionActive(false);
+  assert.deepEqual(streams, [true, false]);
+});
 
 test('kapanış bekleyen başlangıcı geçersiz kılar ve bölüm değişimi devam eden isteği iptal eder', async () => {
   const reading = deferred();

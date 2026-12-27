@@ -23,7 +23,7 @@ test('all 74 settings are present with valid defaults', () => {
   assert.equal(sanitizePrefs({ footMode: 'page' }, false).footMode, 'page');
   assert.equal(sanitizePrefs({ footMode: 'bogus' }, false).footMode, 'chapter');
   assert.deepEqual(sanitizePrefs(def, false), def);
-  assert.equal(createDefaults(true).volKeys, 'down');
+  assert.equal(createDefaults(true).volKeys, 'off');
 });
 
 test('reading reminder sanitizes local time and ISO weekdays', () => {
@@ -78,7 +78,7 @@ test('black-and-white settings persist globally while editing book-specific pref
     gp, cur: { prefs: bookPrefs }, P: () => bookPrefs,
     window: { VarakSettings: { sanitizePrefs } },
     localStorage: { setItem: (key, value) => { if (key === 'varak.prefs') saved = JSON.parse(value); } },
-    savePrefs() {}, syncVol() {}, applyLayout() {}, restyleAll() {}, paintPreview() {},
+    savePrefs() {}, applyLayout() {}, restyleAll() {}, paintPreview() {},
     REBUILD: new Set(), RELAYOUT: new Set(), RERENDER_AA: new Set(),
   };
   vm.runInNewContext(`${globalKeys}\n${setPref}\nsetPref('bwAutoOnOpen', true); setPref('bw', false);`, context);
@@ -100,7 +100,7 @@ test('all custom numeric and enum settings round-trip through JSON backup', () =
     toastMs: 4500, idleTimeoutSec: 300, streakMinSec: 600, donePct: 90, homeSort: 'title', homeSortDir: 'asc',
   };
   const roundTripped = sanitizePrefs(JSON.parse(JSON.stringify(custom)), true);
-  assert.deepEqual(roundTripped, custom);
+  assert.deepEqual(roundTripped, { ...custom, volKeys: 'off' });
   for (const s of ['recent', 'added', 'title', 'author', 'progress', 'series', 'readTime', 'pages']) {
     assert.equal(sanitizePrefs({ homeSort: s }, false).homeSort, s);
   }

@@ -286,27 +286,17 @@ function buildNormalizedMap(block) {
   return { text: out, map };
 }
 
-function rangeForTarget(doc, block, target) {
-  if (!doc || !block) return null;
-  const data = buildNormalizedMap(block);
-  const wanted = String(target || '').replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim();
-  if (!wanted || !data.text) return null;
-  let start = data.text.indexOf(wanted);
-  let length = wanted.length;
-  if (start < 0) {
-    const head = wanted.slice(0, Math.min(24, wanted.length));
-    start = data.text.indexOf(head);
-    if (start >= 0) length = head.length;
-  }
+function rangeForTarget(doc, data, text, offset) {
+  const start = data.text.indexOf(text, offset);
   if (start < 0 || !data.map[start]) return null;
-  const endIdx = Math.min(data.map.length - 1, start + Math.max(1, length) - 1);
   const from = data.map[start];
-  const to = data.map[endIdx];
+  const end = start + text.length;
+  const to = data.map[end - 1];
   try {
     const range = doc.createRange();
     range.setStart(from.node, Math.max(0, Math.min(from.node.nodeValue.length, from.offset)));
     range.setEnd(to.node, Math.max(0, Math.min(to.node.nodeValue.length, to.offset + 1)));
-    return range;
+    return { range, end };
   } catch { return null; }
 }
 
@@ -315,55 +305,86 @@ function buildPlaylist(adapter, expectedIndex) {
   if (!section || !section.doc) return { chunks: [], sectionIndex: 0, doc: null };
   if (expectedIndex != null && section.index !== expectedIndex) return { chunks: [], sectionIndex: expectedIndex, doc: null };
   const paragraphs = adapter.ttsParagraphs?.(section.index, section.doc) || [];
+  const html = section.doc.documentElement;
+  const bookLanguage = Array.isArray(section.language) ? section.language[0] : section.language;
+  const readerLanguage = HOST().getPrefs?.()?.lang;
+  const declaredLanguage = bookLanguage || html?.getAttribute('xml:lang')
+    || ((!readerLanguage || readerLanguage === 'book') ? html?.getAttribute('lang') : '');
+  const languageCode = /^tr(?:-|$)/i.test(declaredLanguage || '') ? 'tr-TR' : undefined;
   const chunks = [];
+  const headings = [];
   for (const para of paragraphs) {
+    const mapped = para.block ? buildNormalizedMap(para.block) : null;
     let parts = [];
     try { parts = Core.splitTtsChunks(para.text, { minChars: 1, maxChars: 900 }); } catch { parts = []; }
     if (!parts.length) parts = [para.text];
+    let offset = 0;
     for (const part of parts) {
       const text = String(part || '').trim();
       if (!text) continue;
-      const range = rangeForTarget(section.doc, para.block, text);
+      const match = mapped && rangeForTarget(section.doc, mapped, text, offset);
+      const range = match?.range ?? null;
+      if (match) offset = match.end;
       const sentCfi = range ? adapter.ttsCfiForRange?.(section.index, range) : '';
-      chunks.push({
+      const chunk = {
         text,
         paraIndex: para.index,
         paraCfi: para.cfi || '',
         sentCfi: sentCfi || para.cfi || '',
-        block: para.block,
-      });
+        range,
+      };
+      const shortHeading = text.length <= 28 && (/^\p{Nd}{1,6}[.)]?$/u.test(text) || /^h[1-6]$/i.test(para.block?.localName || ''));
+      if (shortHeading) {
+        if (headings.length === 3) chunks.push(headings.shift());
+        headings.push(chunk);
+        continue;
+      }
+      // Give short headings linguistic context. Keep the following text's anchors for the highlight and page turn.
+      if (headings.length) {
+        chunk.text = [...headings.map(heading => heading.text), text].join('\n\n');
+        headings.length = 0;
+      }
+      chunks.push(chunk);
     }
   }
-  return { chunks, sectionIndex: section.index, doc: section.doc };
+  return { chunks: chunks.concat(headings), sectionIndex: section.index, languageCode };
 }
 
-function visibleStartIndex(adapter, chunks) {
+function hasPoint(range, node, offset) {
+  if (!range || !node || (range.endContainer === node && range.endOffset === offset)) return false;
+  try { return range.isPointInRange(node, offset); } catch { return false; }
+}
+
+function chunkStartsInRange(chunk, visible) {
+  return chunk.range && hasPoint(visible, chunk.range.startContainer, chunk.range.startOffset);
+}
+
+function chunkCrossesPageStart(chunk, visible) {
+  return chunk.range && hasPoint(chunk.range, visible?.startContainer, visible?.startOffset);
+}
+
+function visibleStartIndex(chunks) {
   const visible = HOST().getVisibleRange?.();
   if (!visible) return 0;
-  for (let i = 0; i < chunks.length; i++) {
-    const block = chunks[i].block;
-    if (!block) continue;
-    try {
-      if (visible.intersectsNode(block) || block.contains(visible.startContainer)) return i;
-    } catch {}
-  }
-  return 0;
+  const first = chunks.findIndex(chunk => chunkStartsInRange(chunk, visible));
+  return first < 0 ? Math.max(0, chunks.findIndex(chunk => chunkCrossesPageStart(chunk, visible))) : first;
 }
 
-function createPrefetcher(book, sectionIndex, chunks) {
+function createPrefetcher(book, sectionIndex, chunks, languageCode) {
   const p = getPrefs();
   try { prefetcher?.cancel?.(); } catch {}
   prefetcher = Core.createTtsPrefetcher({
     chunks: chunks.map(chunk => chunk.text),
     synthesize: params => geminiClient.synthesize({
       text: params.text, model: params.model, voice: params.voice,
-      autoFallback: params.autoFallback, signal: params.signal,
+      languageCode: params.languageCode, autoFallback: params.autoFallback, signal: params.signal,
     }),
     cache: audioCache,
     bookId: book?.id || '',
     chapterId: String(sectionIndex),
     model: p.ttsModel,
     voice: p.ttsVoice,
+    languageCode,
     prefetch: p.ttsPrefetch,
     autoFallback: p.ttsAutoFallback,
   });
@@ -382,15 +403,11 @@ function releaseAudio() {
   }
 }
 
-async function navigateToChunk(chunk) {
-  if (!chunk || !chunk.paraCfi) return;
+async function navigateToChunk(chunk, keepVisible = false) {
+  if (!chunk?.sentCfi || HOST().isScrubbing?.()) return;
   const visible = HOST().getVisibleRange?.();
-  if (visible && chunk.block) {
-    try {
-      if (visible.intersectsNode(chunk.block) || chunk.block.contains(visible.startContainer)) return;
-    } catch {}
-  }
-  try { await HOST().goToCfi?.(chunk.paraCfi); } catch {}
+  if (chunkStartsInRange(chunk, visible) || (keepVisible && chunkCrossesPageStart(chunk, visible))) return;
+  try { await HOST().goToCfi?.(chunk.sentCfi); } catch {}
 }
 
 async function advanceAfterEnd(finishedIndex) {
@@ -434,7 +451,7 @@ async function moveSection(direction) {
     if (!built.chunks.length) continue;
     playlist = built.chunks;
     playlistSection = built.sectionIndex;
-    createPrefetcher(book, playlistSection, playlist);
+    createPrefetcher(book, playlistSection, playlist, built.languageCode);
     starting = false;
     await playIndex(direction > 0 ? 0 : playlist.length - 1);
     return;
@@ -471,7 +488,7 @@ const geminiAdapter = {
     try {
       const prepared = prefetcher.setActiveIndex(idx);
       prepared.catch(() => {});
-      await navigateToChunk(chunk);
+      await navigateToChunk(chunk, request.keepVisible);
       if (!isPlaybackCurrent(request)) throw resetAbort();
       applyHighlight(chunk);
       const result = await prepared;
@@ -527,7 +544,7 @@ const deviceAdapter = {
   async play(request) {
     if (nativeBridge()) {
       const chunk = playlist[request.index];
-      await navigateToChunk(chunk);
+      await navigateToChunk(chunk, request.keepVisible);
       if (!isPlaybackCurrent(request)) throw resetAbort();
       applyHighlight(chunk);
       await nativeReaderPlay(request, { text: chunk.text }, request.index);
@@ -544,7 +561,7 @@ const deviceAdapter = {
     if (idx < 0 || idx >= playlist.length) throw new Error('Sesli okuma parçası bulunamadı.');
     activeIndex = idx;
     const chunk = playlist[idx];
-    await navigateToChunk(chunk);
+    await navigateToChunk(chunk, request.keepVisible);
     if (!isPlaybackCurrent(request)) throw resetAbort();
     applyHighlight(chunk);
     try { synth.cancel(); } catch {}
@@ -568,8 +585,27 @@ const deviceAdapter = {
       setError('Cihaz seslendirmesi kesildi.');
       request.onError?.(new Error('Cihaz seslendirmesi kesildi.'));
     };
-    synth.speak(utterance);
-    return { audio: null, activeSlot: null, fallbackUsed: false, fallbackNotice: '' };
+    return new Promise((resolve, reject) => {
+      const abort = () => finish(resetAbort());
+      const finish = error => {
+        request.signal.removeEventListener('abort', abort);
+        if (error) reject(error);
+        else resolve();
+      };
+      const onError = utterance.onerror;
+      const onEnd = utterance.onend;
+      utterance.onstart = () => finish();
+      utterance.onerror = event => {
+        finish(new Error('Cihaz seslendirmesi kesildi.'));
+        onError(event);
+      };
+      utterance.onend = () => {
+        finish();
+        onEnd();
+      };
+      request.signal.addEventListener('abort', abort, { once: true });
+      try { synth.speak(utterance); } catch (error) { finish(error); }
+    });
   },
   pause() { if (nativeBridge()) return readerNativeCommand('pause'); try { window.speechSynthesis?.pause(); } catch {} },
   resume() { if (nativeBridge()) return readerNativeCommand('resume'); try { window.speechSynthesis?.resume(); } catch {} },
@@ -605,13 +641,15 @@ function updateUi() {
   const playBtn = byId('ttsPlay');
   if (playBtn) {
     const playing = status === 'playing';
+    const label = playing ? 'Duraklat' : status === 'paused' ? 'Devam et' : 'Oynat';
+    const icon = playing ? 'pause' : 'play';
     playBtn.setAttribute('aria-pressed', String(playing));
-    playBtn.setAttribute('aria-label', playing ? 'Duraklat' : 'Oynat');
-    try {
-      const name = playing ? 'pause' : 'play';
-      playBtn.setAttribute('data-ic', name);
-      window.VarakIcons?.fillIcons?.(playBtn);
-    } catch {}
+    playBtn.setAttribute('aria-label', label);
+    playBtn.title = label;
+    if (playBtn.getAttribute('data-ic') !== icon || !playBtn.firstElementChild) {
+      playBtn.setAttribute('data-ic', icon);
+      if (window.VarakIcons?.ic) playBtn.innerHTML = window.VarakIcons.ic(icon);
+    }
   }
   const speed = byId('ttsSpeed');
   if (speed) {
@@ -646,7 +684,7 @@ function handleStateChange(state) {
   updateUi();
 }
 
-async function playIndex(index) {
+async function playIndex(index, keepVisible = false) {
   if (!active || starting || !playlist.length) return;
   const p = getPrefs();
   if (p.ttsEngine === 'gemini' && !prefetcher) return;
@@ -659,7 +697,7 @@ async function playIndex(index) {
   updateUi();
   announce(`Paragraf ${idx + 1} / ${playlist.length}`);
   const generation = readerGeneration;
-  await ctrl.play({ index: idx, isReaderCurrent: () => generation === readerGeneration });
+  await ctrl.play({ index: idx, keepVisible, isReaderCurrent: () => generation === readerGeneration });
   if (generation === readerGeneration) updateUi();
 }
 
@@ -742,20 +780,16 @@ async function startFromVisible(options = {}) {
   }
   playlist = built.chunks;
   playlistSection = built.sectionIndex;
-  createReaderPrefetcher(book, built.sectionIndex, playlist);
+  createPrefetcher(book, built.sectionIndex, playlist, built.languageCode);
   active = true;
-  activeIndex = visibleStartIndex(adapter, playlist);
+  activeIndex = visibleStartIndex(playlist);
   userStopped = false;
   HOST().setTtsOn?.(true);
   updateUi();
   try { HOST().updateOrbitStatus?.(); } catch {}
   if (!options.silent) announce(`Sesli okuma başladı. Paragraf ${activeIndex + 1} / ${playlist.length}`);
-  await playIndex(activeIndex);
+  await playIndex(activeIndex, true);
   return isCurrent();
-}
-
-function createReaderPrefetcher(book, sectionIndex, chunks) {
-  return createPrefetcher(book, sectionIndex, chunks);
 }
 
 async function toggle() {
@@ -1114,6 +1148,14 @@ if (typeof window !== 'undefined') {
     onNativeEvent,
   };
   window.addEventListener?.('pagehide', () => { closeNative('reader'); closeNative('sample'); });
+  document.addEventListener?.('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || !active || starting || HOST().isTtsNavigating?.() ||
+        HOST().isScrubbing?.() || !['playing', 'paused'].includes(currentState.status)) return;
+    const generation = readerGeneration;
+    const chunk = currentChunk;
+    await navigateToChunk(chunk, true);
+    if (generation === readerGeneration && chunk === currentChunk) refreshHighlight();
+  });
   bindUi();
   try {
     secretStore.getKeys().then(keys => {

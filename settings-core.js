@@ -17,7 +17,6 @@
   const NIGHT_IMGS = new Set(['original', 'dim', 'invert']);
   const PAPER_TEXS = new Set(['none', 'felt', 'laid', 'fiber', 'grain', 'dusk']);
   const INK_TEXS = new Set(['none', 'press', 'carbon', 'aged']);
-  const VOL_KEYS = new Set(['off', 'down', 'up']);
   const HL_COLORS = new Set(['#e0b84a', '#6bb577', '#639cd9', '#d9789b']);
   const HOME_SORTS = new Set(['recent', 'added', 'title', 'author', 'progress', 'series', 'readTime', 'pages']);
   const HOME_SORT_DIRS = new Set(['desc', 'asc']);
@@ -44,7 +43,7 @@
       hyphens: 'auto', lang: 'book', dir: 'book', publisher: true,
       // Görünüm & etkileşim
       theme: 'auto', bw: false, bwAutoOnOpen: false, paperTex: 'none', inkTex: 'none', inkStrength: 60, nightImg: 'original', showTop: true, showBot: true, fullRead: true,
-      edgeTap: true, swipe: true, zone: 28, volKeys: isNative ? 'down' : 'off', textSel: true,
+      edgeTap: true, swipe: true, zone: 28, volKeys: 'off', textSel: true,
       // Sistem & davranış (yeni dinamik ayarlar)
       readingReminderOn: false,
       readingReminderTime: '20:00',
@@ -139,7 +138,7 @@
       edgeTap: typeof src.edgeTap === 'boolean' ? src.edgeTap : def.edgeTap,
       swipe: typeof src.swipe === 'boolean' ? src.swipe : def.swipe,
       zone: [20, 28, 38].includes(Number(src.zone)) ? Number(src.zone) : def.zone,
-      volKeys: pickEnum(src.volKeys, VOL_KEYS, def.volKeys),
+      volKeys: def.volKeys, // Eski yedekler için alan korunur.
       textSel: typeof src.textSel === 'boolean' ? src.textSel : def.textSel,
       wakeLock: typeof src.wakeLock === 'boolean' ? src.wakeLock : def.wakeLock,
       autoSync: typeof src.autoSync === 'boolean' ? src.autoSync : def.autoSync,

@@ -74,12 +74,13 @@ test('legacy localStorage values migrate once and never override saved prefs', (
   assert.equal(applyLegacy(base, null, null, null).dailyGoalMin, base.dailyGoalMin);
 });
 
-test('settings are editable in app.js apart from TTS keys pending UI integration', () => {
+test('settings are editable in app.js apart from the TTS form and legacy volume-key preference', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-  const pendingTts = new Set([
+  const separateSettings = new Set([
     'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback',
+    'volKeys',
   ]);
-  const missing = KEYS.filter(k => !pendingTts.has(k) && !new RegExp(`k: '${k}'`).test(src));
+  const missing = KEYS.filter(k => !separateSettings.has(k) && !new RegExp(`k: '${k}'`).test(src));
   assert.deepEqual(missing, [], `Ayar ekranında olmayan anahtarlar: ${missing.join(', ')}`);
 });
 

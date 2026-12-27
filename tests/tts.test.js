@@ -9,6 +9,26 @@ const core = import('../tts-core.js');
 const KEY1 = 'sahte-test-anahtari-1';
 const KEY2 = 'sahte-test-anahtari-2';
 const PCM = Uint8Array.of(0, 0, 127, 0);
+
+test('ses önbelleği otomatik dil ile açık Türkçe sentezi birbirinden ayırır', async () => {
+  const { createTtsAudioCache, createTtsPrefetcher } = await core;
+  const cache = createTtsAudioCache({ indexedDB: null });
+  const languages = [];
+  const options = {
+    chunks: ['86'], bookId: 'kitap-tr', chapterId: 'bölüm', cache, prefetch: 0,
+    synthesize: async ({ languageCode }) => {
+      languages.push(languageCode);
+      return { audio: new Blob([languageCode || 'auto']) };
+    },
+  };
+  assert.equal((await createTtsPrefetcher(options).setActiveIndex(0)).cacheHit, false);
+  const turkish = { ...options, languageCode: 'tr-TR' };
+  const first = await createTtsPrefetcher(turkish).setActiveIndex(0);
+  assert.equal(first.cacheHit, false);
+  assert.equal(await first.audio.text(), 'tr-TR');
+  assert.equal((await createTtsPrefetcher(turkish).setActiveIndex(0)).cacheHit, true);
+  assert.deepEqual(languages, [undefined, 'tr-TR']);
+});
 const jsonResponse = (status, payload) => new Response(JSON.stringify(payload), { status });
 const responseAudio = (data = PCM, mimeType = 'audio/L16;codec=pcm;rate=16000') =>
   jsonResponse(200, { candidates: [{ content: { parts: [{ inlineData: { mimeType, data: Buffer.from(data).toString('base64') } }] } }] });

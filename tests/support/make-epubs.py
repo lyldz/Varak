@@ -31,8 +31,14 @@ for number in range(1, int(sys.argv[2]) + 1):
             xmlns:epub="http://www.idpf.org/2007/ops"><head><title>İçindekiler</title></head>
             <body><nav epub:type="toc"><ol>{links}</ol></nav></body></html>""")
         for i in chapter_ids:
+            heading = f'Bölüm {i}'
             body = ''.join(f'<p>Paragraf {j}. Okuma deneyi için üretilen bu örnek metin '
                            'Türkçe harfler içerir. Çınarın gölgesi uzarken gökyüzü iyice açıldı. '
                            'Bugün şehirden çıkan yolcular geniş tarlaları dolaştı.</p>' for j in range(1, paragraphs + 1))
+            if len(sys.argv) > 3 and sys.argv[3] == 'tts':
+                # Repeated text within a single paragraph must resolve to successive ranges.
+                sentence = 'Deneme metninde uzun yollar, geniş tarlalar ve küçük evler birbirini izler. '
+                body = '<p>' + sentence * 80 + '</p>'
+                heading = '86'
             write(f'ch{i}.xhtml', f"""<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Bölüm {i}</title>
-                </head><body><h1>Bölüm {i}</h1>{body}</body></html>""")
+                </head><body><h1>{heading}</h1>{body}</body></html>""")

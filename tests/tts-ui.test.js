@@ -748,7 +748,8 @@ test('Android köprüsü WAV ve cihaz metnini taşır, native olayları ve eski 
     const track = calls.find(call => call.op === 'wav' || call.op === 'speak');
     assert.equal(open.op, 'open');
     assert.equal(meta.title, '');
-    assert.equal(meta.artist, '');
+    assert.equal(meta.artist, 'Varak');
+    assert.equal(meta.cover, '');
     assert.equal(track.op, engine === 'device' ? 'speak' : 'wav');
     assert.equal(track.rate, 1);
     if (engine === 'device') assert.equal(track.text, 'İlk paragraf.');
@@ -936,15 +937,18 @@ test('kilit ekranı medya oturumu kitap, bölüm, süre ve ilerleme bilgisini ta
   const native = read('android/app/src/main/java/io/github/lyldz/varak/TtsPlaybackBridge.java');
   assert.match(service, /METADATA_KEY_TITLE/);
   assert.match(service, /METADATA_KEY_DISPLAY_SUBTITLE/);
+  assert.match(service, /METADATA_KEY_ALBUM_ART, artwork\(\)/);
+  assert.match(service, /METADATA_KEY_DISPLAY_ICON, artwork\(\)/);
   assert.match(service, /METADATA_KEY_DURATION/);
   assert.match(service, /setState\(state, trackPositionMs\(\), playing \? rate : 0f\)/);
-  assert.match(service, /boolean setMeta\(String title, String artist\)/);
-  assert.match(service, /setContentTitle\(title\)\.setContentText\(text\)/);
+  assert.match(service, /setContentTitle\(title\)\.setContentText\(text\)\.setLargeIcon\(artwork\(\)\)/);
+  assert.match(service, /BitmapFactory\.decodeByteArray/);
+  assert.match(service, /options\.inSampleSize/);
   assert.match(service, /player\.getDuration\(\)/);
-  assert.match(native, /case "meta": ok = service\.setMeta\(data\.optString\("title"\), data\.optString\("artist"\)\)/);
-  assert.match(ttsJs, /nativeCall\(owner, 'meta', \{ title: title \|\| '', artist: artist \|\| '' \}\)/);
+  assert.match(native, /case "meta":\s+ok = service\.setMeta\(data\.optString\("title"\), data\.optString\("artist"\),/);
+  assert.match(ttsJs, /nativeCall\(owner, 'meta', fields\)/);
   assert.match(app, /getChapterTitle: \(\) => \{/);
-  assert.match(ttsJs, /artist: HOST\(\)\.getChapterTitle\?\.\(\) \|\| ''/);
+  assert.match(ttsJs, /artist: Core\.formatTtsMediaSubtitle\(/);
 });
 
 test('TTS hata durumunda #ttsRetryBtn son parçadan yeniden dener; hız paneli ve renkli takip korunur', async () => {

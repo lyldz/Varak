@@ -1,10 +1,10 @@
 {
-  "version": "106.07",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.07.apk",
+  "version": "106.08",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.08.apk",
   "notes": [
-    "Okuma serisi ve hedef özeti, kitaplıkta Geri al destekli toplu durum değiştirme ve İçindekiler'de bölüm ilerlemesi eklendi.",
-    "R8 kod ve kaynak küçültme açıldı. Android görselleri WebP biçimine taşındı ve PWA ikonları optimize edildi.",
-    "Gereksiz bulanıklık, ağır gölgeler, ham emojiler ve hata ayıklama logları temizlendi. Geçişler 280 ms veya daha kısa ve hareket azaltma ayarıyla uyumlu.",
-    "Okuyucu, ana ekran, kitaplık ve sesli okuma hata durumlarına Tekrar dene seçeneği eklendi."
+    "Sesli okumaya seçili renge uyumlu, açılıp kapatılabilir kelime vurgusu eklendi. Cihaz sesinde gerçek zamanlı, Gemini’de yaklaşık çalışır.",
+    "Kilit ekranı ve bildirim oynatıcısında kitap kapağı ile yazar · bölüm bilgisi gösteriliyor.",
+    "Alt çubuk gizlendiğinde mini oynatıcının ekranın alt kenarına yapışması düzeltildi.",
+    "Sesli okuma oynat/duraklat simgesinin v106.07’de görünmemesi düzeltildi."
   ]
 }

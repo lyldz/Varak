@@ -47,19 +47,33 @@ function searchDocTr(doc, qNorm, makeCfi) {
 const PACE_SKIP = new Set(['img', 'svg', 'video', 'audio', 'canvas', 'table', 'object', 'picture', 'iframe']);
 const PACE_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,article,pre,dd,dt,figcaption';
 const ttsAnnotationKey = (cfi, type) =>
-  type === 'tts-para' || type === 'tts-sent' ? 'varak:' + type + ':' + cfi : cfi;
+  ['tts-para', 'tts-sent', 'tts-word'].includes(type) ? 'varak:' + type + ':' + cfi : cfi;
 
 function drawTtsBox(rects, { doc, renderer, color, type }) {
   const svg = tag => document.createElementNS('http://www.w3.org/2000/svg', tag);
   const group = svg('g');
-  group.classList.add('ttsBox', type === 'tts-para' ? 'ttsBoxPara' : 'ttsBoxSent');
+  const word = type === 'tts-word';
+  group.classList.add('ttsBox', word ? 'ttsBoxWord' : type === 'tts-para' ? 'ttsBoxPara' : 'ttsBoxSent');
   group.dataset.ttsHighlight = Object.hasOwn(window.VarakSettings.TTS_HIGHLIGHT_COLORS, color)
     ? color : window.VarakSettings.DEFAULT_TTS_HIGHLIGHT_COLOR;
   const tone = `var(--tts-color-${group.dataset.ttsHighlight})`;
   group.style.fill = tone;
-  group.style.fillOpacity = type === 'tts-para' ? 'var(--tts-para-alpha)' : 'var(--tts-sent-alpha)';
+  group.style.fillOpacity = word ? 'var(--tts-word-alpha)' : type === 'tts-para' ? 'var(--tts-para-alpha)' : 'var(--tts-sent-alpha)';
   group.style.stroke = tone;
-  group.style.strokeOpacity = 'var(--tts-border-alpha)';
+  group.style.strokeOpacity = word ? 'var(--tts-word-border-alpha)' : 'var(--tts-border-alpha)';
+  if (word) {
+    for (const { left, top, width, height } of rects) {
+      if (width <= 0 || height <= 0) continue;
+      const rect = svg('rect');
+      rect.setAttribute('x', left - 2);
+      rect.setAttribute('y', top);
+      rect.setAttribute('width', width + 4);
+      rect.setAttribute('height', height);
+      rect.setAttribute('rx', height / 2);
+      group.append(rect);
+    }
+    return group;
+  }
   if (!doc?.defaultView) return group;
 
   const root = doc.documentElement;
@@ -223,6 +237,7 @@ async function createView(container, file, callbacks = {}, signal) {
   listen('draw-annotation', e => {
     const { draw, annotation, doc } = e.detail || {};
     if (draw && annotation) {
+      if (annotation.transient && annotations.get(annotation.value) !== annotation) return;
       if (annotation.transient) {
         draw(drawTtsBox, { doc, renderer: view.renderer, color: annotation.color, type: annotation.item.type, interactive: false });
       } else {

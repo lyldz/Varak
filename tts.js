@@ -3,6 +3,7 @@ import * as Core from './tts-core.js';
 const HOST = () => window.VarakTtsHost || {};
 const byId = id => document.getElementById(id);
 const SAMPLE_TEXT = 'Merhaba, Varak ile kitaplarınızı sesli dinleyebilirsiniz.';
+const MEDIA_COVER_SIZE = 320;
 const clampRate = value => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.max(0.5, Math.min(2, n)) : 1;
@@ -36,6 +37,11 @@ let relocTimer = 0;
 let resumeAfterScrub = false;
 let lastHighlight = { para: '', sent: '' };
 let currentChunk = null;
+let wordCfi = '';
+let wordSpan = null;
+let currentWordMap = null;
+let readerRate;
+const wordClock = Core.createTtsWordClock(fn => window.requestAnimationFrame(fn), id => window.cancelAnimationFrame(id));
 let lastErrorMessage = '';
 let currentState = { engine: 'gemini', status: 'idle', error: '', fallbackNotice: '' };
 let audioEl = null;
@@ -142,8 +148,21 @@ async function nativePlay(kind, { audio, text, rate, signal, ended, error, state
   if (!await owner.ready) throw new Error('Android ses oynatıcısı başlatılamadı.');
   if (!current()) throw resetAbort();
   if (kind === 'reader') {
-    await nativeCall(owner, 'meta', { title: title || '', artist: artist || '' });
-    if (!current()) throw resetAbort();
+    const cover = HOST().getBook?.()?.cover;
+    const changed = !owner.artwork || owner.artwork.cover !== cover;
+    if (changed) owner.artwork = { cover, data: encodeMediaCover(cover), sent: false };
+    if (!owner.artwork.sent || owner.title !== title || owner.artist !== artist) {
+      const artwork = owner.artwork;
+      const fields = { title, artist };
+      if (!artwork.sent) fields.cover = await artwork.data;
+      if (!current()) throw resetAbort();
+      if (await nativeCall(owner, 'meta', fields)) {
+        artwork.sent = true;
+        owner.title = title;
+        owner.artist = artist;
+      }
+      if (!current()) throw resetAbort();
+    }
   }
   let fields = { rate, text };
   if (audio) {
@@ -152,7 +171,7 @@ async function nativePlay(kind, { audio, text, rate, signal, ended, error, state
     if (!current()) throw resetAbort();
     let binary = '';
     for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
-    fields = { rate, audio: btoa(binary) };
+    fields = { rate, audio: btoa(binary), wordProgress: kind === 'reader' };
   }
   const id = ++nativeSequence;
   const reportKey = owner.id + ':' + id;
@@ -199,17 +218,58 @@ function onNativeEvent(event) {
   if (!track || event.track !== track.id || track.signal.aborted) return;
   if (event.type === 'playing' || event.type === 'paused') {
     owner.paused = event.type === 'paused';
+    if (owner.kind === 'reader' && owner.paused) clearWordHighlight();
     if (event.type === 'playing' && !track.started) {
       track.started = true;
       track.resolve(true);
     } else track.state?.(event.type);
+  } else if (owner.kind === 'reader' && track.started && !owner.paused && event.type === 'range') {
+    highlightDeviceWord(currentChunk, event.start, event.end - event.start);
+  } else if (owner.kind === 'reader' && track.started && !owner.paused && event.type === 'progress') {
+    highlightTimedWord(currentChunk, event.position, event.duration);
   } else if (event.type === 'ended' || event.type === 'error') {
+    if (owner.kind === 'reader') clearWordHighlight();
     nativeTrack = null;
     track.signal.removeEventListener('abort', track.abort);
     track.resolve(event.type === 'ended');
     if (event.type === 'ended') track.ended?.();
     else if (track.started) track.error?.();
   }
+}
+
+// Decode only local book artwork in the browser's image context and send the
+// resized JPEG, including when an EPUB supplied the cover as SVG.
+async function encodeMediaCover(cover) {
+  let url;
+  try {
+    if (typeof cover === 'string' && cover.length <= 12 * 1024 * 1024
+        && /^data:image\/(?:jpeg|png|webp|gif|svg\+xml);base64,/i.test(cover)) {
+      cover = await (await fetch(cover)).blob();
+    }
+    if (!(cover instanceof Blob) || cover.size > 8 * 1024 * 1024
+        || !/^image\/(?:jpeg|png|webp|gif|svg\+xml)$/i.test(cover.type)) return '';
+    url = URL.createObjectURL(cover);
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = reject;
+      image.src = url;
+    });
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (!width || !height || width * height > 32 * 1024 * 1024) return '';
+    const scale = Math.min(1, MEDIA_COVER_SIZE / Math.max(width, height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return '';
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const encoded = canvas.toDataURL('image/jpeg', 0.8).match(/^data:image\/jpeg;base64,(.*)$/)?.[1] || '';
+    return encoded.length <= 256 * 1024 ? encoded : '';
+  } catch { return ''; }
+  finally { if (url) URL.revokeObjectURL(url); }
 }
 
 const geminiClient = Core.createGeminiTtsClient({
@@ -253,8 +313,50 @@ function errorMessage(error) {
   return error.message || 'Sesli okuma başlatılamadı.';
 }
 
+function clearWordHighlight(reader = HOST().getReader?.()) {
+  if (wordCfi) {
+    try { Promise.resolve(reader?.removeAnnotation(wordCfi, 'tts-word')).catch(() => {}); } catch {}
+  }
+  wordCfi = '';
+  wordSpan = null;
+}
+
+function paintWordHighlight(chunk, start, end) {
+  if (!chunk || chunk !== currentChunk || (wordSpan?.start === start && wordSpan.end === end)) return;
+  clearWordHighlight();
+  wordSpan = { start, end };
+  const prefs = HOST().getPrefs?.();
+  if (prefs?.ttsWordHighlight === false || !chunk.wordBlock || chunk.wordStart < 0 || start < chunk.wordOffset) return;
+  const reader = HOST().getReader?.();
+  currentWordMap ??= buildNormalizedMap(chunk.wordBlock).map;
+  const offset = chunk.wordStart - chunk.wordOffset;
+  const range = rangeForOffsets(chunk.wordBlock.ownerDocument, currentWordMap, offset + start, offset + end);
+  if (!range) return;
+  const cfi = reader?.ttsCfiForRange?.(playlistSection, range);
+  if (!cfi) return;
+  wordCfi = cfi;
+  try { Promise.resolve(reader.addAnnotation(cfi, prefs?.ttsHighlightColor, { type: 'tts-word' })).catch(() => {}); } catch {}
+}
+
+function highlightDeviceWord(chunk, start, length) {
+  if (!chunk || !Number.isInteger(start) || start < 0 || start >= chunk.text.length) return;
+  if (length > 0) paintWordHighlight(chunk, start, Math.min(start + length, chunk.text.length));
+  else {
+    const word = (chunk.words ??= Core.ttsWords(chunk.text)).find(word => word.start <= start && word.end > start);
+    if (word) paintWordHighlight(chunk, word.start, word.end);
+  }
+}
+
+function highlightTimedWord(chunk, position, duration) {
+  if (!chunk) return;
+  const word = Core.ttsWordAtPosition(chunk.words ??= Core.ttsWords(chunk.text), position, duration);
+  if (word) paintWordHighlight(chunk, word.start, word.end);
+  else clearWordHighlight();
+}
+
 function clearHighlight(adapter) {
   const reader = adapter || HOST().getReader?.();
+  clearWordHighlight(reader);
   if (reader) {
     for (const [cfi, type] of [[lastHighlight.para, 'tts-para'], [lastHighlight.sent, 'tts-sent']]) {
       if (cfi) {
@@ -264,6 +366,7 @@ function clearHighlight(adapter) {
   }
   lastHighlight = { para: '', sent: '' };
   currentChunk = null;
+  currentWordMap = null;
 }
 
 function applyHighlight(chunk) {
@@ -290,7 +393,9 @@ function applyHighlight(chunk) {
 function refreshHighlight() {
   if (!active || !currentChunk) return;
   const chunk = currentChunk;
+  const span = wordSpan;
   applyHighlight(chunk);
+  if (span) paintWordHighlight(chunk, span.start, span.end);
 }
 
 function buildNormalizedMap(block) {
@@ -346,12 +451,12 @@ function* splitAtViewport(doc, mapped, text, offset, viewport) {
     ? rangeForOffsets(doc, mapped.map, offset + start, offset + end) : null;
   const piece = (start, end) => {
     while (text[end - 1] === ' ') end--;
-    return { text: text.slice(start, end), range: range(start, end) };
+    return { text: text.slice(start, end), range: range(start, end), wordStart: offset >= 0 ? offset + start : -1 };
   };
   const full = range(0, text.length);
   const rects = viewport ? textRects(full) : [];
   if (!rects.length || rects.every(rect => viewport.windowOf(rect) === viewport.windowOf(rects[0]))) {
-    yield { text, range: full };
+    yield { text, range: full, wordStart: offset };
     return;
   }
   // These are audio boundaries for all engines, including Gemini audio without word timing.
@@ -399,7 +504,8 @@ function buildPlaylist(adapter, expectedIndex) {
       if (start >= 0) offset = start + text.length;
       for (const piece of splitAtViewport(section.doc, mapped, text, start, viewport)) {
         const sentCfi = piece.range ? adapter.ttsCfiForRange?.(section.index, piece.range) : '';
-        const chunk = { ...piece, paraIndex: para.index, paraCfi: para.cfi || '', sentCfi: sentCfi || para.cfi || '' };
+        const chunk = { ...piece, wordOffset: 0, wordBlock: para.block, paraIndex: para.index,
+          paraCfi: para.cfi || '', sentCfi: sentCfi || para.cfi || '' };
         const shortHeading = piece.text.length <= 28 && (/^\p{Nd}{1,6}[.)]?$/u.test(piece.text) || /^h[1-6]$/i.test(para.block?.localName || ''));
         if (shortHeading) {
           if (headings.length === 3) chunks.push(headings.shift());
@@ -418,6 +524,7 @@ function buildPlaylist(adapter, expectedIndex) {
           else {
             chunks.push(...headings.slice(0, pair));
             chunk.text = [...headings.slice(pair).map(heading => heading.text), piece.text].join('\n\n');
+            chunk.wordOffset = chunk.text.length - piece.text.length;
           }
           headings.length = 0;
         }
@@ -482,6 +589,8 @@ function createPrefetcher(book, sectionIndex, chunks, languageCode) {
 
 function releaseAudio() {
   if (audioEl) {
+    wordClock.stop();
+    clearWordHighlight();
     stopWebListening();
     try { audioEl.pause(); } catch {}
     audioEl.onended = null;
@@ -562,7 +671,7 @@ function nativeReaderPlay(request, source, index) {
   return nativePlay('reader', {
     ...source, rate: clampRate(getPrefs().ttsRate), signal: request.signal,
     title: HOST().getBookTitle?.() || '',
-    artist: HOST().getChapterTitle?.() || '',
+    artist: Core.formatTtsMediaSubtitle(HOST().getBook?.()?.author, HOST().getChapterTitle?.()),
     ended: () => { request.onEnded?.(); void advanceAfterEnd(index); },
     error: () => request.onError?.(),
     state: status => controller?.syncPlaybackStatus(status),
@@ -601,9 +710,23 @@ const geminiAdapter = {
       el.playbackRate = clampRate(getPrefs().ttsRate);
       audioEl = el;
       el.onplaying = () => {
-        if (audioEl === el && isPlaybackCurrent(request)) startWebListening(el, el);
+        if (audioEl !== el || !isPlaybackCurrent(request)) return;
+        startWebListening(el, el);
+        wordClock.start(() => {
+          if (audioEl !== el || !isPlaybackCurrent(request) || el.paused || el.ended) {
+            wordClock.stop();
+            clearWordHighlight();
+            return;
+          }
+          highlightTimedWord(chunk, el.currentTime, el.duration);
+        });
       };
-      el.onwaiting = el.onpause = el.onseeking = () => { if (audioEl === el) stopWebListening(); };
+      el.onwaiting = el.onpause = el.onseeking = () => {
+        if (audioEl !== el) return;
+        stopWebListening();
+        wordClock.stop();
+        clearWordHighlight();
+      };
       el.onended = () => {
         if (audioEl !== el) return;
         releaseAudio();
@@ -631,7 +754,10 @@ const geminiAdapter = {
 };
 
 function deviceStop() {
-  if (deviceUtterance) stopWebListening();
+  if (deviceUtterance) {
+    stopWebListening();
+    clearWordHighlight();
+  }
   deviceUtterance = null;
   try { window.speechSynthesis?.cancel(); } catch {}
 }
@@ -675,9 +801,16 @@ const deviceAdapter = {
     const voice = pickDeviceVoice();
     if (voice) utterance.voice = voice;
     deviceUtterance = utterance;
+    utterance.onboundary = event => {
+      if (event.name === 'word' && deviceUtterance === utterance && isPlaybackCurrent(request)
+          && !synth.paused && currentState.status !== 'paused') {
+        highlightDeviceWord(chunk, event.charIndex, event.charLength);
+      }
+    };
     utterance.onend = () => {
       if (deviceUtterance !== utterance) return;
       stopWebListening();
+      clearWordHighlight();
       deviceUtterance = null;
       request.onEnded?.();
       advanceAfterEnd(idx);
@@ -685,6 +818,7 @@ const deviceAdapter = {
     utterance.onerror = event => {
       if (deviceUtterance !== utterance) return;
       stopWebListening();
+      clearWordHighlight();
       if (event?.error === 'interrupted' || event?.error === 'canceled') return;
       deviceUtterance = null;
       setError('Cihaz seslendirmesi kesildi.');
@@ -703,7 +837,11 @@ const deviceAdapter = {
         if (deviceUtterance === utterance && isPlaybackCurrent(request)) startWebListening(utterance);
         finish();
       };
-      utterance.onpause = () => { if (deviceUtterance === utterance) stopWebListening(); };
+      utterance.onpause = () => {
+        if (deviceUtterance !== utterance) return;
+        stopWebListening();
+        clearWordHighlight();
+      };
       utterance.onresume = () => {
         if (deviceUtterance === utterance && isPlaybackCurrent(request)) startWebListening(utterance);
       };
@@ -719,7 +857,12 @@ const deviceAdapter = {
       try { synth.speak(utterance); } catch (error) { finish(error); }
     });
   },
-  pause() { if (nativeBridge()) return readerNativeCommand('pause'); stopWebListening(); try { window.speechSynthesis?.pause(); } catch {} },
+  pause() {
+    if (nativeBridge()) return readerNativeCommand('pause');
+    stopWebListening();
+    clearWordHighlight();
+    try { window.speechSynthesis?.pause(); } catch {}
+  },
   resume() { if (nativeBridge()) return readerNativeCommand('resume'); try { window.speechSynthesis?.resume(); } catch {} },
   stop() { discardNative('reader'); deviceStop(); },
 };
@@ -762,7 +905,9 @@ function updateUi() {
       playBtn.setAttribute('data-ic', icon);
       if (window.VarakIcons?.ic) {
         const svg = new DOMParser().parseFromString(window.VarakIcons.ic(icon), 'image/svg+xml').documentElement;
-        if (svg && svg.nodeName === 'svg') playBtn.replaceChildren(document.importNode(svg, true));
+        if (svg?.namespaceURI === 'http://www.w3.org/2000/svg' && svg.localName === 'svg') {
+          playBtn.replaceChildren(document.importNode(svg, true));
+        }
       }
     }
   }
@@ -816,6 +961,7 @@ function handleStateChange(state) {
 async function playIndex(index, keepVisible = false) {
   if (!active || starting || !playlist.length) return;
   const p = getPrefs();
+  readerRate = p.ttsRate;
   if (p.ttsEngine === 'gemini' && !prefetcher) return;
   const idx = Math.max(0, Math.min(playlist.length - 1, index));
   activeIndex = idx;
@@ -1023,6 +1169,10 @@ function onScrubEnd() {
 
 function onSettingsChanged() {
   const prefs = getPrefs();
+  if (readerRate !== prefs.ttsRate) {
+    readerRate = prefs.ttsRate;
+    clearWordHighlight();
+  }
   if (audioEl) { webListening.tick(); audioEl.playbackRate = clampRate(prefs.ttsRate); }
   if (nativeOwner?.kind === 'reader') void nativeCall(nativeOwner, 'rate', { rate: clampRate(prefs.ttsRate) });
   if (active && currentState.engine && currentState.engine !== prefs.ttsEngine) {

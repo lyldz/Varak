@@ -77,6 +77,13 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
+### v106.08 sesli okuma
+
+- Sesli okumaya seçili renge uyumlu, açılıp kapatılabilir kelime vurgusu eklendi. Cihaz sesinde gerçek zamanlı, Gemini’de yaklaşık çalışır.
+- Kilit ekranı ve bildirim oynatıcısında kitap kapağı ile yazar · bölüm bilgisi gösteriliyor.
+- Alt çubuk gizlendiğinde mini oynatıcının ekranın alt kenarına yapışması düzeltildi.
+- Sesli okuma oynat/duraklat simgesinin v106.07’de görünmemesi düzeltildi.
+
 ### Sesli okuma (v106.00–v106.06)
 
 - **v106.00–v106.02** ile Gemini TTS, Varak Atölye, Android'de arka planda oynatma, Türkçe ses iyileştirmeleri ve aktif dinleme süresi geldi.
@@ -187,7 +194,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.07** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.08** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

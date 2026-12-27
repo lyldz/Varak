@@ -77,7 +77,7 @@ test('legacy localStorage values migrate once and never override saved prefs', (
 test('settings are editable in app.js apart from the TTS form and legacy volume-key preference', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const separateSettings = new Set([
-    'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor',
+    'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor', 'ttsWordHighlight',
     'volKeys',
   ]);
   const missing = KEYS.filter(k => !separateSettings.has(k) && !new RegExp(`k: '${k}'`).test(src));

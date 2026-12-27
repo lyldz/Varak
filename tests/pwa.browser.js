@@ -695,7 +695,7 @@ test('dinleme istatistikleri süreleri, grafiği ve kitapları iki görünümde 
   }
 });
 
-test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır', { timeout: 60000 }, async t => {
+test('TTS renk kartları, kelime vurgusu, mini oynatıcı boşluğu ve ses önbelleği çalışır', { timeout: 60000 }, async t => {
   const fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'varak-tts-colors-'));
   t.after(() => fs.rm(fixtureDir, { recursive: true, force: true }));
   execFileSync('python3', [path.join(__dirname, 'support/make-epubs.py'), fixtureDir, '1', 'tts']);
@@ -716,8 +716,15 @@ test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır'
       ] } }] })));
     };
     window.Audio = class {
-      play() { return Promise.resolve(); }
-      pause() {}
+      constructor() {
+        this.duration = 20;
+        this.currentTime = 5;
+        this.paused = true;
+        this.readyState = 4;
+        window.fixtureTtsAudio = this;
+      }
+      play() { this.paused = false; this.onplaying?.(); return Promise.resolve(); }
+      pause() { this.paused = true; this.onpause?.(); }
     };
   });
   page.setDefaultTimeout(10000);
@@ -726,6 +733,7 @@ test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır'
     await open();
     const form = page.locator(selector);
     const group = form.getByRole('group', { name: 'Takip kutusu rengi' });
+    const wordSwitch = form.getByRole('switch', { name: /^Okunan kelimeyi vurgula/ });
     const cards = group.getByRole('button');
     assert.deepEqual(await cards.allTextContents(), ['Gökyüzü', 'Sonbahar', 'Sarı', 'Yeşil']);
     for (const width of [320, 360, 430]) {
@@ -739,6 +747,11 @@ test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır'
             return width > 0 && left >= frame.left && right <= frame.right + 1;
           });
       }), true, `${selector}: ${width}px`);
+      assert.equal(await wordSwitch.evaluate(el => {
+        const row = el.closest('label');
+        const box = row.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && box.width > 0 && row.scrollWidth === row.clientWidth;
+      }), true, `${selector}: kelime anahtarı ${width}px`);
       const name = width === 320 ? 'Sonbahar' : width === 360 ? 'Sarı' : 'Yeşil';
       const card = group.getByRole('button', { name });
       await card.click();
@@ -746,8 +759,12 @@ test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır'
       assert.equal(await card.getAttribute('aria-pressed'), 'true');
       assert.equal(await page.evaluate(() => P().ttsHighlightColor), await card.getAttribute('data-tts-highlight'));
     }
+    if (await wordSwitch.isChecked()) await wordSwitch.press('Space');
+    assert.equal(await page.evaluate(() => P().ttsWordHighlight), false);
     await form.getByRole('button', { name: 'Varsayılana dön' }).click();
     assert.equal(await page.evaluate(() => P().ttsHighlightColor), 'sky');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('varak.prefs')).ttsWordHighlight), true);
+    assert.equal(await wordSwitch.isChecked(), true);
     assert.equal(await group.getByRole('button', { name: 'Gökyüzü' }).getAttribute('aria-pressed'), 'true');
     await close();
   };
@@ -756,13 +773,14 @@ test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır'
     await page.locator('[data-osub="tts"]').click();
   }, () => page.locator('#orbSubBack').click());
 
-  for (const [color, expected] of [['unknown', 'sky'], ['fall', 'fall']]) {
-    await page.evaluate(() => { gp.ttsHighlightColor = 'green'; });
+  for (const [color, expected, word, expectedWord] of [['unknown', 'sky', 'false', true], ['fall', 'fall', false, false]]) {
+    await page.evaluate(() => { gp.ttsHighlightColor = 'green'; gp.ttsWordHighlight = true; });
     await page.locator('#backupFile').setInputFiles({
       name: 'varak.json', mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify({ v: 1, prefs: { ttsEnabled: true, ttsPrefetch: 0, autoOpenImport: false, fx: 'none', ttsHighlightColor: color } })),
+      buffer: Buffer.from(JSON.stringify({ v: 1, prefs: { ttsEnabled: true, ttsPrefetch: 0, autoOpenImport: false, fx: 'none', ttsHighlightColor: color, ttsWordHighlight: word } })),
     });
     await page.waitForFunction(value => P().ttsHighlightColor === value, expected);
+    assert.equal(await page.evaluate(() => P().ttsWordHighlight), expectedWord);
   }
   await page.locator('#file').setInputFiles(path.join(fixtureDir, 'varak-01.epub'));
   await page.locator('button[data-p="lib"]').click();
@@ -783,6 +801,20 @@ test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır'
     await VarakTts.startFromVisible();
   });
   await page.waitForFunction(() => VarakTts.getState().status === 'playing' && window.ttsBoxCfi);
+  const positions = await page.evaluate(() => {
+    const body = document.body;
+    const bar = document.querySelector('#ttsBar');
+    const classes = body.className;
+    body.style.setProperty('--native-safe-bottom', '21px');
+    body.classList.remove('chromeOff', 'noBot', 'focus', 'scrubbing');
+    const normal = innerHeight - bar.getBoundingClientRect().bottom;
+    body.classList.add('chromeOff');
+    const hidden = innerHeight - bar.getBoundingClientRect().bottom;
+    body.className = classes;
+    body.style.removeProperty('--native-safe-bottom');
+    return { normal, hidden };
+  });
+  assert.deepEqual(positions, { normal: 81, hidden: 33 });
   const themes = ['white', 'sepia', 'dark', 'cream', 'sage', 'sky', 'black', 'navy', 'forest'];
   for (const theme of themes) {
     const box = await page.evaluate(theme => {
@@ -805,10 +837,49 @@ test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır'
     assert.ok(box.opacity > 0 && box.opacity <= 0.16 && box.stroke >= 0.4, theme);
   }
   await page.evaluate(() => VarakTtsHost.openSettings());
-  await page.locator('#mTtsSet').getByRole('button', { name: 'Sonbahar' }).click();
-  await page.waitForFunction(() => fv.view.renderer.getContents()[0].overlayer.element
-    .querySelector('.ttsBoxSent')?.dataset.ttsHighlight === 'fall' && VarakTts.getState().status === 'playing');
+  const settings = page.locator('#mTtsSet');
+  const wordSwitch = settings.getByRole('switch', { name: /^Okunan kelimeyi vurgula/ });
+  await wordSwitch.press('Space');
+  assert.deepEqual(await page.evaluate(() => {
+    const { element } = fv.view.renderer.getContents()[0].overlayer;
+    return [!!element.querySelector('.ttsBoxSent'), !!element.querySelector('.ttsBoxWord')];
+  }), [true, false]);
+  await wordSwitch.press('Space');
+  for (const color of ['sky', 'fall', 'yellow', 'green']) {
+    await settings.locator(`[data-tts-highlight="${color}"]`).click();
+    await page.waitForFunction(value => fv.view.renderer.getContents()[0].overlayer.element
+      .querySelector('.ttsBoxWord')?.dataset.ttsHighlight === value, color);
+    for (const theme of ['white', 'sepia', 'dark']) {
+      const geometry = await page.evaluate(theme => {
+        document.body.dataset.theme = theme;
+        const { element } = fv.view.renderer.getContents()[0].overlayer;
+        const box = element.querySelector('.ttsBoxSent');
+        const pill = element.querySelector('.ttsBoxWord');
+        const pillRect = pill.querySelector('rect');
+        const { x, y, width, height } = pillRect.getBBox();
+        const outer = box.querySelector('rect').getBBox();
+        const fill = getComputedStyle(pill).fill;
+        const visible = Number(getComputedStyle(pill).strokeOpacity) > Number(getComputedStyle(box).strokeOpacity);
+        return { color: box.dataset.ttsHighlight, fill, visible, radius: Number(pillRect.getAttribute('rx')),
+          contained: width > 0 && width < outer.width && x >= outer.x && y >= outer.y && y + height <= outer.y + outer.height };
+      }, theme);
+      assert.equal(geometry.color, color);
+      assert.match(geometry.fill, /^rgb\(/);
+      assert.ok(geometry.visible && geometry.contained && geometry.radius > 0, `${theme}: ${color}`);
+    }
+  }
   await page.locator('#mTtsSet [data-tts-action="cancel"]').click();
+  const wordPosition = () => page.evaluate(() => fv.view.renderer.getContents()[0].overlayer.element.querySelector('.ttsBoxWord rect')?.getAttribute('x'));
+  const firstWord = await wordPosition();
+  await page.evaluate(() => { window.fixtureTtsAudio.currentTime = 10; });
+  await page.waitForFunction(x => {
+    const rect = fv.view.renderer.getContents()[0].overlayer.element.querySelector('.ttsBoxWord rect');
+    return rect && rect.getAttribute('x') !== x;
+  }, firstWord);
+  await page.locator('#ttsPlay').click();
+  await page.waitForFunction(() => !fv.view.renderer.getContents()[0].overlayer.element.querySelector('.ttsBoxWord'));
+  await page.locator('#ttsPlay').click();
+  await page.waitForFunction(() => !!fv.view.renderer.getContents()[0].overlayer.element.querySelector('.ttsBoxWord'));
   await page.evaluate(() => fv.addAnnotation(window.ttsBoxCfi, '#e0b84a', { type: 'highlight' }));
   const persisted = () => page.evaluate(() => {
     const { overlayer, doc } = fv.view.renderer.getContents()[0];
@@ -823,6 +894,46 @@ test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır'
   await page.evaluate(() => VarakTts.startFromVisible());
   assert.equal(await page.evaluate(() => VarakTts.getState().status), 'playing');
   assert.equal(await page.evaluate(() => window.ttsRequests), 1);
+  const mediaCard = await page.evaluate(async () => {
+    VarakTts.stop();
+    const book = VarakTtsHost.getBook();
+    const chapter = VarakTtsHost.getChapterTitle;
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 1200;
+    canvas.getContext('2d').fillRect(0, 0, 900, 1200);
+    book.cover = await new Promise(resolve => canvas.toBlob(resolve));
+    book.author = 'Dan Brown';
+    VarakTtsHost.getChapterTitle = () => '84';
+    let reply;
+    const requests = [];
+    window.VarakTtsNative = {
+      addEventListener(type, handler) { reply = handler; },
+      postMessage(raw) {
+        const request = JSON.parse(raw);
+        requests.push(request);
+        queueMicrotask(() => {
+          reply({ data: JSON.stringify({ id: request.id, ok: true }) });
+          if (request.op === 'wav') {
+            VarakTts.onNativeEvent({ type: 'playing', session: request.session, track: request.track });
+          }
+        });
+      },
+    };
+    await VarakTts.startFromVisible();
+    const meta = requests.find(request => request.op === 'meta');
+    const image = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + meta.cover)).blob());
+    const result = { title: meta.title, expectedTitle: book.title, artist: meta.artist,
+      width: image.width, height: image.height, size: meta.cover.length, jpeg: meta.cover.startsWith('/9j/') };
+    image.close();
+    VarakTts.stop();
+    VarakTtsHost.getChapterTitle = chapter;
+    return result;
+  });
+  assert.equal(mediaCard.title, mediaCard.expectedTitle);
+  assert.equal(mediaCard.artist, 'Dan Brown · Bölüm 84');
+  assert.ok(mediaCard.jpeg && mediaCard.size <= 256 * 1024);
+  assert.deepEqual([mediaCard.width, mediaCard.height], [240, 320]);
 });
 
 test('TTS oynatıcı durumunda gerçek SVG değişir ve uzun paragrafta okuma konumu ilerler', { timeout: 60000 }, async t => {
@@ -861,14 +972,36 @@ test('TTS oynatıcı durumunda gerçek SVG değişir ve uzun paragrafta okuma ko
         await page.locator('#btnTts').dispatchEvent('click');
         await page.waitForFunction(() => VarakTts.getState().status === 'playing');
         const control = page.locator('#ttsPlay');
+        const checkRenderedIcon = async () => {
+          const svg = await control.locator('svg').evaluate(icon => {
+            const { width, height } = icon.getBoundingClientRect();
+            return { namespace: icon.namespaceURI, visible: width > 0 && height > 0, shapes: icon.childElementCount };
+          });
+          assert.equal(svg.namespace, 'http://www.w3.org/2000/svg');
+          assert.ok(svg.visible && svg.shapes > 0);
+        };
         assert.equal(await control.locator('svg rect').count(), 2);
+        await checkRenderedIcon();
         assert.equal(await control.getAttribute('aria-label'), 'Duraklat');
         assert.equal(await control.getAttribute('title'), 'Duraklat');
+        await page.evaluate(() => {
+          const utterance = window.ttsFixtureSpeech[0];
+          utterance.onboundary({ name: 'sentence', charIndex: utterance.text.indexOf('Deneme'), charLength: 6 });
+        });
+        const devicePill = () => page.evaluate(() => !!fv.view.renderer.getContents()[0].overlayer.element.querySelector('.ttsBoxWord'));
+        assert.equal(await devicePill(), false);
+        await page.evaluate(() => {
+          const utterance = window.ttsFixtureSpeech[0];
+          utterance.onboundary({ name: 'word', charIndex: utterance.text.indexOf('Deneme'), charLength: 0 });
+        });
+        await page.waitForFunction(() => !!fv.view.renderer.getContents()[0].overlayer.element.querySelector('.ttsBoxWord'));
         await control.click();
         await page.waitForFunction(() => VarakTts.getState().status === 'paused');
         assert.equal(await control.locator('svg path').count(), 1);
+        await checkRenderedIcon();
         assert.equal(await control.getAttribute('aria-label'), 'Devam et');
         assert.equal(await control.getAttribute('title'), 'Devam et');
+        assert.equal(await devicePill(), false);
         await control.click();
         await page.waitForFunction(() => VarakTts.getState().status === 'playing');
         assert.equal(await control.locator('svg rect').count(), 2);

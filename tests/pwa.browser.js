@@ -343,7 +343,7 @@ async function waitForDatabase(page, predicate, argument, message) {
   assert.fail(message);
 }
 
-test('dinleme sayacı, kitap toplamı ve istatistikler dar ekranda çalışır', { timeout: 45000 }, async t => {
+test('dinleme sayacı, hız paneli, seçim menüsü ve istatistikler dar ekranda çalışır', { timeout: 60000 }, async t => {
   const fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'varak-listen-pwa-'));
   t.after(() => fs.rm(fixtureDir, { recursive: true, force: true }));
   execFileSync('python3', [path.join(__dirname, 'support/make-epubs.py'), fixtureDir, '1']);
@@ -387,7 +387,7 @@ test('dinleme sayacı, kitap toplamı ve istatistikler dar ekranda çalışır',
           document.querySelector('#ttsSettings').hidden = !showSettings;
           const bar = document.querySelector('#ttsBar');
           const bounds = bar.getBoundingClientRect();
-          const children = [...bar.querySelectorAll('button:not([hidden]), #ttsListenTimer')];
+          const children = [...bar.querySelectorAll(':scope > button:not([hidden]), #ttsListenTimer')];
           return {
             contained: children.every(el => {
               const rect = el.getBoundingClientRect();
@@ -400,32 +400,138 @@ test('dinleme sayacı, kitap toplamı ve istatistikler dar ekranda çalışır',
         assert.deepEqual(geometry, { contained: true, targets: true, viewport: true }, String(width) + 'px');
       }
     }
-    await page.evaluate(() => { document.querySelector('#selBar').hidden = false; });
+    await page.evaluate(() => { document.querySelector('#ttsSettings').hidden = true; });
+    const speed = page.locator('#ttsSpeed');
+    const panel = page.locator('#ttsSpeedPanel');
+    const rate = page.locator('#ttsSpeedRange');
+    const speedValue = page.locator('#ttsSpeedValue');
+    await speed.click();
+    assert.equal(await speed.getAttribute('aria-expanded'), 'true');
+    assert.equal(await speedValue.textContent(), '1,0×');
     for (const width of [320, 360, 430]) {
       await page.setViewportSize({ width, height: 700 });
       for (const theme of ['cream', 'dark']) {
         const geometry = await page.evaluate(theme => {
           document.body.dataset.theme = theme;
+          const bar = document.querySelector('#ttsBar');
+          const panel = document.querySelector('#ttsSpeedPanel');
+          const bounds = panel.getBoundingClientRect();
+          return {
+            viewport: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0,
+            abovePlayer: bounds.bottom < bar.getBoundingClientRect().top,
+            noOverflow: panel.scrollWidth <= panel.clientWidth,
+            targets: [...panel.querySelectorAll('button')].every(el => el.offsetWidth >= 44 && el.offsetHeight >= 44),
+            themed: getComputedStyle(panel).backgroundColor === getComputedStyle(bar).backgroundColor,
+          };
+        }, theme);
+        assert.deepEqual(geometry, { viewport: true, abovePlayer: true, noOverflow: true, targets: true, themed: true }, width + 'px ' + theme);
+      }
+    }
+    await page.locator('#ttsSpeedDown').click();
+    assert.equal(await speedValue.textContent(), '0,9×');
+    await page.locator('#ttsSpeedUp').click();
+    assert.equal(await speedValue.textContent(), '1,0×');
+    await rate.fill('1.4');
+    assert.equal(await speed.textContent(), '1,4×');
+    assert.equal(await rate.getAttribute('aria-valuetext'), '1,4×');
+    await panel.getByRole('button', { name: '1,25×', exact: true }).click();
+    assert.equal(await speedValue.textContent(), '1,25×');
+    assert.equal(await rate.inputValue(), '1.25');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('varak.prefs')).ttsRate), 1.25);
+    await page.locator('#ttsSpeedReset').click();
+    assert.equal(await speedValue.textContent(), '1,0×');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('varak.prefs')).ttsRate), 1);
+    assert.equal(await page.evaluate(() => VarakTts.getState().status), 'paused');
+    await page.keyboard.press('Escape');
+    assert.equal(await panel.isVisible(), false);
+    assert.equal(await speed.getAttribute('aria-expanded'), 'false');
+    assert.equal(await speed.evaluate(el => el === document.activeElement), true);
+    await speed.click();
+    await page.mouse.click(8, 12);
+    assert.equal(await panel.isVisible(), false);
+
+    const selection = page.getByRole('toolbar', { name: 'Seçim araçları' });
+    const selectText = () => page.evaluate(() => {
+      const { doc } = fv.view.renderer.getContents()[0];
+      const range = doc.createRange();
+      const text = doc.querySelector('p').firstChild;
+      range.setStart(text, 0);
+      range.setEnd(text, 11);
+      const sel = doc.defaultView.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      doc.dispatchEvent(new Event('selectionchange'));
+    });
+    for (const width of [320, 360, 375, 430]) {
+      await page.setViewportSize({ width, height: 700 });
+      const themes = width === 375
+        ? ['cream', 'white', 'sepia', 'sage', 'sky', 'dark', 'navy', 'forest', 'black', 'eink']
+        : ['cream', 'dark'];
+      for (const theme of themes) {
+        const geometry = await page.evaluate(theme => {
+          document.body.dataset.theme = theme;
           const bar = document.querySelector('#selBar');
+          // Resize reflows the book and dismisses selections. Measure the open toolbar independently.
+          bar.hidden = false;
           const bounds = bar.getBoundingClientRect();
           const buttons = [...bar.querySelectorAll('button')];
-          return {
+          const dots = [...bar.querySelectorAll('.hlDot')];
+          const style = getComputedStyle(bar);
+          const luminance = color => color.match(/\d+/g).slice(0, 3)
+            .map(n => n / 255)
+            .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)
+            .reduce((sum, n, i) => sum + n * [0.2126, 0.7152, 0.0722][i], 0);
+          const contrast = [luminance(style.backgroundColor), luminance(style.color)].sort((a, b) => b - a);
+          const geometry = {
             viewport: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight,
             contained: buttons.every(el => {
               const rect = el.getBoundingClientRect();
               return rect.left >= bounds.left - 0.5 && rect.right <= bounds.right + 0.5;
             }),
             noOverflow: bar.scrollWidth <= bar.clientWidth + 1,
-            hasListen: !!document.querySelector('#btnListenSel'),
+            rows: new Set(buttons.map(el => el.offsetTop)).size,
+            colors: dots.map(el => getComputedStyle(el).backgroundColor),
+            targets: dots.every((el, i) => el.offsetWidth >= 40 && el.offsetHeight >= 44 &&
+              (!dots[i + 1] || el.getBoundingClientRect().right <= dots[i + 1].getBoundingClientRect().left)),
+            themed: style.backgroundColor === getComputedStyle(document.querySelector('#ttsBar')).backgroundColor,
+            shadow: style.boxShadow,
+            contrast: (contrast[0] + 0.05) / (contrast[1] + 0.05),
           };
+          bar.hidden = true;
+          return geometry;
         }, theme);
-        assert.deepEqual(geometry, { viewport: true, contained: true, noOverflow: true, hasListen: true }, width + 'px ' + theme);
+        const { rows, colors, shadow, contrast, ...checks } = geometry;
+        const label = width + 'px ' + theme;
+        assert.deepEqual(checks, { viewport: true, contained: true, noOverflow: true, targets: true, themed: true }, label);
+        assert.ok(rows >= 1 && rows <= (width === 320 ? 2 : 1), label + ' satır sayısı: ' + rows);
+        assert.deepEqual(colors, ['rgb(224, 184, 74)', 'rgb(107, 181, 119)', 'rgb(99, 156, 217)', 'rgb(217, 120, 155)'], label);
+        assert.ok(contrast >= 4.5, label + ' kontrast: ' + contrast);
+        assert.equal(shadow === 'none', theme === 'eink', label);
       }
     }
-    await page.evaluate(() => {
-      document.querySelector('#selBar').hidden = true;
-      document.body.dataset.theme = 'cream';
-    });
+    await page.waitForFunction(() => Date.now() - lastResizeAt > 1200);
+    await selectText();
+    await selection.waitFor();
+    assert.equal(await selection.getByRole('button', { pressed: true }).getAttribute('data-c'), await page.evaluate(() => P().hlColor));
+    await page.keyboard.press('Escape');
+    assert.equal(await selection.isVisible(), false);
+    await selectText();
+    await selection.waitFor();
+    await page.mouse.click(8, 12);
+    assert.equal(await selection.isVisible(), false);
+    await selectText();
+    await selection.waitFor();
+    await page.evaluate(() => fv.view.renderer.getContents()[0].doc.dispatchEvent(new Event('scroll')));
+    assert.equal(await selection.isVisible(), false);
+    await selectText();
+    await selection.waitFor();
+    const listen = selection.getByRole('button', { name: 'Buradan dinle' });
+    assert.equal(await listen.textContent(), 'Dinle');
+    assert.equal(await listen.locator('svg').count(), 1);
+    await listen.click();
+    await page.waitForFunction(() => VarakTts.getState().status === 'playing');
+    assert.equal(await selection.isVisible(), false);
+    await page.evaluate(() => { document.body.dataset.theme = 'cream'; });
     await page.evaluate(() => VarakTtsHost.openSettings());
     const bookTotal = page.locator('#mTtsBody').getByText(/^Bu kitapta dinlenen: [1-9]/);
     await bookTotal.waitFor();
@@ -435,6 +541,17 @@ test('dinleme sayacı, kitap toplamı ve istatistikler dar ekranda çalışır',
       assert.match(await tile.textContent(), /[1-9]\d* sn/);
       await tile.waitFor();
     }
+    await page.keyboard.press('Escape');
+    await speed.click();
+    await page.locator('#ttsClose').click();
+    assert.equal(await panel.isVisible(), false);
+    assert.equal(await speed.getAttribute('aria-expanded'), 'false');
+    await page.locator('#btnTts').dispatchEvent('click');
+    await page.waitForFunction(() => VarakTts.getState().status === 'playing');
+    await speed.click();
+    await page.evaluate(() => closeBook());
+    assert.equal(await panel.isVisible(), false);
+    assert.equal(await speed.getAttribute('aria-expanded'), 'false');
   } finally { await context.close(); }
 });
 

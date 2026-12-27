@@ -321,7 +321,8 @@ test('okuma alanı alt bilgi şeridi ve renksiz Varak yaprağı: sağ kulakçık
   assert.ok(!css.includes('body.askOn #foot'));
   assert.ok(css.includes('body[data-theme=eink] .footAsk') && css.includes('body[data-theme=eink] .modal.sheet .card.askSheet'));
   assert.ok(css.includes('@media (prefers-reduced-motion:reduce)') && css.includes('animation:none!important'));
-  assert.ok(html.includes('id="selBar"') && html.includes('id="btnAskSel"') && html.includes('✦ Sor'));
+  const selectionToolbar = html.slice(html.indexOf('<div id="selBar"'), html.indexOf('<section id="mAsk"'));
+  assert.match(selectionToolbar, /<button id="btnAskSel" type="button">✦ Sor<\/button>/);
 });
 
 test('başlık altı tek satır: sayı olan bölüm adı "35. bölüm" olur', () => {

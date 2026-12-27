@@ -79,7 +79,7 @@ test('Sesli Okuma formu varsayılanları, 30 ses, anahtarlar, Örnek Dinle ve or
   assert.match(app, /\['device', 'Cihaz'\]/);
   assert.match(app, /Flash TTS/);
   assert.match(app, /Flash-Lite TTS/);
-  assert.match(app, /data-tts-field="ttsRate" min="0\.5" max="2" step="0\.1"/);
+  assert.match(app, /data-tts-field="ttsRate" min="0\.5" max="2" step="0\.05"/);
   assert.match(app, /data-tts-field="ttsPrefetch" min="0" max="3" step="1"/);
   assert.match(app, /data-tts-action="sample"/);
   assert.match(app, /Örnek Dinle/);
@@ -178,6 +178,8 @@ test('Okuyucu üst çubuğu ve mini oynatıcı: #btnTts sırası, 44px hedefler,
   }
   assert.match(bar, /id="ttsStatus"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(bar, /id="ttsSettings"[^>]*aria-label="Sesli okuma ayarları"/);
+  assert.match(bar, /id="ttsSpeed"[^>]*aria-controls="ttsSpeedPanel" aria-expanded="false"/);
+  assert.match(bar, /type="range" id="ttsSpeedRange" min="0\.5" max="2\.0" step="0\.05" value="1"/);
   assert.match(css, /body:not\(\.hasBook\) #btnTts\{display:none\}/);
   assert.match(css, /body\.hasBook #btnTts\{[^}]*width:44px;height:44px/);
   assert.match(css, /#ttsBar button\{[^}]*min-width:44px;min-height:44px/);
@@ -766,8 +768,8 @@ test('#btnTts görünür sayfanın ilk parçasından başlar, görünür konum y
 test('seçim menüsünde Buradan dinle vardır ve seçili CFI/paragraftan başlatır', async () => {
   const selBarStart = html.indexOf('<div id="selBar"');
   const selBar = html.slice(selBarStart, html.indexOf('<section id="mAsk"', selBarStart));
-  assert.match(selBar, /id="btnListenSel"[^>]*>Buradan dinle</);
-  assert.match(css, /#selBar\{[^}]*flex-wrap:wrap[^}]*max-width:calc\(100vw - 16px\)/);
+  assert.match(selBar, /id="btnListenSel"[^>]*aria-label="Buradan dinle"[^>]*><span data-ic="headphones"[^>]*><\/span>Dinle</);
+  assert.match(css, /#selBar\{[^}]*flex-wrap:wrap[^}]*width:max-content;max-width:calc\(100vw - 16px\)/);
 
   const texts = ['Birinci paragraf.', 'İkinci paragraf.', 'Üçüncü paragraf.'];
   const cfis = ['epubcfi(/6/4!/4/2)', 'epubcfi(/6/4!/4/4)', 'epubcfi(/6/4!/4/6)'];

@@ -22,10 +22,7 @@
   const HOME_SORT_DIRS = new Set(['desc', 'asc']);
   const HOME_VIEWS = new Set(['spine', 'cover', 'collections']);
   const FOOT_MODES = new Set(['chapter', 'book', 'page']);
-  const TTS_ENGINES = new Set(['device', 'gemini']);
   const TTS_MODELS = new Set(['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
-  const TTS_HIGHLIGHT_COLORS = Object.freeze({ sky: 'Gökyüzü', fall: 'Sonbahar', yellow: 'Sarı', green: 'Yeşil' });
-  const DEFAULT_TTS_HIGHLIGHT_COLOR = 'sky';
   const TTS_VOICES = Object.freeze([
     'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe',
     'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore',
@@ -77,15 +74,10 @@
       jumpBannerMs: 12000,
       metaSaveDelayMs: 800,
       longPressMs: 520,
-      ttsEnabled: false,
-      ttsEngine: 'gemini',
       ttsModel: 'gemini-3.8-flash-tts',
       ttsVoice: 'Kore',
       ttsRate: 1,
-      ttsPrefetch: 2,
       ttsAutoFallback: true,
-      ttsHighlightColor: DEFAULT_TTS_HIGHLIGHT_COLOR,
-      ttsWordHighlight: true,
     };
   }
 
@@ -175,16 +167,10 @@
       jumpBannerMs: Math.round(clampNum(src.jumpBannerMs, 3000, 30000, def.jumpBannerMs)),
       metaSaveDelayMs: Math.round(clampNum(src.metaSaveDelayMs, 200, 5000, def.metaSaveDelayMs)),
       longPressMs: Math.round(clampNum(src.longPressMs, 300, 1200, def.longPressMs)),
-      ttsEnabled: typeof src.ttsEnabled === 'boolean' ? src.ttsEnabled : def.ttsEnabled,
-      ttsEngine: pickEnum(src.ttsEngine, TTS_ENGINES, def.ttsEngine),
       ttsModel: pickEnum(src.ttsModel, TTS_MODELS, def.ttsModel),
       ttsVoice: pickEnum(typeof src.ttsVoice === 'string' && src.ttsVoice.trim(), TTS_VOICE_SET, def.ttsVoice),
       ttsRate: clampNum(src.ttsRate ?? def.ttsRate, 0.5, 2, def.ttsRate),
-      ttsPrefetch: Math.round(clampNum(src.ttsPrefetch ?? def.ttsPrefetch, 0, 3, def.ttsPrefetch)),
       ttsAutoFallback: typeof src.ttsAutoFallback === 'boolean' ? src.ttsAutoFallback : def.ttsAutoFallback,
-      ttsHighlightColor: typeof src.ttsHighlightColor === 'string' && Object.hasOwn(TTS_HIGHLIGHT_COLORS, src.ttsHighlightColor)
-        ? src.ttsHighlightColor : def.ttsHighlightColor,
-      ttsWordHighlight: typeof src.ttsWordHighlight === 'boolean' ? src.ttsWordHighlight : def.ttsWordHighlight,
     };
   }
 
@@ -198,5 +184,5 @@
     return out;
   }
 
-  return { EINK_THEME_ENABLED, TTS_VOICES, TTS_HIGHLIGHT_COLORS, DEFAULT_TTS_HIGHLIGHT_COLOR, createDefaults, sanitizePrefs, applyLegacy };
+  return { EINK_THEME_ENABLED, TTS_VOICES, createDefaults, sanitizePrefs, applyLegacy };
 });

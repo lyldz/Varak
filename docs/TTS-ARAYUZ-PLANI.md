@@ -1,6 +1,6 @@
 # Varak — Gemini TTS Aşama 1–3: Arayüz, Deneyim ve Android Arka Plan Entegrasyon Planı
 
-**Durum:** Sahip kararları kilitlendi; Aşama 1–2 uygulaması Codex Aşama 1 (`origin/feat/gemini-tts`) push edildikten sonra başlayacak.
+**Durum:** Geçersiz. Bu planın anlattığı kitap oynatıcısı "Varak Dinle Aşama 1" ile kaldırıldı; belge yalnız geçmiş kayıt olarak duruyor.
 **Kapsam:** Önce Aşama 1–2 (çekirdek entegrasyonu, Varak Atölye kartı/alt ekranı, ayarlar, okuyucu mini oynatıcı, vurgulama, tema/erişilebilirlik); **sonra** Aşama 3 (Android arka plan oynatma + Web/PWA farkları).
 **Çekirdek kod:** `tts-core.js` Codex Aşama 1 tarafından `origin/feat/gemini-tts` dalına yazılıyor; bu belge `tts-core.js` ihracı, `tts.js` UI katmanı, `app.js`/`foliate-bridge.js` kancaları ve dosya haritasını tanımlar. Bu görevde yalnız bu plan dosyası güncellenmiştir.
 

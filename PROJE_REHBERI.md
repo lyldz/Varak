@@ -59,7 +59,7 @@
 | `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `test:pwa`, `www`, `sync`) ve `www/` paketleyici. |
 | `android/app/build.gradle`, `android/app/proguard-rules.pro`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "106.09"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama, R8 ve kaynak küçültme. |
 | `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
-| `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity` (`VarakNative`, `VarakSecrets`, `VarakTtsNative` WebView giriş noktaları), `TtsPlaybackBridge` ve `TtsPlaybackService` (sesli okuma), `VarakNotifications` (bildirimler), `UpdateCheckWorker` ve `ReadingReminderWorker` (WorkManager işleri). |
+| `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity` (`VarakNative`, `VarakSecrets`, `VarakTtsNative` WebView giriş noktaları), `TtsSamplePlayer` (Gemini örnek sesi), `VarakNotifications` (bildirimler), `UpdateCheckWorker` ve `ReadingReminderWorker` (WorkManager işleri). |
 | `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan ve `ic_launcher_foreground.webp`), `drawable/ic_stat_varak.xml` (beyaz vektör bildirim ve monochrome ikonu), kayıpsız WebP açılış görselleri. |
 | `tests/*.test.js` | Node yerleşik test paketi; `npm test` ayarlar, raf, sayfa efektleri, konum koruma, kitapla soru-cevap, PDF işleri, dosya içe aktarma ve diğer saf modülleri çalıştırır. `npm run test:pwa` (`tests/pwa.browser.js`, Playwright Chromium) PWA geçişi ve çevrimdışı açılışı ayrıca sınar; `npm test` içinde değildir. |
 | `.github/workflows/pr-validation.yml` | `main` hedefli PR’larda `npm ci` → `npm test` → `npm run www` → `scripts/check-pwa.js` (kök/www varlık ve sürüm kontrolü) → `npm run test:pwa`. İmza anahtarı kullanmaz, APK üretmez. |
@@ -105,6 +105,10 @@
 ---
 
 ## 6. Son Oturum Notları
+
+### Yayımlanmamış: Varak Dinle Aşama 1
+
+- Kitabı baştan sona okuyan oynatıcı, takip vurguları, "Dinle" seçim düğmesi, dinleme istatistikleri, cihaz sesi ve arka plan oynatma servisi kaldırıldı. Atölye'deki Gemini anahtar/ses ayarları ve "Örnek Dinle" duruyor. Aşağıdaki v106 sesli okuma notları geçmişi anlatır.
 
 ### v106.09 sesli okuma
 

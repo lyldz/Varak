@@ -22,7 +22,6 @@ public final class VarakNotifications {
     public static final String CH_UPDATES = "varak_updates";
     public static final String CH_LIBRARY = "varak_library";
     public static final String CH_REMINDERS = "varak_reading_reminders";
-    public static final String CH_TTS_PLAYBACK = "varak_tts_playback";
     public static final String EXTRA_ACTION = "varak_action";
     public static final String ACTION_OPEN_UPDATE = "open_update";
 
@@ -31,7 +30,7 @@ public final class VarakNotifications {
     public static final int ID_LIBRARY_BASE = 4200;
     public static final int ID_READING_REMINDER = 4301;
 
-    static final int ACCENT_COLOR = 0xFFC45B35; // Konsept C bakır-terakota
+    private static final int ACCENT_COLOR = 0xFFC45B35; // Konsept C bakır-terakota
 
     private VarakNotifications() {}
 
@@ -64,13 +63,8 @@ public final class VarakNotifications {
         reminders.setDescription("Seçtiğin gün ve saatte okuma zamanı bildirimi gösterir.");
         nm.createNotificationChannel(reminders);
 
-        NotificationChannel playback = new NotificationChannel(
-            CH_TTS_PLAYBACK, "Sesli Okuma", NotificationManager.IMPORTANCE_LOW
-        );
-        playback.setShowBadge(false);
-        playback.setSound(null, null);
-        playback.enableVibration(false);
-        nm.createNotificationChannel(playback);
+        // Kaldırılan kitap oynatıcısının kanalı eski kurulumlarda ayarlarda kalmasın
+        nm.deleteNotificationChannel("varak_tts_playback");
     }
 
     public static boolean canPost(Context ctx) {

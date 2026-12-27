@@ -8,7 +8,6 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
-import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -85,7 +84,7 @@ public class MainActivity extends BridgeActivity {
     private final Object secretsLock = new Object();
     private volatile Set<String> trustedOrigins = Collections.singleton("https://localhost");
     private volatile boolean webMessageSecretsActive = false;
-    private TtsPlaybackBridge ttsBridge;
+    private TtsSamplePlayer ttsSample;
     private final AtomicBoolean legacySecretsClaimed = new AtomicBoolean(false);
     private volatile String pendingAction = null;
     private static final int REQ_POST_NOTIF = 7001;
@@ -127,13 +126,6 @@ public class MainActivity extends BridgeActivity {
     private class Native {
         // Eski sayfalar bu metodu çağırabilir. Ses tuşları her zaman Android'e bırakılır.
         @JavascriptInterface public void setVolKeys(String mode) {}
-
-        @JavascriptInterface public void setTtsVolumeActive(boolean active) {
-            runOnUiThread(() -> {
-                if (!isTrustedUrl(getCurrentWebViewUrlOnMain())) return;
-                setVolumeControlStream(active ? AudioManager.STREAM_MUSIC : AudioManager.USE_DEFAULT_STREAM_TYPE);
-            });
-        }
 
         @JavascriptInterface public String getSafeAreaInsets() {
             if (!isMainFrameTrusted()) return "{\"bottom\":0.00,\"right\":0.00}";
@@ -465,11 +457,9 @@ public class MainActivity extends BridgeActivity {
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             try {
-                ttsBridge = new TtsPlaybackBridge(this, event -> {
+                ttsSample = new TtsSamplePlayer(this, event -> {
                     if (isTrustedUrl(wv.getUrl())) {
                         wv.evaluateJavascript("window.VarakTts?.onNativeEvent(" + event.toString() + ")", null);
-                    } else if (ttsBridge != null) {
-                        ttsBridge.close();
                     }
                 });
                 WebViewCompat.addWebMessageListener(wv, "VarakTtsNative", trustedOrigins,
@@ -477,9 +467,9 @@ public class MainActivity extends BridgeActivity {
                         String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);
                         if (!isMainFrame || reply == null || origin == null || !trustedOrigins.contains(origin)
                                 || !isTrustedUrl(view.getUrl())) return;
-                        if (ttsBridge != null) ttsBridge.receive(message.getData(), reply);
+                        if (ttsSample != null) ttsSample.receive(message.getData(), reply);
                     });
-            } catch (RuntimeException ignored) { ttsBridge = null; }
+            } catch (RuntimeException ignored) { ttsSample = null; }
         }
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -490,7 +480,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override public void onDestroy() {
-        if (ttsBridge != null) { ttsBridge.close(); ttsBridge = null; }
+        if (ttsSample != null) { ttsSample.release(); ttsSample = null; }
         super.onDestroy();
     }
 

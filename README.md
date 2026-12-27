@@ -64,7 +64,6 @@ Varak şunlar için uygundur:
 
 ### Varak'a Sor
 - Okunan yere kadarki metinle yapay zekâya (Google Gemini ya da DeepSeek) soru sorma; kendi anahtarınız ya da kendi sunucunuz gerekir.
-- Sesli okumada Gökyüzü, Sonbahar, Sarı ve Yeşil seçenekleriyle yuvarlatılmış takip kutusu. Gemini sesi önbellekte saklanır ve birincil anahtar limite takıldığında otomatik yedek geçişi kullanılabilir.
 
 ### Bağlantılar (hepsi kullanıcı tanımlı)
 - **OPDS / BookOrbit:** sunucudaki kütüphaneden kitap arama ve indirme; kitabı tek dokunuşla BookOrbit'e gönderme.
@@ -76,6 +75,10 @@ Varak şunlar için uygundur:
 - Uygulama içi APK güncelleyici ve 12 saatte bir arka plan güncelleme bildirimi (WorkManager).
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
+
+### Yayımlanmamış: Varak Dinle Aşama 1
+
+- Kitabı baştan sona okuyan oynatıcı, takip vurguları, "Dinle" seçim düğmesi, dinleme istatistikleri, cihaz sesi ve arka plan oynatma servisi kaldırıldı. Atölye'deki Gemini anahtar/ses ayarları ve "Örnek Dinle" duruyor. Aşağıdaki v106 sesli okuma notları geçmişi anlatır.
 
 ### v106.09 sesli okuma
 

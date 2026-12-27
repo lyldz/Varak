@@ -46,80 +46,6 @@ function searchDocTr(doc, qNorm, makeCfi) {
 
 const PACE_SKIP = new Set(['img', 'svg', 'video', 'audio', 'canvas', 'table', 'object', 'picture', 'iframe']);
 const PACE_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,article,pre,dd,dt,figcaption';
-const ttsAnnotationKey = (cfi, type) =>
-  ['tts-para', 'tts-sent', 'tts-word'].includes(type) ? 'varak:' + type + ':' + cfi : cfi;
-
-function drawTtsBox(rects, { doc, renderer, color, type }) {
-  const svg = tag => document.createElementNS('http://www.w3.org/2000/svg', tag);
-  const group = svg('g');
-  const word = type === 'tts-word';
-  group.classList.add('ttsBox', word ? 'ttsBoxWord' : type === 'tts-para' ? 'ttsBoxPara' : 'ttsBoxSent');
-  group.dataset.ttsHighlight = Object.hasOwn(window.VarakSettings.TTS_HIGHLIGHT_COLORS, color)
-    ? color : window.VarakSettings.DEFAULT_TTS_HIGHLIGHT_COLOR;
-  const tone = `var(--tts-color-${group.dataset.ttsHighlight})`;
-  group.style.fill = tone;
-  group.style.fillOpacity = word ? 'var(--tts-word-alpha)' : type === 'tts-para' ? 'var(--tts-para-alpha)' : 'var(--tts-sent-alpha)';
-  group.style.stroke = tone;
-  group.style.strokeOpacity = word ? 'var(--tts-word-border-alpha)' : 'var(--tts-border-alpha)';
-  if (word) {
-    for (const { left, top, width, height } of rects) {
-      if (width <= 0 || height <= 0) continue;
-      const rect = svg('rect');
-      rect.setAttribute('x', left - 2);
-      rect.setAttribute('y', top);
-      rect.setAttribute('width', width + 4);
-      rect.setAttribute('height', height);
-      rect.setAttribute('rx', height / 2);
-      group.append(rect);
-    }
-    return group;
-  }
-  if (!doc?.defaultView) return group;
-
-  const root = doc.documentElement;
-  const style = doc.defaultView.getComputedStyle(root);
-  const vertical = style.writingMode.startsWith('vertical');
-  const width = root.clientWidth;
-  const height = root.clientHeight;
-  const gap = parseFloat(style.columnGap) || 0;
-  const columnWidth = parseFloat(style.columnWidth);
-  const columns = Math.max(1, Math.round(renderer.size / (columnWidth + gap)));
-  const pitch = renderer.size / columns;
-  const paged = renderer.getAttribute('flow') !== 'scrolled' && pitch > 0;
-  const rtl = !vertical && style.direction === 'rtl';
-  const bounds = new Map();
-
-  for (const { left, right, top, bottom } of rects) {
-    if (left >= right || top >= bottom) continue;
-    const inline = vertical ? (top + bottom) / 2 : (left + right) / 2;
-    const column = paged ? Math.floor((rtl ? width - inline : inline) / pitch) : 0;
-    const box = bounds.get(column);
-    bounds.set(column, box ? {
-      left: Math.min(left, box.left), top: Math.min(top, box.top),
-      right: Math.max(right, box.right), bottom: Math.max(bottom, box.bottom),
-    } : { left, top, right, bottom });
-  }
-
-  // A paragraph crossing a page or spread gets a box within each occupied column.
-  for (const [column, box] of bounds) {
-    const start = paged ? column * pitch : 0;
-    const end = paged ? start + pitch : vertical ? height : width;
-    const left = Math.max(0, box.left - 5, vertical ? 0 : rtl ? width - end : start);
-    const right = Math.min(width, box.right + 5, vertical ? width : rtl ? width - start : end);
-    const top = Math.max(0, box.top - 4, vertical ? start : 0);
-    const bottom = Math.min(height, box.bottom + 4, vertical ? end : height);
-    if (left >= right || top >= bottom) continue;
-    const rect = svg('rect');
-    rect.setAttribute('x', left);
-    rect.setAttribute('y', top);
-    rect.setAttribute('width', right - left);
-    rect.setAttribute('height', bottom - top);
-    rect.setAttribute('rx', 9);
-    group.append(rect);
-  }
-  return group;
-}
-
 // Okuma hızı için bölüm düz metni: boşluklar tek boşluğa iner, blok sınırlarına '\n' konur, yumuşak tire atılır;
 // görsel/tablo/svg içeriği ve script/style sayılmaz. entries: metin düğümü + metindeki başlangıç sırası
 // (karakter başına harita tutulmaz: tek dosyalık büyük kitaplarda bellek/süre yememesi için).
@@ -235,14 +161,9 @@ async function createView(container, file, callbacks = {}, signal) {
   });
 
   listen('draw-annotation', e => {
-    const { draw, annotation, doc } = e.detail || {};
+    const { draw, annotation } = e.detail || {};
     if (draw && annotation) {
-      if (annotation.transient && annotations.get(annotation.value) !== annotation) return;
-      if (annotation.transient) {
-        draw(drawTtsBox, { doc, renderer: view.renderer, color: annotation.color, type: annotation.item.type, interactive: false });
-      } else {
-        draw(Overlayer.highlight, { color: annotation.color || '#e0b84a', interactive: true });
-      }
+      draw(Overlayer.highlight, { color: annotation.color || '#e0b84a' });
     }
   });
 
@@ -307,9 +228,9 @@ async function createView(container, file, callbacks = {}, signal) {
         else throw e;
       }
     },
-    async goTo(target, strict = false) {
+    async goTo(target) {
       if (target == null) return;
-      await view.goTo(target, strict);
+      await view.goTo(target);
     },
     async goToFraction(frac) {
       await view.goToFraction(Math.max(0, Math.min(1, frac)));
@@ -342,19 +263,17 @@ async function createView(container, file, callbacks = {}, signal) {
     },
     addAnnotation(cfi, color, item) {
       if (!cfi) return;
-      const value = ttsAnnotationKey(cfi, item?.type);
-      const ann = { value, cfi, transient: value !== cfi, color: color || '#e0b84a', item };
-      annotations.set(value, ann);
+      const ann = { value: cfi, color: color || '#e0b84a', item };
+      annotations.set(cfi, ann);
       try {
         const pending = view.addAnnotation(ann);
         if (pending && typeof pending.catch === 'function') pending.catch(() => {});
       } catch {}
     },
-    removeAnnotation(cfi, type) {
+    removeAnnotation(cfi) {
       if (!cfi) return;
-      const value = ttsAnnotationKey(cfi, type);
-      const ann = annotations.get(value) || { value, cfi };
-      annotations.delete(value);
+      const ann = annotations.get(cfi) || { value: cfi };
+      annotations.delete(cfi);
       try {
         const pending = view.deleteAnnotation(ann);
         if (pending && typeof pending.catch === 'function') pending.catch(() => {});
@@ -362,7 +281,6 @@ async function createView(container, file, callbacks = {}, signal) {
     },
     clearAnnotations() {
       for (const ann of annotations.values()) {
-        if (ann.transient) continue;
         annotations.delete(ann.value);
         try {
           const pending = view.deleteAnnotation(ann);
@@ -559,75 +477,6 @@ async function createView(container, file, callbacks = {}, signal) {
         } catch {}
       }
       return total;
-    },
-    // TTS: o anki canlı bölüm belgesi/paragrafları ve aralık→CFI eşlemesi.
-    ttsCurrentSection(expectedIndex) {
-      try {
-        const contents = view.renderer && view.renderer.getContents ? view.renderer.getContents() : [];
-        const index = expectedIndex ?? lastDetail?.index;
-        const live = contents.find(c => c?.doc?.body && (index == null || c.index === index));
-        const language = view.book?.metadata?.language;
-        if (live && typeof live.index === 'number') return { index: live.index, doc: live.doc, language };
-        if (lastDetail?.index === index && index != null) {
-          const doc = loadedDocs.get(index);
-          if (doc && doc.body) return { index, doc, language };
-        }
-      } catch {}
-      return null;
-    },
-    ttsParagraphs(index, doc) {
-      if (!doc || !doc.body) return [];
-      const PARAS = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,dt,dd,figcaption,div';
-      const out = [];
-      let blocks = [];
-      try { blocks = [...doc.body.querySelectorAll(PARAS)]; } catch { return []; }
-      if (!blocks.length && doc.body.textContent?.trim()) blocks.push(doc.body);
-      for (const block of blocks) {
-        if (block.closest('script,style,noscript')) continue;
-        if (block.querySelector(PARAS)) continue; // iç içe bloklarda en içteki paragrafı al
-        // Metin düğümleriyle aynı kaynaktan (textContent) normalize et: aralık/CFI eşlemesi kaymasın.
-        const text = (block.textContent || '').replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim();
-        if (!text) continue;
-        let cfi = '';
-        try {
-          const range = doc.createRange();
-          range.selectNodeContents(block);
-          cfi = view.getCFI(index, range) || '';
-        } catch {}
-        out.push({ index: out.length, text, cfi, block });
-      }
-      return out;
-    },
-    ttsCfiForRange(index, range) {
-      try { return view.getCFI(index, range) || ''; } catch { return ''; }
-    },
-    // Foliate's iframe coordinates include the offscreen columns/scroll content.
-    ttsViewport(doc) {
-      const renderer = view.renderer;
-      const frame = doc.defaultView?.frameElement;
-      if (!frame || !renderer?.size || !renderer.scrollProp) return null;
-      const bounds = view.getBoundingClientRect();
-      const iframe = frame.getBoundingClientRect();
-      const horizontal = renderer.scrollProp === 'scrollLeft';
-      const size = renderer.size;
-      const scrolled = renderer.scrolled;
-      const reversed = scrolled && horizontal;
-      const origin = !scrolled ? 0 : horizontal ? iframe.right - bounds.right : bounds.top - iframe.top;
-      return {
-        windowOf(rect) {
-          const center = horizontal ? (rect.left + rect.right) / 2 : (rect.top + rect.bottom) / 2;
-          const position = reversed ? iframe.width - center : center;
-          return Math.floor((position - origin) / size);
-        },
-        contains(rect) {
-          const x = iframe.left + (rect.left + rect.right) / 2;
-          const y = iframe.top + (rect.top + rect.bottom) / 2;
-          return x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
-        },
-      };
-    },
-    ttsRender() {
-      view.renderer?.render?.();
     },
     destroy,
   };

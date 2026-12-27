@@ -32,7 +32,6 @@
   <button type="button" id="homeMeta" aria-label="Okuma takvimi"></button>
   <button id="btnStats" class="ib" aria-label="İstatistikler" data-ic="chart"></button>
   <button id="btnAa" class="ib aa" aria-label="Okuma ayarları" aria-controls="mAa" aria-expanded="false">Aa</button>
-  <button type="button" id="btnTts" class="ib" aria-label="Sesli okumayı başlat" aria-controls="ttsBar" aria-pressed="false" data-ic="headphones"></button>
   <button id="btnMark" class="ib" aria-label="Yer işareti" aria-pressed="false" data-ic="bookmark"></button>
   <button id="btnMore" class="ib" aria-label="Kitap menüsü" aria-controls="mMore" aria-expanded="false" data-ic="more"></button>
 </header>
@@ -221,9 +220,9 @@
               <div class="orbHubIc orbIcTts">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
               </div>
-              <div class="orbHubMeta"><strong>Sesli Okuma</strong><small>Gemini TTS · cihaz sesi</small></div>
+              <div class="orbHubMeta"><strong>Sesli Okuma</strong><small>Gemini TTS · ses ve anahtarlar</small></div>
             </div>
-            <span id="orbStTts" class="orbCardPill"><i></i><b>Kapalı</b></span>
+            <span id="orbStTts" class="orbCardPill"><i></i><b>Anahtar yok</b></span>
           </button>
         </div>
         <div class="orbSecLabel orbToolsLabel">Araçlar</div>
@@ -300,38 +299,6 @@
   <button type="button" id="dockMark" aria-label="Yer işareti ekle" aria-pressed="false"><span data-ic="bookmark" aria-hidden="true"></span><small>Yer imi</small></button>
   <button type="button" id="dockAa" aria-label="Okuma ayarları" aria-controls="mAa" aria-expanded="false"><span class="dockAaGlyph" aria-hidden="true">Aa</span><small>Ayarlar</small></button>
   <button type="button" id="dockMore" aria-label="Kitap menüsü ve okuma süresi" aria-controls="mMore" aria-expanded="false"><span data-ic="more" aria-hidden="true"></span><small>Menü</small></button>
-</nav>
-
-<!-- Sesli okuma mini oynatıcı (TTS aktifken; chromeOff'ta görünür, focus/scrubbing'de gizlenir) -->
-<nav id="ttsBar" class="ttsBar" aria-label="Sesli okuma denetimleri" aria-hidden="true" hidden>
-  <button type="button" id="ttsPrev" aria-label="Önceki paragraf" data-ic="stepBack"></button>
-  <button type="button" id="ttsPlay" aria-label="Oynat" aria-pressed="false" data-ic="play"></button>
-  <button type="button" id="ttsNext" aria-label="Sonraki paragraf" data-ic="stepForward"></button>
-  <button type="button" id="ttsSpeed" aria-label="Okuma hızı: 1,0×" aria-controls="ttsSpeedPanel" aria-expanded="false"><span class="ttsSpeedGlyph">1,0×</span></button>
-  <div id="ttsSpeedPanel" role="group" aria-labelledby="ttsSpeedLabel" hidden>
-    <div class="ttsSpeedHead">
-      <label id="ttsSpeedLabel" for="ttsSpeedRange">Okuma hızı</label>
-      <output id="ttsSpeedValue" for="ttsSpeedRange">1,0×</output>
-      <button type="button" id="ttsSpeedReset" aria-label="Hızı 1,0× olarak sıfırla" aria-disabled="true">Sıfırla</button>
-    </div>
-    <div class="ttsSpeedAdjust">
-      <button type="button" id="ttsSpeedDown" aria-label="Hızı azalt">−</button>
-      <input type="range" id="ttsSpeedRange" min="0.5" max="2.0" step="0.05" value="1" aria-valuetext="1,0×">
-      <button type="button" id="ttsSpeedUp" aria-label="Hızı artır">+</button>
-    </div>
-    <div class="ttsSpeedPresets" role="group" aria-label="Hazır hızlar">
-      <button type="button" data-rate="0.8" aria-pressed="false">0,8×</button>
-      <button type="button" data-rate="1" aria-pressed="true">1,0×</button>
-      <button type="button" data-rate="1.25" aria-pressed="false">1,25×</button>
-      <button type="button" data-rate="1.5" aria-pressed="false">1,5×</button>
-      <button type="button" data-rate="1.75" aria-pressed="false">1,75×</button>
-    </div>
-  </div>
-  <button type="button" id="ttsRetryBtn" aria-label="Son parçadan tekrar dene" hidden>Tekrar dene</button>
-  <button type="button" id="ttsSettings" aria-label="Sesli okuma ayarları" data-ic="gear" hidden></button>
-  <button type="button" id="ttsClose" aria-label="Sesli okumayı kapat" data-ic="close"></button>
-  <span id="ttsListenTimer" role="timer" aria-label="Bu oturumda dinlenen süre">00:00</span>
-  <span id="ttsStatus" class="srOnly" role="status" aria-live="polite"></span>
 </nav>
 
 <footer id="foot">
@@ -595,7 +562,7 @@
 </section>
 
 
-<!-- Sesli okuma ayarları (mini oynatıcı / Aa → Sistem kısayolu; aynı form #orbSubTts içinde de kullanılır) -->
+<!-- Sesli okuma ayarları (Aa → Sistem kısayolu; aynı form #orbSubTts içinde de kullanılır) -->
 <section id="mTtsSet" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="ttsSetTitle" hidden>
   <div class="card tall ttsSetCard">
     <div class="aaGrab"></div>
@@ -769,7 +736,6 @@
   </div>
   <button id="btnNoteSel" type="button">Not</button>
   <button id="btnAskSel" type="button">✦ Sor</button>
-  <button id="btnListenSel" type="button" aria-label="Buradan dinle"><span data-ic="headphones" aria-hidden="true"></span>Dinle</button>
 </div>
 <section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="askName" hidden>
   <div class="card askSheet">

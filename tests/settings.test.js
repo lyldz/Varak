@@ -9,12 +9,12 @@ const BOOL_KEYS = [
   'publisher', 'bw', 'bwAutoOnOpen', 'showTop', 'showBot', 'fullRead', 'edgeTap', 'swipe', 'textSel',
   'wakeLock', 'autoSync', 'footnotePopup', 'keyNav', 'showEta',
   'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn', 'backupReminderOn',
-  'ttsEnabled', 'ttsAutoFallback',
+  'ttsAutoFallback',
 ];
 
-test('all 76 settings are present with valid defaults', () => {
+test('all 71 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 76);
+  assert.equal(Object.keys(def).length, 71);
   assert.equal(def.paperTex, 'none');
   assert.equal(def.inkTex, 'none');
   assert.equal(def.inkStrength, 60);

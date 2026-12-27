@@ -29,15 +29,15 @@ test('R8, WebView ve Capacitor giriş noktalarını ve iz satırlarını korur',
   assert.match(rules, /^-keepattributes\s+[^\n]*\bSourceFile\b[^\n]*\bLineNumberTable\b/m);
   assertKept('com.getcapacitor.**');
   assertKept('*', '@com.getcapacitor.annotation.CapacitorPlugin class');
-  for (const name of ['MainActivity', 'MainActivity$Native', 'TtsPlaybackBridge']) {
+  for (const name of ['MainActivity', 'MainActivity$Native']) {
     assertKept(packageName + '.' + name);
   }
 });
 
-test('R8, manifest bileşenlerini, TTS alıcılarını ve kayıtlı WorkManager işlerini korur', () => {
+test('R8, manifest bileşenlerini ve kayıtlı WorkManager işlerini korur', () => {
   const components = [...manifest.matchAll(/<(?:activity|service|receiver|provider)\b[^>]*\bandroid:name="([^"]+)"/g)]
     .map(([, name]) => name.startsWith('.') ? packageName + name : name);
-  for (const name of ['MainActivity', 'TtsPlaybackService', 'TtsPlaybackService$ButtonReceiver']) {
+  for (const name of ['MainActivity']) {
     assert.ok(components.includes(packageName + '.' + name), 'Eksik manifest bileşeni: ' + name);
   }
   assert.ok(components.includes('androidx.core.content.FileProvider'));
@@ -45,7 +45,6 @@ test('R8, manifest bileşenlerini, TTS alıcılarını ve kayıtlı WorkManager 
   for (const name of ['VarakNotifications', 'ReadingReminderWorker', 'UpdateCheckWorker']) {
     assertKept(packageName + '.' + name);
   }
-  assert.ok(rules.includes('-keep class ' + packageName + '.TtsPlaybackService$* extends android.content.BroadcastReceiver { *; }'));
 });
 
 test('Android CI iki secret ve SHA-256 sertifika eşleşmesi olmadan imza ayarını yazmaz', () => {

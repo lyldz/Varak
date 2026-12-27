@@ -221,11 +221,9 @@ test('Paket A durum yuvaları varsayılan hidden, erişilebilir ad ve 44px eylem
   for (const id of ['homeStreak', 'statsStreak']) assert.ok(tag(id), `#${id} bulunmalı`);
   assert.match(html, /id="statsEmptyGuide"[^>]*hidden/);
   assert.match(html, /id="timeEmptyGuide"[^>]*hidden/);
-  assert.match(html, /id="ttsRetryBtn"[^>]*>Tekrar dene</);
 
   assert.match(css, /\.stateActs button\{[^}]*min-height:44px;min-width:44px/);
   assert.match(css, /\.shelfSelectActs button\{[^}]*min-height:44px;min-width:44px/);
-  assert.match(css, /#ttsBar button\{[^}]*min-width:44px;min-height:44px/);
 });
 
 test('index.html içinde ham UI emojisi kalmaz; korunan Sor işaretleri yerinde durur', () => {

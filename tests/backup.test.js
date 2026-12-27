@@ -60,18 +60,14 @@ test('D2: aynı yedek iki kez yüklenince sonuç aynıdır', async () => {
   assert.equal(rep.written, 0);
 });
 
-test('günlük kitap dinleme süreleri doğrulanır ve eski veya yinelenen yedeklerle katlanmaz', async () => {
+test('kaldırılan dinleme alanlarını içeren eski yedek yine yüklenir', async () => {
   const data = full();
-  for (const bad of [-1, '2', null, NaN, Infinity]) {
-    data.stats[0].listenBooks = { h1: bad };
-    assert.match(B.validate(data), /istatistikler/);
-  }
-  data.stats[0].listenBooks = { h1: 61.5, h2: 12 };
-  const db = fakeDb({ stats: [{ day: data.stats[0].day, listenBooks: { h1: 70, h3: 4 } }] });
-  await restore(db, clone(data));
-  await restore(db, clone(data));
-  await restore(db, full());
-  assert.deepEqual(db.data.stats[0].listenBooks, { h1: 70, h2: 12, h3: 4 });
+  data.books[0].listenSeconds = 42;
+  data.stats[0].listenBooks = { h1: 'bozuk' };
+  assert.equal(B.validate(data), '');
+  const db = fakeDb();
+  await restore(db, data);
+  assert.equal(db.data.books[0].id, 'h1');
   assert.equal(db.data.stats[0].sec, 100);
 });
 

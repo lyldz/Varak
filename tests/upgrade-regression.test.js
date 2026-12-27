@@ -55,12 +55,11 @@ test('durum alanlarının her DOM kimliği tekil ve JavaScript’e bağlıdır',
     'homeLoad', 'homeErr', 'homeErrRetry', 'libLoad', 'libErr', 'libErrRetry',
     'homeStreak', 'statsStreak', 'shelfSelectBar', 'shelfSelectCount',
     'shelfBulkTodo', 'shelfBulkReading', 'shelfBulkDone', 'shelfSelectCancel',
-    'ttsRetryBtn', 'statsEmptyGuide', 'timeEmptyGuide',
+    'statsEmptyGuide', 'timeEmptyGuide',
   ];
   for (const id of ids) {
     assert.equal([...html.matchAll(new RegExp('\\bid="' + id + '"', 'g'))].length, 1, id);
-    const source = id === 'ttsRetryBtn' ? read('tts.js') : app;
-    assert.match(source, new RegExp("['\"]#?" + id + "['\"]"), id);
+    assert.match(app, new RegExp("['\"]#?" + id + "['\"]"), id);
   }
 });
 

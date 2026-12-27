@@ -1,0 +1,729 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const create = require('../listen-io.js');
+const L = require('../listen-core.js');
+const A = require('../ask-core.js');
+const S = require('../settings-core.js');
+const core = import('../tts-core.js');
+
+const KEY = 'sahte-gizli-anahtar';
+const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+const json = (status, body) => new Response(JSON.stringify(body), { status });
+const answer = text => json(200, { candidates: [{ content: { parts: [{ text }] } }] });
+const speech = () => json(200, { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] });
+
+const storage = (init = {}) => ({
+  getItem: k => init[k] ?? null,
+  setItem: (k, v) => { init[k] = v; },
+  removeItem: k => { delete init[k]; },
+});
+
+// Üç bölümlü sahte kitap; CFI "bölüm:başlangıç:son".
+function reader(texts) {
+  return {
+    sectionLinear: i => i >= 0 && i < texts.length,
+    cfiSectionIndex: cfi => Number(cfi.split(':')[0]),
+    resolveHref: href => ({ index: Number(href), anchor: null }),
+    async askSection(i) {
+      return {
+        text: texts[i],
+        offsetOfCfi: (cfi, atEnd) => Number(cfi.split(':')[atEnd ? 2 : 1]),
+        offsetOfAnchor: () => 0,
+      };
+    },
+  };
+}
+
+function world({ texts = ['Birinci bölüm metni. '.repeat(20), 'İkinci bölüm metni. '.repeat(20)], cfi = '1:0:100', warn = false,
+  key = KEY, fetch, local = {}, extra = {} } = {}) {
+  const listeners = {};
+  const root = {
+    VarakListenCore: L, VarakAskCore: A, VarakSettings: S,
+    navigator: { onLine: true }, localStorage: storage(local), fetch,
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    VarakAskHost: {
+      getFv: () => reader(texts), getCur: () => ({ id: 'kitap', title: 'Kitap' }), getView: () => ({ cfi }),
+      getToc: () => texts.map((_, i) => ({ href: String(i), label: 'Bölüm ' + (i + 1) })),
+      getLocation: () => ({ cfi, pct: 0.5 }), cfg: () => ({ provider: 'gemini', key, base: '', model: '', warn }),
+    },
+    ...extra,
+  };
+  return { root, net: create(root), listeners };
+}
+
+test('okunan metin ekrandaki sayfanın sonunda biter', async () => {
+  const { net } = world();
+  const context = await net.collectReadContext();
+  assert.match(context.text, /## Bölüm 1[\s\S]*## Bölüm 2/);
+  assert.equal(context.chapter, 'Bölüm 2');
+  assert.equal(context.readLen, context.text.length);
+  assert.ok(context.text.length < 600);
+});
+
+test('okunan yerden belirgin ileriye atlanınca metin okuma izine kısaltılır', async () => {
+  const texts = ['a'.repeat(300), 'b'.repeat(20000), 'GİZLİ SON '.repeat(100)];
+  const local = { 'varak.askRead2.kitap': JSON.stringify({ s: 0, o: 250 }) };
+  const { net } = world({ texts, cfi: '2:0:500', warn: true, local });
+  const context = await net.collectReadContext();
+  assert.equal(context.clipped, true);
+  assert.doesNotMatch(context.text, /GİZLİ|bbb/);
+  await assert.rejects(world({ texts, cfi: '2:0:500', warn: true }).net.collectReadContext(), { code: 'no-text' });
+});
+
+test('regresyon: 40+ bölümlü kitapta %67 (KIRK BİR) kayıtlı konumda eski/eksik askRead2 yüzünden kapak-künyeye kırpılmaz', async () => {
+  const titles = ['Kapak', 'Künye', 'İthaf', 'BİRİNCİ KISIM'];
+  const texts = [
+    'Kiracı — Freida McFadden kapak sayfası.',
+    'Yayınevi künye bilgileri ve ISBN.',
+    'Sevgili okurlara ithaf.',
+    'Birinci Kısım: Blake evin kapısını açtı. '.repeat(20),
+  ];
+  for (let ch = 1; ch <= 41; ch++) {
+    titles.push(ch === 41 ? 'KIRK BİR' : `Bölüm ${ch}`);
+    texts.push(
+      ch === 41
+        ? 'Whitney Cross pembe ojeli üç parmağını masaya vurdu ve Blake hakkında gerçeği fısıldadı. '.repeat(15)
+        : `Bölüm ${ch} olayları: Blake ve evdeki ipuçları ilerledi. `.repeat(20),
+    );
+  }
+  // 42. bölüm ileride (spoiler) — kesinlikle modele girmemeli!
+  titles.push('KIRK İKİ');
+  texts.push('GİZLİ FİNAL SPOILERI: katilin itirafı burada. '.repeat(20));
+
+  const idx41 = titles.indexOf('KIRK BİR'); // 44 (4 ön sayfa + 40 bölüm sonrası)
+  const cfi41 = `${idx41}:0:${texts[idx41].length}`;
+  // Gerçek cihaz durumu: KOSync/yeni kurulum sonrası cur.cfi Bölüm 41'de (%67),
+  // ancak localStorage'daki askRead2 hâlâ 3. spine'da (Birinci Kısım eşiğinde) kalmış!
+  const local = { 'varak.askRead2.kiraci': JSON.stringify({ s: 3, o: 250 }) };
+  let sentBody = '';
+  const { net } = world({
+    texts,
+    cfi: cfi41,
+    warn: true,
+    local,
+    fetch: async (_, options) => { sentBody = options.body; return answer('Whitney Cross sahnesinde Blake ile ilgili ipucu ortaya çıktı.'); },
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(texts),
+        getCur: () => ({ id: 'kiraci', title: 'Kiracı', cfi: cfi41, pct: 0.67 }),
+        getView: () => ({ cfi: cfi41, pct: 0.67 }),
+        getToc: () => titles.map((label, i) => ({ href: String(i), label })),
+        getLocation: () => ({ cfi: cfi41, pct: 0.67 }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+
+  const ctx = await net.collectReadContext();
+  assert.equal(ctx.clipped, false, 'kayıtlı cur.cfi (%67) esas alınmalı, kapak/künyeye kırpılmamalı');
+  assert.equal(ctx.chapter, 'KIRK BİR');
+  assert.match(ctx.text, /Whitney Cross pembe ojeli üç parmağını/);
+  assert.match(ctx.text, /Bölüm 20 olayları/);
+  assert.doesNotMatch(ctx.text, /GİZLİ FİNAL SPOILERI/, 'okunmayan 42. bölüm sızmamalı');
+
+  // Modele giden istekte de aktif bölüm "KIRK BİR" ve güncel sahne metni yer almalı
+  await net.askCharacter({ character: { id: 'narrator' }, question: 'leykin olayı ne?', context: ctx });
+  assert.match(sentBody, /KIRK BİR/);
+  assert.match(sentBody, /Whitney Cross pembe ojeli üç parmağını/);
+  assert.doesNotMatch(sentBody, /GİZLİ FİNAL SPOILERI/);
+
+  // Aynı kitapta kullanıcı gerçekten %67 (cur.cfi) konumundan %95'e (42. bölüme) atlayıp göz atarsa cur.cfi korur!
+  const cfi42 = `${idx41 + 1}:0:${texts[idx41 + 1].length}`;
+  const textsWithGap = [...texts.slice(0, idx41 + 1), 'A'.repeat(20000), texts[idx41 + 1]];
+  const cfiAhead = `${idx41 + 2}:0:${texts[idx41 + 1].length}`;
+  const peekWorld = world({
+    texts: textsWithGap,
+    cfi: cfiAhead,
+    warn: true,
+    local,
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(textsWithGap),
+        getCur: () => ({ id: 'kiraci', title: 'Kiracı', cfi: cfi41, pct: 0.67 }),
+        getView: () => ({ cfi: cfiAhead, pct: 0.95 }),
+        getToc: () => [...titles.slice(0, idx41 + 1), 'Ara', 'KIRK İKİ'].map((label, i) => ({ href: String(i), label })),
+        getLocation: () => ({ cfi: cfiAhead, pct: 0.95 }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+  const peekCtx = await peekWorld.net.collectReadContext();
+  assert.equal(peekCtx.clipped, true, 'kayıtlı yerin belirgin ilerisine göz atarken cur.cfi sınırında korunmalı');
+  assert.equal(peekCtx.chapter, 'KIRK BİR', 'kayıtlı yer olan KIRK BİR korunmalı (kapak/künyeye düşmemeli)');
+  assert.doesNotMatch(peekCtx.text, /GİZLİ FİNAL SPOILERI/);
+});
+
+test('regresyon: yeni kitapta doğrudan 86. bölüme atlama -> onay öncesi spoiler korunur, confirmJump kalıcı günceller ve geri dönüşte sınır gerilemez', async () => {
+  const titles = ['Kapak', 'Künye'];
+  const texts = [
+    'Melekler ve Şeytanlar — Dan Brown kapak.',
+    'Orijinal adı: Angels & Demons. Yayın hakları Altın Kitaplar Yayınevi. Kapak düzeni ve baskı bilgileri. '.repeat(4),
+  ];
+  for (let ch = 1; ch <= 87; ch++) {
+    titles.push(String(ch));
+    texts.push(
+      ch === 86
+        ? 'Bölüm 86: Robert Langdon ve Maximilian Kohler Vatikan arşivindeki sırrı tartıştı. '.repeat(15)
+        : ch === 87
+          ? 'GİZLİ 87 SPOILER: henüz okunmayan bir sonraki bölüm. '.repeat(15)
+          : `Bölüm ${ch}: CERN ve Roma arasındaki kovalamaca sürüyor. `.repeat(15),
+    );
+  }
+  const idxKunye = 1;
+  const idx20 = titles.indexOf('20');
+  const idx86 = titles.indexOf('86');
+  const cfiKunye = `${idxKunye}:0:${texts[idxKunye].length}`;
+  const cfi20 = `${idx20}:0:${texts[idx20].length}`;
+  const cfi86 = `${idx86}:0:${texts[idx86].length}`;
+
+  const local = {
+    'varak.listenCast.melekler': JSON.stringify({
+      v: L.CAST_VERSION, n: 350, pct: 0.01, chapter: 'Künye',
+      characters: [{ id: 'narrator', name: 'Anlatıcı', gender: 'u' }],
+    }),
+  };
+  let curCfi = cfiKunye;
+  let viewCfi = cfi86;
+  let viewPct = 0.72;
+  const makeWorld = () => world({
+    texts,
+    cfi: viewCfi,
+    warn: true,
+    local,
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(texts),
+        getCur: () => ({ id: 'melekler', title: 'Melekler ve Şeytanlar', cfi: curCfi, pct: 0.01 }),
+        getView: () => ({ cfi: viewCfi, pct: viewPct }),
+        getToc: () => titles.map((label, i) => ({ href: String(i), label })),
+        getLocation: () => ({ cfi: viewCfi, pct: viewPct }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+
+  // 1. Onay öncesi: 86. bölüm spoilerı sızmaz, künye sınırında kırpılır ve jump bilgisi döner
+  const w1 = makeWorld();
+  const before = await w1.net.collectReadContext();
+  assert.equal(before.clipped, true);
+  assert.equal(before.chapter, 'Künye');
+  assert.doesNotMatch(before.text, /Maximilian Kohler/);
+  assert.ok(before.jump, 'ileri atlama jump bilgisi dönmeli');
+  assert.equal(before.jump.s, idx86);
+  assert.equal(before.jump.chapter, '86');
+  assert.equal(before.jump.pct, 0.72);
+  assert.equal(before.jump.savedChapter, 'Künye');
+
+  // 2. "Buradan devam et" (confirmJump): sınır kalıcı kaydedilir, eski cast önbelleği silinir ve 86. bölüm açılır
+  const confirmed = await w1.net.confirmJump(before.jump);
+  assert.equal(confirmed.clipped, false);
+  assert.equal(confirmed.chapter, '86');
+  assert.equal(confirmed.pct, 0.72);
+  assert.equal(confirmed.jump, undefined);
+  assert.match(confirmed.text, /Maximilian Kohler/);
+  assert.doesNotMatch(confirmed.text, /GİZLİ 87 SPOILER/);
+  assert.equal(local['varak.listenCast.melekler'], undefined, 'eski künye cast önbelleği temizlenmeli');
+  assert.deepEqual(JSON.parse(local['varak.listenRead.melekler']), { s: idx86, o: texts[idx86].length });
+
+  // 3. Yeniden açılış (yeni net örneği, aynı localStorage): 86. bölüm korunur, tekrar sormaz
+  const reopened = await makeWorld().net.collectReadContext();
+  assert.equal(reopened.clipped, false);
+  assert.equal(reopened.chapter, '86');
+  assert.equal(reopened.jump, undefined);
+
+  // 4. 86 onaylandıktan sonra 20. bölüme geri dönüş: kart çıkmaz, metin 20'de biter, onaylı 86 sınırı gerilemez
+  viewCfi = cfi20;
+  viewPct = 0.22;
+  const back20 = await makeWorld().net.collectReadContext();
+  assert.equal(back20.clipped, false);
+  assert.equal(back20.chapter, '20');
+  assert.equal(back20.jump, undefined);
+  assert.doesNotMatch(back20.text, /Maximilian Kohler/, '20. bölüme dönünce 86 spoilerı sızmamalı');
+  assert.equal(JSON.parse(local['varak.listenRead.melekler']).s, idx86, 'onaylanan en ileri sınır gerilememeli');
+
+  // 86'ya tekrar dönünce yine onay istemez
+  viewCfi = cfi86;
+  viewPct = 0.72;
+  const back86 = await makeWorld().net.collectReadContext();
+  assert.equal(back86.clipped, false);
+  assert.equal(back86.jump, undefined);
+
+  // 5. Kayıtlı yer sadece Kapak (<200 karakter) iken doğrudan 86'ya atlama: no-text hatası jump bilgisi taşır, confirmJump çözer
+  const freshLocal = {};
+  const coverWorld = world({
+    texts,
+    cfi: cfi86,
+    warn: true,
+    local: freshLocal,
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(texts),
+        getCur: () => ({ id: 'melekler2', title: 'Melekler ve Şeytanlar', cfi: '0:0:40', pct: 0 }),
+        getView: () => ({ cfi: cfi86, pct: 0.72 }),
+        getToc: () => titles.map((label, i) => ({ href: String(i), label })),
+        getLocation: () => ({ cfi: cfi86, pct: 0.72 }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+  let caughtErr = null;
+  try { await coverWorld.net.collectReadContext(); } catch (e) { caughtErr = e; }
+  assert.ok(caughtErr && caughtErr.code === 'no-text' && caughtErr.jump, 'kapakta no-text hatası jump bilgisini taşımalı');
+  assert.equal(caughtErr.jump.chapter, '86');
+  const unlocked = await coverWorld.net.confirmJump(caughtErr.jump);
+  assert.equal(unlocked.clipped, false);
+  assert.equal(unlocked.chapter, '86');
+  assert.match(unlocked.text, /Maximilian Kohler/);
+});
+
+test('soru gerçek rota ile gider; ileri konumdaki geçmiş gönderilmez', async () => {
+  let sent;
+  const { net } = world({ fetch: async (url, options) => { sent = { url, ...options }; return answer('Ben de oradaydım.'); } });
+  const result = await net.askCharacter({
+    character: { id: 'narrator' }, question: 'Ne oldu?',
+    history: [{ q: 'yakın', a: 'cevap', n: 10 }, { q: 'ileride', a: 'sır', n: 999999 }],
+  });
+  assert.equal(result.answer, 'Ben de oradaydım.');
+  assert.match(sent.url, /generativelanguage\.googleapis\.com/);
+  assert.equal(sent.headers['x-goog-api-key'], KEY);
+  assert.match(sent.body, /yakın/);
+  assert.doesNotMatch(sent.body, /ileride/);
+});
+
+test('kişiler cinsiyet uyumlu ses/renk ile döner; eski v1 önbelleği geçersiz sayılır, v2 önbelleği 0 API ile kullanılır', async () => {
+  const book = '"Gel," dedi Krista Mars.\n"Olur," dedi Blake Porter.\n'.repeat(8);
+  let castCalls = 0;
+  const local = {
+    // Eski v1 önbelleği (cinsiyetsiz/hatalı erkek sesiyle Krista): v2 ile geçersiz sayılmalı!
+    'varak.listenCast.kitap': JSON.stringify({ v: 1, n: 999999, characters: [{ id: 'c:krista-mars', name: 'Krista Mars', voice: 'Charon' }] }),
+  };
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async (_, { body }) => {
+      if (/soru yaz/.test(body)) return answer(JSON.stringify({ questions: ['Bir neden?', 'İki neden?', 'Üç neden?'] }));
+      castCalls++;
+      return answer(JSON.stringify({ list: [{ name: 'Krista Mars', gender: 'f' }, { name: 'Blake Porter', gender: 'm' }] }));
+    },
+  });
+  const { characters, context } = await net.fetchCast();
+  assert.equal(castCalls, 1, 'eski v1 önbelleği geçersiz sayılmalı ve yeniden çekilmeli');
+  assert.deepEqual(characters.map(c => [c.id, c.color > 0]), [['narrator', false], ['c:krista-mars', true], ['c:blake-porter', true]]);
+  assert.ok(L.FEMALE_VOICES.includes(characters[1].voice), `Krista Mars kadın sesi almalı: ${characters[1].voice}`);
+  assert.ok(L.MALE_VOICES.includes(characters[2].voice), `Blake Porter erkek sesi almalı: ${characters[2].voice}`);
+
+  // İkinci çağrı aynı readLen ile v3 önbelleğinden 0 API ile döner
+  const again = await net.fetchCast({ context });
+  assert.equal(castCalls, 1, 'v3 cast önbelleği 0 ek API çağrısı yapmalı');
+  assert.equal(again.cached, true);
+
+  // force: true (Yenile düğmesi) önbelleği atlayıp yeniden çeker
+  const forced = await net.fetchCast({ context, force: true });
+  assert.equal(castCalls, 2, 'force: true önbelleği atlayıp yeniden çekmeli');
+  assert.equal(forced.cached, undefined);
+  assert.equal((await net.fetchQuestions({ character: characters[1], context })).questions.length, 3);
+});
+
+test('regresyon: %10 konumunda yalnız 1 karakter varken %67 konumuna ilerleyince cast yenilenip yeni karakterlerle birleşir', async () => {
+  const ch1 = 'Blake Porter yeni eve taşındı. '.repeat(20);
+  const ch41 = 'Krista Mars kapıda bekledi. Whitney Cross anahtarı uzattı. Stacie telefon açtı. '.repeat(25);
+  const texts = [ch1, ch41];
+  let stage = 0;
+  let castCalls = 0;
+  const local = {};
+  const { net } = world({
+    texts,
+    cfi: '0:0:500',
+    local,
+    fetch: async () => {
+      castCalls++;
+      if (stage === 0) return answer(JSON.stringify({ list: [{ name: 'Blake Porter', lead: true, gender: 'm' }] }));
+      return answer(JSON.stringify({
+        list: [
+          { name: 'Krista Mars', gender: 'f' },
+          { name: 'Whitney Cross', gender: 'f' },
+          { name: 'Stacie', gender: 'f' },
+        ],
+      }));
+    },
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(texts),
+        getCur: () => ({ id: 'kiraci', title: 'Kiracı', cfi: stage === 0 ? '0:0:500' : `1:0:${ch41.length}`, pct: stage === 0 ? 0.1 : 0.67 }),
+        getView: () => ({ cfi: stage === 0 ? '0:0:500' : `1:0:${ch41.length}`, pct: stage === 0 ? 0.1 : 0.67 }),
+        getToc: () => [{ href: '0', label: 'Bölüm 1' }, { href: '1', label: 'KIRK BİR' }],
+        getLocation: () => ({ cfi: stage === 0 ? '0:0:500' : `1:0:${ch41.length}`, pct: stage === 0 ? 0.1 : 0.67 }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+
+  const at10 = await net.fetchCast();
+  assert.equal(castCalls, 1);
+  assert.deepEqual(at10.characters.map(c => c.name), ['Anlatıcı', 'Blake Porter']);
+
+  // %67 konumuna ilerle -> önbellek yenilenir ve Blake + yeni karakterler (Krista, Whitney, Stacie) birleşir!
+  stage = 1;
+  const at67 = await net.fetchCast();
+  assert.equal(castCalls, 2, '%10 -> %67 ilerlemesinde cast yenilenmeli');
+  assert.ok(at67.characters.some(c => c.name === 'Blake Porter'));
+  assert.ok(at67.characters.some(c => c.name === 'Krista Mars'));
+  assert.ok(at67.characters.some(c => c.name === 'Whitney Cross'));
+  assert.ok(at67.characters.some(c => c.name === 'Stacie'));
+});
+
+test('yapay zekâ hataları sınıflanır, anahtar iletiye girmez ve iptal AbortError kalır', async () => {
+  const ask = (options, signal) => world(options).net.askCharacter({ question: 'Soru?', signal });
+  await assert.rejects(ask({ key: '' }), { code: 'no-config' });
+  await assert.rejects(ask({ extra: { navigator: { onLine: false } } }), { code: 'offline' });
+  for (const [status, code] of [[401, 'auth'], [429, 'quota'], [500, 'network']]) {
+    await assert.rejects(ask({ fetch: async () => json(status, { error: { message: KEY } }) }),
+      error => error.code === code && !error.message.includes(KEY));
+  }
+  await assert.rejects(ask({ fetch: async () => { throw new Error(KEY); } }),
+    error => error.code === 'offline' && !error.message.includes(KEY));
+  const control = new AbortController();
+  const pending = ask({ fetch: (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))) }, control.signal);
+  await tick();
+  control.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+});
+
+async function speaking({ fetch, native, local, keys = { key1: 'bir', key2: 'iki' } } = {}) {
+  const audios = [], revoked = [];
+  class Audio {
+    constructor(url) { this.url = url; audios.push(this); }
+    async play() { this.playing = true; }
+    pause() { this.playing = false; }
+  }
+  const w = world({ local, fetch, extra: {
+    VarakTtsCore: await core, VarakTts: { getKeys: async () => keys }, VarakTtsNative: native, Audio,
+    URL: { createObjectURL: () => 'blob:' + (audios.length + 1), revokeObjectURL: url => revoked.push(url) },
+  } });
+  return { ...w, audios, revoked };
+}
+
+test('web seslendirme hız, ses ve tr-TR ile yedek anahtara geçer ve bitince temizlenir', async () => {
+  const sent = [];
+  const { net, audios, revoked } = await speaking({
+    local: { 'varak.prefs': JSON.stringify({ listenSpeed: 1.5 }) },
+    fetch: async (_, { headers, body }) => {
+      sent.push({ key: headers['x-goog-api-key'], speech: JSON.parse(body).generationConfig.speechConfig });
+      return headers['x-goog-api-key'] === 'bir' ? json(429, { error: { message: 'rate limit' } }) : speech();
+    },
+  });
+  const done = net.speakText({ text: '**Merhaba** okur.', voice: 'Puck' });
+  await tick();
+  assert.equal(audios[0].playbackRate, 1.5);
+  audios[0].onended();
+  assert.deepEqual(await done, { fallbackUsed: true });
+  assert.deepEqual(sent.map(s => s.key), ['bir', 'iki']);
+  assert.equal(sent[1].speech.languageCode, 'tr-TR');
+  assert.equal(sent[1].speech.voiceConfig.prebuiltVoiceConfig.voiceName, 'Puck');
+  assert.deepEqual(revoked, [audios[0].url]);
+  // birincil anahtar soğurken doğrudan yedek denenir
+  const again = net.speakText({ text: 'Yine.' });
+  await tick();
+  audios[1].onended();
+  await again;
+  assert.equal(sent.at(-1).key, 'iki');
+});
+
+test('önbellekli kısa klip (ara tepki / karşılama) ikinci çalmada 0 API isteği yapar ve onChunk süresi bildirir', async () => {
+  let apiCalls = 0;
+  const chunks = [];
+  const { net, audios } = await speaking({
+    fetch: async () => { apiCalls++; return speech(); },
+  });
+  const cacheKey = { kind: 'filler', bookId: '_shared', characterId: 'narrator', text: 'Bakıyorum hemen.' };
+  const first = net.speakText({ text: 'Bakıyorum hemen.', voice: 'Kore', speed: 1, cacheKey, onChunk: info => chunks.push(info) });
+  await tick();
+  audios[0].onended();
+  const r1 = await first;
+  assert.equal(apiCalls, 1);
+  assert.equal(r1.cached, false);
+  assert.equal(chunks.length, 1);
+  assert.ok(chunks[0].durationMs > 0);
+
+  const second = net.speakText({ text: 'Bakıyorum hemen.', voice: 'Kore', speed: 1, cacheKey });
+  await tick();
+  audios[1].onended();
+  const r2 = await second;
+  assert.equal(apiCalls, 1, 'aynı ses+metin önbellekten 0 API ile gelmeli');
+  assert.equal(r2.cached, true);
+});
+
+test('keepPlayingUntilReady ana yanıt sentezlenirken ara tepkiyi kesmez, hazır olunca temiz devralır', async () => {
+  let releaseMain;
+  let calls = 0;
+  const { net, audios } = await speaking({
+    fetch: () => {
+      calls++;
+      if (calls === 1) return Promise.resolve(speech());
+      return new Promise(resolve => { releaseMain = () => resolve(speech()); });
+    },
+  });
+  const filler = assert.rejects(net.speakText({ text: 'Bakıyorum hemen.' }), { name: 'AbortError' });
+  await tick();
+  assert.equal(audios[0].playing, true);
+  const main = net.speakText({ text: 'Asıl yanıt burada.', keepPlayingUntilReady: true });
+  await tick();
+  // Ana yanıt henüz sentezlenirken ara tepki çalmaya devam eder
+  assert.equal(audios[0].playing, true);
+  releaseMain();
+  await filler;
+  await tick();
+  assert.equal(audios[0].playing, false, 'ana yanıt hazır olunca ara tepki kesilmeli');
+  assert.equal(audios[1].playing, true);
+  audios[1].onended();
+  await main;
+});
+
+test('uzun cevaplarda ilk cümle hızlı ilk-ses için ayrı parça olarak başlar ve ikinci parça paralel sentezlenir', async () => {
+  const sentTexts = [];
+  const { net, audios } = await speaking({
+    fetch: async (_, { body }) => {
+      sentTexts.push(JSON.parse(body).contents[0].parts[0].text);
+      return speech();
+    },
+  });
+  const longReply = 'Whitney Cross o akşam mutfakta bekliyordu ve kimseyi içeri almadı. Ardından üst kattaki odada garip bir ses duyuldu, Blake hızla merdivenlere koştu ve kapının aralık olduğunu fark etti, içerideki ışık hâlâ yanıyordu.';
+  const done = net.speakText({ text: longReply });
+  await tick();
+  assert.equal(sentTexts.length, 2, 'ilk cümle çalarken ikinci parça paralel başlatılmalı');
+  assert.equal(sentTexts[0], 'Whitney Cross o akşam mutfakta bekliyordu ve kimseyi içeri almadı.');
+  audios[0].onended();
+  await tick();
+  audios[1].onended();
+  await done;
+});
+
+test('preloadClip ara tepkiyi arka planda önbelleğe alır; sonraki speakText 0 API ile anında çalar ve 3+ parça paralel ön-hazırlanır', async () => {
+  let apiCalls = 0;
+  const { net, audios } = await speaking({
+    fetch: async () => { apiCalls++; return speech(); },
+  });
+  const cacheKey = { kind: 'filler', bookId: '_shared', characterId: 'narrator', text: 'Bakıyorum hemen.' };
+  const pre = await net.preloadClip({ text: 'Bakıyorum hemen.', voice: 'Kore', cacheKey });
+  assert.equal(pre.preloaded, true);
+  assert.equal(apiCalls, 1);
+  assert.equal(audios.length, 0, 'preload ses çalmamalı');
+  assert.ok(net.getCachedClipTexts('Kore').includes('Bakıyorum hemen.'), 'önbellek dizini ön-yüklenen tepkiyi bildirmeli');
+
+  // Aynı klip tekrar preload edilince 0 API
+  const pre2 = await net.preloadClip({ text: 'Bakıyorum hemen.', voice: 'Kore', cacheKey });
+  assert.equal(pre2.cached, true);
+  assert.equal(apiCalls, 1);
+
+  // Ardından speakText çağrıldığında 0 ek API ile hemen çalar
+  const play = net.speakText({ text: 'Bakıyorum hemen.', voice: 'Kore', cacheKey });
+  await tick();
+  audios[0].onended();
+  const res = await play;
+  assert.equal(res.cached, true);
+  assert.equal(apiCalls, 1);
+
+  // 3 parçalık uzun cevapta ilk parça çalarken 2. ve 3. parçalar paralel ön-hazırlanır
+  apiCalls = 0;
+  const threePart = 'Birinci kısa cümle hemen başlasın diye burada bitiyor. '
+    + 'İkinci parça oldukça uzun bir açıklama cümlesi içeriyor ve buradaki olayları adım adım anlatmaya devam ediyor, karakterlerin niyetleri bu sahnede giderek daha belirgin hâle geliyor. '.repeat(2)
+    + 'Üçüncü parça ise kitabın son sahnesindeki gerilimi ve karakterler arasındaki yeni çatışmayı sakin bir tonla toparlayarak anlatımı tamamlıyor. '.repeat(2);
+  const done3 = net.speakText({ text: threePart });
+  await tick();
+  assert.ok(apiCalls >= 3, `ilk parça çalarken kalan 2 parça paralel ön-hazırlanmalı (apiCalls=${apiCalls})`);
+  for (let i = 1; i < audios.length; i++) { audios[i].onended(); await tick(); }
+  while (audios.some(a => a.playing)) {
+    const active = audios.find(a => a.playing);
+    active.onended();
+    await tick();
+  }
+  await done3;
+});
+
+test('seslendirme durdurulunca AbortError döner; yeni oturum eskisini keser; arka planda susar', async () => {
+  const { net, audios, listeners } = await speaking({ fetch: async () => speech() });
+  const first = assert.rejects(net.speakText({ text: 'Bir.' }), { name: 'AbortError' });
+  await tick();
+  const second = assert.rejects(net.speakText({ text: 'İki.' }), { name: 'AbortError' });
+  await first;
+  await tick();
+  assert.equal(audios[0].playing, false);
+  listeners.pagehide();
+  await second;
+  assert.equal(audios[1].playing, false);
+});
+
+test('seslendirme hataları tts sınıflarıyla döner', async () => {
+  const fail = async options => (await speaking(options)).net.speakText({ text: 'Merhaba.' });
+  await assert.rejects(fail({ keys: {} }), { code: 'no-config' });
+  await assert.rejects(fail({ fetch: async () => json(429, { error: { message: 'daily quota' } }) }), { code: 'tts-quota' });
+  await assert.rejects(fail({ fetch: async () => { throw new Error('bir'); } }), { code: 'tts-network' });
+  await assert.rejects((await speaking()).net.speakText({ text: ' ' }), { code: 'no-text' });
+});
+
+function nativeChannel(reply) {
+  const sent = [], handlers = [];
+  return {
+    sent,
+    emit: message => handlers.forEach(handler => handler({ data: JSON.stringify(message) })),
+    addEventListener: (_, handler) => handlers.push(handler),
+    postMessage(raw) { const message = JSON.parse(raw); sent.push(message); reply?.call(this, message); },
+  };
+}
+
+test('Android seslendirme WAV köprüsünü kullanır; bitiş, kesinti ve durdurma ayrılır', async () => {
+  const native = nativeChannel(function (message) { this.emit({ id: message.id, ok: true }); });
+  const { net, audios } = await speaking({ native, fetch: async () => speech() });
+  const done = net.speakText({ text: 'Merhaba.', speed: 2 });
+  await tick();
+  const play = native.sent[0];
+  assert.deepEqual([play.op, play.rate, audios.length], ['play', 2, 0]);
+  assert.ok(play.id > 1000000);
+  assert.equal(Buffer.from(play.audio, 'base64').toString('ascii', 0, 4), 'RIFF');
+  net.onNativeEvent({ type: 'ended', id: 1 });
+  net.onNativeEvent({ type: 'ended', id: play.id });
+  await done;
+
+  const cut = assert.rejects(net.speakText({ text: 'Merhaba.' }), { name: 'AbortError' });
+  await tick();
+  net.onNativeEvent({ type: 'ended', id: native.sent.at(-1).id, interrupted: true });
+  await cut;
+
+  const stopped = assert.rejects(net.speakText({ text: 'Merhaba.' }), { name: 'AbortError' });
+  await tick();
+  net.stopSpeaking();
+  await stopped;
+  assert.equal(native.sent.at(-1).op, 'stop');
+});
+
+test('native mikrofon sonucu, ara metni, izin reddini ve iptali taşır', async () => {
+  const mic = nativeChannel();
+  const { net } = world({ extra: { VarakListenMic: mic } });
+  assert.equal(net.isMicSupported(), true);
+  const partial = [];
+  const heard = net.startListening({ onPartial: text => partial.push(text) });
+  let id = mic.sent.at(-1).id;
+  mic.emit({ id, type: 'partial', text: 'kim' });
+  net.stopListening();
+  assert.deepEqual(mic.sent.at(-1), { id, op: 'stop' });
+  mic.emit({ id, type: 'result', text: ' kim geldi ' });
+  assert.deepEqual(await heard, { text: 'kim geldi' });
+  assert.deepEqual(partial, ['kim']);
+
+  for (const [message, expected] of [
+    [{ type: 'error', code: 'mic-denied' }, { code: 'mic-denied' }],
+    [{ type: 'result', text: '' }, { code: 'no-speech' }],
+    [{ type: 'error', code: 'cancelled' }, { name: 'AbortError' }],
+  ]) {
+    const attempt = assert.rejects(net.startListening(), expected);
+    mic.emit({ id: mic.sent.at(-1).id, ...message });
+    await attempt;
+  }
+
+  const cancelled = assert.rejects(net.startListening(), { name: 'AbortError' });
+  id = mic.sent.at(-1).id;
+  net.cancelListening();
+  assert.deepEqual(mic.sent.at(-1), { id, op: 'cancel' });
+  await cancelled;
+
+  const control = new AbortController();
+  const aborted = assert.rejects(net.startListening({ signal: control.signal }), { name: 'AbortError' });
+  control.abort();
+  await aborted;
+});
+
+test('web konuşma tanıma yedeği; desteklenmiyorsa mic-unsupported', async () => {
+  const none = world().net;
+  assert.equal(none.isMicSupported(), false);
+  await assert.rejects(none.startListening(), { code: 'mic-unsupported' });
+  let current;
+  class Recognition {
+    start() { current = this; }
+    stop() { this.onend(); }
+    abort() { this.onerror({ error: 'aborted' }); this.onend(); }
+  }
+  const { net, listeners } = world({ extra: { webkitSpeechRecognition: Recognition } });
+  const heard = net.startListening();
+  assert.equal(current.lang, 'tr-TR');
+  current.onresult({ results: [Object.assign([{ transcript: 'selam' }], { isFinal: true })] });
+  net.stopListening();
+  assert.deepEqual(await heard, { text: 'selam' });
+  const denied = net.startListening();
+  current.onerror({ error: 'not-allowed' });
+  await assert.rejects(denied, { code: 'mic-denied' });
+  const hidden = assert.rejects(net.startListening(), { name: 'AbortError' });
+  listeners.pagehide();
+  await hidden;
+});
+
+test('sohbet deposu host üzerinden temizlenmiş kayıtla çalışır', async () => {
+  const saved = new Map();
+  const { net } = world({ extra: { VarakListenHost: {
+    listThreads: async bookId => [...saved.values()].filter(r => r.bookId === bookId),
+    getThread: async id => saved.get(id) || null,
+    saveThread: async record => (saved.set(record.id, record), true),
+    deleteThread: async id => saved.delete(id),
+    clearBookThreads: async () => (saved.clear(), true),
+  } } });
+  const record = await net.saveThread({ bookId: 'kitap', characterId: 'narrator', turns: [{ q: 'Soru?', a: 'Cevap.', n: 5 }] });
+  assert.ok(record.createdAt && record.updatedAt);
+  assert.equal(await net.saveThread({}), null);
+  assert.equal((await net.listThreads('kitap', { query: 'cevap' })).length, 1);
+  assert.equal((await net.getThread(record.id)).characterName, 'Anlatıcı');
+  await net.deleteThread(record.id);
+  assert.equal((await net.listThreads('kitap')).length, 0);
+  assert.equal(await net.clearBookThreads('kitap'), true);
+});
+
+test('Android mikrofon köprüsü kökeni denetler; izin, tanıma sorgusu ve arka plan temizliği vardır', () => {
+  const read = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'android/app/src/main', file), 'utf8');
+  const dir = 'java/io/github/lyldz/varak/';
+  const activity = read(dir + 'MainActivity.java');
+  const mic = read(dir + 'ListenMicBridge.java');
+  const player = read(dir + 'TtsSamplePlayer.java');
+  const manifest = read('AndroidManifest.xml');
+  assert.match(activity, /"VarakListenMic", trustedOrigins,[\s\S]*?!isMainFrame[\s\S]*?!trustedOrigins\.contains\(origin\)[\s\S]*?!isTrustedUrl\(view\.getUrl\(\)\)/);
+  assert.match(activity, /onPause\(\) \{\s*if \(ttsSample != null\) ttsSample\.stop\(\);\s*if \(listenMic != null\) listenMic\.onPause\(\);/);
+  assert.match(mic, /"tr-TR"/);
+  assert.match(mic, /isRecognitionAvailable/);
+  assert.match(mic, /if \(!awaitingPermission && session != 0\) fail\("cancelled"\)/);
+  assert.match(player, /AUDIOFOCUS_GAIN_TRANSIENT/);
+  assert.doesNotMatch(mic + player, /Log\.[a-z]\(|startForeground/);
+  assert.match(manifest, /android\.permission\.RECORD_AUDIO/);
+  assert.match(manifest, /<queries>\s*<intent>\s*<action android:name="android\.speech\.RecognitionService"/);
+  assert.doesNotMatch(manifest, /<service|FOREGROUND_SERVICE/);
+});
+
+test('v5 veritabanı app.js ya da sw.js hangisi önce açarsa açsın v6 olur, veri korunur, listenThreads kurulur', () => {
+  const read = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', file), 'utf8');
+  for (const [file, variable] of [['app.js', 'r'], ['sw.js', 'req']]) {
+    const source = read(file);
+    assert.ok(source.includes("indexedDB.open('varak', 6)"), file);
+    const from = source.indexOf(`${variable}.onupgradeneeded = () => {`);
+    const block = source.slice(source.indexOf('{', from) + 1, source.indexOf('\n    };', from));
+    const stores = new Map(['books', 'files', 'saved', 'fonts', 'stats', 'sessions', 'askThreads', 'askCatalog']
+      .map(name => [name, { rows: ['eski'], indexes: new Set(['bookId']) }]));
+    const api = store => ({ indexNames: { contains: n => store.indexes.has(n) }, createIndex: n => store.indexes.add(n) });
+    const request = {
+      result: {
+        objectStoreNames: { contains: name => stores.has(name) },
+        createObjectStore(name) {
+          assert.equal(stores.has(name), false, name + ' yeniden kurulmamalı');
+          const store = { rows: [], indexes: new Set() };
+          stores.set(name, store);
+          return api(store);
+        },
+      },
+      transaction: { objectStore: name => api(stores.get(name)) },
+    };
+    const upgrade = new Function(variable, block);
+    upgrade(request);
+    upgrade(request); // ikinci açan hiçbir şeyi yeniden kurmaz
+    assert.deepEqual([...stores.get('listenThreads').indexes], ['bookId'], file);
+    assert.deepEqual([...stores.values()].flatMap(store => store.rows), Array(8).fill('eski'), file);
+  }
+});

@@ -1,0 +1,1351 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const { serveVarak } = require('./support/web-server');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function initMocks() {
+  window.__listenMock = {
+    book: { id: 'book-1', title: 'Test Kitabı' },
+    cfgKey: 'test-key',
+    cast: ['Alice', 'Bob'],
+    castError: null,
+    castDelay: 0,
+    castCalls: 0,
+    questions: ['Soru 1', 'Soru 2', 'Soru 3', 'Soru 4', 'Soru 5'],
+    qError: null,
+    qDelay: 0,
+    askError: null,
+    askDelay: 0,
+    askReply: 'Cevap metni.',
+    speakError: null,
+    speakDelay: 0,
+    speakCalls: 0,
+    speakLog: [],
+    micSupported: true,
+    startError: null,
+    startDelay: 0,
+    autoSilenceDelay: 0,
+    stopResult: { text: 'Merhaba' },
+    stopDelay: 0,
+    stopCalls: 0,
+    threads: [],
+    cleared: 0,
+    calls: [],
+    openModalCalls: 0,
+    hideModalCalls: 0,
+    log(name, arg) { this.calls.push({ name, arg }); },
+  };
+  const delay = ms => new Promise(r => setTimeout(r, ms));
+  let pendingMic = null;
+  window.__listenMock.prefs = { listenVoice: 'Kore', listenSpeed: 1 };
+  window.VarakListenHost = {
+    getCur: () => window.__listenMock.book,
+    getFv: () => ({}),
+    getView: () => ({}),
+    getToc: () => [],
+    getLocation: () => ({ cfi: 'cfi', pct: 0.2, spine: 0 }),
+    cfg: () => ({ provider: 'gemini', key: window.__listenMock.cfgKey, base: '' }),
+    getPrefs: () => ({ ...window.__listenMock.prefs }),
+    setPrefs: patch => {
+      window.__listenMock.prefs = { ...window.__listenMock.prefs, ...patch };
+      window.__listenMock.log('setPrefs', patch);
+    },
+    openModal: sel => {
+      window.__listenMock.openModalCalls++;
+      window.__listenMock.log('openModal', sel);
+      const n = document.querySelector(sel);
+      if (n) n.hidden = false;
+    },
+    hideModal: sel => {
+      window.__listenMock.hideModalCalls++;
+      window.__listenMock.log('hideModal', sel);
+      const n = document.querySelector(sel);
+      if (n) n.hidden = true;
+    },
+    toast: msg => window.__listenMock.log('toast', msg),
+    openSettings: () => window.__listenMock.log('openSettings'),
+    listThreads: async () => window.__listenMock.threads.slice(),
+    getThread: async id => window.__listenMock.threads.find(t => t.id === id) || null,
+    saveThread: async rec => {
+      const arr = window.__listenMock.threads;
+      const i = arr.findIndex(t => t.id === rec.id);
+      if (i >= 0) arr[i] = rec; else arr.push(rec);
+      window.__listenMock.log('saveThread', rec);
+      return true;
+    },
+    deleteThread: async id => { window.__listenMock.threads = window.__listenMock.threads.filter(t => t.id !== id); return true; },
+    clearBookThreads: async () => { window.__listenMock.cleared++; window.__listenMock.threads = []; window.__listenMock.log('clearBookThreads'); return true; },
+  };
+  const EVENTS = {
+    listen: { idle: 'listening', speaking: 'listening', error: 'listening' },
+    ask: { idle: 'thinking', listening: 'thinking', speaking: 'thinking', error: 'thinking' },
+    speak: { idle: 'speaking', thinking: 'speaking' },
+    done: { listening: 'idle', thinking: 'idle', speaking: 'idle' },
+  };
+  window.VarakListenCore = {
+    NARRATOR_ID: 'narrator',
+    DEFAULT_SPEED: 1,
+    clampSpeed: v => Math.max(0.5, Math.min(2, Math.round(Number(v) * 10) / 10)),
+    pickCast: raw => Array.isArray(raw) ? raw : (raw && Array.isArray(raw.characters) ? raw.characters : []),
+    buildCastPrompt: () => '',
+    parseCast: x => x,
+    buildQuestionsPrompt: () => '',
+    parseQuestions: x => x,
+    buildChatPrompt: () => '',
+    getCharacterStyle: (_bookId, id, { narratorVoice, gender } = {}) => ({
+      color: id === 'narrator' ? 0 : 1,
+      voice: id === 'narrator' ? (narratorVoice || 'Kore') : (gender === 'f' ? 'Aoede' : 'Puck'),
+    }),
+    voiceMeta: name => ({
+      name,
+      gender: ['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr'].includes(name) ? 'f' : 'm',
+      label: (['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr'].includes(name) ? 'Kadın' : 'Erkek') + ' · Net',
+    }),
+    nextState: (cur, event) => {
+      if (event === 'cancel' || event === 'stop') return 'idle';
+      if (event === 'fail') return 'error';
+      return (EVENTS[event] && EVENTS[event][cur]) || cur;
+    },
+    classifyError: err => {
+      if (!err) return 'network';
+      if (err.name === 'AbortError') return '';
+      if (typeof err === 'string') return err;
+      if (err.code) return err.code;
+      if (err.kind) return err.kind;
+      if (err.status === 401 || err.status === 403) return 'auth';
+      if (err.status === 429) return 'quota';
+      const msg = String(err.message || '').toLowerCase();
+      if (/offline|internet/.test(msg)) return 'offline';
+      return 'network';
+    },
+    sanitizeThread: t => t,
+    searchThreads: (threads, q) => {
+      const s = String(q || '').toLowerCase();
+      if (!s) return threads.slice();
+      return threads.filter(t => JSON.stringify(t).toLowerCase().includes(s));
+    },
+  };
+  function saveThread(rec) {
+    const arr = window.__listenMock.threads;
+    const i = arr.findIndex(t => t.id === rec.id);
+    if (i >= 0) arr[i] = rec; else arr.push(rec);
+    window.__listenMock.log('saveThread', rec);
+    return Promise.resolve(rec);
+  }
+  window.VarakListenNet = {
+    collectReadContext: async () => {
+      window.__listenMock.log('collectReadContext');
+      if (typeof window.__listenMock.collectCustom === 'function') return window.__listenMock.collectCustom();
+      return { bookId: window.__listenMock.book.id, readLen: 500, text: 'Okunan metin.', chapter: 'Bölüm 1' };
+    },
+    confirmJump: async jump => {
+      window.__listenMock.log('confirmJump', jump);
+      if (typeof window.__listenMock.confirmJumpCustom === 'function') return window.__listenMock.confirmJumpCustom(jump);
+      return { bookId: window.__listenMock.book.id, readLen: 45000, text: '86. bölüm metni.', chapter: jump?.chapter || '86', pct: jump?.pct || 0.72, clipped: false };
+    },
+    fetchCast: async ctx => {
+      window.__listenMock.castCalls++;
+      window.__listenMock.log('fetchCast', ctx);
+      if (window.__listenMock.castDelay) await delay(window.__listenMock.castDelay);
+      if (window.__listenMock.castError) throw window.__listenMock.castError;
+      const people = window.__listenMock.cast.map((name, i) => typeof name === 'string'
+        ? { id: `c:${name.toLowerCase()}`, name, greet: '', color: (i % 7) + 1, voice: 'Puck' }
+        : name);
+      return { characters: [{ id: 'narrator', name: 'Anlatıcı', greet: '', color: 0, voice: window.__listenMock.prefs.listenVoice }, ...people], context: { bookId: window.__listenMock.book.id, readLen: 500 } };
+    },
+    fetchQuestions: async q => {
+      window.__listenMock.log('fetchQuestions', q);
+      if (typeof window.__listenMock.fetchQuestionsCustom === 'function') {
+        return window.__listenMock.fetchQuestionsCustom(q);
+      }
+      if (window.__listenMock.qDelay) await delay(window.__listenMock.qDelay);
+      if (window.__listenMock.qError) throw window.__listenMock.qError;
+      return { questions: window.__listenMock.questions.slice(), context: { bookId: window.__listenMock.book.id, readLen: 500 } };
+    },
+    askCharacter: async req => {
+      window.__listenMock.log('askCharacter', req);
+      if (window.__listenMock.askDelay) await delay(window.__listenMock.askDelay);
+      if (window.__listenMock.askError) throw window.__listenMock.askError;
+      return { answer: window.__listenMock.askReply, readLen: 500, chapter: 'Bölüm 1', context: { bookId: window.__listenMock.book.id, readLen: 500 } };
+    },
+    speakText: async req => {
+      window.__listenMock.speakCalls++;
+      window.__listenMock.speakLog.push(req);
+      window.__listenMock.log('speakText', req);
+      const kind = req && req.cacheKey && req.cacheKey.kind;
+      if (!kind && window.__listenMock.speakHold) {
+        await new Promise((resolve, reject) => {
+          window.__listenMock._releaseSpeak = resolve;
+          req?.signal?.addEventListener('abort', () => {
+            if (window.__listenMock._releaseSpeak === resolve) window.__listenMock._releaseSpeak = null;
+            reject(new DOMException('İptal', 'AbortError'));
+          }, { once: true });
+        });
+      }
+      if (!kind && window.__listenMock.speakSynthesizeDelay) {
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(resolve, window.__listenMock.speakSynthesizeDelay);
+          req?.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('İptal', 'AbortError')); }, { once: true });
+        });
+      }
+      if (!kind && window.__listenMock.speakError) throw window.__listenMock.speakError;
+      if (!kind && typeof req?.onStart === 'function') req.onStart({ fallbackUsed: false, cached: false, totalChunks: 1 });
+      if (!kind && typeof req?.onChunk === 'function') req.onChunk({ index: 0, total: 1, text: req.text, durationMs: Math.max(120, window.__listenMock.speakDelay || 180) });
+      if (window.__listenMock.speakDelay) {
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(resolve, window.__listenMock.speakDelay);
+          req?.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('İptal', 'AbortError')); }, { once: true });
+        });
+      }
+      if (window.__listenMock.speakError) throw window.__listenMock.speakError;
+      return { fallbackUsed: false, cached: false };
+    },
+    preloadClip: async req => {
+      window.__listenMock.log('preloadClip', req);
+      return { cached: false, preloaded: true };
+    },
+    getCachedClipTexts: () => [],
+    stopSpeaking: () => window.__listenMock.log('stopSpeaking'),
+    startListening: ({ signal, onPartial } = {}) => {
+      window.__listenMock.log('startListening');
+      return new Promise((resolve, reject) => {
+        if (window.__listenMock.startError) {
+          Promise.resolve(window.__listenMock.startDelay ? delay(window.__listenMock.startDelay) : null)
+            .then(() => reject(window.__listenMock.startError));
+          return;
+        }
+        const entry = { resolve, reject, timer: 0 };
+        pendingMic = entry;
+        if (window.__listenMock.autoSilenceDelay > 0) {
+          entry.timer = setTimeout(() => {
+            if (pendingMic === entry) pendingMic = null;
+            if (typeof onPartial === 'function') onPartial(window.__listenMock.stopResult?.text || '');
+            resolve(window.__listenMock.stopResult);
+          }, window.__listenMock.autoSilenceDelay);
+        }
+        signal?.addEventListener('abort', () => {
+          clearTimeout(entry.timer);
+          if (pendingMic === entry) pendingMic = null;
+          reject(new DOMException('İptal', 'AbortError'));
+        }, { once: true });
+      });
+    },
+    stopListening: () => {
+      window.__listenMock.stopCalls++;
+      window.__listenMock.log('stopListening');
+      const cur = pendingMic;
+      pendingMic = null;
+      if (!cur) return;
+      clearTimeout(cur.timer);
+      Promise.resolve(window.__listenMock.stopDelay ? delay(window.__listenMock.stopDelay) : null)
+        .then(() => cur.resolve(window.__listenMock.stopResult));
+    },
+    cancelListening: () => {
+      window.__listenMock.log('cancelListening');
+      const cur = pendingMic;
+      pendingMic = null;
+      if (cur) { clearTimeout(cur.timer); cur.reject(new DOMException('İptal', 'AbortError')); }
+    },
+    isMicSupported: () => !!window.__listenMock.micSupported,
+    listThreads: async () => window.__listenMock.threads.slice(),
+    getThread: async id => window.__listenMock.threads.find(t => t.id === id) || null,
+    saveThread,
+    deleteThread: async id => { window.__listenMock.threads = window.__listenMock.threads.filter(t => t.id !== id); return true; },
+    clearBookThreads: async () => { window.__listenMock.cleared++; window.__listenMock.threads = []; return true; },
+  };
+}
+
+async function setup(t, viewport = { width: 360, height: 720 }, options = {}) {
+  const server = await serveVarak(ROOT, {
+    transform(name, data) {
+      if (name !== 'index.html') return data;
+      // Testte yalnız Dinle arayüzü çalışsın: diğer uygulama scriptleri ağırlık yapmasın.
+      return data.toString().replace(/<script\b[^>]*src="(?!listen\.js)[^"]*"[^>]*><\/script>\s*/g, '');
+    },
+  });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport });
+  await context.addInitScript(initMocks);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  if (options.reducedMotion) await page.emulateMedia({ reducedMotion: options.reducedMotion });
+  await page.goto(server.url);
+  await page.evaluate(() => document.body.classList.add('hasBook', 'askOn'));
+  return { page, context, browser, server };
+}
+
+async function openListen(page) {
+  const open = await page.evaluate(() => !document.querySelector('#mListen').hidden);
+  if (!open) {
+    await page.locator('#footListen').click();
+    await page.waitForFunction(() => !document.querySelector('#mListen').hidden);
+  }
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+}
+async function closeListen(page) {
+  await page.evaluate(() => window.VarakListen.close());
+  await page.waitForFunction(() => document.querySelector('#mListen').hidden);
+}
+async function resetMock(page, patch = {}) {
+  await page.evaluate(u => {
+    window.__listenMock = Object.assign(window.__listenMock, u, {
+      castError: null, castDelay: 0, cast: u.cast !== undefined ? u.cast : ['Alice', 'Bob'],
+      questions: u.questions !== undefined ? u.questions : ['Soru 1', 'Soru 2', 'Soru 3', 'Soru 4', 'Soru 5'], qError: null,
+      askError: null, askDelay: 0, askReply: u.askReply !== undefined ? u.askReply : 'Cevap metni.',
+      speakError: null, speakDelay: 0, speakSynthesizeDelay: 0, speakCalls: 0, speakLog: [],
+      micSupported: true, startError: null, autoSilenceDelay: 0, stopResult: u.stopResult !== undefined ? u.stopResult : { text: 'Merhaba' },
+      stopCalls: 0, threads: u.threads !== undefined ? u.threads : [], cleared: 0, calls: [],
+    }, u);
+  }, patch);
+}
+async function waitCalls(page, name, min = 1) {
+  await page.waitForFunction(([n, c]) => window.__listenMock.calls.filter(x => x.name === n).length >= c, [name, min]);
+}
+async function pointerDown(page, selector) {
+  const box = await page.locator(selector).boundingBox();
+  assert.ok(box, `${selector} görünür olmalı`);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+}
+async function pointerUp(page) { await page.mouse.up(); }
+
+test('320 / 360 / 430 px taşmasız yerleşim: sayfa, sheet, üst bar, küre, kişi ve yazılı görünüm', async t => {
+  const { page } = await setup(t, { width: 320, height: 720 });
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  for (const width of [320, 360, 430]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.waitForTimeout(40);
+    const m = await page.evaluate(() => {
+      const de = document.documentElement;
+      const sheet = document.querySelector('.listenSheet');
+      const foot = document.querySelector('#foot');
+      const top = document.querySelector('#listenTop');
+      const orb = document.querySelector('#listenOrb');
+      const box = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width, height: r.height }; };
+      return {
+        vw: innerWidth, docScroll: de.scrollWidth, docClient: de.clientWidth,
+        sheetScroll: sheet.scrollWidth, sheetClient: sheet.clientWidth,
+        foot: box(foot), footScroll: foot.scrollWidth, footClient: foot.clientWidth,
+        top: box(top), topScroll: top.scrollWidth, topClient: top.clientWidth,
+        orb: box(orb),
+      };
+    });
+    assert.ok(m.docScroll <= m.docClient, `${width}px html taşmamalı: ${m.docScroll}/${m.docClient}`);
+    assert.ok(m.sheetScroll <= m.sheetClient, `${width}px listenSheet taşmamalı: ${m.sheetScroll}/${m.sheetClient}`);
+    assert.ok(m.foot.left >= -0.5 && m.foot.right <= width + 0.5, `${width}px #foot taşmamalı: ${JSON.stringify(m.foot)}`);
+    assert.ok(m.footScroll <= m.footClient, `${width}px #foot içeriği taşmamalı`);
+    assert.ok(m.top.left >= -0.5 && m.top.right <= width + 0.5, `${width}px #listenTop taşmamalı: ${JSON.stringify(m.top)}`);
+    assert.ok(m.topScroll <= m.topClient, `${width}px #listenTop içeriği taşmamalı`);
+    const expectedOrb = Math.min(176, Math.max(128, width * 0.38));
+    assert.ok(Math.abs(m.orb.width - expectedOrb) <= 1, `${width}px küre ${expectedOrb} bekleniyordu, ${m.orb.width} ölçüldü`);
+
+    await page.locator('#listenPerson').click();
+    await page.waitForSelector('#listenCastList .listenCastRow');
+    const castOverflow = await page.evaluate(() => {
+      const s = document.querySelector('.listenSheet');
+      const l = document.querySelector('#listenCastList');
+      return [s.scrollWidth, s.clientWidth, l.scrollWidth, l.clientWidth];
+    });
+    assert.ok(castOverflow[0] <= castOverflow[1] && castOverflow[2] <= castOverflow[3], `${width}px kişi listesi taşmamalı`);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.querySelector('#listenCastSheet').hidden);
+
+    await page.locator('#listenTextToggle').click();
+    await page.waitForFunction(() => !document.querySelector('#listenTextBar').hidden);
+    const textOverflow = await page.evaluate(() => {
+      const s = document.querySelector('.listenSheet');
+      const bar = document.querySelector('#listenTextBar');
+      const pane = document.querySelector('#listenTextPane');
+      return [s.scrollWidth, s.clientWidth, bar.scrollWidth, bar.clientWidth, pane.scrollWidth, pane.clientWidth];
+    });
+    assert.ok(textOverflow[0] <= textOverflow[1] && textOverflow[2] <= textOverflow[3] && textOverflow[4] <= textOverflow[5], `${width}px yazılı görünüm taşmamalı`);
+    await page.locator('#listenVoiceBack').click();
+  }
+});
+
+test('dokunma hedefleri: üst bar 44, ana alt düğmeler 48, soru/kisi/menü satırları ≥44', async t => {
+  const { page } = await setup(t);
+  const footBoxes = await page.evaluate(() => {
+    const get = sel => { const r = document.querySelector(sel).getBoundingClientRect(); return { w: r.width, h: r.height }; };
+    return { ask: get('#footAsk'), listen: get('#footListen') };
+  });
+  assert.ok(footBoxes.ask.w >= 44 && footBoxes.ask.h >= 44, '#footAsk 44×44');
+  assert.ok(footBoxes.listen.w >= 44 && footBoxes.listen.h >= 44, '#footListen 44×44');
+
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  const measure = async sels => page.evaluate(list => {
+    const out = {};
+    for (const sel of list) {
+      const el = document.querySelector(sel);
+      if (!el) { out[sel] = null; continue; }
+      const r = el.getBoundingClientRect();
+      out[sel] = { w: r.width, h: r.height };
+    }
+    return out;
+  }, sels);
+  const topAndQ = await measure(['#listenQuestionsToggle', '#listenMore', '#listenClose', '#listenPerson', '#listenMic', '#listenTextToggle', '.listenQ']);
+  for (const sel of ['#listenQuestionsToggle', '#listenMore', '#listenClose', '#listenPerson', '.listenQ']) {
+    assert.ok(topAndQ[sel] && topAndQ[sel].w >= 44 && topAndQ[sel].h >= 44, `${sel} ≥44×44: ${JSON.stringify(topAndQ[sel])}`);
+  }
+  assert.ok(topAndQ['#listenMic'] && topAndQ['#listenMic'].w >= 180 && topAndQ['#listenMic'].h >= 48, `#listenMic geniş yatay ≥180×48: ${JSON.stringify(topAndQ['#listenMic'])}`);
+  assert.ok(topAndQ['#listenTextToggle'] && topAndQ['#listenTextToggle'].w >= 48 && topAndQ['#listenTextToggle'].h >= 48, `#listenTextToggle 48×48: ${JSON.stringify(topAndQ['#listenTextToggle'])}`);
+  await page.locator('#listenTextToggle').click();
+  const textTargets = await measure(['#listenVoiceBack', '#listenSend', '#listenIn']);
+  for (const sel of ['#listenVoiceBack', '#listenSend']) {
+    assert.ok(textTargets[sel] && textTargets[sel].w >= 48 && textTargets[sel].h >= 48, `${sel} 48×48: ${JSON.stringify(textTargets[sel])}`);
+  }
+  assert.ok(textTargets['#listenIn'].h >= 44, '#listenIn ≥44');
+  await page.locator('#listenVoiceBack').click();
+
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow');
+  const castRow = await measure(['.listenCastRow', '#listenCastRefresh', '#listenCastClose']);
+  assert.ok(castRow['.listenCastRow'].w >= 44 && castRow['.listenCastRow'].h >= 56, `kişi satırı ≥56: ${JSON.stringify(castRow['.listenCastRow'])}`);
+  assert.ok(castRow['#listenCastRefresh'].w >= 44 && castRow['#listenCastRefresh'].h >= 44, `Yenile düğmesi ≥44×44: ${JSON.stringify(castRow['#listenCastRefresh'])}`);
+  // Yenile düğmesi cast'i force: true ile yeniden çeker
+  const beforeRefresh = await page.evaluate(() => window.__listenMock.castCalls);
+  await page.locator('#listenCastRefresh').click();
+  await page.waitForFunction(c => window.__listenMock.castCalls > c, beforeRefresh);
+  const lastCastArg = await page.evaluate(() => window.__listenMock.calls.filter(c => c.name === 'fetchCast').slice(-1)[0].arg);
+  assert.equal(lastCastArg.force, true, 'Yenile düğmesi fetchCast({ force: true }) çağırmalı');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  const menuRows = await measure(['#listenClearRow', '#listenVoiceRow', '#listenSpeedRow']);
+  for (const sel of ['#listenClearRow', '#listenVoiceRow', '#listenSpeedRow']) {
+    assert.ok(menuRows[sel] && menuRows[sel].h >= 44 && menuRows[sel].w >= 44, `${sel} ≥44: ${JSON.stringify(menuRows[sel])}`);
+  }
+  await page.locator('#listenSpeedRow').click();
+  await page.waitForFunction(() => !document.querySelector('#listenSpeedPicker').hidden);
+  const speedBtns = await measure(['#listenSpeedMinus', '#listenSpeedPlus']);
+  for (const sel of ['#listenSpeedMinus', '#listenSpeedPlus']) {
+    assert.ok(speedBtns[sel] && speedBtns[sel].w >= 48 && speedBtns[sel].h >= 48, `${sel} 48×48: ${JSON.stringify(speedBtns[sel])}`);
+  }
+});
+
+test('geçişler ≤300 ms; yalnız listening 1.6s, speaking 1.2s, thinking .9s döngüleri istisna', async t => {
+  const { page } = await setup(t);
+  await openListen(page);
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  const durations = await page.evaluate(() => {
+    const parse = s => s.split(',').map(x => x.trim()).map(x => {
+      if (!x || x === 'none') return 0;
+      if (x.endsWith('ms')) return parseFloat(x);
+      return parseFloat(x) * 1000;
+    });
+    const sels = ['.listenSheet', '#listenOrb', '#listenOrb .listenOrbRing', '#listenMenu', '#listenTextPane', '#listenMic', '#listenMore'];
+    const out = [];
+    for (const sel of sels) {
+      const el = document.querySelector(sel);
+      const cs = getComputedStyle(el);
+      out.push({ sel, trans: parse(cs.transitionDuration), anim: parse(cs.animationDuration), transProp: cs.transitionProperty });
+    }
+    const sheetCs = getComputedStyle(document.querySelector('.listenSheet'));
+    return { out, sheetAnimName: sheetCs.animationName, sheetAnim: parse(sheetCs.animationDuration), menuAnimName: getComputedStyle(document.querySelector('#listenMenu')).animationName };
+  });
+  for (const row of durations.out) {
+    for (const d of [...row.trans, ...row.anim]) assert.ok(d <= 300, `${row.sel} süresi 300 ms üstü: ${d}`);
+    assert.ok(!/box-shadow|backdrop-filter/.test(row.transProp), `${row.sel} gölge/blur geçişi olmamalı: ${row.transProp}`);
+  }
+  assert.equal(durations.sheetAnimName, 'listenSheetIn');
+  assert.ok(durations.sheetAnim.every(d => d <= 300), 'sheet girişi ≤300 ms');
+  assert.equal(durations.menuAnimName, 'listenSubIn');
+
+  const loops = await page.evaluate(() => {
+    const parse = s => s.split(',').map(x => x.trim()).map(x => {
+      if (!x || x === 'none') return 0;
+      if (x.endsWith('ms')) return parseFloat(x);
+      return parseFloat(x) * 1000;
+    });
+    const orb = document.querySelector('#listenOrb');
+    const dots = document.querySelector('#listenOrb .listenOrbDots');
+    const dot = dots.querySelector('i');
+    const res = {};
+    orb.dataset.state = 'listening';
+    res.listening = parse(getComputedStyle(orb).animationDuration);
+    orb.dataset.state = 'speaking';
+    res.speaking = parse(getComputedStyle(orb).animationDuration);
+    orb.dataset.state = 'thinking';
+    res.thinking = parse(getComputedStyle(dot).animationDuration);
+    res.thinkingDelay = parse(getComputedStyle(dots.querySelectorAll('i')[1]).animationDelay);
+    orb.dataset.state = 'idle';
+    return res;
+  });
+  assert.deepEqual([...new Set(loops.listening)], [1600], 'listening 1.6s');
+  assert.deepEqual([...new Set(loops.speaking)], [1200], 'speaking 1.2s');
+  assert.deepEqual([...new Set(loops.thinking)], [900], 'thinking 900ms');
+  assert.deepEqual([...new Set(loops.thinkingDelay)], [150], 'thinking kademe 150ms');
+});
+
+test('prefers-reduced-motion: küre animasyonu ve geçişler kapanır, statik durum metinleri ve tam net canlı metin kalır', async t => {
+  const { page } = await setup(t, { width: 360, height: 720 }, { reducedMotion: 'reduce' });
+  await openListen(page);
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Dinliyor…');
+  const listening = await page.evaluate(() => {
+    const orb = document.querySelector('#listenOrb');
+    const cs = getComputedStyle(orb);
+    return {
+      animName: cs.animationName,
+      durations: [cs.transitionDuration, cs.animationDuration].join(',').split(',').map(x => x.trim()),
+      stateText: document.querySelector('#listenStateText').textContent,
+      visible: document.querySelector('#listenStateText').getBoundingClientRect().height > 0,
+    };
+  });
+  await page.locator('#listenMic').click();
+  assert.equal(listening.animName, 'none');
+  assert.ok(listening.durations.every(d => d === '0s' || d === 'none' || d === '0ms'), `geçişler kapalı: ${listening.durations}`);
+  assert.equal(listening.stateText, 'Dinliyor…');
+  assert.equal(listening.visible, true);
+
+  await closeListen(page);
+  await openListen(page);
+  await page.evaluate(() => { window.__listenMock.askDelay = 200; window.__listenMock.speakDelay = 300; window.__listenMock.askReply = 'Tüm kelimeler baştan net görünmeli.'; });
+  await page.locator('#listenTextToggle').click();
+  await page.locator('#listenIn').fill('Düşünüyor musun?');
+  await page.locator('#listenSend').click();
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Düşünüyor…');
+  const thinking = await page.evaluate(() => {
+    const orb = document.querySelector('#listenOrb');
+    const cs = getComputedStyle(orb);
+    return {
+      animName: cs.animationName,
+      transition: cs.transitionDuration,
+      stateText: document.querySelector('#listenStateText').textContent,
+      visible: document.querySelector('#listenStateText').getBoundingClientRect().height > 0,
+    };
+  });
+  assert.equal(thinking.animName, 'none');
+  assert.ok(['0s', 'none', '0ms'].includes(thinking.transition));
+  assert.equal(thinking.stateText, 'Düşünüyor…');
+  assert.equal(thinking.visible, true);
+
+  await page.waitForSelector('.listenLive .listenWord');
+  const allBright = await page.evaluate(() => [...document.querySelectorAll('.listenLive .listenWord')].every(w => w.dataset.spoken === 'true'));
+  assert.equal(allBright, true, 'prefers-reduced-motion açıkken tüm kelimeler baştan net olmalı');
+});
+
+test('kişi listesi: yükleniyor iskeleti, boş durum ve hata + Tekrar dene', async t => {
+  const { page } = await setup(t);
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  await page.evaluate(() => { window.__listenMock.castDelay = 250; });
+  await page.locator('#listenPerson').click();
+  const loading = await page.evaluate(() => ({
+    hidden: document.querySelector('#listenCastLoading').hidden,
+    text: document.querySelector('#listenCastLoading').textContent,
+    skel: document.querySelectorAll('#listenCastLoading .listenSkelRow').length,
+    role: document.querySelector('#listenCastLoading').getAttribute('role'),
+  }));
+  assert.equal(loading.hidden, false);
+  assert.match(loading.text, /Kişiler hazırlanıyor…/);
+  assert.equal(loading.skel, 3);
+  assert.equal(loading.role, 'status');
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  const narrator = await page.locator('#listenCastList .listenCastRow').first().textContent();
+  assert.equal(narrator, 'Anlatıcı');
+
+  await closeListen(page);
+  await resetMock(page, { cast: [] });
+  await openListen(page);
+  await page.evaluate(() => { window.__listenMock.castLoaded = false; });
+  await page.locator('#listenPerson').click();
+  await page.waitForFunction(() => !document.querySelector('#listenCastEmpty').hidden);
+  assert.equal(await page.locator('#listenCastEmpty').textContent(), 'Henüz karakter çıkmadı. Anlatıcı ile konuşabilirsin.');
+  const narratorVisible = await page.locator('#listenCastList .listenCastNarrator').isVisible();
+  assert.equal(narratorVisible, true);
+  assert.equal(await page.locator('#listenCastList .listenCastNarrator').getAttribute('aria-selected'), 'true');
+
+  await closeListen(page);
+  await resetMock(page);
+  await openListen(page);
+  await page.evaluate(() => { window.__listenMock.castError = { status: 500 }; });
+  await page.locator('#listenPerson').click();
+  await page.waitForFunction(() => !document.querySelector('#listenCastError').hidden);
+  assert.match(await page.locator('#listenCastError').textContent(), /Kişiler yüklenemedi\./);
+  assert.equal(await page.locator('#listenCastRetry').textContent(), 'Tekrar dene');
+  await page.evaluate(() => { window.__listenMock.castError = null; });
+  await page.locator('#listenCastRetry').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  assert.equal(await page.locator('#listenCastError').isHidden(), true);
+});
+
+test('mikrofon: destek yok, izin reddi, tek dokunuş otomatik algılama, elle durdurma ve konuşmayı kesme', async t => {
+  const { page } = await setup(t);
+  await openListen(page);
+  await page.evaluate(() => { window.__listenMock.micSupported = false; });
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => !document.querySelector('#listenError').hidden);
+  assert.match(await page.locator('#listenError').textContent(), /Bu cihazda ses tanıma yok\. Yazarak sorabilirsin\./);
+  assert.equal(await page.locator('#listenErrPrimary').textContent(), 'Yazılı sohbet');
+
+  await closeListen(page);
+  await resetMock(page);
+  await openListen(page);
+  await page.evaluate(() => { window.__listenMock.startError = { kind: 'mic-denied' }; });
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => !document.querySelector('#listenError').hidden);
+  assert.match(await page.locator('#listenError').textContent(), /Mikrofon izni kapalı\. Ayarlardan Varak için mikrofonu aç ya da yazarak sor\./);
+  assert.equal(await page.locator('#listenErrPrimary').textContent(), 'Yazılı sohbet');
+  assert.equal(await page.locator('#listenErrRetry').textContent(), 'Tekrar dene');
+
+  // Tek dokunuş + otomatik sessizlik algılama (ikinci dokunuş olmadan gönderir)
+  await closeListen(page);
+  await resetMock(page, { autoSilenceDelay: 280, stopResult: { text: 'Otomatik soru' }, askReply: 'Otomatik cevap' });
+  await openListen(page);
+  assert.equal(await page.locator('#listenMicHint').textContent(), 'Konuşmak için dokun');
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'listening');
+  const micSnap = await page.evaluate(() => ({
+    pressed: document.querySelector('#listenMic').getAttribute('aria-pressed'),
+    label: document.querySelector('#listenMicHint').textContent,
+  }));
+  assert.equal(micSnap.pressed, 'true');
+  assert.equal(micSnap.label, 'Dinliyorum · Bitir');
+  await waitCalls(page, 'askCharacter');
+  const autoAsk = await page.evaluate(() => window.__listenMock.calls.filter(c => c.name === 'askCharacter').slice(-1)[0].arg);
+  assert.equal(autoAsk.question, 'Otomatik soru');
+
+  // İkinci dokunuşla elle durdurma
+  await closeListen(page);
+  await resetMock(page, { stopResult: { text: 'Elle durdu' }, askReply: 'Elle cevap' });
+  await openListen(page);
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'listening');
+  await page.locator('#listenMic').click();
+  await waitCalls(page, 'askCharacter');
+  const manualAsk = await page.evaluate(() => window.__listenMock.calls.filter(c => c.name === 'askCharacter').slice(-1)[0].arg);
+  assert.equal(manualAsk.question, 'Elle durdu');
+  assert.equal(await page.evaluate(() => window.__listenMock.stopCalls >= 1), true);
+
+  // Durum geçişleri + konuşma sırasında tek dokunuşla durdurma
+  await closeListen(page);
+  await resetMock(page, { askReply: 'Durum cevabı birden fazla kelimeden oluşuyor.' });
+  await openListen(page);
+  await page.evaluate(() => { window.__listenMock.askDelay = 150; window.__listenMock.speakDelay = 1500; });
+  await page.evaluate(() => {
+    window.__states = [];
+    const orb = document.querySelector('#listenOrb');
+    new MutationObserver(() => window.__states.push(orb.dataset.state)).observe(orb, { attributes: true, attributeFilter: ['data-state'] });
+  });
+  await page.locator('#listenTextToggle').click();
+  await page.locator('#listenIn').fill('Durum sorusu');
+  await page.locator('#listenSend').click();
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'thinking');
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'speaking');
+  await page.locator('#listenVoiceBack').click();
+  assert.equal(await page.locator('#listenMicHint').textContent(), 'Konuşuyor · Durdur');
+  // 320 px dar ekranda tüm kısa yatay düğme etiketleri kesilmeden sığmalı
+  await page.setViewportSize({ width: 320, height: 720 });
+  const noClip320 = await page.evaluate(() => {
+    const el = document.querySelector('#listenMicHint');
+    const orig = el.textContent;
+    const ok = ['Konuşmak için dokun', 'Dinliyorum · Bitir', 'Konuşuyor · Durdur'].every(txt => {
+      el.textContent = txt;
+      return el.scrollWidth <= el.clientWidth + 1;
+    });
+    el.textContent = orig;
+    return ok;
+  });
+  assert.equal(noClip320, true, '320 px ekranda yatay konuşma düğmesi etiketleri kesilmemeli');
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
+  assert.equal(await page.locator('#listenMicHint').textContent(), 'Konuşmak için dokun');
+  await page.waitForFunction(() => {
+    const s = window.__states;
+    const i = s.indexOf('thinking'), j = s.indexOf('speaking');
+    return i >= 0 && j > i && s.lastIndexOf('idle') > j;
+  });
+  assert.equal(await page.locator('#listenStateText').textContent(), 'Hazır');
+});
+
+test('5 ince ayar: üst Sorular düğmesi, sesli ara tepki, sesli karşılama ve canlı kelime senkronu', async t => {
+  const { page } = await setup(t);
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+
+  // 1. Açılışta Anlatıcı sesli karşılama cacheKey ile çağrılır
+  const openGreet = await page.evaluate(() => window.__listenMock.speakLog.find(x => x.cacheKey?.kind === 'greet'));
+  assert.ok(openGreet && openGreet.cacheKey.characterId === 'narrator', 'açılışta Anlatıcı sesli karşılaması çağrılmalı');
+
+  // 2. Kişi seçince kendi sesi ve selamlamasıyla sesli karşılama
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Alice' }).click();
+  await page.waitForFunction(() => window.__listenMock.speakLog.some(x => x.cacheKey?.kind === 'greet' && x.cacheKey?.characterId === 'c:alice'));
+
+  // 3. Hızlı AI yanıtı (120 ms < 350 ms) ara tepki tetiklemez; gerçek bekleme (900 ms) ara tepki tetikler
+  await page.evaluate(() => {
+    window.__listenMock.speakLog = [];
+    window.__listenMock.askDelay = 120;
+    window.__listenMock.speakDelay = 50;
+    window.__listenMock.askReply = 'Hızlı cevap geldi.';
+  });
+  await page.locator('.listenQ').first().click();
+  await page.waitForFunction(() => document.querySelector('#listenThread').textContent.includes('Hızlı cevap geldi.'));
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
+  const fastFillers = await page.evaluate(() => window.__listenMock.speakLog.filter(x => x.cacheKey?.kind === 'filler').length);
+  assert.equal(fastFillers, 0, 'AI yanıtı 200 ms içinde döndüğünde ara tepki tetiklenmemeli');
+
+  // Yavaş yanıt (900 ms > 350 ms): ara tepki balonu + sesli ara tepki girer, ardından canlı kelime senkronu çalışır
+  await page.locator('#listenQuestionsToggle').click();
+  await page.evaluate(() => {
+    window.__listenMock.speakLog = [];
+    window.__listenMock.askDelay = 900;
+    window.__listenMock.speakDelay = 350;
+    window.__listenMock.askReply = 'Birinci kelime ikinci kelime üçüncü kelime dördüncü kelime.';
+  });
+  await page.locator('.listenQ').first().click();
+  await page.waitForSelector('.listenFiller');
+  assert.equal(await page.locator('#listenQuestions').isHidden(), true, 'soru sorulunca hazır sorular kapanmalı');
+  assert.equal(await page.locator('#listenQuestionsToggle').getAttribute('aria-expanded'), 'false');
+  const fillerCall = await page.evaluate(() => window.__listenMock.speakLog.find(x => x.cacheKey?.kind === 'filler'));
+  assert.ok(fillerCall, 'gerçek beklemede sesli ara tepki çağrılmalı');
+
+  // Canlı kelime senkronu: konuşurken kademeli parlaklaşır, bitince tümü parlak
+  await page.waitForSelector('.listenLive .listenWord');
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
+  const wordsEnd = await page.evaluate(() => {
+    const els = [...document.querySelectorAll('.listenLive .listenWord')];
+    return { total: els.length, spoken: els.filter(e => e.dataset.spoken === 'true').length };
+  });
+  assert.ok(wordsEnd.total >= 6 && wordsEnd.spoken === wordsEnd.total, `bitişte tüm kelimeler parlak olmalı: ${JSON.stringify(wordsEnd)}`);
+
+  // 4. Üst çubuktaki Sorular düğmesi konuşma sırasında hazır soruları açıp kapatır
+  await page.locator('#listenQuestionsToggle').click();
+  assert.equal(await page.locator('#listenQuestions').isVisible(), true);
+  assert.equal(await page.locator('#listenQuestionsToggle').getAttribute('aria-expanded'), 'true');
+  await page.locator('#listenQuestionsToggle').click();
+  assert.equal(await page.locator('#listenQuestions').isHidden(), true);
+  assert.equal(await page.locator('#listenQuestionsToggle').getAttribute('aria-expanded'), 'false');
+
+  // 5. Regresyon: kişi geçişinde (Alice -> Anlatıcı) geciken eski karakter soruları yeni seçili kişinin sorularını ezmez
+  await page.evaluate(() => {
+    window.__listenMock.fetchQuestionsCustom = async q => {
+      const id = q && q.character && q.character.id;
+      if (id === 'c:alice') {
+        await new Promise(r => setTimeout(r, 300));
+        return { questions: ['Ofisten kovulduğunda sana yardım edemez miydi, Alice?'] };
+      }
+      return { questions: ['Anlatıcıya 3. şahıs soru 1?', 'Anlatıcıya 3. şahıs soru 2?'] };
+    };
+  });
+  await page.locator('#listenPerson').click();
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Alice' }).click();
+  await page.waitForTimeout(30);
+  await page.locator('#listenPerson').click();
+  await page.locator('#listenCastList .listenCastNarrator').click();
+  await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Anlatıcıya 3. şahıs soru 1?'));
+  await page.waitForTimeout(360);
+  const finalQs = await page.locator('#listenQuestions').textContent();
+  assert.match(finalQs, /Anlatıcıya 3\. şahıs soru 1\?/);
+  assert.doesNotMatch(finalQs, /sana yardım edemez miydi, Alice/, 'geciken eski karakter soruları Anlatıcı listesini ezmemeli');
+});
+
+test('regresyon: ses başlamadan 500 ms sonra canlı vurgu hâlâ 0, onStart ile monoton ilerler (başa sarmaz), TTS hatasında tam parlak', async t => {
+  const { page } = await setup(t);
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+
+  // 1. Ses sentezi beklerken (onStart öncesi): 500 ms sonra vurgu kesinlikle 0'da beklemeli!
+  await page.evaluate(() => {
+    window.__listenMock.askReply = 'Birinci kelime ikinci kelime üçüncü kelime dördüncü kelime beşinci kelime.';
+    window.__listenMock.speakHold = true;
+    window.__listenMock.speakSynthesizeDelay = 0;
+    window.__listenMock.speakDelay = 350;
+    window.__spokenHistory = [];
+  });
+  await page.locator('#listenTextToggle').click();
+  await page.locator('#listenIn').fill('Senkron testi');
+  await page.locator('#listenSend').click();
+  await page.waitForSelector('.listenLive .listenWord');
+
+  // Gözlemci: tüm data-spoken değişimlerini kaydet (başa sarma tespiti için)
+  await page.evaluate(() => {
+    const box = document.querySelector('.listenLive');
+    const sample = () => window.__spokenHistory.push([...box.querySelectorAll('.listenWord')].filter(w => w.dataset.spoken === 'true').length);
+    sample();
+    new MutationObserver(sample).observe(box, { attributes: true, subtree: true, attributeFilter: ['data-spoken'] });
+  });
+
+  await page.waitForTimeout(500);
+  const beforeAudio = await page.evaluate(() => [...document.querySelectorAll('.listenLive .listenWord')].filter(w => w.dataset.spoken === 'true').length);
+  assert.equal(beforeAudio, 0, 'gerçek ses başlamadan 500 ms sonra canlı metin vurgusu hâlâ 0 olmalı');
+
+  // Şimdi gerçek ses başlasın; bitince tüm kelimeler parlak ve geçmiş kesinlikle monoton olmalı (hiç azalmamalı!)
+  await page.evaluate(() => {
+    window.__listenMock.speakHold = false;
+    if (typeof window.__listenMock._releaseSpeak === 'function') window.__listenMock._releaseSpeak();
+  });
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
+  const after = await page.evaluate(() => {
+    const words = [...document.querySelectorAll('.listenLive .listenWord')];
+    const h = window.__spokenHistory;
+    let rewound = false;
+    for (let i = 1; i < h.length; i++) if (h[i] < h[i - 1]) rewound = true;
+    return { total: words.length, spoken: words.filter(w => w.dataset.spoken === 'true').length, rewound, history: h };
+  });
+  assert.equal(after.rewound, false, `vurgu asla başa sarmamalı: ${JSON.stringify(after.history)}`);
+  assert.equal(after.spoken, after.total, 'ses bitince tüm kelimeler parlak olmalı');
+
+  // 2. TTS hatası (kota) durumunda tüm kelimeler anında parlak (--fg) gösterilmeli
+  await page.evaluate(() => {
+    window.__listenMock.speakSynthesizeDelay = 60;
+    window.__listenMock.speakDelay = 0;
+    window.__listenMock.speakError = { kind: 'tts-quota' };
+    window.__listenMock.askReply = 'Ses üretilemediğinde tüm metin anında parlak görünür.';
+  });
+  await page.locator('#listenIn').fill('Kota testi');
+  await page.locator('#listenSend').click();
+  await page.waitForFunction(() => !document.querySelector('#listenTtsNote').hidden);
+  const onErr = await page.evaluate(() => {
+    const words = [...document.querySelectorAll('.listenLive .listenWord')];
+    return { total: words.length, spoken: words.filter(w => w.dataset.spoken === 'true').length };
+  });
+  assert.ok(onErr.total >= 5 && onErr.spoken === onErr.total, `TTS hatasında tüm kelimeler parlak olmalı: ${JSON.stringify(onErr)}`);
+});
+
+test('hata durumları: bağlantı yok, AI kotası, TTS kotası ve çevrimdışı', async t => {
+  const { page } = await setup(t);
+  await page.evaluate(() => { window.__listenMock.cfgKey = ''; });
+  await page.locator('#footListen').click();
+  await page.waitForFunction(() => !document.querySelector('#listenError').hidden);
+  assert.match(await page.locator('#listenError').textContent(), /Bağlantı kurulu değil/);
+  assert.equal(await page.locator('#listenErrPrimary').textContent(), 'Ayarları aç');
+  await page.locator('#listenErrPrimary').click();
+  await waitCalls(page, 'openSettings');
+  assert.equal(await page.evaluate(() => window.__listenMock.cfgKey), '');
+
+  await closeListen(page);
+  await resetMock(page, { cfgKey: 'test-key' });
+  await openListen(page);
+  await page.evaluate(() => { window.__listenMock.askError = { kind: 'quota' }; });
+  await page.locator('#listenTextToggle').click();
+  await page.locator('#listenIn').fill('Kota sorusu');
+  await page.locator('#listenSend').click();
+  await page.waitForFunction(() => !document.querySelector('#listenError').hidden);
+  assert.match(await page.locator('#listenError').textContent(), /Yapay zeka kotası doldu\. Bir süre sonra tekrar dene; acilse Ayarlar'dan bağlantını kontrol et\./);
+  assert.equal(await page.locator('#listenErrPrimary').textContent(), 'Tekrar dene');
+  assert.equal(await page.locator('#listenErrSecondary').textContent(), 'Ayarları aç');
+
+  await closeListen(page);
+  await resetMock(page, { askReply: 'Yazılı cevap', speakError: { kind: 'tts-quota' } });
+  await openListen(page);
+  await page.locator('#listenTextToggle').click();
+  await page.locator('#listenIn').fill('TTS sorusu');
+  await page.locator('#listenSend').click();
+  await page.waitForFunction(() => !document.querySelector('#listenTtsNote').hidden);
+  assert.equal(await page.locator('#listenTtsNoteText').textContent(), 'Ses üretilemedi (kota). Cevap yazılı gösteriliyor.');
+  assert.match(await page.locator('#listenThread').textContent(), /Yazılı cevap/);
+  await page.evaluate(() => { window.__listenMock.speakError = null; });
+  const beforeRetry = await page.evaluate(() => window.__listenMock.speakCalls);
+  await page.locator('#listenTtsRetry').click();
+  await page.waitForFunction(c => window.__listenMock.speakCalls > c, beforeRetry);
+
+  await closeListen(page);
+  await resetMock(page);
+  await openListen(page);
+  await page.evaluate(() => { window.__listenMock.askError = { kind: 'offline' }; });
+  await page.locator('#listenTextToggle').click();
+  await page.locator('#listenIn').fill('Çevrimdışı sorusu');
+  await page.locator('#listenSend').click();
+  await page.waitForFunction(() => !document.querySelector('#listenError').hidden);
+  assert.match(await page.locator('#listenError').textContent(), /İnternet bağlantısı yok\. Bağlanınca tekrar dene\./);
+  assert.equal(await page.locator('#listenErrPrimary').textContent(), 'Tekrar dene');
+});
+
+test('menü: Sohbeti temizle 2 adım, ses seçici 30 satır ve seçim, hız 0,5–2,0 ve tabular-nums', async t => {
+  const { page } = await setup(t);
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  await page.locator('#listenClearRow').click();
+  assert.equal(await page.locator('#listenClearConfirmBox').isVisible(), true);
+  assert.equal(await page.locator('#listenClearCancel').textContent(), 'Vazgeç');
+  assert.equal(await page.locator('#listenClearConfirm').textContent(), 'Temizle');
+  await page.locator('#listenClearCancel').click();
+  assert.equal(await page.locator('#listenClearConfirmBox').isHidden(), true);
+  assert.equal(await page.locator('#listenClearRow').isVisible(), true);
+  await page.locator('#listenClearRow').click();
+  await page.locator('#listenClearConfirm').click();
+  await page.waitForFunction(() => window.__listenMock.cleared >= 1);
+  assert.equal(await page.locator('#listenThread').textContent(), '');
+  assert.equal(await page.locator('#listenPersonName').textContent(), 'Anlatıcı');
+
+  await page.locator('#listenMore').click();
+  await page.locator('#listenVoiceRow').click();
+  await page.waitForFunction(() => !document.querySelector('#listenVoicePicker').hidden);
+  assert.equal(await page.locator('#listenVoiceList .listenVoiceRow').count(), 30);
+  const selectedBefore = await page.locator('#listenVoiceList .listenVoiceRow[aria-selected="true"]').textContent();
+  assert.match(selectedBefore, /Kore/);
+  assert.match(selectedBefore, /Kadın/);
+  assert.match(selectedBefore, /✓/);
+  const voiceGenderCount = await page.evaluate(() => {
+    const metas = [...document.querySelectorAll('#listenVoiceList .listenVoiceMeta')].map(el => el.textContent);
+    return { total: metas.length, female: metas.filter(t => t.startsWith('Kadın')).length, male: metas.filter(t => t.startsWith('Erkek')).length };
+  });
+  assert.deepEqual(voiceGenderCount, { total: 30, female: 14, male: 16 });
+  const fifth = page.locator('#listenVoiceList .listenVoiceRow').nth(5);
+  const fifthName = await fifth.locator('span').first().textContent();
+  await fifth.click();
+  assert.equal(await page.evaluate(() => window.VarakListenHost.getPrefs().listenVoice), fifthName);
+  assert.equal(await fifth.getAttribute('aria-selected'), 'true');
+  assert.match(await fifth.textContent(), /✓/);
+  await page.locator('#listenVoiceClose').click();
+  await page.waitForFunction(() => document.querySelector('#listenVoicePicker').hidden);
+
+  await page.locator('#listenMore').click();
+  await page.locator('#listenSpeedRow').click();
+  await page.waitForFunction(() => !document.querySelector('#listenSpeedPicker').hidden);
+  assert.equal(await page.locator('#listenSpeedVal').textContent(), '1,0×');
+  assert.equal(await page.locator('#listenSpeedVal').evaluate(el => getComputedStyle(el).fontVariantNumeric.includes('tabular-nums')), true);
+  assert.deepEqual(await page.locator('#listenSpeedRange').evaluate(el => [el.min, el.max, el.step, el.value]), ['0.5', '2', '0.1', '1']);
+  for (let i = 0; i < 6; i++) await page.locator('#listenSpeedMinus').click();
+  assert.equal(await page.locator('#listenSpeedVal').textContent(), '0,5×');
+  for (let i = 0; i < 20; i++) await page.locator('#listenSpeedPlus').click();
+  assert.equal(await page.locator('#listenSpeedVal').textContent(), '2,0×');
+  assert.equal(await page.evaluate(() => window.VarakListenHost.getPrefs().listenSpeed), 2);
+  assert.equal(await page.locator('#listenSpeedRange').inputValue(), '2');
+});
+
+test('yazılı sohbet ve geçmiş: geçiş, boş durum, satıra dokunup açma ve devam etme', async t => {
+  const { page } = await setup(t);
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  await page.locator('#listenTextToggle').click();
+  assert.equal(await page.locator('#listenTextBar').isVisible(), true);
+  assert.equal(await page.locator('#listenVoiceBar').isHidden(), true);
+  assert.equal(await page.locator('#listenTextPane').isVisible(), true);
+  assert.equal(await page.locator('#listenChatTab').getAttribute('aria-selected'), 'true');
+  await page.locator('#listenHistTab').click();
+  await page.waitForFunction(() => !document.querySelector('#listenHistEmpty').hidden);
+  assert.equal(await page.locator('#listenHistEmpty').textContent(), 'Henüz kayıtlı sohbet yok. İlk sorunu sorduğunda burada görünür.');
+  assert.ok((await page.locator('#listenHistSearch').boundingBox()).height >= 44);
+
+  const thread = {
+    id: 'book-1|narrator', bookId: 'book-1', characterId: 'narrator', characterName: 'Anlatıcı', createdAt: Date.now() - 1000, updatedAt: Date.now(),
+    turns: [{ q: 'Eski soru', a: 'Eski cevap', n: 100, at: Date.now() }],
+  };
+  await page.evaluate(t => { window.__listenMock.threads = [t]; }, thread);
+  await page.locator('#listenHistSearch').fill('');
+  await page.locator('#listenHistTab').click();
+  await page.locator('#listenChatTab').click();
+  await page.locator('#listenHistTab').click();
+  await page.waitForSelector('#listenHistList .listenHistRow');
+  await page.locator('#listenHistList .listenHistRow').first().click();
+  assert.match(await page.locator('#listenThread').textContent(), /Eski cevap/);
+  assert.equal(await page.locator('#listenHistContinue').isVisible(), true);
+  assert.equal(await page.locator('#listenHistContinue').textContent(), 'Bu sohbete devam et');
+  assert.ok((await page.locator('#listenHistContinue').boundingBox()).height >= 44);
+  await page.locator('#listenHistContinue').click();
+  assert.equal(await page.locator('#listenHistPane').isHidden(), true);
+  assert.equal(await page.locator('#listenChatTab').getAttribute('aria-selected'), 'true');
+});
+
+test('odak tuzağı ve Esc: alt sayfa → kişi listesi → sheet sırası, kapanışta #footListen odağı', async t => {
+  const { page } = await setup(t);
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  assert.equal(await page.evaluate(() => !!document.activeElement && document.querySelector('#mListen').contains(document.activeElement)), true);
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.querySelector('#mListen').contains(document.activeElement)), true, 'Tab döngüsü #mListen dışına kaçmamalı');
+  }
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.querySelector('#mListen').contains(document.activeElement)), true, 'Shift+Tab döngüsü dışarı kaçmamalı');
+  }
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('#listenMenu').hidden);
+  assert.equal(await page.locator('#mListen').isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'listenMore');
+
+  await page.locator('#listenPerson').click();
+  await page.waitForFunction(() => !document.querySelector('#listenCastSheet').hidden);
+  await page.waitForTimeout(30);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('#listenCastSheet').hidden);
+  assert.equal(await page.locator('#mListen').isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'listenPerson');
+
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('#mListen').hidden);
+  assert.equal(await page.evaluate(() => document.body.classList.contains('listenSheetOpen')), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'footListen');
+});
+
+test("Varak'a Sor dokunulmamıştır: #footAsk çalışır kuralı korunur, Dinle açıkken görünür kalır", async t => {
+  const { page } = await setup(t);
+  const initial = await page.evaluate(() => ({
+    askVisible: getComputedStyle(document.querySelector('#footAsk')).display !== 'none',
+    listenVisible: getComputedStyle(document.querySelector('#footListen')).display !== 'none',
+    mAskHidden: document.querySelector('#mAsk').hidden,
+  }));
+  assert.equal(initial.askVisible, true);
+  assert.equal(initial.listenVisible, true);
+  assert.equal(initial.mAskHidden, true);
+  await page.locator('#footAsk').click();
+  const afterAsk = await page.evaluate(() => ({
+    mAskHidden: document.querySelector('#mAsk').hidden,
+    askSheetOpen: document.body.classList.contains('askSheetOpen'),
+    listenVisible: getComputedStyle(document.querySelector('#footListen')).display !== 'none',
+  }));
+  assert.equal(afterAsk.mAskHidden, true, '#mAsk gizli kalmalı (mevcut davranış bozulmaz)');
+  assert.equal(afterAsk.askSheetOpen, false);
+  assert.equal(afterAsk.listenVisible, true);
+
+  await openListen(page);
+  const during = await page.evaluate(() => {
+    const ask = document.querySelector('#footAsk');
+    const listen = document.querySelector('#footListen');
+    return {
+      askDisplay: getComputedStyle(ask).display,
+      askBox: ask.getBoundingClientRect().width,
+      listenDisplay: getComputedStyle(listen).display,
+      mAskHidden: document.querySelector('#mAsk').hidden,
+      listenSheetOpen: document.body.classList.contains('listenSheetOpen'),
+      askSheetOpen: document.body.classList.contains('askSheetOpen'),
+    };
+  });
+  assert.notEqual(during.askDisplay, 'none', '#footAsk, Dinle açıkken de görünür kalmalı');
+  assert.ok(during.askBox >= 44);
+  assert.equal(during.listenDisplay, 'none', '#footListen, kendi sheet’i açıkken gizlenir');
+  assert.equal(during.mAskHidden, true);
+  assert.equal(during.listenSheetOpen, true);
+  assert.equal(during.askSheetOpen, false);
+});
+
+test('uçtan uca entegrasyon: gerçek listen-core + listen-io + listen.js + settings-core + ask-core birlikte hatasız çalışır', async t => {
+  const server = await serveVarak(ROOT, {
+    transform(name, data) {
+      if (name !== 'index.html') return data;
+      // Gerçek settings-core, ask-registry, ask-core, listen-core, listen-io ve listen.js birlikte yüklensin.
+      const keep = new Set(['settings-core.js', 'ask-registry.js', 'ask-core.js', 'listen-core.js', 'listen-io.js', 'listen.js']);
+      return data.toString().replace(/<script\b[^>]*src="([^"?]+)(?:\?[^"]*)?"[^>]*><\/script>\s*/g, (m, src) => keep.has(src) ? m : '');
+    },
+  });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 360, height: 720 } });
+  await context.addInitScript(() => {
+    const bookText = '"Gel," dedi Ayşe bahçeden.\n'.repeat(12);
+    const threads = new Map();
+    let prefs = { listenVoice: 'Kore', listenSpeed: 1 };
+    let currentCfi = '0:0:' + bookText.length;
+    const micListeners = [];
+    const fetchLog = [];
+    const playedAudios = [];
+    window.__e2e = { threads, fetchLog, playedAudios, setCfi: c => { currentCfi = c; }, getPrefs: () => prefs };
+
+    const reader = {
+      sectionLinear: i => i === 0,
+      cfiSectionIndex: cfi => Number(String(cfi).split(':')[0]),
+      resolveHref: href => ({ index: Number(href), anchor: null }),
+      async askSection() {
+        return {
+          text: bookText,
+          offsetOfCfi: (cfi, atEnd) => Number(String(cfi).split(':')[atEnd ? 2 : 1]),
+          offsetOfAnchor: () => 0,
+        };
+      },
+    };
+    window.VarakAskHost = {
+      getFv: () => reader,
+      getCur: () => ({ id: 'book-e2e', title: 'Bahçe Romanı' }),
+      getView: () => ({ cfi: currentCfi }),
+      getToc: () => [{ href: '0', label: 'Bölüm 1' }],
+      getLocation: () => ({ cfi: currentCfi, pct: 0.4 }),
+      noteSection: () => -1,
+      cfg: () => ({ provider: 'gemini', key: 'e2e-key', base: '', model: '', warn: false }),
+    };
+    window.VarakListenHost = {
+      ...window.VarakAskHost,
+      openModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = false; },
+      hideModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = true; },
+      toast: () => {},
+      openSettings: () => {},
+      getPrefs: () => ({ ...prefs }),
+      setPrefs: patch => {
+        prefs = { ...prefs, ...patch };
+        localStorage.setItem('varak.prefs', JSON.stringify(prefs));
+      },
+      listThreads: async bookId => [...threads.values()].filter(r => r.bookId === bookId),
+      getThread: async id => threads.get(id) || null,
+      saveThread: async rec => { threads.set(rec.id, rec); return true; },
+      deleteThread: async id => threads.delete(id),
+      clearBookThreads: async () => { threads.clear(); return true; },
+    };
+    window.VarakTts = { getKeys: async () => ({ key1: 'tts-key-1', key2: '' }) };
+    window.VarakListenMic = {
+      addEventListener: (_, fn) => micListeners.push(fn),
+      postMessage(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.op === 'start') {
+          setTimeout(() => micListeners.forEach(fn => fn({ data: JSON.stringify({ id: msg.id, type: 'partial', text: 'Ayşe bahçede' }) })), 20);
+          setTimeout(() => micListeners.forEach(fn => fn({ data: JSON.stringify({ id: msg.id, type: 'result', text: 'Ayşe bahçede ne gördü?' }) })), 90);
+        } else if (msg.op === 'stop') {
+          setTimeout(() => micListeners.forEach(fn => fn({ data: JSON.stringify({ id: msg.id, type: 'result', text: 'Ayşe bahçede ne gördü?' }) })), 20);
+        }
+      },
+    };
+    class FakeAudio {
+      constructor(url) { this.url = url; this.playbackRate = 1; playedAudios.push(this); }
+      async play() {
+        setTimeout(() => { if (this.onended) this.onended(); }, 40);
+      }
+      pause() {}
+    }
+    window.Audio = FakeAudio;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (url, options = {}) => {
+      const u = String(url);
+      if (!u.includes('generativelanguage.googleapis.com')) return origFetch(url, options);
+      const body = JSON.parse(options.body || '{}');
+      fetchLog.push({ url: u, body });
+      if (body.generationConfig?.speechConfig) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] }), { status: 200 });
+      }
+      const prompt = JSON.stringify(body);
+      if (/soru yaz/.test(prompt)) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: ['Bahçede kim vardı?', 'Ayşe neden çağırdı?', 'Sonra ne oldu?', 'Kapı neden açıktı?', 'Anahtar kime aitti?'] }) }] } }] }), { status: 200 });
+      }
+      if (body.generationConfig?.responseMimeType === 'application/json') {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ list: [{ name: 'Ayşe', greet: 'Bahçeye hoş geldin.', gender: 'f' }] }) }] } }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Bahçede eski bir anahtar gördüm.' }] } }] }), { status: 200 });
+    };
+  });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  page.setDefaultTimeout(6000);
+  await page.goto(server.url);
+  await page.evaluate(() => document.body.classList.add('hasBook'));
+
+  // 1. Açılış, gerçek hazır sorular ve önbellekli Anlatıcı sesli karşılaması
+  await page.locator('#footListen').click();
+  await page.waitForSelector('.listenQ');
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+
+  // 2. Gerçek hız ve ses tercihi (VarakListenHost.setPrefs -> varak.prefs)
+  await page.locator('#listenMore').click();
+  await page.locator('#listenSpeedRow').click();
+  await page.locator('#listenSpeedPlus').click();
+  await page.locator('#listenSpeedPlus').click();
+  assert.equal(await page.evaluate(() => window.__e2e.getPrefs().listenSpeed), 1.2);
+  await page.locator('#listenSpeedClose').click();
+
+  // 3. Gerçek kişi listesi (parseCast + pickCast + getCharacterStyle) ve sesli karakter karşılaması (gidip gelince önbellekten 0 API)
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  const ayseRow = page.locator('#listenCastList .listenCastRow', { hasText: 'Ayşe' });
+  await ayseRow.click();
+  await page.waitForSelector('.listenQ');
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+  assert.equal(await page.locator('#listenPersonName').textContent(), 'Ayşe');
+  assert.equal(await page.locator('#listenGreet').textContent(), 'Bahçeye hoş geldin.');
+  const spIdx = await page.locator('.listenSheet').getAttribute('data-sp');
+  assert.ok(Number(spIdx) >= 1 && Number(spIdx) <= 7, `karakter küre rengi 1..7 olmalı: ${spIdx}`);
+
+  const ttsBeforeRevisit = await page.evaluate(() => window.__e2e.fetchLog.filter(r => r.body.generationConfig?.speechConfig).length);
+  await page.locator('#listenPerson').click();
+  await page.locator('#listenCastList .listenCastNarrator').click();
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+  await page.locator('#listenPerson').click();
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Ayşe' }).click();
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+  const ttsAfterRevisit = await page.evaluate(() => window.__e2e.fetchLog.filter(r => r.body.generationConfig?.speechConfig).length);
+  assert.equal(ttsAfterRevisit, ttsBeforeRevisit, 'aynı kişi karşılaması önbellekten 0 ek API çağrısı ile çalmalı');
+
+  // 4. Tek-dokunuş mikrofon (otomatik sessizlik algılama) -> sesli ara tepki -> askCharacter -> saveThread(n=readLen) -> canlı metin + speakText
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => document.querySelector('#listenThread').textContent.includes('Bahçede eski bir anahtar gördüm.'));
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
+
+  const check = await page.evaluate(() => {
+    const saved = window.__e2e.threads.get('book-e2e|c:ayşe');
+    const ttsReqs = window.__e2e.fetchLog.filter(r => r.body.generationConfig?.speechConfig);
+    const replyTts = ttsReqs.find(r => r.body.contents?.[0]?.parts?.[0]?.text?.includes('anahtar'));
+    const expectedStyle = window.VarakListenCore.getCharacterStyle('book-e2e', 'c:ayşe', { gender: 'f' });
+    const isFemale = window.VarakListenCore.FEMALE_VOICES.includes(expectedStyle.voice);
+    const words = [...document.querySelectorAll('.listenLive .listenWord')];
+    return {
+      saved,
+      audioCount: window.__e2e.playedAudios.length,
+      lastRate: window.__e2e.playedAudios.at(-1)?.playbackRate,
+      ttsVoice: replyTts?.body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,
+      expectedVoice: expectedStyle.voice,
+      isFemale,
+      wordCount: words.length,
+      spokenCount: words.filter(w => w.dataset.spoken === 'true').length,
+    };
+  });
+  assert.ok(check.saved && check.saved.characterId === 'c:ayşe', 'sohbet canonical characterId ile kaydedilmeli');
+  assert.equal(check.saved.turns.length, 1);
+  assert.ok(check.saved.turns[0].n > 0, `turda spoiler koruması için readLen (n) saklanmalı: ${JSON.stringify(check.saved.turns[0])}`);
+  assert.ok(check.audioCount >= 3, 'karşılamalar ve ana yanıt oynatılmalı');
+  assert.equal(check.lastRate, 1.2, 'VarakListenHost.setPrefs hızı TTS oynatmaya geçmeli');
+  assert.equal(check.ttsVoice, check.expectedVoice, 'karakterin deterministik kadın sesi kullanılmalı');
+  assert.equal(check.isFemale, true, 'kadın karaktere kadın sesi atanmalı');
+  assert.ok(check.wordCount >= 5 && check.spokenCount === check.wordCount, 'canlı metin kelimeleri konuşma sonunda tamamen parlak olmalı');
+
+  // 5. Spoiler koruması: daha ileride (n=90000) kayıtlı tur geçmiş aramada gizlenir
+  await page.evaluate(() => {
+    const rec = window.__e2e.threads.get('book-e2e|c:ayşe');
+    rec.turns.push({ q: 'Finalde ne oldu?', a: 'Gizli final sırrı.', n: 90000, at: Date.now() });
+  });
+  await page.locator('#listenTextToggle').click();
+  await page.locator('#listenHistTab').click();
+  await page.locator('#listenHistSearch').fill('Gizli final');
+  await page.waitForFunction(() => !document.querySelector('#listenHistEmpty').hidden);
+  assert.equal(await page.locator('#listenHistList .listenHistRow').count(), 0, 'okunan yerin ilerisindeki tur geçmiş aramada çıkmamalı');
+
+  // 6. Kapatma ve sıfır çalışma zamanı hatası
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('#mListen').hidden);
+  assert.deepEqual(pageErrors, [], `Entegrasyonda çalışma zamanı hatası olmamalı: ${pageErrors.join('; ')}`);
+});
+
+test('ileri atlama onayı: 86. bölümde Buradan devam et kartı, 320/360/430 taşmasız >=44px, Kayıtlı yerde kal, onay sonrası yenileme ve geri dönüş', async t => {
+  const { page } = await setup(t, { width: 320, height: 700 });
+  await page.evaluate(() => {
+    window.__jumpState = { confirmed: false, mode: 'kunye', chapter: '86', s: 88, o: 1200, pct: 0.72 };
+    window.__listenMock.collectCustom = async () => {
+      const st = window.__jumpState;
+      if (st.mode === 'linear') {
+        return { bookId: 'book-1', readLen: 5000, text: 'Bölüm 2 doğrusal metin.', chapter: '2', pct: 0.05, clipped: false };
+      }
+      if (st.mode === 'back20') {
+        return { bookId: 'book-1', readLen: 15000, text: 'Bölüm 20 metni.', chapter: '20', pct: 0.22, clipped: false };
+      }
+      if (st.confirmed) {
+        return { bookId: 'book-1', readLen: 68000, text: 'Bölüm 86: Maximilian Kohler ve Langdon.', chapter: '86', pct: 0.72, clipped: false };
+      }
+      if (st.mode === 'cover') {
+        const err = new Error('Burada henüz okunmuş metin yok.');
+        err.code = 'no-text';
+        err.jump = { bookId: 'book-1', s: st.s, o: st.o, chapter: st.chapter, pct: st.pct, savedChapter: '' };
+        throw err;
+      }
+      return {
+        bookId: 'book-1', readLen: 350, text: 'Orijinal adı ve yayın hakları künye metni.', chapter: 'Künye', pct: 0.01, clipped: true,
+        jump: { bookId: 'book-1', s: st.s, o: st.o, chapter: st.chapter, pct: st.pct, savedChapter: 'Künye' },
+      };
+    };
+    window.__listenMock.confirmJumpCustom = async jump => {
+      window.__jumpState.confirmed = true;
+      return { bookId: 'book-1', readLen: 68000, text: 'Bölüm 86: Maximilian Kohler ve Langdon.', chapter: jump.chapter, pct: jump.pct, clipped: false };
+    };
+    window.__listenMock.fetchQuestionsCustom = async q => {
+      if (q && q.context && q.context.chapter === '86') {
+        return { questions: ['Maximilian Kohler neden Langdon ile yüzleşti?', 'Vatikan arşivindeki ipucu neyi açığa çıkardı?'], context: q.context };
+      }
+      return { questions: ['Kitabın orijinal adı nedir?', 'Kapak düzenini kim yapmıştır?'], context: q.context };
+    };
+    window.__listenMock.cast = ['Maximilian Kohler', 'Robert Langdon'];
+  });
+
+  // 1. Yeni kitapta 86. bölüme atlama: onay kartı soru listesinin üstünde görünür, 320/360/430 px taşma yok, düğmeler >=44 px
+  await openListen(page);
+  await page.waitForSelector('#listenJumpCard:not([hidden])');
+  await page.waitForSelector('.listenQ');
+  const cardText = await page.locator('#listenJumpText').textContent();
+  assert.match(cardText, /86/);
+  assert.match(cardText, /%72/);
+  const layoutOrder = await page.evaluate(() => {
+    const card = document.querySelector('#listenJumpCard').getBoundingClientRect();
+    const qs = document.querySelector('#listenQuestions').getBoundingClientRect();
+    return { cardBottom: card.bottom, qsTop: qs.top };
+  });
+  assert.ok(layoutOrder.cardBottom <= layoutOrder.qsTop + 2, 'onay kartı soru listesinin üstünde olmalı');
+
+  for (const width of [320, 360, 430]) {
+    await page.setViewportSize({ width, height: 700 });
+    const metrics = await page.evaluate(() => {
+      const sheet = document.querySelector('#mListen .listenSheet');
+      const ok = document.querySelector('#listenJumpConfirm').getBoundingClientRect();
+      const stay = document.querySelector('#listenJumpStay').getBoundingClientRect();
+      const card = document.querySelector('#listenJumpCard').getBoundingClientRect();
+      return {
+        overflow: sheet.scrollWidth > sheet.clientWidth + 1,
+        cardOverflow: card.right > window.innerWidth + 1,
+        okH: ok.height, okW: ok.width, stayH: stay.height, stayW: stay.width,
+      };
+    });
+    assert.equal(metrics.overflow, false, `${width}px'te sheet yatay taşmamalı`);
+    assert.equal(metrics.cardOverflow, false, `${width}px'te onay kartı yatay taşmamalı`);
+    assert.ok(metrics.okH >= 44 && metrics.okW >= 44 && metrics.stayH >= 44 && metrics.stayW >= 44, `${width}px'te düğmeler >=44px olmalı: ${JSON.stringify(metrics)}`);
+  }
+
+  // 2. "Kayıtlı yerde kal": sınır ilerlemez, kart kapanır ve aynı konumda tekrar açınca rahatsız etmez
+  await page.locator('#listenJumpStay').click();
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
+  assert.equal(await page.evaluate(() => window.__jumpState.confirmed), false);
+  await page.locator('#listenClose').click();
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true, 'aynı konumda Kayıtlı yerde kal seçimi korunmalı');
+
+  // 3. Farklı bir ileri konuma geçince kart yeniden görünür; "Buradan devam et" ile 86. bölüm soruları + cast yenilenir
+  await page.locator('#listenClose').click();
+  await page.evaluate(() => { window.__jumpState.o = 1500; window.__listenMock.castCalls = 0; });
+  await openListen(page);
+  await page.waitForSelector('#listenJumpCard:not([hidden])');
+  await page.locator('#listenJumpConfirm').click();
+  await page.waitForFunction(() => document.querySelector('#listenJumpCard').hidden === true);
+  await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Maximilian Kohler'));
+  const qsAfter = await page.locator('#listenQuestions').textContent();
+  assert.doesNotMatch(qsAfter, /orijinal adı|Kapak düzeni/, 'künye soruları onay sonrası temizlenmeli');
+  assert.ok(await page.evaluate(() => window.__listenMock.castCalls >= 1), 'onay sonrası cast yenilenmeli');
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  assert.match(await page.locator('#listenCastList').textContent(), /Maximilian Kohler/);
+  await page.locator('#listenCastClose').click();
+
+  // 4. Tekrar açılışta 86. bölüm korunur, kart tekrar çıkmaz
+  await page.locator('#listenClose').click();
+  await openListen(page);
+  await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Maximilian Kohler'));
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
+
+  // 5. 20. bölüme geri dönüş ve normal doğrusal okuma: onay kartı çıkmaz
+  await page.locator('#listenClose').click();
+  await page.evaluate(() => { window.__jumpState.mode = 'back20'; });
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
+
+  await page.locator('#listenClose').click();
+  await page.evaluate(() => { window.__jumpState.mode = 'linear'; });
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
+
+  // 6. Kapak (<200 karakter, no-text + jump): bloke hata ekranı yerine onay kartı açılır ve onaylayınca 86 açılır
+  await page.locator('#listenClose').click();
+  await page.evaluate(() => { window.__jumpState = { confirmed: false, mode: 'cover', chapter: '86', s: 88, o: 2200, pct: 0.72 }; });
+  await openListen(page);
+  await page.waitForSelector('#listenJumpCard:not([hidden])');
+  assert.equal(await page.locator('#listenError').isHidden(), true);
+  await page.locator('#listenJumpConfirm').click();
+  await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Maximilian Kohler'));
+  assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
+});

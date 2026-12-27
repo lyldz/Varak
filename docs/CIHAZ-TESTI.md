@@ -84,18 +84,15 @@ Test bilgisi: Tarih ______ · Telefon / Android ______ · Uygulama sürümü ___
 Bu bölümü CI'ın `assembleRelease` ile ürettiği imzalı **Varak** APK'sıyla, test verisi kullanarak uygulayın. APK'nın derleme numarasını ve cihazın WebView sürümünü test kaydına ekleyin.
 
 - [ ] Bağlantı → KOSync'e test hesabı girip kaydedin. Uygulamayı tamamen kapatıp açın, "Bağlantıyı dene"ye dokunun. → Kayıtlı gizli bilgi yeniden girilmeden okunur ve bağlantı başarılı olur. Varak Atölye'de Gemini test anahtarıyla kaydetme ve yeniden açmayı da deneyin.
-- [ ] Bir kitapta sesli okumayı başlatın, uygulamayı arka plana alın ve ekranı kilitleyin. → Oynatma sürer, kilit ekranında kitap bilgisi görünür. Kilit ekranından ve medya bildiriminden duraklatın, sürdürün ve durdurun. → Ses ve okuyucudaki durum eşleşir.
 - [ ] Okuyucuda seçili metni paylaşın ve JSON yedeğini dosyaya kaydedin. → Android paylaşım/dosya seçicileri açılır, paylaşım hedefi metni alır ve kaydedilen dosya yeniden açılabilir.
 - [ ] Sistem bildirim iznini verin ve güncelleme bildirimlerini açın. Daha yeni sürüm erişilebilirken cihazı internete bağlı bırakıp arka plan kontrolünü bekleyin. → Bildirime dokunmak güncelleme ekranını açar. Güncel APK kurulduktan sonra aynı sürüm için bildirim ve pencere tekrar görünmez.
 - [ ] Sistem ayarlarında okuma hatırlatıcısını açıp bugüne yakın bir saat seçin, uygulamayı arka plana alın. → Bildirim seçilen gün ve saat için gelir. Hatırlatıcıyı kapatıp sonraki planlanan saatte bildirim gelmediğini doğrulayın.
 - [ ] Ana ekranda Varak simgesine ve soğuk açılış ekranına bakın. Farklı ekran yoğunluklarında, dikey ve yatay açılışta şekil, saydam kenarlar ve arka planı kontrol edin. Destekleyen cihazda yuvarlak ve temalı launcher ikonunu da deneyin. → WebP görseller eksiksiz ve doğru ölçekle görünür.
 
-## 10. Sesli okuma ve dinleme durumları
+## 10. Gemini örnek sesi
 
-- [ ] Görünür sayfadan oynatın, ardından metin seçip "Dinle"ye dokunun. → Oynatma beklenen konumdan başlar. Bir sonraki sayfaya geçerken ilk paragraf okunur ve takip kutusu güncel parçayı izler.
-- [ ] Takip kutusu için Gökyüzü, Sonbahar, Sarı ve Yeşil kartlarını seçin. → Seçilen renk okunmakta olan parçaya uygulanır. Bir parçayı durdurup aynı parçayı yeniden dinleyin. → Önbellekteki ses tekrar kullanılır.
-- [ ] Gemini anahtarı olmadan Gemini motorunu açın, ardından test hesabında 429 dakika sınırı ve kota hatası durumlarını ayrı ayrı doğrulayın. → Anahtar eksikliği, geçici dakika sınırı ve kota ayrı mesajlar gösterir. Otomatik yedek geçişi etkinse birincil anahtar sınırına ulaşıldığında yedek anahtarla oynatma ve durum mesajı görünür.
-- [ ] Sesli okumayı başlatın, bekleyin ve duraklatın. İstatistikler'deki günlük, 7 günlük ve 30 günlük dinleme özetlerini, 7 günlük grafiği ve en çok dinlenen kitaplar listesini kontrol edin. → Aktif dinleme ilgili özetlerde ve kitap kaydında görünür.
+- [ ] Varak Atölye → Sesli Okuma'da anahtar girip "Örnek Dinle"ye dokunun. → Kısa Türkçe örnek seçili ses ve hızda duyulur, bitince "Örnek tamamlandı" yazar.
+- [ ] Anahtar olmadan deneyin, ardından test hesabında 429 dakika sınırı ve kota hatasını ayrı ayrı doğrulayın. → Anahtar eksikliği, dakika sınırı ve kota ayrı mesajlar gösterir; otomatik yedek geçişi açıksa yedek anahtarla oynatılır.
 
 ## 11. Okuma serisi, kitaplık seçimi ve bölüm ilerlemesi
 

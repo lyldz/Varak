@@ -119,6 +119,7 @@ Aşağıdaki renk kullanımları tasarım sisteminin dışındaki veri, doku, g�
 6. **Pasif `eink` Bloğu (`style.css`):** `body[data-theme=eink]` tema ve bileşen kuralları (`EINK_THEME_ENABLED = false`) bozulmadan korunur (`tests/a11y.test.js` tarafından denetlenir).
 7. **Korunan "Varak'a Sor" Yüzeyi (`#mAsk`, `.footAsk`, `.askQ`):** Sahip kararı gereği "Varak'a Sor" akışı, tutamacı (`.footAsk` açık temada `#000000`, koyu temada `#ffffff`) ve `#mAsk` içi stil blokları (7 gradyan satırı, `askWait`/`askSkelLine` animasyonları, `✦`/`★` işaretleri) bu temizliğin kapsamı dışındadır (`tests/ask-redesign.test.js` tarafından denetlenir).
 8. **Korunan Hareket İstisnaları:** `.spin` sürekli yükleme göstergesi (`linear infinite`, 0.8 s) bir ilerleme göstergesidir; korunan `#mAsk` animasyonları (`askWait`, `askSkelLine`), kullanıcının seçtiği sayfa çevirme süresi (`curlDurationMs`, 180–800 ms), 3B `curl-gl.js` motoru ve pasif E-Ink (`body[data-theme=eink]` sıfırlama blokları) ≤300 ms UI kuralının dışındadır. `prefers-reduced-motion: reduce` global `animation/transition:none` kuralı ve `motion.js` `on()` kapısı tüm yeni geçişleri de kapsar.
+9. **Varak Dinle Sakin Pastel Küre Token Bloğu (`listen.css`):** `#mListen` içindeki 8 kişilik sakin pastel küre paleti (`--sp-0a`…`--sp-7b`, koyu temalarda `color-mix` ile yumuşatılır) ve `.footAsk` ile aynı çizgi dilini paylaşan `#footListen` (`#000`/`#fff`) dışında sabit hex kullanılmaz.
 
 ---
 

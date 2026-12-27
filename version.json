@@ -1,8 +1,9 @@
 {
-  "version": "106.09",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.09.apk",
+  "version": "107.00",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.00.apk",
   "notes": [
-    "Android kilit ekranında ve bildirim oynatıcısında ilerleme, Gemini sesinde artık parça yerine bölümün tamamını gösteriyor; süre yaklaşıktır.",
-    "Cihaz sesinde ilerleme eskisi gibi parça bazlı gösterilir."
+    "Varak Dinle eklendi: Anlatıcı veya okuduğun yere kadar karşılaştığın kitap karakterleriyle (cinsiyete uyumlu Gemini sesleriyle) sesli ve yazılı sohbet edebilirsin.",
+    "Tek dokunuşla otomatik sessizlik algılayan konuşma tuşu, konuşmayla senkron canlı metin, tekrarsız sesli ara tepkiler, aktif sahneye özel hazır sorular ve ileri atlama onayı (Buradan devam et) geldi.",
+    "Kitabı baştan sona okuyan eski sesli okuma oynatıcısı ve arka plan servisi kaldırıldı; Varak'a Sor ve Atölye ses ayarları aynen korundu."
   ]
 }

@@ -49,7 +49,7 @@ fillIcons();
 const DB = (() => {
   let db;
   const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
-    const r = indexedDB.open('varak', 5);
+    const r = indexedDB.open('varak', 6);
     r.onupgradeneeded = () => {
       const d = r.result;
       for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day'], ['sessions', 'id']])
@@ -64,6 +64,9 @@ const DB = (() => {
       if (!d.objectStoreNames.contains('askCatalog')) {
         const st = d.createObjectStore('askCatalog', { keyPath: 'id' });
         st.createIndex('bookId', 'bookId', { unique: false });
+      }
+      if (!d.objectStoreNames.contains('listenThreads')) {
+        d.createObjectStore('listenThreads', { keyPath: 'id' }).createIndex('bookId', 'bookId', { unique: false });
       }
     };
     // sonraki bir sürüm veritabanını yükseltebilsin diye eski bağlantı bırakılır
@@ -84,13 +87,6 @@ const DB = (() => {
     all: s => tx(s, 'readonly', o => o.getAll()),
     byIndex: (s, idx, val) => tx(s, 'readonly', o => o.index(idx).getAll(val)),
     put: (s, v) => tx(s, 'readwrite', o => o.put(v)),
-    // Okuma ve dinleme alanlarını aynı günlük kayıtta, güncel değer üzerinden değiştir.
-    updateStats: (days, change) => tx('stats', 'readwrite', store => {
-      for (const day of days) {
-        const request = store.get(day);
-        request.onsuccess = () => store.put(change(day, request.result));
-      }
-    }),
     // Birden çok depoya tek işlemde yazar: ya hepsi ya hiçbiri (yedek geri yükleme)
     putMany: async ops => {
       const d = await open();
@@ -476,7 +472,6 @@ function restyleAll() {
     applyLegibility(d);
     applyPaperInkDoc(d);
   }
-  try { window.VarakTts?.refreshHighlight?.(); } catch {}
 }
 
 // Okuma alanını piksel olarak sabitle: ana ekrana kaydırma/sistem çubuğu sırasında pencere geçici
@@ -547,29 +542,14 @@ function relWakeLock() {
 // Kullanıcı sistemden (geri / yukarı-aşağı kaydırma) tam ekrandan çıkarsa odak modu da kapanır.
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
 function syncReaderChrome() {
-  const ttsOn = document.body.classList.contains('ttsOn');
   const dock = $('#readerDock');
   if (dock) {
     const visible = document.body.classList.contains('hasBook')
       && !document.body.classList.contains('chromeOff')
-      && !document.body.classList.contains('focus')
-      && !ttsOn;
+      && !document.body.classList.contains('focus');
     dock.setAttribute('aria-hidden', String(!visible));
     if ('inert' in dock) dock.inert = !visible;
     if (!visible && document.activeElement && dock.contains(document.activeElement)) {
-      try { document.activeElement.blur(); } catch {}
-    }
-  }
-  const bar = $('#ttsBar');
-  if (bar) {
-    const visible = ttsOn && document.body.classList.contains('hasBook')
-      && !document.body.classList.contains('focus')
-      && !document.body.classList.contains('scrubbing');
-    bar.hidden = !ttsOn;
-    bar.setAttribute('aria-hidden', String(!visible));
-    if ('inert' in bar) bar.inert = !visible;
-    if (!visible) window.VarakTts?.closeSpeedPanel?.();
-    if (!visible && document.activeElement && bar.contains(document.activeElement)) {
       try { document.activeElement.blur(); } catch {}
     }
   }
@@ -622,7 +602,7 @@ function resetReader(keepHome) {
   lastRelocLoc = null;
   searchTok++;
   hideReaderError();
-  for (const close of [() => window.Pace?.onBookClose(), () => window.VarakAsk?.onBookClose(), () => window.VarakTts?.onBookClose()]) {
+  for (const close of [() => window.Pace?.onBookClose(), () => window.VarakAsk?.onBookClose(), () => window.VarakListen?.onBookClose?.()]) {
     try { close(); } catch {}
   }
   for (const timer of [syncT, metaT, reflowT, rebuildT, jumpT, b3IdleT, b3.drag?.wd]) clearTimeout(timer);
@@ -641,7 +621,6 @@ function resetReader(keepHome) {
   clearTimeout(b3IdleT);
   b3.drag = b3.img = null;
   if ($('#pageTurnFx')) $('#pageTurnFx').className = '';
-  clearTtsNavigation();
   fv = cur = null; view = jump = null; trustNav = false; locReady = false; bookDirty = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
   if ($('#jumpBack')) $('#jumpBack').hidden = true;
@@ -650,7 +629,7 @@ function resetReader(keepHome) {
   scrubBookmarks = [];
   if ($('#mImg')) $('#mImg').hidden = true;
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
-  document.body.classList.remove('hasBook', 'focus', 'chromeOff', 'scrubbing', 'ttsOn');
+  document.body.classList.remove('hasBook', 'focus', 'chromeOff', 'scrubbing');
   syncReaderChrome();
   resetHeader(); applyLayout();
   if (!keepHome) renderHome();
@@ -727,10 +706,6 @@ $('#jcBack').onclick = () => {
 
 function mountReader({ id, book: meta }) {
   cur = meta;
-  if (cur.prefs) {
-    cur.prefs.ttsHighlightColor = gp.ttsHighlightColor;
-    cur.prefs.ttsWordHighlight = gp.ttsWordHighlight;
-  }
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; }
   if (meta.prefs) meta.prefs.volKeys = 'off';
   if (meta.prefs && !EINK_THEME_ENABLED && meta.prefs.theme === 'eink') meta.prefs.theme = 'cream';
@@ -771,9 +746,7 @@ const readerSession = VarakReaderSession.create({
         onLoad: session.guard((doc, index) => hookFoliateDoc(doc, index, session)),
         onLink: session.guard(openLink),
         onRelocate: session.guard(onRelocated),
-        onShowAnnotation: session.guard(item => {
-          if (item && !(item.type && String(item.type).startsWith('tts'))) openNoteModal(item);
-        }),
+        onShowAnnotation: session.guard(item => { if (item) openNoteModal(item); }),
       }, session.signal);
     },
     prepare({ view: reader }) {
@@ -878,7 +851,7 @@ async function onRelocated(loc) {
   // 'anchor': yalnız yeniden dizilim (yazı tipi, boyut, döndürme); konum değişmiş ya da okunmuş sayılmaz
   if (locReady && loc.reason !== 'anchor') {
     const before = jump, saved = cur.pct || 0;
-    const trusted = trustNav || ttsNavigationActive();
+    const trusted = trustNav;
     const r = trusted ? { state: null, save: true } : VarakJump.step(jump, saved, p, Date.now(), pi ? pi.total : 0);
     jump = r.state;
     jcUpdate(before, p, saved, trusted);
@@ -897,9 +870,7 @@ async function onRelocated(loc) {
   $('#syncDot').hidden = !syncOn();
   queueMeta();
   if (window.VarakAsk) VarakAsk.onRelocate();
-  if (!scrubbing && loc.reason !== 'anchor' && window.VarakTts?.isActive?.() && !window.VarakTts?.isNavigating?.()) {
-    try { window.VarakTts.onUserRelocate?.(); } catch {}
-  }
+  try { window.VarakListen?.onLocationChange?.(); } catch {}
   marksOnPage(loc).then(m => { if (cur && myReloc === relocSeq) setPageMarked(m.length > 0); }).catch(() => {});
   if (window.Pace) {
     if (!scrubbing && $('#footPct')) $('#footPct').textContent = pc;
@@ -975,7 +946,6 @@ function hideScrubTip(restore) {
   scrubbing = false;
   document.body.classList.remove('scrubbing');
   syncReaderChrome();
-  if (restore) { try { window.VarakTts?.onScrubCancel?.(); } catch {} }
   scrubOrig = null;
   scrubTarget = null;
   if ($('#scrubTip')) $('#scrubTip').hidden = true;
@@ -998,7 +968,6 @@ $('#scrubber').oninput = e => {
     scrubbing = true;
     document.body.classList.add('scrubbing');
     syncReaderChrome();
-    try { window.VarakTts?.onScrubStart?.(); } catch {}
     scrubOrig = {
       title: $('#footTitle').textContent,
       page: $('#footPage').textContent,
@@ -1058,12 +1027,11 @@ $('#scrubber').onchange = e => {
   hideScrubTip(false);
   if (!fv) return;
   pushJumpBack();
-  const done = target && target.cfi && target.cfi.startsWith('epubcfi(')
-    ? fv.goTo(target.cfi)
-    : fv.goToFraction(target ? target.pct : (+e.target.value / 1000));
-  Promise.resolve(done).catch(() => {}).finally(() => {
-    try { window.VarakTts?.onScrubEnd?.(); } catch {}
-  });
+  if (target && target.cfi && target.cfi.startsWith('epubcfi(')) {
+    fv.goTo(target.cfi);
+  } else {
+    fv.goToFraction(target ? target.pct : (+e.target.value / 1000));
+  }
 };
 $('#scrubber').addEventListener('pointercancel', () => { if (scrubbing) hideScrubTip(true); });
 $('#scrubber').addEventListener('touchcancel', () => { if (scrubbing) hideScrubTip(true); });
@@ -1579,7 +1547,6 @@ function hookFoliateDoc(doc, index, session) {
   const win = doc.defaultView;
   if (P().lang !== 'book') try { doc.documentElement.setAttribute('lang', P().lang); } catch {}
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => listen(ev, touch, { passive: true }));
-  listen('pointerdown', () => window.VarakTts?.closeSpeedPanel?.(), { capture: true, passive: true });
   listen('scroll', dismissSelection, { capture: true, passive: true });
   let sx = 0, sy = 0, lastTouchX = -1, lastTouchY = -1, swiped = false, edgeG = false, tStart = 0, brDrag = false, brStart = 0;
   listen('touchstart', e => {
@@ -1699,16 +1666,16 @@ function closeUiOnEsc() {
   if (isConfirmOpen()) { settleConfirm(false); return true; }
   if ($('#updBanner') && Mo.isOpen($('#updBanner'))) { dismissUpdateSheet(); return true; }
   if (askStepBack()) return true;
+  if (listenStepBack()) return true;
   if (anyModalOpen()) { closeModals(); return true; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return true; }
-  if (dismissSelection() || window.VarakTts?.closeSpeedPanel?.(true)) return true;
+  if (dismissSelection()) return true;
   if (document.body.classList.contains('focus')) { setFocus(false); return true; }
   return false;
 }
 window.addEventListener('keyup', e => {
   if (e.key === 'Escape') { closeUiOnEsc(); return; }
   if (!P().keyNav) return;
-  if (e.target?.closest?.('#ttsSpeedPanel,#ttsSpeed')) return;
   const tag = e.target && e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
   if (!cur || anyModalOpen() || $('#drawer').classList.contains('on')) return;
@@ -1982,58 +1949,7 @@ async function loadToday() {
   try { await loadTodayP; } finally { loadTodayP = null; }
 }
 let statsRows = null; // istatistik deposu önbelleği; bugünün kaydı `stat` ile üstüne yazılır
-async function flushStats() {
-  if (!stat || !statDirty) return;
-  statDirty = false;
-  const { listenBooks: _, ...reading } = stat;
-  try {
-    await DB.updateStats([reading.day], (day, saved) => ({ ...saved, ...reading }));
-    statsRows = null;
-  } catch { if (stat?.day === reading.day) statDirty = true; }
-}
-
-let pendingListening = new Map(), listeningWrite = null, listeningFlushTimer = 0;
-const safeListenSec = n => Number.isFinite(n) && n > 0 ? Math.min(n, Number.MAX_SAFE_INTEGER) : 0;
-function queueListening(day, bookId, secs) {
-  if (!pendingListening.has(day)) pendingListening.set(day, new Map());
-  const books = pendingListening.get(day);
-  books.set(bookId, (books.get(bookId) || 0) + secs);
-}
-function recordListening(bookId, ms, at) {
-  if (wiping || typeof bookId !== 'string' || !bookId ||
-      !Number.isFinite(ms) || ms <= 0 || ms > 86400000 || !Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) return;
-  let time = at - ms;
-  while (time < at) {
-    const day = new Date(time);
-    const midnight = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
-    const end = Math.min(at, midnight);
-    if (!(end > time)) break;
-    queueListening(dayKey(day), bookId, (end - time) / 1000);
-    time = end;
-  }
-  if (!listeningFlushTimer) listeningFlushTimer = setTimeout(flushListening, 5000);
-}
-function flushListening() {
-  clearTimeout(listeningFlushTimer);
-  listeningFlushTimer = 0;
-  if (wiping) { pendingListening.clear(); return Promise.resolve(false); }
-  if (listeningWrite) return listeningWrite.then(ok => ok && flushListening());
-  if (!pendingListening.size) return Promise.resolve(true);
-  const batch = pendingListening;
-  pendingListening = new Map();
-  listeningWrite = DB.updateStats([...batch.keys()], (day, saved) => {
-    const books = new Map(Object.entries(saved?.listenBooks || {}));
-    for (const [id, secs] of batch.get(day)) books.set(id, safeListenSec(safeListenSec(books.get(id)) + secs));
-    return { day, sec: 0, pages: 0, ...saved, listenBooks: Object.fromEntries(books) };
-  }).then(() => {
-    statsRows = null;
-    return true;
-  }).catch(() => {
-    if (!wiping) for (const [day, books] of batch) for (const [id, secs] of books) queueListening(day, id, secs);
-    return false;
-  }).finally(() => { listeningWrite = null; });
-  return listeningWrite;
-}
+async function flushStats() { if (stat && statDirty) { statDirty = false; if (statsRows) statsRows[stat.day] = stat; await DB.put('stats', stat).catch(() => {}); } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') statsRows = null; });
 async function countPage(pi) {
   if (!pi || !cur) return;
@@ -2081,52 +1997,16 @@ setInterval(async () => {
 ['touchstart', 'mousedown', 'keyup'].forEach(ev => document.addEventListener(ev, touch, { passive: true }));
 
 const fmtDur = sec => { if (!sec) return '0 dk'; if (sec < 60) return '<1 dk'; const m = Math.round(sec / 60); return m < 60 ? m + ' dk' : Math.floor(m / 60) + ' sa' + (m % 60 ? ' ' + (m % 60) + ' dk' : ''); };
-const fmtListen = secs => {
-  const n = Math.floor(safeListenSec(secs));
-  const minutes = Math.floor(n / 60) % 60, seconds = n % 60;
-  return [n >= 3600 ? Math.floor(n / 3600) + ' sa' : '', minutes ? minutes + ' dk' : '',
-    seconds || n < 60 ? seconds + ' sn' : ''].filter(Boolean).join(' ');
-};
-function summarizeListening(map, now) {
-  const daysAgo = n => {
-    const d = new Date(now);
-    d.setDate(d.getDate() - n);
-    return d;
-  };
-  const todayKey = dayKey(now), monthStart = dayKey(daysAgo(29));
-  const listenByBook = new Map();
-  const listenByDay = new Map();
-  let listenTotal = 0, listenMonth = 0;
-  for (const [day, rec] of Object.entries(map)) {
-    let daily = 0;
-    for (const [id, value] of Object.entries(rec.listenBooks || {})) {
-      const sec = safeListenSec(value);
-      if (!sec) continue;
-      listenByBook.set(id, (listenByBook.get(id) || 0) + sec);
-      daily += sec;
-    }
-    listenTotal += daily;
-    if (day >= monthStart && day <= todayKey) {
-      listenMonth += daily;
-      listenByDay.set(day, daily);
-    }
-  }
-  const listenDays = Array.from({ length: 7 }, (_, i) => {
-    const d = daysAgo(6 - i), k = dayKey(d);
-    return { k, wd: d.toLocaleDateString('tr-TR', { weekday: 'short' }), sec: listenByDay.get(k) || 0, today: k === todayKey };
-  });
-  return {
-    listenToday: listenDays[6].sec, listenWeek: listenDays.reduce((sum, day) => sum + day.sec, 0),
-    listenMonth, listenTotal, listenDays, listenByBook,
-  };
-}
 async function statSummary() {
-  await flushListening();
   if (!statsRows) statsRows = Object.fromEntries((await DB.all('stats')).map(d => [d.day, d]));
   const map = { ...statsRows };
-  if (stat) map[stat.day] = { ...stat, listenBooks: map[stat.day]?.listenBooks };
-  const d = new Date(), listening = summarizeListening(map, d);
-  const days = listening.listenDays.map(({ k, wd, today }) => ({ k, wd, today, sec: map[k]?.sec || 0, pages: map[k]?.pages || 0 }));
+  if (stat) map[stat.day] = stat;
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d);
+    days.push({ k, wd: d.toLocaleDateString('tr-TR', { weekday: 'short' }), sec: (map[k] || {}).sec || 0, pages: (map[k] || {}).pages || 0, today: i === 0 });
+  }
+  const d = new Date();
   let streak = 0;
   const minStreak = P().streakMinSec || 60;
   const streakDate = new Date(d);
@@ -2137,8 +2017,7 @@ async function statSummary() {
     : streak;
   const total = Object.values(map).reduce((a, x) => a + (x.sec || 0), 0), pages = Object.values(map).reduce((a, x) => a + (x.pages || 0), 0);
   const weekPages = days.reduce((a, x) => a + x.pages, 0);
-  return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, goalStreak, total, pages,
-    ...listening };
+  return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, goalStreak, total, pages };
 }
 const getDailyGoalMin = () => gp.dailyGoalMin;
 const setDailyGoalMin = m => { gp.dailyGoalMin = Math.max(5, Math.min(240, m)); try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} };
@@ -2559,67 +2438,23 @@ function buildStatsTimeline(S, books, emptyGuide) {
 
   return wrap;
 }
-function buildStatsChart(days, listening = false) {
+function buildStatsChart(days) {
   const max = Math.max(60, ...days.map(day => day.sec));
   const chart = document.createElement('div');
   chart.className = 'chart';
-  if (listening) {
-    chart.setAttribute('role', 'img');
-    chart.setAttribute('aria-label', days.map(day => `${day.wd}${day.today ? ' (bugün)' : ''} ${fmtListen(day.sec)}`).join(', '));
-  }
   for (const day of days) {
     const col = document.createElement('div');
     col.className = 'col' + (day.today ? ' today' : '');
     col.innerHTML = '<div class="barT"><div class="bar"></div><span class="val"></span></div><span></span>';
-    const pct = listening && !day.sec ? 0 : Math.max(3, day.sec / max * 100);
+    const pct = Math.max(3, day.sec / max * 100);
     const val = col.querySelector('.val');
     val.textContent = day.sec ? (day.sec < 60 ? '<1' : Math.round(day.sec / 60)) : '';
     val.style.bottom = `calc(${pct}% + 4px)`;
-    Mo.bar(col.querySelector('.bar'), pct, (listening ? 'listenDay:' : 'day:') + day.k, 'Y');
+    Mo.bar(col.querySelector('.bar'), pct, 'day:' + day.k, 'Y');
     col.children[1].textContent = day.wd;
-    if (listening) col.title = fmtListen(day.sec);
     chart.append(col);
   }
   return chart;
-}
-
-function buildListeningStats(summary, books, tile) {
-  const section = document.createElement('section');
-  section.className = 'listenStats';
-  section.innerHTML = `<h3>Dinleme</h3>
-    <div class="sgrid"></div>
-    <div class="statCard"><h4 class="statCardCap">Son 7 gün · dakika</h4></div>
-    <div class="statCard"><h4 class="statCardCap">En çok dinlenen kitaplar</h4></div>`;
-  for (const [label, seconds] of [
-    ['Bugün', summary.listenToday], ['Son 7 gün', summary.listenWeek],
-    ['Son 30 gün', summary.listenMonth], ['Toplam', summary.listenTotal],
-  ]) {
-    section.children[1].append(tile(fmtListen(seconds), label, '', 'listen:' + label));
-  }
-  section.children[2].append(buildStatsChart(summary.listenDays, true));
-  const bookCard = section.children[3];
-  const ranked = [...summary.listenByBook].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  if (!ranked.length) {
-    const empty = document.createElement('p');
-    empty.className = 'calDetEmpty';
-    empty.textContent = 'Henüz dinleme kaydı yok.';
-    bookCard.append(empty);
-    return section;
-  }
-  const titles = new Map(books.map(book => [book.id, book.title]));
-  const list = document.createElement('ol');
-  list.className = 'listenBooks';
-  for (const [id, seconds] of ranked) {
-    const item = document.createElement('li');
-    const title = document.createElement('b');
-    const duration = document.createElement('span');
-    title.textContent = titles.get(id) || 'Kitap bulunamadı';
-    duration.textContent = fmtListen(seconds);
-    item.append(title, duration);
-    list.append(item);
-  }
-  bookCard.append(list);
-  return section;
 }
 
 async function showStats(targetBox) {
@@ -2657,7 +2492,7 @@ async function showStats(targetBox) {
   } else if (statsTab === 'time') {
     box.append(buildStatsTimeline(S, books, timeEmptyGuide));
   } else if (statsTab === 'books') {
-    const readBooks = books.filter(b => b.readSec || b.readPages || S.listenByBook.get(b.id));
+    const readBooks = books.filter(b => b.readSec || b.readPages);
     const bCard = document.createElement('div'); bCard.className = 'statCard';
     const bCap = document.createElement('div'); bCap.className = 'statCardCap'; bCap.textContent = 'En Çok Okunan Kitaplar';
     bCard.append(bCap);
@@ -2674,8 +2509,6 @@ async function showStats(targetBox) {
         item.innerHTML = `<div class="statBookTop"><b></b><span></span></div><div class="statBookTrack"><i></i></div><div class="statBookPace" hidden></div>`;
         item.querySelector('b').textContent = b.title;
         item.querySelector('span').textContent = sub;
-        const listen = S.listenByBook.get(b.id);
-        if (listen) item.querySelector('span').textContent += ' · ' + fmtListen(listen) + ' dinlendi';
         item.querySelector('i').style.background = b.spineColor || 'var(--stats-accent,var(--accent))';
         Mo.bar(item.querySelector('i'), w, 'stat:' + b.id);
         if (window.Pace && Pace.bookWpm(b)) { const pe = item.querySelector('.statBookPace'); pe.textContent = Pace.summaryText(b, S.map, isBookDone(b)); pe.hidden = false; }
@@ -2761,7 +2594,6 @@ async function showStats(targetBox) {
     mini.innerHTML = `<div><small>Okuma hızı</small><b>${speed}</b></div><div><small>Bitirilen</small><b>${doneCnt} kitap</b></div><div><small>Kitaplık</small><b>${books.length} kitap</b></div>`;
     box.append(mini);
     mini.querySelectorAll('b').forEach((b, i) => Mo.count(b, b.textContent, 'stMini:' + i));
-    box.append(buildListeningStats(S, books, tile));
 
     if (syncOn()) {
       const sCard = document.createElement('div'); sCard.className = 'statCard';
@@ -4378,8 +4210,10 @@ async function deleteBookNow(id, opts = {}) {
   try {
     for (const t of await DB.byIndex('askThreads', 'bookId', id)) await DB.del('askThreads', t.id);
     for (const c of await DB.byIndex('askCatalog', 'bookId', id)) await DB.del('askCatalog', c.id);
+    for (const t of await DB.byIndex('listenThreads', 'bookId', id)) await DB.del('listenThreads', t.id);
   } catch {}
   if (window.VarakAsk && VarakAsk.onBookDeleted) VarakAsk.onBookDeleted(id);
+  try { window.VarakListen?.onBookClose?.(); } catch {}
   if (wasSample) {
     if (window.VarakSampleBook) window.VarakSampleBook.markDismissed(localStorage);
     else { try { localStorage.setItem('varak.sampleDismissed', '1'); } catch {} }
@@ -4823,18 +4657,6 @@ async function saveSelection(color, askNote) {
 }
 $$('#selBar .hlDot').forEach(b => (b.onclick = () => saveSelection(b.dataset.c, false)));
 $('#btnNoteSel').onclick = () => saveSelection(P().hlColor || '#e0b84a', true);
-function listenFromSelection() {
-  const sel = pendingSel;
-  if (!sel) return false;
-  pendingSel = null;
-  $('#selBar').hidden = true;
-  try { if (sel.win) sel.win.getSelection().removeAllRanges(); } catch {}
-  try {
-    window.VarakTts?.startFromSelection?.({ cfi: sel.cfiRange, text: sel.text, range: sel.range });
-    return true;
-  } catch { return false; }
-}
-if ($('#btnListenSel')) $('#btnListenSel').onclick = listenFromSelection;
 async function renderSaved() {
   const titles = Object.fromEntries((await allBooks()).map(b => [b.id, b.title]));
   const all = (await allSaved()).filter(s => !cur || s.bookId === cur.id).sort((a, b) => b.date - a.date);
@@ -5090,6 +4912,7 @@ const openModal = id => {
     if (!anyModalOpen()) lastFocus = prev;
   }
   if (id === '#mAsk') document.body.classList.add('askSheetOpen');
+  if (id === '#mListen') document.body.classList.add('listenSheetOpen');
   Mo.show(el);
   syncReaderDockControls();
   focusDialog(el);
@@ -5124,6 +4947,17 @@ const askStepBack = () => {
   if (Mo.isOpen($('#mAskSet'))) { hideModal($('#mAskSet')); return true; }
   return !!(Mo.isOpen($('#mAsk')) && window.VarakAsk && VarakAsk.back && VarakAsk.back());
 };
+// Dinle penceresi nasıl kapanırsa kapansın gövde sınıfı ve oturum temizlenir.
+function listenSheetClosed() {
+  document.body.classList.remove('listenSheetOpen');
+  try { window.VarakListen?.onSheetClose?.(); } catch {}
+}
+const listenStepBack = () => {
+  const m = $('#mListen');
+  if (!m || !Mo.isOpen(m)) return false;
+  hideModal(m);
+  return true;
+};
 const hideModal = m => {
   if (!m) return;
   if (m.id === 'mConfirm' && !confirmHiding && confirmMgr.isOpen()) {
@@ -5134,6 +4968,7 @@ const hideModal = m => {
   modalLastFocus.delete(m);
   if (m.id === 'mAsk') document.body.classList.remove('askSheetOpen');
   if (m.id === 'mTtsSet') window.VarakTts?.stopSample?.();
+  if (m.id === 'mListen') listenSheetClosed();
   Mo.hide(m);
   if (m.id === 'mServer') clearSrvBlobs();
   if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180);
@@ -5161,7 +4996,9 @@ const closeModals = () => {
   const hadAsk = askPanelOpen();
   if (hadAsk) document.body.classList.remove('askSheetOpen');
   if ($('#mTtsSet') && Mo.isOpen($('#mTtsSet'))) window.VarakTts?.stopSample?.();
+  const hadListen = $('#mListen') && Mo.isOpen($('#mListen'));
   $$('.modal').forEach(m => { modalLastFocus.delete(m); Mo.hide(m); });
+  if (hadListen) listenSheetClosed();
   clearSrvBlobs();
   if (hadAsk) setTimeout(() => reflow(60, true), 180);
   syncAaBtn();
@@ -5208,9 +5045,9 @@ window.varakBack = () => {
   if (Mo.isOpen($('#mNote'))) { hideModal($('#mNote')); return '1'; }
   if (Mo.isOpen($('#mSaved'))) { closeSavedView(); return '1'; }
   if (askStepBack()) return '1';
+  if (listenStepBack()) return '1';
   if (anyModalOpen()) { closeModals(); return '1'; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return '1'; }
-  if (window.VarakTts?.closeSpeedPanel?.(true)) return '1';
   if (cur) { closeBook(); localStorage.removeItem('varak.last'); return '1'; }
   if (homePane === 'orbit' && orbitSub) {
     if (orbitSub === 'orbit' && srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); return '1'; }
@@ -5402,7 +5239,6 @@ function exportTextFile(filename, mime, text, webToast, onSaved = () => {}) {
   toast(webToast);
 }
 $('#btnBackup').onclick = async () => {
-  await flushListening();
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, geminiKey, deepseekKey, askCode, askUrl, ...safeConn } = conn;
   const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: _stripTtsSecrets(safeConn), books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
@@ -5456,7 +5292,6 @@ async function wipeAllData() {
 }
 function leaveForWipe(page = 'wipe.html') {
   wiping = true;
-  window.VarakTts?.onBookClose?.();
   clearTimeout(syncT); clearTimeout(metaT);
   location.replace(page);
 }
@@ -5482,7 +5317,6 @@ $('#backupFile').onchange = async e => {
     if (cur) closeBook(true); // açık kitabın bellekteki kaydı geri yüklenenin üstüne yazılmasın
     await pendingDel.flush();
     await flushStats();
-    await flushListening();
     const threads = [];
     for (const t of d.ask && Array.isArray(d.ask.threads) ? d.ask.threads : []) {
       const merged = window.VarakAskCore.mergeThread(t && t.id ? await DB.get('askThreads', t.id) : undefined, t);
@@ -6100,7 +5934,7 @@ const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'w
 const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'paperTex', 'inkTex', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'showEta', 'footMode', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 let rebuildT;
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
-const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn', 'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor', 'ttsWordHighlight']);
+const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsAutoFallback']);
 function syncReadingReminderPrefs() {
   const native = window.VarakNative;
   if (!native || typeof native.setReadingReminder !== 'function') return;
@@ -6169,8 +6003,6 @@ async function applyPrefsSnapshot(targetBookId, snapshot, prevHomeView, prevPdfS
   const clean = window.VarakSettings.sanitizePrefs(window.VarakConfirmUndo.clonePrefs(snapshot), !!window.VarakNative);
   const wasView = P().view, wasDir = P().pageDir, wasTheme = P().theme;
   if (targetBookId) {
-    clean.ttsHighlightColor = gp.ttsHighlightColor;
-    clean.ttsWordHighlight = gp.ttsWordHighlight;
     if (cur && cur.id === targetBookId && cur.prefs) {
       for (const k of Object.keys(cur.prefs)) delete cur.prefs[k];
       Object.assign(cur.prefs, clean);
@@ -7105,15 +6937,10 @@ $('#srvFilter').oninput = srvRender;
 $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
 
 /* ---------- Sesli Okuma (TTS) ayarları: Varak Atölye alt ekranı + #mTtsSet ortak formu ---------- */
-const TTS_PREF_KEYS = ['ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor', 'ttsWordHighlight'];
+const TTS_PREF_KEYS = ['ttsModel', 'ttsVoice', 'ttsRate', 'ttsAutoFallback'];
 const ttsPrefs = () => {
   const clean = window.VarakSettings.sanitizePrefs({ ...gp }, !!window.VarakNative);
-  return {
-    ttsEnabled: clean.ttsEnabled, ttsEngine: clean.ttsEngine, ttsModel: clean.ttsModel,
-    ttsVoice: clean.ttsVoice, ttsRate: clean.ttsRate, ttsPrefetch: clean.ttsPrefetch,
-    ttsAutoFallback: clean.ttsAutoFallback, ttsHighlightColor: clean.ttsHighlightColor,
-    ttsWordHighlight: clean.ttsWordHighlight,
-  };
+  return { ttsModel: clean.ttsModel, ttsVoice: clean.ttsVoice, ttsRate: clean.ttsRate, ttsAutoFallback: clean.ttsAutoFallback };
 };
 function setTtsPrefValueBatch(values) {
   const clean = window.VarakSettings.sanitizePrefs({ ...gp, ...values }, !!window.VarakNative);
@@ -7123,23 +6950,15 @@ function setTtsPrefValueBatch(values) {
   }
   try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {}
   if (cur && cur.prefs) queueMeta();
-  try { window.VarakTts?.onSettingsChanged?.(); } catch {}
   updateTtsStatusPill();
 }
-const setTtsPrefValue = (k, v) => {
-  if (!TTS_PREF_KEYS.includes(k)) return;
-  setTtsPrefValueBatch({ [k]: v });
-};
 function updateTtsStatusPill() {
   const el = $('#orbStTts'); if (!el) return;
-  const p = ttsPrefs();
   const render = (on, txt, warn = false) => {
     el.classList.toggle('on', !!on);
     el.classList.toggle('warn', !!warn);
     const b = el.querySelector('b'); if (b) b.textContent = txt;
   };
-  if (!p.ttsEnabled) { render(false, 'Kapalı'); return; }
-  if (p.ttsEngine === 'device') { render(true, 'Hazır'); return; }
   const syncKeys = window.VarakTts && typeof window.VarakTts.getKeysSync === 'function' ? window.VarakTts.getKeysSync() : null;
   if (syncKeys) {
     const ok = !!(syncKeys.key1 || syncKeys.key2);
@@ -7177,42 +6996,20 @@ function ttsFormHtml(prefix, p) {
   const voices = (window.VarakSettings.TTS_VOICES || []).map(v =>
     `<option value="${escHtml(v)}"${v === p.ttsVoice ? ' selected' : ''}>${escHtml(TTS_VOICE_TONES[v] ? v + ' — ' + TTS_VOICE_TONES[v] : v)}</option>`).join('');
   const rate = Number(p.ttsRate).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
-  const engines = [['gemini', 'Gemini'], ['device', 'Cihaz']];
   const models = [['gemini-3.8-flash-tts', 'Flash TTS'], ['gemini-3.8-flash-lite-tts', 'Flash-Lite TTS']];
   return `
   <div class="ttsForm" data-tts-form="${prefix}">
-    <div class="orbGroupLabel">Sesli okuma</div>
-    <label class="aaSwitchRow">
-      <span class="aaSwitchTxt"><b>Sesli okumayı etkinleştir</b><small>Kapalıyken Varak Atölye kartı Kapalı görünür</small></span>
-      <span class="aaSwitchCtl"><input type="checkbox" data-tts-field="ttsEnabled" role="switch" aria-checked="${p.ttsEnabled ? 'true' : 'false'}"${p.ttsEnabled ? ' checked' : ''}><span class="orbSw" aria-hidden="true"></span></span>
-    </label>
-    <div class="orbGroupLabel">Motor ve ses</div>
+    <div class="orbGroupLabel">Ses</div>
     <div class="ttsCard">
-      <div class="ttsRange"><span class="fl-lab">Motor</span><div class="ttsSeg" role="group" aria-label="Motor">
-        ${engines.map(([v, l]) => `<button type="button" data-tts-engine="${v}" class="${p.ttsEngine === v ? 'on' : ''}" aria-pressed="${p.ttsEngine === v}">${l}</button>`).join('')}
-      </div></div>
       <div class="ttsRange"><span class="fl-lab">Model</span><div class="ttsSeg" role="group" aria-label="Model">
         ${models.map(([v, l]) => `<button type="button" data-tts-model="${v}" class="${p.ttsModel === v ? 'on' : ''}" aria-pressed="${p.ttsModel === v}">${l}</button>`).join('')}
       </div><p class="ttsFormNote">Flash TTS daha doğal ses; Flash-Lite TTS daha hızlı ve ekonomik.</p></div>
       <div class="connField"><label for="${prefix}Voice">Ses</label><select id="${prefix}Voice" data-tts-field="ttsVoice">${voices}</select></div>
       <label class="ttsRange"><span class="ttsRangeHead"><span>Okuma hızı</span><output data-tts-out="ttsRate">${rate}×</output></span><input type="range" data-tts-field="ttsRate" min="0.5" max="2" step="0.05" value="${p.ttsRate}" aria-label="Okuma hızı"></label>
-      <label class="ttsRange"><span class="ttsRangeHead"><span>Ön tampon</span><output data-tts-out="ttsPrefetch">${p.ttsPrefetch} paragraf</output></span><input type="range" data-tts-field="ttsPrefetch" min="0" max="3" step="1" value="${p.ttsPrefetch}" aria-label="Ön tampon paragraf sayısı"></label>
       <label class="aaSwitchRow">
         <span class="aaSwitchTxt"><b>Otomatik yedek geçişi</b><small>Birincil anahtar limite takılınca yedek anahtara geçer</small></span>
         <span class="aaSwitchCtl"><input type="checkbox" data-tts-field="ttsAutoFallback" role="switch" aria-checked="${p.ttsAutoFallback ? 'true' : 'false'}"${p.ttsAutoFallback ? ' checked' : ''}><span class="orbSw" aria-hidden="true"></span></span>
       </label>
-    </div>
-    <div class="orbGroupLabel">Takip kutusu</div>
-    <div class="ttsCard">
-      <div class="ttsColors" role="group" aria-label="Takip kutusu rengi">
-        ${Object.entries(window.VarakSettings.TTS_HIGHLIGHT_COLORS).map(([value, label]) =>
-          `<button type="button" data-tts-highlight="${value}" aria-pressed="${p.ttsHighlightColor === value}"><span class="ttsColorPreview" aria-hidden="true"><i></i><i></i></span>${label}</button>`).join('')}
-      </div>
-      <label class="aaSwitchRow">
-        <span class="aaSwitchTxt"><b>Okunan kelimeyi vurgula</b><small>Cihaz sesinde gerçek zamanlı, Gemini’de süreye göre yaklaşıktır.</small></span>
-        <span class="aaSwitchCtl"><input type="checkbox" data-tts-field="ttsWordHighlight" role="switch" aria-checked="${p.ttsWordHighlight}"${p.ttsWordHighlight ? ' checked' : ''}><span class="orbSw" aria-hidden="true"></span></span>
-      </label>
-      <button type="button" class="ttsColorReset" data-tts-action="reset-highlight">Varsayılana dön</button>
     </div>
     <div class="orbGroupLabel">Gemini API anahtarları</div>
     <div class="ttsCard">
@@ -7224,7 +7021,7 @@ function ttsFormHtml(prefix, p) {
         <span id="${prefix}SampleMsg" class="ttsSampleMsg" role="status" aria-live="polite"></span>
       </div>
     </div>
-    <div class="ttsCallout" role="note"><span data-ic="info" aria-hidden="true"></span><span>Yalnız okunan paragraf Google Gemini'ye gönderilir. Anahtarlar JSON yedeğine ve localStorage'a yazılmaz.</span></div>
+    <div class="ttsCallout" role="note"><span data-ic="info" aria-hidden="true"></span><span>Örnek Dinle yalnız kısa bir örnek cümleyi Google Gemini'ye gönderir. Anahtarlar JSON yedeğine ve localStorage'a yazılmaz.</span></div>
     <div id="${prefix}KeyState" class="ttsKeyHelp" role="status" aria-live="polite">Etkin anahtar: birincil yuva</div>
     <div class="ttsFormActions">
       <button type="button" class="outline" data-tts-action="cancel">Vazgeç</button>
@@ -7246,33 +7043,12 @@ function bindTtsForm(container, prefix, opts = {}) {
     b.setAttribute('aria-pressed', String(on));
   });
   const segValue = attr => (qa(`[${attr}]`).find(b => b.classList.contains('on')) || qa(`[${attr}]`)[0])?.getAttribute(attr) || '';
-  qa('[data-tts-engine]').forEach(b => (b.onclick = () => setSeg('data-tts-engine', b.getAttribute('data-tts-engine'))));
   qa('[data-tts-model]').forEach(b => (b.onclick = () => setSeg('data-tts-model', b.getAttribute('data-tts-model'))));
-  const pickHighlight = values => {
-    setTtsPrefValueBatch(values);
-    window.VarakTts?.refreshHighlight?.();
-    for (const button of document.querySelectorAll('[data-tts-form] [data-tts-highlight]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.ttsHighlight === P().ttsHighlightColor));
-    }
-    for (const input of document.querySelectorAll('[data-tts-form] [data-tts-field="ttsWordHighlight"]')) {
-      input.checked = gp.ttsWordHighlight;
-      input.setAttribute('aria-checked', String(input.checked));
-    }
-  };
-  qa('[data-tts-highlight]').forEach(button => (button.onclick = () => pickHighlight({ ttsHighlightColor: button.dataset.ttsHighlight })));
-  q('[data-tts-action="reset-highlight"]').onclick = () => pickHighlight({
-    ttsHighlightColor: window.VarakSettings.DEFAULT_TTS_HIGHLIGHT_COLOR,
-    ttsWordHighlight: window.VarakSettings.createDefaults().ttsWordHighlight,
-  });
   const voice = q('[data-tts-field="ttsVoice"]');
   const rate = q('[data-tts-field="ttsRate"]');
-  const pref = q('[data-tts-field="ttsPrefetch"]');
   const fmtRate = v => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + '×';
   rate.oninput = () => { const out = q('[data-tts-out="ttsRate"]'); if (out) out.textContent = fmtRate(rate.value); };
-  pref.oninput = () => { const out = q('[data-tts-out="ttsPrefetch"]'); if (out) out.textContent = pref.value + ' paragraf'; };
   qa('input[type=checkbox][role=switch]').forEach(cb => (cb.onchange = () => cb.setAttribute('aria-checked', String(!!cb.checked))));
-  const wordHighlight = q('[data-tts-field="ttsWordHighlight"]');
-  wordHighlight.onchange = () => pickHighlight({ ttsWordHighlight: wordHighlight.checked });
   qa('[data-tts-eye]').forEach(b => (b.onclick = () => {
     const inp = form.querySelector('#' + b.dataset.ttsEye);
     if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
@@ -7317,12 +7093,9 @@ function bindTtsForm(container, prefix, opts = {}) {
     };
   }
   const collect = () => ({
-    ttsEnabled: !!q('[data-tts-field="ttsEnabled"]').checked,
-    ttsEngine: segValue('data-tts-engine') || 'gemini',
     ttsModel: segValue('data-tts-model') || 'gemini-3.8-flash-tts',
     ttsVoice: voice.value,
     ttsRate: Number(rate.value),
-    ttsPrefetch: Number(pref.value),
     ttsAutoFallback: !!q('[data-tts-field="ttsAutoFallback"]').checked,
   });
   const resolveKeys = async () => {
@@ -7429,16 +7202,6 @@ function openTtsSettings() {
   const body = $('#mTtsBody'); if (!body) return;
   window.VarakTts?.stopSample?.();
   body.innerHTML = ttsFormHtml('tts', ttsPrefs());
-  const book = cur;
-  if (book) {
-    const total = document.createElement('p');
-    total.className = 'note';
-    total.textContent = 'Bu kitapta dinlenen: …';
-    body.prepend(total);
-    statSummary().then(summary => {
-      if (cur === book && total.isConnected) total.textContent = 'Bu kitapta dinlenen: ' + fmtListen(summary.listenByBook.get(book.id));
-    }).catch(() => { if (total.isConnected) total.textContent = 'Dinleme süresi alınamadı.'; });
-  }
   bindTtsForm(body, 'tts', { modal: true });
   openModal('#mTtsSet');
 }
@@ -7455,7 +7218,7 @@ const ORB_SUB_META = {
   orbit: { title: 'BookOrbit', sub: 'OPDS kütüphane & indirme', cls: 'orbIcOrbit', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal('opds') },
   sync: { title: 'CrossPoint Sync', sub: 'Eşitleme & bağlı cihazlar', cls: 'orbIcSync', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal('sync') },
   pdf: { title: 'PDF Çevirici', sub: 'PDF / CBZ → temiz EPUB', cls: 'orbIcPdf', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal('pdf') },
-  tts: { title: 'Sesli Okuma', sub: 'Gemini TTS · cihaz sesi', cls: 'orbIcTts', act: 'Örnek Dinle', icon: 'play', onAct: () => triggerTtsSample('ttsSub') },
+  tts: { title: 'Sesli Okuma', sub: 'Gemini TTS · ses ve anahtarlar', cls: 'orbIcTts', act: 'Örnek Dinle', icon: 'play', onAct: () => triggerTtsSample('ttsSub') },
   backup: { title: 'Yedek & Ayarlar', sub: 'Yedekleme · bağlantılar', cls: 'orbIcBackup', act: 'Test', icon: 'sync', onAct: () => testOrbitServices() }
 };
 function renderOrbitStatus() {
@@ -8113,7 +7876,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '106.09';
+const APP_VERSION = '107.00';
 function installedAppVersion() {
   try {
     const version = window.VarakNative?.getVersionName?.()?.trim();
@@ -8387,68 +8150,52 @@ window.VarakAskHost = {
   toast,
 };
 
-/* ---------- Sesli okuma (tts.js modülü) için host köprüsü ---------- */
-let ttsNavigation = null;
-function ttsNavigationActive() {
-  return !!(ttsNavigation && ttsNavigation.reader === fv &&
-    ttsNavigation.session === readerSession.current && ttsNavigation.ops.size);
-}
-function clearTtsNavigation() {
-  ttsNavigation = null;
-}
-async function ttsNavigateTo(cfi) {
-  if (!fv || !cur || cfi == null || cfi === '') return;
-  if (!ttsNavigationActive()) {
-    clearTtsNavigation();
-    ttsNavigation = { reader: fv, session: readerSession.current, ops: new Set() };
-  }
-  const nav = ttsNavigation;
-  const op = {};
-  nav.ops.add(op);
-  // Foliate emits navigation relocations before goTo resolves. Release the
-  // guard immediately so a following manual turn can restart at its own location.
-  try { await nav.reader.goTo(cfi, true); } finally { nav.ops.delete(op); }
-}
-function setTtsSessionActive(on) {
-  const changed = document.body.classList.contains('ttsOn') !== !!on;
-  document.body.classList.toggle('ttsOn', !!on);
-  try { window.VarakNative?.setTtsVolumeActive?.(!!on); } catch {}
-  syncReaderChrome();
-  // Measure TTS fragments against the layout with room for the mini player.
-  if (on && changed) fv?.ttsRender?.();
-}
-window.VarakTtsHost = {
-  getBook: () => cur,
-  getReader: () => fv,
-  getPrefs: () => ({ ...P(), ...ttsPrefs() }),
-  getTtsPrefs: () => ttsPrefs(),
-  setTtsPref: (k, v) => setTtsPrefValue(k, v),
-  setTtsOn: setTtsSessionActive,
-  recordListening,
-  flushListening,
-  goToCfi: ttsNavigateTo,
-  isTtsNavigating: ttsNavigationActive,
-  isScrubbing: () => scrubbing,
-  getVisibleRange: () => {
-    try { const loc = fv && fv.currentLocation && fv.currentLocation(); return (loc && loc.range) || null; } catch { return null; }
+/* ---------- Varak Dinle (listen.js) için host köprüsü ---------- */
+window.VarakListenHost = {
+  getCur: () => cur,
+  getFv: () => fv,
+  getView: () => view,
+  getToc: () => tocFlat,
+  getLocation: window.VarakAskHost.getLocation,
+  cfg: window.VarakAskHost.cfg,
+  openModal,
+  hideModal: m => hideModal(typeof m === 'string' ? $(m) : m || $('#mListen')),
+  toast,
+  openSettings: section => {
+    closeModals();
+    if (section === 'tts') openTtsSettings();
+    else openAskSettings();
   },
-  openSettings: () => openTtsSettings(),
-  toast: (msg, ms) => toast(msg, ms),
-  updateOrbitStatus: () => updateTtsStatusPill(),
-  isReaderReady: () => !!(cur && fv && locReady),
-  getBookTitle: () => (cur && cur.title) || '',
-  getChapterTitle: () => {
+  // Dinle tercihleri kitaba özel değildir; her zaman genel ayarlarda durur.
+  getPrefs: () => ({ listenSpeed: gp.listenSpeed, listenVoice: gp.listenVoice }),
+  setPrefs: patch => {
+    const clean = window.VarakSettings.sanitizePrefs({ ...gp, ...patch }, !!window.VarakNative);
+    gp.listenSpeed = clean.listenSpeed;
+    gp.listenVoice = clean.listenVoice;
+    localStorage.setItem('varak.prefs', JSON.stringify(gp));
+  },
+  listThreads: async bookId => {
+    try { return await DB.byIndex('listenThreads', 'bookId', bookId); } catch { return []; }
+  },
+  getThread: async id => {
+    try { return await DB.get('listenThreads', id) || null; } catch { return null; }
+  },
+  saveThread: async rec => {
+    try { await DB.put('listenThreads', rec); return true; } catch { return false; }
+  },
+  deleteThread: async id => {
+    try { await DB.del('listenThreads', id); return true; } catch { return false; }
+  },
+  clearBookThreads: async bookId => {
     try {
-      const loc = fv && fv.currentLocation ? fv.currentLocation() : null;
-      const label = loc?.tocItem?.label?.trim?.();
-      if (label) return label;
-      if (loc?.start && typeof loc.start.index === 'number' && fv?.sections?.length) return `Bölüm ${loc.start.index + 1}`;
-      return ($('#footTitle')?.textContent || '').trim();
-    } catch { return ''; }
+      for (const t of await DB.byIndex('listenThreads', 'bookId', bookId)) await DB.del('listenThreads', t.id);
+      return true;
+    } catch { return false; }
   },
-  getSectionCount: () => (fv && fv.sections ? fv.sections.length : 0),
-  isNative: () => !!window.VarakNative,
 };
+
+/* ---------- Sesli okuma (tts.js modülü) için host köprüsü ---------- */
+window.VarakTtsHost = { updateOrbitStatus: () => updateTtsStatusPill() };
 
 /* ---------- Başlangıç ---------- */
 window.addEventListener('error', e => {

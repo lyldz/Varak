@@ -49,7 +49,7 @@ fillIcons();
 const DB = (() => {
   let db;
   const open = () => db ? Promise.resolve(db) : new Promise((res, rej) => {
-    const r = indexedDB.open('varak', 5);
+    const r = indexedDB.open('varak', 6);
     r.onupgradeneeded = () => {
       const d = r.result;
       for (const [n, k] of [['books', 'id'], ['files', 'id'], ['saved', 'id'], ['fonts', 'id'], ['stats', 'day'], ['sessions', 'id']])
@@ -64,6 +64,9 @@ const DB = (() => {
       if (!d.objectStoreNames.contains('askCatalog')) {
         const st = d.createObjectStore('askCatalog', { keyPath: 'id' });
         st.createIndex('bookId', 'bookId', { unique: false });
+      }
+      if (!d.objectStoreNames.contains('listenThreads')) {
+        d.createObjectStore('listenThreads', { keyPath: 'id' }).createIndex('bookId', 'bookId', { unique: false });
       }
     };
     // sonraki bir sürüm veritabanını yükseltebilsin diye eski bağlantı bırakılır
@@ -599,7 +602,7 @@ function resetReader(keepHome) {
   lastRelocLoc = null;
   searchTok++;
   hideReaderError();
-  for (const close of [() => window.Pace?.onBookClose(), () => window.VarakAsk?.onBookClose()]) {
+  for (const close of [() => window.Pace?.onBookClose(), () => window.VarakAsk?.onBookClose(), () => window.VarakListen?.onBookClose?.()]) {
     try { close(); } catch {}
   }
   for (const timer of [syncT, metaT, reflowT, rebuildT, jumpT, b3IdleT, b3.drag?.wd]) clearTimeout(timer);
@@ -867,6 +870,7 @@ async function onRelocated(loc) {
   $('#syncDot').hidden = !syncOn();
   queueMeta();
   if (window.VarakAsk) VarakAsk.onRelocate();
+  try { window.VarakListen?.onLocationChange?.(); } catch {}
   marksOnPage(loc).then(m => { if (cur && myReloc === relocSeq) setPageMarked(m.length > 0); }).catch(() => {});
   if (window.Pace) {
     if (!scrubbing && $('#footPct')) $('#footPct').textContent = pc;
@@ -1662,6 +1666,7 @@ function closeUiOnEsc() {
   if (isConfirmOpen()) { settleConfirm(false); return true; }
   if ($('#updBanner') && Mo.isOpen($('#updBanner'))) { dismissUpdateSheet(); return true; }
   if (askStepBack()) return true;
+  if (listenStepBack()) return true;
   if (anyModalOpen()) { closeModals(); return true; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return true; }
   if (dismissSelection()) return true;
@@ -4205,8 +4210,10 @@ async function deleteBookNow(id, opts = {}) {
   try {
     for (const t of await DB.byIndex('askThreads', 'bookId', id)) await DB.del('askThreads', t.id);
     for (const c of await DB.byIndex('askCatalog', 'bookId', id)) await DB.del('askCatalog', c.id);
+    for (const t of await DB.byIndex('listenThreads', 'bookId', id)) await DB.del('listenThreads', t.id);
   } catch {}
   if (window.VarakAsk && VarakAsk.onBookDeleted) VarakAsk.onBookDeleted(id);
+  try { window.VarakListen?.onBookClose?.(); } catch {}
   if (wasSample) {
     if (window.VarakSampleBook) window.VarakSampleBook.markDismissed(localStorage);
     else { try { localStorage.setItem('varak.sampleDismissed', '1'); } catch {} }
@@ -4905,6 +4912,7 @@ const openModal = id => {
     if (!anyModalOpen()) lastFocus = prev;
   }
   if (id === '#mAsk') document.body.classList.add('askSheetOpen');
+  if (id === '#mListen') document.body.classList.add('listenSheetOpen');
   Mo.show(el);
   syncReaderDockControls();
   focusDialog(el);
@@ -4939,6 +4947,17 @@ const askStepBack = () => {
   if (Mo.isOpen($('#mAskSet'))) { hideModal($('#mAskSet')); return true; }
   return !!(Mo.isOpen($('#mAsk')) && window.VarakAsk && VarakAsk.back && VarakAsk.back());
 };
+// Dinle penceresi nasıl kapanırsa kapansın gövde sınıfı ve oturum temizlenir.
+function listenSheetClosed() {
+  document.body.classList.remove('listenSheetOpen');
+  try { window.VarakListen?.onSheetClose?.(); } catch {}
+}
+const listenStepBack = () => {
+  const m = $('#mListen');
+  if (!m || !Mo.isOpen(m)) return false;
+  hideModal(m);
+  return true;
+};
 const hideModal = m => {
   if (!m) return;
   if (m.id === 'mConfirm' && !confirmHiding && confirmMgr.isOpen()) {
@@ -4949,6 +4968,7 @@ const hideModal = m => {
   modalLastFocus.delete(m);
   if (m.id === 'mAsk') document.body.classList.remove('askSheetOpen');
   if (m.id === 'mTtsSet') window.VarakTts?.stopSample?.();
+  if (m.id === 'mListen') listenSheetClosed();
   Mo.hide(m);
   if (m.id === 'mServer') clearSrvBlobs();
   if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180);
@@ -4976,7 +4996,9 @@ const closeModals = () => {
   const hadAsk = askPanelOpen();
   if (hadAsk) document.body.classList.remove('askSheetOpen');
   if ($('#mTtsSet') && Mo.isOpen($('#mTtsSet'))) window.VarakTts?.stopSample?.();
+  const hadListen = $('#mListen') && Mo.isOpen($('#mListen'));
   $$('.modal').forEach(m => { modalLastFocus.delete(m); Mo.hide(m); });
+  if (hadListen) listenSheetClosed();
   clearSrvBlobs();
   if (hadAsk) setTimeout(() => reflow(60, true), 180);
   syncAaBtn();
@@ -5023,6 +5045,7 @@ window.varakBack = () => {
   if (Mo.isOpen($('#mNote'))) { hideModal($('#mNote')); return '1'; }
   if (Mo.isOpen($('#mSaved'))) { closeSavedView(); return '1'; }
   if (askStepBack()) return '1';
+  if (listenStepBack()) return '1';
   if (anyModalOpen()) { closeModals(); return '1'; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return '1'; }
   if (cur) { closeBook(); localStorage.removeItem('varak.last'); return '1'; }
@@ -8125,6 +8148,50 @@ window.VarakAskHost = {
   closeAsk: () => hideModal($('#mAsk')),
   reshot: () => jcReshot(), // şerit değişti: 3D çevirme görüntüsü tazelensin
   toast,
+};
+
+/* ---------- Varak Dinle (listen.js) için host köprüsü ---------- */
+window.VarakListenHost = {
+  getCur: () => cur,
+  getFv: () => fv,
+  getView: () => view,
+  getToc: () => tocFlat,
+  getLocation: window.VarakAskHost.getLocation,
+  cfg: window.VarakAskHost.cfg,
+  openModal,
+  hideModal: m => hideModal(typeof m === 'string' ? $(m) : m || $('#mListen')),
+  toast,
+  openSettings: section => {
+    closeModals();
+    if (section === 'tts') openTtsSettings();
+    else openAskSettings();
+  },
+  // Dinle tercihleri kitaba özel değildir; her zaman genel ayarlarda durur.
+  getPrefs: () => ({ listenSpeed: gp.listenSpeed, listenVoice: gp.listenVoice }),
+  setPrefs: patch => {
+    const clean = window.VarakSettings.sanitizePrefs({ ...gp, ...patch }, !!window.VarakNative);
+    gp.listenSpeed = clean.listenSpeed;
+    gp.listenVoice = clean.listenVoice;
+    localStorage.setItem('varak.prefs', JSON.stringify(gp));
+  },
+  listThreads: async bookId => {
+    try { return await DB.byIndex('listenThreads', 'bookId', bookId); } catch { return []; }
+  },
+  getThread: async id => {
+    try { return await DB.get('listenThreads', id) || null; } catch { return null; }
+  },
+  saveThread: async rec => {
+    try { await DB.put('listenThreads', rec); return true; } catch { return false; }
+  },
+  deleteThread: async id => {
+    try { await DB.del('listenThreads', id); return true; } catch { return false; }
+  },
+  clearBookThreads: async bookId => {
+    try {
+      for (const t of await DB.byIndex('listenThreads', 'bookId', bookId)) await DB.del('listenThreads', t.id);
+      return true;
+    } catch { return false; }
+  },
 };
 
 /* ---------- Sesli okuma (tts.js modülü) için host köprüsü ---------- */

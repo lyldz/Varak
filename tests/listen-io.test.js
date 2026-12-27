@@ -1,0 +1,304 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const create = require('../listen-io.js');
+const L = require('../listen-core.js');
+const A = require('../ask-core.js');
+const S = require('../settings-core.js');
+const core = import('../tts-core.js');
+
+const KEY = 'sahte-gizli-anahtar';
+const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+const json = (status, body) => new Response(JSON.stringify(body), { status });
+const answer = text => json(200, { candidates: [{ content: { parts: [{ text }] } }] });
+const speech = () => json(200, { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] });
+
+const storage = (init = {}) => ({ getItem: k => init[k] ?? null, setItem: (k, v) => { init[k] = v; } });
+
+// Üç bölümlü sahte kitap; CFI "bölüm:başlangıç:son".
+function reader(texts) {
+  return {
+    sectionLinear: i => i >= 0 && i < texts.length,
+    cfiSectionIndex: cfi => Number(cfi.split(':')[0]),
+    resolveHref: href => ({ index: Number(href), anchor: null }),
+    async askSection(i) {
+      return {
+        text: texts[i],
+        offsetOfCfi: (cfi, atEnd) => Number(cfi.split(':')[atEnd ? 2 : 1]),
+        offsetOfAnchor: () => 0,
+      };
+    },
+  };
+}
+
+function world({ texts = ['Birinci bölüm metni. '.repeat(20), 'İkinci bölüm metni. '.repeat(20)], cfi = '1:0:100', warn = false,
+  key = KEY, fetch, local = {}, extra = {} } = {}) {
+  const listeners = {};
+  const root = {
+    VarakListenCore: L, VarakAskCore: A, VarakSettings: S,
+    navigator: { onLine: true }, localStorage: storage(local), fetch,
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    VarakAskHost: {
+      getFv: () => reader(texts), getCur: () => ({ id: 'kitap', title: 'Kitap' }), getView: () => ({ cfi }),
+      getToc: () => texts.map((_, i) => ({ href: String(i), label: 'Bölüm ' + (i + 1) })),
+      getLocation: () => ({ cfi, pct: 0.5 }), cfg: () => ({ provider: 'gemini', key, base: '', model: '', warn }),
+    },
+    ...extra,
+  };
+  return { root, net: create(root), listeners };
+}
+
+test('okunan metin ekrandaki sayfanın sonunda biter', async () => {
+  const { net } = world();
+  const context = await net.collectReadContext();
+  assert.match(context.text, /## Bölüm 1[\s\S]*## Bölüm 2/);
+  assert.equal(context.chapter, 'Bölüm 2');
+  assert.equal(context.readLen, context.text.length);
+  assert.ok(context.text.length < 600);
+});
+
+test('okunan yerden belirgin ileriye atlanınca metin okuma izine kısaltılır', async () => {
+  const texts = ['a'.repeat(300), 'b'.repeat(20000), 'GİZLİ SON '.repeat(100)];
+  const local = { 'varak.askRead2.kitap': JSON.stringify({ s: 0, o: 250 }) };
+  const { net } = world({ texts, cfi: '2:0:500', warn: true, local });
+  const context = await net.collectReadContext();
+  assert.equal(context.clipped, true);
+  assert.doesNotMatch(context.text, /GİZLİ|bbb/);
+  await assert.rejects(world({ texts, cfi: '2:0:500', warn: true }).net.collectReadContext(), { code: 'no-text' });
+});
+
+test('soru gerçek rota ile gider; ileri konumdaki geçmiş gönderilmez', async () => {
+  let sent;
+  const { net } = world({ fetch: async (url, options) => { sent = { url, ...options }; return answer('Ben de oradaydım.'); } });
+  const result = await net.askCharacter({
+    character: { id: 'narrator' }, question: 'Ne oldu?',
+    history: [{ q: 'yakın', a: 'cevap', n: 10 }, { q: 'ileride', a: 'sır', n: 999999 }],
+  });
+  assert.equal(result.answer, 'Ben de oradaydım.');
+  assert.match(sent.url, /generativelanguage\.googleapis\.com/);
+  assert.equal(sent.headers['x-goog-api-key'], KEY);
+  assert.match(sent.body, /yakın/);
+  assert.doesNotMatch(sent.body, /ileride/);
+});
+
+test('kişiler renk ve sesle, hazır sorular istenen sayıda döner', async () => {
+  const book = '"Gel," dedi Ayşe.\n'.repeat(8);
+  const { net } = world({ texts: [book], cfi: '0:0:999',
+    fetch: async (_, { body }) => answer(/soru yaz/.test(body)
+      ? JSON.stringify({ questions: ['Bir neden?', 'İki neden?', 'Üç neden?'] })
+      : JSON.stringify({ list: [{ name: 'Ayşe' }] })) });
+  const { characters, context } = await net.fetchCast();
+  assert.deepEqual(characters.map(c => [c.id, c.color > 0]), [['narrator', false], ['c:ayşe', true]]);
+  assert.ok(characters.every(c => S.TTS_VOICES.includes(c.voice)));
+  assert.equal((await net.fetchQuestions({ character: characters[1], context })).questions.length, 3);
+});
+
+test('yapay zekâ hataları sınıflanır, anahtar iletiye girmez ve iptal AbortError kalır', async () => {
+  const ask = (options, signal) => world(options).net.askCharacter({ question: 'Soru?', signal });
+  await assert.rejects(ask({ key: '' }), { code: 'no-config' });
+  await assert.rejects(ask({ extra: { navigator: { onLine: false } } }), { code: 'offline' });
+  for (const [status, code] of [[401, 'auth'], [429, 'quota'], [500, 'network']]) {
+    await assert.rejects(ask({ fetch: async () => json(status, { error: { message: KEY } }) }),
+      error => error.code === code && !error.message.includes(KEY));
+  }
+  await assert.rejects(ask({ fetch: async () => { throw new Error(KEY); } }),
+    error => error.code === 'offline' && !error.message.includes(KEY));
+  const control = new AbortController();
+  const pending = ask({ fetch: (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))) }, control.signal);
+  await tick();
+  control.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+});
+
+async function speaking({ fetch, native, local, keys = { key1: 'bir', key2: 'iki' } } = {}) {
+  const audios = [], revoked = [];
+  class Audio {
+    constructor(url) { this.url = url; audios.push(this); }
+    async play() { this.playing = true; }
+    pause() { this.playing = false; }
+  }
+  const w = world({ local, fetch, extra: {
+    VarakTtsCore: await core, VarakTts: { getKeys: async () => keys }, VarakTtsNative: native, Audio,
+    URL: { createObjectURL: () => 'blob:' + (audios.length + 1), revokeObjectURL: url => revoked.push(url) },
+  } });
+  return { ...w, audios, revoked };
+}
+
+test('web seslendirme hız, ses ve tr-TR ile yedek anahtara geçer ve bitince temizlenir', async () => {
+  const sent = [];
+  const { net, audios, revoked } = await speaking({
+    local: { 'varak.prefs': JSON.stringify({ listenSpeed: 1.5 }) },
+    fetch: async (_, { headers, body }) => {
+      sent.push({ key: headers['x-goog-api-key'], speech: JSON.parse(body).generationConfig.speechConfig });
+      return headers['x-goog-api-key'] === 'bir' ? json(429, { error: { message: 'rate limit' } }) : speech();
+    },
+  });
+  const done = net.speakText({ text: '**Merhaba** okur.', voice: 'Puck' });
+  await tick();
+  assert.equal(audios[0].playbackRate, 1.5);
+  audios[0].onended();
+  assert.deepEqual(await done, { fallbackUsed: true });
+  assert.deepEqual(sent.map(s => s.key), ['bir', 'iki']);
+  assert.equal(sent[1].speech.languageCode, 'tr-TR');
+  assert.equal(sent[1].speech.voiceConfig.prebuiltVoiceConfig.voiceName, 'Puck');
+  assert.deepEqual(revoked, [audios[0].url]);
+  // birincil anahtar soğurken doğrudan yedek denenir
+  const again = net.speakText({ text: 'Yine.' });
+  await tick();
+  audios[1].onended();
+  await again;
+  assert.equal(sent.at(-1).key, 'iki');
+});
+
+test('seslendirme durdurulunca AbortError döner; yeni oturum eskisini keser; arka planda susar', async () => {
+  const { net, audios, listeners } = await speaking({ fetch: async () => speech() });
+  const first = assert.rejects(net.speakText({ text: 'Bir.' }), { name: 'AbortError' });
+  await tick();
+  const second = assert.rejects(net.speakText({ text: 'İki.' }), { name: 'AbortError' });
+  await first;
+  await tick();
+  assert.equal(audios[0].playing, false);
+  listeners.pagehide();
+  await second;
+  assert.equal(audios[1].playing, false);
+});
+
+test('seslendirme hataları tts sınıflarıyla döner', async () => {
+  const fail = async options => (await speaking(options)).net.speakText({ text: 'Merhaba.' });
+  await assert.rejects(fail({ keys: {} }), { code: 'no-config' });
+  await assert.rejects(fail({ fetch: async () => json(429, { error: { message: 'daily quota' } }) }), { code: 'tts-quota' });
+  await assert.rejects(fail({ fetch: async () => { throw new Error('bir'); } }), { code: 'tts-network' });
+  await assert.rejects((await speaking()).net.speakText({ text: ' ' }), { code: 'no-text' });
+});
+
+function nativeChannel(reply) {
+  const sent = [], handlers = [];
+  return {
+    sent,
+    emit: message => handlers.forEach(handler => handler({ data: JSON.stringify(message) })),
+    addEventListener: (_, handler) => handlers.push(handler),
+    postMessage(raw) { const message = JSON.parse(raw); sent.push(message); reply?.call(this, message); },
+  };
+}
+
+test('Android seslendirme WAV köprüsünü kullanır; bitiş, kesinti ve durdurma ayrılır', async () => {
+  const native = nativeChannel(function (message) { this.emit({ id: message.id, ok: true }); });
+  const { net, audios } = await speaking({ native, fetch: async () => speech() });
+  const done = net.speakText({ text: 'Merhaba.', speed: 2 });
+  await tick();
+  const play = native.sent[0];
+  assert.deepEqual([play.op, play.rate, audios.length], ['play', 2, 0]);
+  assert.ok(play.id > 1000000);
+  assert.equal(Buffer.from(play.audio, 'base64').toString('ascii', 0, 4), 'RIFF');
+  net.onNativeEvent({ type: 'ended', id: 1 });
+  net.onNativeEvent({ type: 'ended', id: play.id });
+  await done;
+
+  const cut = assert.rejects(net.speakText({ text: 'Merhaba.' }), { name: 'AbortError' });
+  await tick();
+  net.onNativeEvent({ type: 'ended', id: native.sent.at(-1).id, interrupted: true });
+  await cut;
+
+  const stopped = assert.rejects(net.speakText({ text: 'Merhaba.' }), { name: 'AbortError' });
+  await tick();
+  net.stopSpeaking();
+  await stopped;
+  assert.equal(native.sent.at(-1).op, 'stop');
+});
+
+test('native mikrofon sonucu, ara metni, izin reddini ve iptali taşır', async () => {
+  const mic = nativeChannel();
+  const { net } = world({ extra: { VarakListenMic: mic } });
+  assert.equal(net.isMicSupported(), true);
+  const partial = [];
+  const heard = net.startListening({ onPartial: text => partial.push(text) });
+  let id = mic.sent.at(-1).id;
+  mic.emit({ id, type: 'partial', text: 'kim' });
+  net.stopListening();
+  assert.deepEqual(mic.sent.at(-1), { id, op: 'stop' });
+  mic.emit({ id, type: 'result', text: ' kim geldi ' });
+  assert.deepEqual(await heard, { text: 'kim geldi' });
+  assert.deepEqual(partial, ['kim']);
+
+  for (const [message, expected] of [
+    [{ type: 'error', code: 'mic-denied' }, { code: 'mic-denied' }],
+    [{ type: 'result', text: '' }, { code: 'no-speech' }],
+    [{ type: 'error', code: 'cancelled' }, { name: 'AbortError' }],
+  ]) {
+    const attempt = assert.rejects(net.startListening(), expected);
+    mic.emit({ id: mic.sent.at(-1).id, ...message });
+    await attempt;
+  }
+
+  const cancelled = assert.rejects(net.startListening(), { name: 'AbortError' });
+  id = mic.sent.at(-1).id;
+  net.cancelListening();
+  assert.deepEqual(mic.sent.at(-1), { id, op: 'cancel' });
+  await cancelled;
+
+  const control = new AbortController();
+  const aborted = assert.rejects(net.startListening({ signal: control.signal }), { name: 'AbortError' });
+  control.abort();
+  await aborted;
+});
+
+test('web konuşma tanıma yedeği; desteklenmiyorsa mic-unsupported', async () => {
+  const none = world().net;
+  assert.equal(none.isMicSupported(), false);
+  await assert.rejects(none.startListening(), { code: 'mic-unsupported' });
+  let current;
+  class Recognition {
+    start() { current = this; }
+    stop() { this.onend(); }
+    abort() { this.onerror({ error: 'aborted' }); this.onend(); }
+  }
+  const { net, listeners } = world({ extra: { webkitSpeechRecognition: Recognition } });
+  const heard = net.startListening();
+  assert.equal(current.lang, 'tr-TR');
+  current.onresult({ results: [Object.assign([{ transcript: 'selam' }], { isFinal: true })] });
+  net.stopListening();
+  assert.deepEqual(await heard, { text: 'selam' });
+  const denied = net.startListening();
+  current.onerror({ error: 'not-allowed' });
+  await assert.rejects(denied, { code: 'mic-denied' });
+  const hidden = assert.rejects(net.startListening(), { name: 'AbortError' });
+  listeners.pagehide();
+  await hidden;
+});
+
+test('sohbet deposu host üzerinden temizlenmiş kayıtla çalışır', async () => {
+  const saved = new Map();
+  const { net } = world({ extra: { VarakListenHost: {
+    listThreads: async bookId => [...saved.values()].filter(r => r.bookId === bookId),
+    getThread: async id => saved.get(id) || null,
+    saveThread: async record => (saved.set(record.id, record), true),
+    deleteThread: async id => saved.delete(id),
+    clearBookThreads: async () => (saved.clear(), true),
+  } } });
+  const record = await net.saveThread({ bookId: 'kitap', characterId: 'narrator', turns: [{ q: 'Soru?', a: 'Cevap.', n: 5 }] });
+  assert.ok(record.createdAt && record.updatedAt);
+  assert.equal(await net.saveThread({}), null);
+  assert.equal((await net.listThreads('kitap', { query: 'cevap' })).length, 1);
+  assert.equal((await net.getThread(record.id)).characterName, 'Anlatıcı');
+  await net.deleteThread(record.id);
+  assert.equal((await net.listThreads('kitap')).length, 0);
+  assert.equal(await net.clearBookThreads('kitap'), true);
+});
+
+test('Android mikrofon köprüsü kökeni denetler; izin, tanıma sorgusu ve arka plan temizliği vardır', () => {
+  const read = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'android/app/src/main', file), 'utf8');
+  const dir = 'java/io/github/lyldz/varak/';
+  const activity = read(dir + 'MainActivity.java');
+  const mic = read(dir + 'ListenMicBridge.java');
+  const player = read(dir + 'TtsSamplePlayer.java');
+  const manifest = read('AndroidManifest.xml');
+  assert.match(activity, /"VarakListenMic", trustedOrigins,[\s\S]*?!isMainFrame[\s\S]*?!trustedOrigins\.contains\(origin\)[\s\S]*?!isTrustedUrl\(view\.getUrl\(\)\)/);
+  assert.match(activity, /onPause\(\) \{\s*if \(ttsSample != null\) ttsSample\.stop\(\);\s*if \(listenMic != null\) listenMic\.onPause\(\);/);
+  assert.match(mic, /"tr-TR"/);
+  assert.match(mic, /isRecognitionAvailable/);
+  assert.match(mic, /if \(!awaitingPermission && session != 0\) fail\("cancelled"\)/);
+  assert.match(player, /AUDIOFOCUS_GAIN_TRANSIENT/);
+  assert.doesNotMatch(mic + player, /Log\.[a-z]\(|startForeground/);
+  assert.match(manifest, /android\.permission\.RECORD_AUDIO/);
+  assert.match(manifest, /<queries>\s*<intent>\s*<action android:name="android\.speech\.RecognitionService"/);
+  assert.doesNotMatch(manifest, /<service|FOREGROUND_SERVICE/);
+});

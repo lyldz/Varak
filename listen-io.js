@@ -1,0 +1,478 @@
+/* Varak Dinle'nin dış dünyası: okunan metin, AI, Gemini TTS, ses çalma, mikrofon ve sohbet deposu.
+   Bütün bağımlılıklar `root` üzerinden alınır (testler sahtesini verir). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory;
+  else root.VarakListenNet = factory(root);
+})(typeof self !== 'undefined' ? self : globalThis, function (root) {
+  'use strict';
+
+  const AI_TIMEOUT_MS = 90000;
+  const NATIVE_REPLY_MS = 8000;
+  const MIC_TIMEOUT_MS = 120000; // izin penceresi de bu süreye girer
+  const NATIVE_ID_BASE = 1000000; // tts.js ve wipe.js aynı köprüde küçük kimlik kullanır
+  const MESSAGES = {
+    'mic-denied': 'Mikrofon izni verilmedi.',
+    'mic-unsupported': 'Bu cihazda konuşma tanıma desteklenmiyor.',
+    'mic-busy': 'Mikrofon şu an kullanılamıyor.',
+    'no-speech': 'Konuşma algılanmadı.',
+    offline: 'İnternet bağlantısı yok.',
+    'no-config': 'Önce yapay zekâ bağlantısını ve sesli okuma anahtarını ayarla.',
+    auth: 'Anahtar ya da erişim kodu kabul edilmedi.',
+    quota: 'Yapay zekâ kullanım sınırı doldu.',
+    'tts-quota': 'Gemini ses kotası doldu.',
+    'tts-network': 'Ses üretilemedi.',
+    'no-text': 'Burada henüz okunmuş metin yok.',
+    network: 'Cevap alınamadı. Tekrar dene.',
+  };
+
+  const core = () => root.VarakListenCore;
+  const aiCore = () => root.VarakAskCore;
+  const aborted = () => new DOMException('İptal edildi.', 'AbortError');
+  const offline = () => root.navigator?.onLine === false;
+
+  // Dışarı yalnız sınıf ve sabit/bilinen ileti çıkar; anahtar ya da uzak metin taşınmaz.
+  function failure(code, message) {
+    const error = new Error(message || MESSAGES[code] || MESSAGES.network);
+    error.code = code;
+    return error;
+  }
+  function normalize(error, source) {
+    if (error?.name === 'AbortError') return error;
+    const code = offline() && !String(error?.code || '').startsWith('mic-') ? 'offline'
+      : core().classifyError(source ? { code: error?.code, kind: error?.kind, source } : error);
+    // ask-core iletileri Türkçe ve güvenlidir; TTS için kendi iletimiz kullanılır.
+    return failure(code, error?.kind ? error.message : '');
+  }
+
+  // Dış sinyal ve isteğe bağlı süre sınırı tek sinyale bağlanır.
+  function linked(signal, ms) {
+    const control = new AbortController();
+    const forward = () => control.abort(signal.reason);
+    if (signal?.aborted) forward();
+    else signal?.addEventListener('abort', forward, { once: true });
+    const timer = ms ? setTimeout(() => control.abort(new DOMException('Zaman aşımı', 'TimeoutError')), ms) : 0;
+    return {
+      control, signal: control.signal,
+      done() { clearTimeout(timer); signal?.removeEventListener('abort', forward); },
+    };
+  }
+
+  function prefs() {
+    let raw = {};
+    try { raw = JSON.parse(root.localStorage?.getItem('varak.prefs') || '{}') || {}; } catch {}
+    return root.VarakSettings.sanitizePrefs({ ...raw, ...root.VarakListenHost?.getPrefs?.() });
+  }
+
+  /* ---------- Okunan yere kadar metin ----------
+     ask.js'in collect + guard kurallarının salt okunur karşılığı: okuma izleri ask.js'e aittir, burada yazılmaz. */
+  let books = null;
+
+  async function sectionData(fv, i, toc) {
+    let data = books.sections.get(i);
+    if (data) return data;
+    data = { text: '', marks: [] };
+    const section = fv.sectionLinear(i) ? await fv.askSection(i) : null;
+    if (section) {
+      data.text = section.text;
+      const marks = [];
+      for (const item of toc) {
+        const target = item.href && fv.resolveHref(item.href);
+        const label = String(item.label || '').replace(/­/g, '').replace(/\s+/g, ' ').trim();
+        if (target && target.index === i && label) marks.push({ offset: section.offsetOfAnchor(target.anchor), label });
+      }
+      for (const mark of marks.sort((a, b) => a.offset - b.offset)) {
+        if (data.marks[data.marks.length - 1]?.offset !== mark.offset) data.marks.push(mark);
+      }
+    }
+    books.sections.set(i, data);
+    return data;
+  }
+
+  const stored = key => {
+    try { return JSON.parse(root.localStorage.getItem(key)); } catch { return null; }
+  };
+  const validMark = m => (m && m.s >= 0 && m.o >= 0 ? m : null);
+
+  function isStory(cur) {
+    let mode = '';
+    try { mode = root.localStorage.getItem('varak.askMode.' + cur.id); } catch {}
+    if (mode === 'story' || mode === 'novel') return mode === 'story';
+    return aiCore().detectStoryBook(cur).story;
+  }
+
+  async function collectReadContext() {
+    const host = root.VarakAskHost, A = aiCore();
+    const fv = host?.getFv?.(), cur = host?.getCur?.();
+    if (!fv || !cur) throw failure('no-text');
+    if (books?.fv !== fv) books = { fv, sections: new Map() };
+    const location = host.getLocation?.() || {};
+    let cfi = host.getView?.()?.cfi || location.cfi || '';
+    let index = cfi ? fv.cfiSectionIndex(cfi) : -1;
+    const saved = cur.cfi || '';
+    if (A.useSavedPlace({
+      hasSaved: saved && saved !== cfi, shownLinear: index >= 0 && fv.sectionLinear(index),
+      peekingNote: index === host.noteSection?.(),
+    })) { cfi = saved; index = fv.cfiSectionIndex(cfi); }
+    const live = index >= 0 && fv.sectionLinear(index) ? await fv.askSection(index) : null;
+    if (!live) throw failure('no-text');
+    const start = live.offsetOfCfi(cfi, false);
+    let end = live.offsetOfCfi(cfi, true);
+    const toc = host.getToc?.() || [];
+    const sections = [];
+    for (let i = 0; i <= index; i++) sections.push(await sectionData(fv, i, toc));
+
+    const story = isStory(cur);
+    let from = A.chapterStart(sections, index, start + 2);
+    const storyFrom = from || { sec: index, offset: 0, label: '' };
+    const storyKey = !story ? '' : from ? from.sec + ':' + from.offset : 'sec:' + index;
+    let clipped = false;
+    if (host.cfg().warn) { // okunan en ileri yerden belirgin ilerideyse oraya kadar kısaltılır
+      const read = story ? validMark(stored('varak.askStoryRead.' + cur.id)?.[storyKey]) : validMark(stored('varak.askRead2.' + cur.id));
+      const mark = read || (story ? { s: storyFrom.sec, o: storyFrom.offset } : { s: 0, o: 0 });
+      const beyond = index > mark.s || (index === mark.s && end > mark.o);
+      if (beyond && (index - mark.s > 12 || A.gapAhead(sections.slice(mark.s, index + 1), mark.o, start) > A.SLACK_AHEAD)) {
+        clipped = true;
+        index = mark.s;
+        end = mark.o;
+        if (!story) from = A.chapterStart(sections.slice(0, index + 1), index, end);
+      }
+    }
+    const upTo = sections.slice(0, index + 1);
+    let text = story ? (index >= storyFrom.sec ? A.chapterSlice(upTo, storyFrom, end) : '') : A.joinBook(upTo, end);
+    if (clipped && text.trim().length < 200) text = ''; // yalnız kapak/başlık: okunmuş sayılmaz
+    if (!text.trim()) throw failure('no-text');
+    return {
+      bookId: cur.id, title: cur.title || '', text, readLen: text.length, clipped, story, storyKey,
+      chapter: (story ? storyFrom.label : from?.label) || '', pct: location.pct || 0,
+    };
+  }
+
+  /* ---------- Yapay zekâ ---------- */
+  async function aiCall(signal, context, build) {
+    const cfg = root.VarakAskHost?.cfg?.();
+    if (!cfg?.key) throw failure('no-config');
+    if (offline()) throw failure('offline');
+    const link = linked(signal, AI_TIMEOUT_MS);
+    try {
+      if (link.signal.aborted) throw aborted();
+      const ctx = context || await collectReadContext();
+      if (link.signal.aborted) throw aborted();
+      const A = aiCore();
+      const request = build({
+        provider: cfg.provider, base: cfg.base, model: cfg.model, thinking: cfg.think,
+        bookText: A.clipBook(ctx.text, cfg.provider), chapter: ctx.chapter,
+      }, ctx);
+      const text = await A.send(root.fetch.bind(root), cfg.key, !!cfg.base, request, link.signal, cfg.provider);
+      return { text, request, context: ctx };
+    } catch (error) {
+      if (error?.name === 'AbortError' || signal?.aborted) throw aborted();
+      throw normalize(error);
+    } finally {
+      link.done();
+    }
+  }
+
+  const styled = (bookId, character) => ({
+    ...character,
+    ...core().getCharacterStyle(bookId, character.id, { narratorVoice: prefs().listenVoice }),
+  });
+
+  async function fetchCast({ context, signal } = {}) {
+    const result = await aiCall(signal, context, opts => core().buildCastPrompt(opts));
+    const { bookId, text } = result.context;
+    let characters;
+    try { characters = core().pickCast(core().parseCast(result.text), text); }
+    catch { throw failure('network', 'Kişiler çıkarılamadı. Tekrar dene.'); }
+    return { characters: characters.map(c => styled(bookId, c)), context: result.context };
+  }
+
+  async function fetchQuestions({ character, context, signal } = {}) {
+    const result = await aiCall(signal, context, opts => core().buildQuestionsPrompt({ ...opts, character }));
+    let questions;
+    try { questions = core().parseQuestions(result.text, result.request.count); }
+    catch (error) { throw failure('network', error.message); }
+    return { questions, context: result.context };
+  }
+
+  async function askCharacter({ character, question, history, context, signal } = {}) {
+    if (!String(question || '').trim()) throw failure('no-speech');
+    const result = await aiCall(signal, context, (opts, ctx) => core().buildChatPrompt({
+      ...opts, character, question, history: aiCore().usableHistory(history, ctx.readLen),
+    }));
+    return { answer: result.text, readLen: result.context.readLen, chapter: result.context.chapter, context: result.context };
+  }
+
+  /* ---------- Android ses köprüsü (TtsSamplePlayer) ---------- */
+  const audioBridge = () => (typeof root.VarakTtsNative?.postMessage === 'function' ? root.VarakTtsNative : null);
+  let nativeId = NATIVE_ID_BASE;
+  let nativeListening = null;
+  const replies = new Map();
+  let playing = null; // { id, finish(event) }
+
+  function nativeCall(op, fields = {}, id = ++nativeId) {
+    const bridge = audioBridge();
+    if (!bridge) return Promise.resolve(false);
+    if (nativeListening !== bridge) {
+      bridge.addEventListener('message', event => {
+        try {
+          const message = JSON.parse(event.data);
+          replies.get(message.id)?.(message.ok === true);
+        } catch {}
+      });
+      nativeListening = bridge;
+    }
+    return new Promise(resolve => {
+      const finish = ok => { clearTimeout(timer); replies.delete(id); resolve(ok); };
+      const timer = setTimeout(() => finish(false), NATIVE_REPLY_MS);
+      replies.set(id, finish);
+      try { bridge.postMessage(JSON.stringify({ id, op, ...fields })); }
+      catch { finish(false); }
+    });
+  }
+
+  function onNativeEvent(event) {
+    if (event && playing && event.id === playing.id) playing.finish(event);
+  }
+
+  async function playNative(blob, speed, signal) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (signal.aborted) throw aborted();
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+    const id = ++nativeId;
+    let timer = 0, onAbort;
+    try {
+      await new Promise((resolve, reject) => {
+        onAbort = () => { void nativeCall('stop'); reject(aborted()); };
+        signal.addEventListener('abort', onAbort, { once: true });
+        playing = {
+          id,
+          finish(event) {
+            if (event.interrupted) reject(aborted()); // uygulama arka plana geçti ya da ses odağı gitti
+            else if (event.type === 'ended') resolve();
+            else reject(failure('tts-network', 'Ses oynatılamadı.'));
+          },
+        };
+        // Olay hiç gelmezse (16 kHz varsayımıyla en uzun süre) oturum asılı kalmasın.
+        timer = setTimeout(() => reject(failure('tts-network', 'Ses oynatılamadı.')), bytes.length / 32000 / speed * 1000 + 15000);
+        nativeCall('play', { rate: speed, audio: btoa(binary) }, id).then(ok => {
+          if (!ok) reject(failure('tts-network', 'Ses oynatılamadı.'));
+        });
+      });
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      if (playing?.id === id) playing = null;
+    }
+  }
+
+  async function playWeb(blob, speed, signal) {
+    const url = root.URL.createObjectURL(blob);
+    const audio = new root.Audio(url);
+    let onAbort;
+    try {
+      audio.playbackRate = speed;
+      await new Promise((resolve, reject) => {
+        onAbort = () => reject(aborted());
+        signal.addEventListener('abort', onAbort, { once: true });
+        audio.onended = () => resolve();
+        audio.onerror = () => reject(failure('tts-network', 'Ses oynatılamadı.'));
+        Promise.resolve(audio.play()).catch(() => reject(failure('tts-network', 'Ses başlatılamadı.')));
+      });
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      audio.onended = audio.onerror = null;
+      try { audio.pause(); } catch {}
+      root.URL.revokeObjectURL(url);
+    }
+  }
+
+  /* ---------- Gemini TTS ---------- */
+  let ttsClient = null;
+  let splitChunks = null;
+  let speaking = null;
+
+  async function client() {
+    if (!ttsClient) {
+      const Tts = root.VarakTtsCore || await import('./tts-core.js');
+      ttsClient ||= Tts.createGeminiTtsClient({
+        getKeys: () => root.VarakTts.getKeys(),
+        fetchImpl: (...args) => root.fetch(...args),
+      });
+      splitChunks = Tts.splitTtsChunks;
+    }
+    return ttsClient;
+  }
+
+  function stopSpeaking() {
+    speaking?.abort();
+    speaking = null;
+  }
+
+  async function speakText({ text, voice, speed, signal, onStart } = {}) {
+    stopSpeaking();
+    const clean = String(text || '').replace(/[*_#`>]+/g, ' ').replace(/[^\S\n]+/g, ' ').trim();
+    if (!clean) throw failure('no-text', 'Okunacak metin yok.');
+    const link = linked(signal);
+    speaking = link.control;
+    try {
+      const gemini = await client();
+      if (link.signal.aborted) throw aborted();
+      const options = prefs();
+      const rate = core().clampSpeed(speed ?? options.listenSpeed);
+      const chunks = splitChunks(clean, { minChars: 120, maxChars: 600 });
+      const synthesize = chunk => {
+        const pending = gemini.synthesize({
+          text: chunk, model: options.ttsModel, voice: voice || options.listenVoice,
+          autoFallback: options.ttsAutoFallback, languageCode: 'tr-TR', signal: link.signal,
+        });
+        pending.catch(() => {}); // önden istenen parça, beklenmeden iptal edilebilir
+        return pending;
+      };
+      let fallbackUsed = false;
+      let next = synthesize(chunks[0]);
+      for (let i = 0; i < chunks.length; i++) {
+        const result = await next;
+        if (link.signal.aborted) throw aborted();
+        fallbackUsed ||= result.fallbackUsed;
+        if (i + 1 < chunks.length) next = synthesize(chunks[i + 1]);
+        if (i === 0) onStart?.({ fallbackUsed });
+        await (audioBridge() ? playNative : playWeb)(result.audio, rate, link.signal);
+      }
+      return { fallbackUsed };
+    } catch (error) {
+      if (error?.name === 'AbortError' || link.signal.aborted) throw aborted();
+      throw error?.code === 'tts-network' ? error : normalize(error, 'tts');
+    } finally {
+      link.control.abort(); // bekleyen ön istek iptal edilir
+      link.done();
+      if (speaking === link.control) speaking = null;
+    }
+  }
+
+  /* ---------- Mikrofon ---------- */
+  const nativeMic = () => (typeof root.VarakListenMic?.postMessage === 'function' ? root.VarakListenMic : null);
+  const webRecognition = () => root.SpeechRecognition || root.webkitSpeechRecognition;
+  const isMicSupported = () => !!(nativeMic() || webRecognition());
+  let mic = null; // { stop(), cancel() }
+  let micId = 0;
+  let micListening = null;
+
+  function nativeSession(bridge, { onPartial }, done) {
+    const id = ++micId;
+    if (micListening !== bridge) {
+      bridge.addEventListener('message', event => {
+        let message;
+        try { message = JSON.parse(event.data); } catch { return; }
+        mic?.receive?.(message);
+      });
+      micListening = bridge;
+    }
+    const post = op => { try { bridge.postMessage(JSON.stringify({ id, op })); return true; } catch { return false; } };
+    return {
+      start() { if (!post('start')) done.reject(failure('mic-unsupported')); },
+      stop() { post('stop'); },
+      cancel() { post('cancel'); },
+      receive(message) {
+        if (message.id !== id) return;
+        if (message.type === 'partial') onPartial?.(String(message.text || ''));
+        else if (message.type === 'result') done.resolve(message.text);
+        else if (message.type === 'error') done.reject(message.code === 'cancelled' ? aborted() : normalize({ code: message.code }));
+      },
+    };
+  }
+
+  function webSession(Recognition, { onPartial }, done) {
+    const recognition = new Recognition();
+    let text = '', partial = '';
+    recognition.lang = 'tr-TR';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = event => {
+      text = partial = '';
+      for (const result of event.results) {
+        if (result.isFinal) text += result[0].transcript;
+        else partial += result[0].transcript;
+      }
+      onPartial?.((text + partial).trim());
+    };
+    recognition.onerror = event => done.reject(event.error === 'aborted' ? aborted() : normalize({ code: event.error }));
+    recognition.onend = () => done.resolve(text || partial);
+    return {
+      start() {
+        try { recognition.start(); }
+        catch { done.reject(failure('mic-busy')); }
+      },
+      stop() { try { recognition.stop(); } catch {} },
+      cancel() { try { recognition.abort(); } catch {} },
+    };
+  }
+
+  function startListening({ signal, onPartial } = {}) {
+    cancelListening();
+    stopSpeaking(); // mikrofon kendi sesimizi duymasın
+    const bridge = nativeMic(), Recognition = webRecognition();
+    if (!bridge && !Recognition) return Promise.reject(failure('mic-unsupported'));
+    if (signal?.aborted) return Promise.reject(aborted());
+    return new Promise((resolve, reject) => {
+      let session = null, settled = false;
+      const settle = () => {
+        if (settled) return false;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        if (mic === session) mic = null;
+        return true;
+      };
+      const done = {
+        resolve(value) {
+          const text = String(value || '').trim();
+          if (!settle()) return;
+          if (text) resolve({ text });
+          else reject(failure('no-speech'));
+        },
+        reject(error) { if (settle()) reject(error); },
+      };
+      session = bridge ? nativeSession(bridge, { onPartial }, done) : webSession(Recognition, { onPartial }, done);
+      const cancel = session.cancel;
+      session.cancel = () => { done.reject(aborted()); cancel(); };
+      const onAbort = () => session.cancel();
+      const timer = setTimeout(() => { done.reject(failure('no-speech')); cancel(); }, MIC_TIMEOUT_MS);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      mic = session;
+      session.start();
+    });
+  }
+
+  function stopListening() { mic?.stop(); }
+  function cancelListening() { mic?.cancel(); }
+
+  // Arka plan: ses durur. Android mikrofonu native onPause kapatır (izin penceresi de duraklatır, iptal etmesin).
+  root.document?.addEventListener('visibilitychange', () => {
+    if (root.document.visibilityState !== 'hidden') return;
+    stopSpeaking();
+    if (!nativeMic()) cancelListening();
+  });
+  root.addEventListener?.('pagehide', () => { stopSpeaking(); cancelListening(); });
+
+  /* ---------- Sohbet deposu (IndexedDB app.js'tedir) ---------- */
+  async function listThreads(bookId, { query = '', readLen } = {}) {
+    if (!bookId) return [];
+    return core().searchThreads(await root.VarakListenHost.listThreads(bookId), query, { bookId, readLen });
+  }
+  const getThread = async id => core().sanitizeThread(await root.VarakListenHost.getThread(id));
+  async function saveThread(record) {
+    const now = Date.now();
+    const clean = core().sanitizeThread({ ...record, createdAt: record?.createdAt || now, updatedAt: now });
+    return clean && await root.VarakListenHost.saveThread(clean) ? clean : null;
+  }
+  const deleteThread = id => root.VarakListenHost.deleteThread(id);
+  const clearBookThreads = bookId => root.VarakListenHost.clearBookThreads(bookId);
+
+  return {
+    collectReadContext, fetchCast, fetchQuestions, askCharacter, speakText, stopSpeaking,
+    startListening, stopListening, cancelListening, isMicSupported,
+    listThreads, getThread, saveThread, deleteThread, clearBookThreads, onNativeEvent,
+  };
+});

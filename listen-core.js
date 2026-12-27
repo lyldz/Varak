@@ -1,0 +1,186 @@
+/* Varak Dinle saf mantığı: kişiler, sorular, sistem talimatları, renk/ses, durum makinesi, hata sınıfları,
+   sohbet kaydı. Ağ, DOM ve ses yok; kişi keşfi ask-core.js üzerinden yapılır. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./ask-core.js'), require('./settings-core.js'));
+  else root.VarakListenCore = factory(root.VarakAskCore, root.VarakSettings);
+})(typeof self !== 'undefined' ? self : globalThis, function (A, S) {
+  'use strict';
+
+  const NARRATOR_ID = 'narrator';
+  const NARRATOR_NAME = 'Anlatıcı';
+  const DEFAULT_SPEED = 1;
+  const DEFAULT_VOICE = 'Kore';
+  const MAX_CHARACTERS = 6;
+  const COLOR_COUNT = 8; // 0 Anlatıcı'ya ayrılmış
+  const ENOUGH_CHARS = 4000; // bundan kısa metinde Anlatıcı için 5 yerine 3 soru
+  const MAX_QUESTION = 110;
+  const MAX_Q = 2000, MAX_A = 8000, MAX_TURNS = 100;
+
+  const line = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const lower = s => String(s || '').replace(/­/g, '').normalize('NFC').toLocaleLowerCase('tr');
+
+  const clampSpeed = v => {
+    const n = typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN;
+    return Number.isFinite(n) ? Math.min(2, Math.max(0.5, n)) : DEFAULT_SPEED;
+  };
+
+  const characterId = name => 'c:' + lower(name).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+  // FNV-1a: aynı kitap ve kişi her cihazda aynı rengi ve sesi alır.
+  function hash(text) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    return h >>> 0;
+  }
+
+  function getCharacterStyle(bookId, id, { narratorVoice } = {}) {
+    const voices = S.TTS_VOICES;
+    if (id === NARRATOR_ID) return { color: 0, voice: voices.includes(narratorVoice) ? narratorVoice : DEFAULT_VOICE };
+    const h = hash(String(bookId || '') + '|' + String(id || ''));
+    return { color: 1 + (h % (COLOR_COUNT - 1)), voice: voices[Math.floor(h / (COLOR_COUNT - 1)) % voices.length] };
+  }
+
+  /* ---------- Kişiler ---------- */
+  const buildCastPrompt = opts => A.buildCastRequest(opts);
+  const parseCast = text => A.parseCast(text);
+
+  function pickCast(list, bookText) {
+    const people = A.pickCast(list, bookText).slice(0, MAX_CHARACTERS)
+      .map(p => ({ id: characterId(p.name), name: p.name, greet: p.greet || '', ...(p.nick ? { nick: true } : {}) }));
+    return [{ id: NARRATOR_ID, name: NARRATOR_NAME, greet: '' }, ...people];
+  }
+
+  /* ---------- Sistem talimatları ---------- */
+  const COMMON = `- Cevabın yüksek sesle okunacak: düz konuşma dili, Türkçe, en çok 5 cümle; başlık, liste, yıldız, emoji ve sahne yönergesi yok.
+- İlk sözcükten başlayarak kendi ağzından ve kendi üslubunla konuş; "bir yapay zeka olarak" deme, rolden hiç çıkma.
+- Kitapla ilgisi olmayan ya da kitap dışı sorulara da rolün ve üslubunla doğal yanıt ver; geri çevirme.
+- Okurun okuduğu yer, verilen metnin sonudur. Sonrasını anlatma, ima etme, tahmin ettirme; kitabı başka yerden bilsen de o bilgiyi kullanma. Sorulursa oraya henüz gelmediğinizi rolünde kalarak söyle.
+- Metinde olmayan bir kitap olayını uydurma.`;
+  const NARRATOR_SYSTEM = `Sen bu kitabın Anlatıcı'sısın. Kitabın kendi anlatım üslubuyla, sohbet eder gibi konuşursun.\n${COMMON}`;
+  const characterSystem = (name, nick) => `Sen bu kitaptaki "${name}" kişisisin. Onun sesi, kişiliği ve konuşma biçimiyle, "ben" diye konuşursun; yalnız onun bilebileceklerini bilirsin.${nick ? ' Gerçek adın ve kimliğin henüz açıklanmadı; asla söyleme ve ima etme.' : ''}\n${COMMON}`;
+
+  const isNarrator = c => !c || c.id === NARRATOR_ID;
+  const roleLine = c => isNarrator(c) ? '(Anlatıcı olarak cevap ver.)'
+    : `(Sen ${line(c.name, 60)} kişisisin; "ben" diye konuş.)`;
+  const chapterLine = chapter => chapter ? `\n(Okur şu an "${line(chapter, 80)}" bölümünde.)` : '';
+
+  function buildChatPrompt({ character, question, chapter, history, ...rest }) {
+    const req = A.buildRequest({
+      ...rest, history, chapter: '', who: '', story: false,
+      question: roleLine(character) + chapterLine(chapter) + '\n' + line(question, MAX_Q),
+    });
+    const system = isNarrator(character) ? NARRATOR_SYSTEM : characterSystem(line(character.name, 60), character.nick);
+    if (req.body.messages) req.body.messages[0].content = system;
+    else req.body.systemInstruction = { parts: [{ text: system }] };
+    return req;
+  }
+
+  /* ---------- Hazır sorular ---------- */
+  function buildQuestionsPrompt({ character, chapter, count, ...rest }) {
+    const n = isNarrator(character)
+      ? (count === 3 || count === 5 ? count : String(rest.bookText || '').length >= ENOUGH_CHARS ? 5 : 3)
+      : 3;
+    const to = isNarrator(character) ? "kitabın Anlatıcı'sına" : `"${line(character.name, 60)}" kişisine`;
+    const req = A.buildRequest({
+      ...rest, history: [], chapter: '', who: '', story: false,
+      question: `Okurun ${to} sorabileceği tam ${n} soru yaz.${chapterLine(chapter)}
+- Her soru metinde gerçekten geçen somut bir kişiye, yere ya da olaya dayansın ve doğrudan ${isNarrator(character) ? "Anlatıcı'ya" : 'o kişiye'} seslensin.
+- Okurun okuduğu yer metnin sonudur; sonrasını, açıklanmamış bir kimliği ya da kitabın sonunu ima eden soru yazma.
+- Her soru Türkçe, en çok 90 karakter, "?" ile biten tek cümle olsun; sorular tekrar etmesin.
+Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi olarak döndür.`,
+    });
+    if (req.body.messages) req.body.response_format = { type: 'json_object' };
+    else req.body.generationConfig.responseMimeType = 'application/json';
+    return { ...req, count: n };
+  }
+
+  function parseQuestions(text, count) {
+    let parsed = null;
+    try { parsed = JSON.parse(String(text).trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch {}
+    const seen = new Set();
+    const out = [];
+    for (const raw of Array.isArray(parsed?.questions) ? parsed.questions : []) {
+      const q = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+      if (!q.endsWith('?') || q.length < 5 || q.length > MAX_QUESTION || seen.has(lower(q))) continue;
+      seen.add(lower(q));
+      out.push(q);
+    }
+    if (!count || out.length < count) throw new Error('Sorular hazırlanamadı. Tekrar dene.');
+    return out.slice(0, count);
+  }
+
+  /* ---------- Durum makinesi ---------- */
+  const STATES = ['idle', 'listening', 'thinking', 'speaking', 'error'];
+  const EVENTS = {
+    listen: { idle: 'listening', speaking: 'listening', error: 'listening' },
+    ask: { idle: 'thinking', listening: 'thinking', speaking: 'thinking', error: 'thinking' },
+    speak: { idle: 'speaking', thinking: 'speaking' },
+    done: { listening: 'idle', thinking: 'idle', speaking: 'idle' },
+  };
+  function nextState(state, event) {
+    const s = STATES.includes(state) ? state : 'idle';
+    if (event === 'cancel' || event === 'stop') return 'idle';
+    if (event === 'fail') return 'error';
+    return (Object.hasOwn(EVENTS, event) && EVENTS[event][s]) || s;
+  }
+
+  /* ---------- Hata sınıfları ---------- */
+  const CLASSES = new Set(['mic-denied', 'mic-unsupported', 'mic-busy', 'no-speech', 'offline', 'no-config', 'auth', 'quota', 'tts-quota', 'tts-network', 'no-text', 'network']);
+  const MIC_CODES = {
+    'not-allowed': 'mic-denied', 'service-not-allowed': 'mic-denied', 'permission-denied': 'mic-denied',
+    'audio-capture': 'mic-busy', 'language-not-supported': 'mic-unsupported',
+  };
+  const TTS_CODES = { rate_limit: 'tts-quota', quota: 'tts-quota', keys: 'no-config', configuration: 'no-config', authentication: 'auth', text: 'no-text' };
+  const AI_KINDS = { offline: 'offline', key: 'auth', code: 'auth', model: 'no-config', param: 'no-config', billing: 'quota', day: 'quota', minute: 'quota' };
+
+  // İptal (AbortError) bir hata değildir: ''.
+  function classifyError(error) {
+    if (error?.name === 'AbortError') return '';
+    const code = typeof error === 'string' ? error : error?.code;
+    if (error?.source === 'tts') return TTS_CODES[code] || (code === 'offline' || code === 'no-text' ? code : 'tts-network');
+    if (CLASSES.has(code)) return code;
+    if (Object.hasOwn(MIC_CODES, code)) return MIC_CODES[code];
+    return AI_KINDS[error?.kind] || 'network';
+  }
+
+  /* ---------- Sohbet kaydı ---------- */
+  const count = v => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+
+  function sanitizeThread(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const bookId = line(raw.bookId, 120), who = line(raw.characterId, 80);
+    if (!bookId || !who) return null;
+    const turns = (Array.isArray(raw.turns) ? raw.turns : []).map(t => ({
+      q: typeof t?.q === 'string' ? t.q.trim().slice(0, MAX_Q) : '',
+      a: typeof t?.a === 'string' ? t.a.trim().slice(0, MAX_A) : '',
+      n: count(t?.n), at: count(t?.at),
+    })).filter(t => t.q && t.a).slice(-MAX_TURNS);
+    return {
+      id: line(raw.id, 240) || bookId + '|' + who,
+      bookId, characterId: who,
+      characterName: who === NARRATOR_ID ? NARRATOR_NAME : line(raw.characterName, 60),
+      turns, createdAt: count(raw.createdAt), updatedAt: count(raw.updatedAt),
+    };
+  }
+
+  // readLen verilirse okurun geri döndüğü yerin ilerisindeki turlar gösterilmez ve aranmaz.
+  function searchThreads(records, query, { bookId, readLen } = {}) {
+    const needle = lower(query).trim();
+    const out = [];
+    for (const raw of Array.isArray(records) ? records : []) {
+      const rec = sanitizeThread(raw);
+      if (!rec || (bookId && rec.bookId !== bookId)) continue;
+      const turns = Number.isFinite(readLen) ? rec.turns.filter(t => t.n <= readLen + A.SPOILER_SLACK) : rec.turns;
+      if (!turns.length) continue;
+      const hit = needle && turns.find(t => lower(t.q + ' ' + t.a).includes(needle));
+      if (needle && !hit && !lower(rec.characterName).includes(needle)) continue;
+      out.push({ ...rec, turns, snippet: A.plainPreview((hit || turns[turns.length - 1]).a) });
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  return {
+    NARRATOR_ID, DEFAULT_SPEED, clampSpeed, pickCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
+    buildChatPrompt, getCharacterStyle, nextState, classifyError, sanitizeThread, searchThreads,
+  };
+});

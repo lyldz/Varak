@@ -20,8 +20,12 @@ test('Android WebView eski worker’dan geçerken açık sayfa yalnızca bir kez
       if (release === 'old') {
         if (name === 'index.html') return '<html data-release="old"><script src="app.js"></script></html>';
         if (name === 'app.js') return "navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });";
-        if (name === 'sw.js') return sw.replace(/const CACHE = '[^']+'/, `const CACHE = '${oldCache}'`)
-          .replace(/^const ANDROID_WEBVIEW = .*;$/m, 'const ANDROID_WEBVIEW = false;');
+        if (name === 'sw.js') {
+          const legacy = sw.replace(/const CACHE = '[^']+'/, `const CACHE = '${oldCache}'`)
+            .replace(/^const ANDROID_WEBVIEW = .*;$/m, 'const ANDROID_WEBVIEW = false;');
+          // Start with an already-controlled client without depending on browser reload semantics.
+          return legacy + "\nself.addEventListener('activate', e => e.waitUntil(self.clients.claim()));";
+        }
       }
       if (name === 'index.html') return data.toString().replace('<html ', '<html data-release="new" ');
     },
@@ -33,21 +37,21 @@ test('Android WebView eski worker’dan geçerken açık sayfa yalnızca bir kez
   const context = await browser.newContext();
   await context.addInitScript(() => { window.VarakNative = { getVersionName: () => '106.05' }; });
   const page = await context.newPage();
+  page.setDefaultTimeout(15000);
   await page.goto(server.url);
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
-  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  assert.match(await context.serviceWorkers()[0].evaluate(() => self.navigator.userAgent), /; wv\)/i);
   assert.equal(await page.locator('html').getAttribute('data-release'), 'old');
-  assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true);
   assert.equal(await page.evaluate(key => caches.has(key), oldCache), true);
   await page.evaluate(() => caches.open('other-app-cache').then(() => true));
   let navigations = 0;
   page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
 
   release = 'new';
-  await Promise.all([
-    page.waitForEvent('framenavigated', { predicate: frame => frame === page.mainFrame() }),
-    page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().then(() => true)),
-  ]);
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.getRegistration();
+    void registration.update().catch(() => {});
+  });
   await page.waitForFunction(() => document.querySelector('#appVerTxt')?.textContent === 'v106.05');
   assert.equal(await page.locator('html').getAttribute('data-release'), 'new');
   await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistrations()).length === 0 &&

@@ -61,7 +61,11 @@ final class TtsPlaybackBridge {
                 case "wav":
                     String encoded = data.optString("audio");
                     ok = track > 0 && validRate && encoded.length() >= 60 && encoded.length() <= MAX_BASE64
-                        && service.playWav(track, encoded, rate, data.optBoolean("wordProgress"));
+                        && service.playWav(track, encoded, rate, data.optBoolean("wordProgress"),
+                            data.optLong("chapterOffset", 0), data.optLong("chapterDuration", 0));
+                    break;
+                case "chapter":
+                    service.updateChapter(track, data.optLong("chapterOffset", 0), data.optLong("chapterDuration", 0));
                     break;
                 case "speak":
                     String text = data.optString("text");

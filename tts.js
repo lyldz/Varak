@@ -141,7 +141,7 @@ function closeNative(kind) {
   void nativeCall(owner, 'close');
 }
 
-async function nativePlay(kind, { audio, text, rate, signal, ended, error, state, title, artist }) {
+async function nativePlay(kind, { audio, text, rate, signal, ended, error, state, title, artist, chapterTimeline, chapterIndex }) {
   const owner = nativeOwner;
   const current = () => owner && nativeOwner === owner && owner.kind === kind && !signal.aborted;
   if (!current()) throw resetAbort();
@@ -171,7 +171,7 @@ async function nativePlay(kind, { audio, text, rate, signal, ended, error, state
     if (!current()) throw resetAbort();
     let binary = '';
     for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
-    fields = { rate, audio: btoa(binary), wordProgress: kind === 'reader' };
+    fields = { rate, audio: btoa(binary), wordProgress: kind === 'reader', ...chapterTimeline?.snapshot(chapterIndex) };
   }
   const id = ++nativeSequence;
   const reportKey = owner.id + ':' + id;
@@ -179,7 +179,7 @@ async function nativePlay(kind, { audio, text, rate, signal, ended, error, state
     nativeListening.set(reportKey, Core.createNativeListeningReport(listeningSession, addListeningTime));
     if (nativeListening.size > 32) nativeListening.delete(nativeListening.keys().next().value);
   }
-  const track = { id, owner, signal, ended, error, state, started: false };
+  const track = { id, owner, signal, ended, error, state, chapterTimeline, chapterIndex, started: false };
   const playing = new Promise(resolve => { track.resolve = resolve; });
   track.abort = () => { if (nativeTrack === track) discardNative(kind); };
   nativeTrack = track;
@@ -570,8 +570,18 @@ function selectionStartIndex(chunks, selection) {
 function createPrefetcher(book, sectionIndex, chunks, languageCode) {
   const p = getPrefs();
   try { prefetcher?.cancel?.(); } catch {}
+  const texts = chunks.map(chunk => chunk.text);
+  const chapterTimeline = nativeBridge() && p.ttsEngine === 'gemini'
+    ? Core.createTtsChapterTimeline(texts) : null;
   prefetcher = Core.createTtsPrefetcher({
-    chunks: chunks.map(chunk => chunk.text),
+    chunks: texts,
+    chapterTimeline,
+    onChapterMeasure() {
+      const track = nativeTrack;
+      if (!track || track.chapterTimeline !== chapterTimeline || track.chapterIndex !== activeIndex
+          || track.signal.aborted) return;
+      void nativeCall(track.owner, 'chapter', { track: track.id, ...chapterTimeline.snapshot(track.chapterIndex) });
+    },
     synthesize: params => geminiClient.synthesize({
       text: params.text, model: params.model, voice: params.voice,
       languageCode: params.languageCode, autoFallback: params.autoFallback, signal: params.signal,
@@ -692,6 +702,7 @@ const geminiAdapter = {
     activeIndex = idx;
     const chunk = playlist[idx];
     try {
+      const { chapterTimeline } = prefetcher;
       const prepared = prefetcher.setActiveIndex(idx);
       prepared.catch(() => {});
       await navigateToChunk(chunk, request.keepVisible);
@@ -700,7 +711,9 @@ const geminiAdapter = {
       const result = await prepared;
       if (!isPlaybackCurrent(request)) throw resetAbort();
       if (nativeBridge()) {
-        await nativeReaderPlay(request, { audio: result.audio }, idx);
+        await nativeReaderPlay(request, {
+          audio: result.audio, chapterTimeline, chapterIndex: idx,
+        }, idx);
         if (!isPlaybackCurrent(request)) throw resetAbort();
         return result;
       }

@@ -189,6 +189,65 @@ export function pcm16ToWav(pcm, { sampleRate = 24000, channels = 1 } = {}) {
   return wav;
 }
 
+// Read PCM WAV chunk headers without decoding audio or assuming a 44-byte header.
+async function wavDurationMs(audio) {
+  const view = async (start, size) => new DataView(await audio.slice(start, start + size).arrayBuffer());
+  if (audio.size < 44) return 0;
+  const header = await view(0, 12);
+  if (header.getUint32(0) !== 0x52494646 || header.getUint32(8) !== 0x57415645) return 0;
+  let bytesPerSecond = 0;
+  let dataBytes = 0;
+  for (let offset = 12; offset + 8 <= audio.size;) {
+    const chunk = await view(offset, 8);
+    const type = chunk.getUint32(0);
+    const size = chunk.getUint32(4, true);
+    offset += 8;
+    if (offset + size > audio.size) return 0;
+    if (type === 0x666d7420 && size >= 16) {
+      const format = await view(offset, 16);
+      bytesPerSecond = format.getUint32(8, true);
+    } else if (type === 0x64617461) dataBytes = size;
+    if (bytesPerSecond && dataBytes) return dataBytes * 1000 / bytesPerSecond;
+    offset += size + (size % 2);
+  }
+  return 0;
+}
+
+export function createTtsChapterTimeline(chunks) {
+  const lengths = chunks.map(text => text.length);
+  const durations = new Map();
+  const previousEstimates = new Map();
+  return {
+    async measure(index, audio) {
+      if (!lengths[index] || durations.has(index)) return;
+      const duration = await wavDurationMs(audio);
+      if (duration > 0) durations.set(index, duration);
+    },
+    snapshot(index) {
+      // A prior of roughly two minutes of text tempers short or atypical clips.
+      let observedChars = 1400;
+      let observedMs = observedChars * (1000 / 14);
+      for (const [chunk, duration] of durations) {
+        const chars = lengths[chunk];
+        observedChars += chars;
+        observedMs += Math.max(chars * 40, Math.min(chars * 140, duration));
+      }
+      const msPerChar = observedMs / observedChars;
+      let offset = 0;
+      let total = 0;
+      for (const [chunk, chars] of lengths.entries()) {
+        if (chunk === index) offset = total;
+        const estimate = previousEstimates.get(chunk) ?? chars * msPerChar;
+        if (chunk < index) previousEstimates.set(chunk, estimate);
+        total += durations.get(chunk) ?? estimate;
+      }
+      // Android advances the 1× media clock at PlaybackState's speed.
+      const chapterOffset = Math.round(offset);
+      return { chapterOffset, chapterDuration: Math.max(chapterOffset + 1, Math.ceil(total)) };
+    },
+  };
+}
+
 const abortError = () => new DOMException('Sesli okuma isteği iptal edildi.', 'AbortError');
 function checkAbort(signal) {
   if (signal?.aborted) throw abortError();
@@ -475,7 +534,7 @@ export function createTtsAudioCache({
   maxEntries = integerBetween(maxEntries, 0, Number.MAX_SAFE_INTEGER, 96);
   maxBytes = integerBetween(maxBytes, 0, Number.MAX_SAFE_INTEGER, 64 * 1024 * 1024);
 
-  async function update(change) {
+  async function update(change, mode = 'readwrite') {
     if (!indexedDB) return change([...memory.values()], memory);
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open(DB_NAME, 1);
@@ -485,7 +544,7 @@ export function createTtsAudioCache({
     });
     try {
       return await new Promise((resolve, reject) => {
-        const transaction = db.transaction(storeName, 'readwrite');
+        const transaction = db.transaction(storeName, mode);
         const store = transaction.objectStore(storeName);
         const records = store.getAll();
         let result;
@@ -521,6 +580,18 @@ export function createTtsAudioCache({
     });
   }
 
+  function chapterAudio({ bookId, chapterId, model, voice, languageCode }) {
+    return update(records => {
+      const result = new Map();
+      for (const { key, audio } of records) {
+        const [book, chapter, cachedModel, cachedVoice, hash, language] = JSON.parse(key);
+        if (book === bookId && chapter === chapterId && cachedModel === model
+            && cachedVoice === voice && language === languageCode) result.set(hash, audio);
+      }
+      return result;
+    }, 'readonly');
+  }
+
   function put(identity, audio) {
     const key = audioCacheKey(identity);
     if (!(audio instanceof Blob) || !audio.size || audio.size > maxBytes || !maxEntries) return Promise.resolve(false);
@@ -539,7 +610,7 @@ export function createTtsAudioCache({
     });
   }
 
-  return { get, put, clear: () => update((records, store) => { store.clear(); }) };
+  return { get, put, chapterAudio, clear: () => update((records, store) => { store.clear(); }) };
 }
 
 async function hashChunk(text) {
@@ -549,19 +620,29 @@ async function hashChunk(text) {
 
 export function createTtsPrefetcher({
   chunks = [], synthesize, cache, bookId, chapterId, model = DEFAULT_MODEL, voice = DEFAULT_VOICE,
-  languageCode, prefetch = 2, autoFallback = true,
+  languageCode, prefetch = 2, autoFallback = true, chapterTimeline, onChapterMeasure,
 } = {}) {
   const count = integerBetween(prefetch, 0, 3, 2);
   const jobs = new Map();
   let activeIndex = -1;
   let running = null;
+  const chapter = { bookId, chapterId, model, voice, languageCode };
+  const cachedTimeline = chapterTimeline && cache?.chapterAudio
+    ? cache.chapterAudio(chapter).then(async audioByHash => {
+        if (!audioByHash.size) return;
+        await Promise.all(chunks.map(async (text, index) => {
+          const audio = audioByHash.get(await hashChunk(text));
+          if (audio) await chapterTimeline.measure(index, audio);
+        }));
+      }).catch(() => {})
+    : Promise.resolve();
 
   async function prepare(index, signal) {
     const text = chunks[index];
     let identity;
     if (cache && bookId != null && chapterId != null) {
       try {
-        identity = { bookId, chapterId, model, voice, languageCode, chunkHash: await hashChunk(text) };
+        identity = { ...chapter, chunkHash: await hashChunk(text) };
         checkAbort(signal);
         const audio = await cache.get(identity);
         if (audio) return { audio, activeSlot: null, fallbackUsed: false, fallbackNotice: '', cacheHit: true };
@@ -583,7 +664,12 @@ export function createTtsPrefetcher({
     if (!next) return;
     next.started = true;
     running = next;
-    prepare(next.index, next.controller.signal).then(result => {
+    prepare(next.index, next.controller.signal).then(async result => {
+      if (chapterTimeline) {
+        await cachedTimeline;
+        await chapterTimeline.measure(next.index, result.audio).catch(() => {});
+        if (!next.controller.signal.aborted) onChapterMeasure?.();
+      }
       checkAbort(next.controller.signal);
       next.resolve(result);
     }).catch(error => {
@@ -627,7 +713,7 @@ export function createTtsPrefetcher({
     for (const job of jobs.values()) drop(job);
   }
 
-  return { setActiveIndex, cancel };
+  return { setActiveIndex, cancel, chapterTimeline };
 }
 
 // Adapters implement play({ ...request, signal, onEnded, onError, onFallback }),

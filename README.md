@@ -77,6 +77,11 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
+### v106.09 sesli okuma
+
+- Android kilit ekranında ve bildirim oynatıcısında ilerleme, Gemini sesinde artık parça yerine bölümün tamamını gösteriyor; süre yaklaşıktır.
+- Cihaz sesinde ilerleme eskisi gibi parça bazlı gösterilir.
+
 ### v106.08 sesli okuma
 
 - Sesli okumaya seçili renge uyumlu, açılıp kapatılabilir kelime vurgusu eklendi. Cihaz sesinde gerçek zamanlı, Gemini’de yaklaşık çalışır.
@@ -194,7 +199,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.08** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.09** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

@@ -126,6 +126,7 @@ public final class TtsPlaybackService extends Service {
     private float rate = 1f, volume = 1f;
     private String metaTitle = "", metaArtist = "";
     private Bitmap metaCover, fallbackCover;
+    private long chapterOffset, chapterDuration, chapterPosition;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -256,9 +257,9 @@ public final class TtsPlaybackService extends Service {
         return duration > 0 ? Math.min(Math.max(0L, position), duration) : Math.max(0L, position);
     }
 
-    boolean playWav(int id, String encoded, float speed, boolean wordProgress) {
+    boolean playWav(int id, String encoded, float speed, boolean wordProgress, long offset, long duration) {
         if (!foreground) return false;
-        Track next = replaceTrack(id, null, speed);
+        Track next = replaceTrack(id, null, speed, offset, duration);
         next.wordProgress = wordProgress;
         if (paused) emit("paused", id);
         wavWriter.execute(() -> {
@@ -311,7 +312,7 @@ public final class TtsPlaybackService extends Service {
 
     boolean speak(int id, String text, float speed) {
         if (!foreground) return false;
-        Track next = replaceTrack(id, text, speed);
+        Track next = replaceTrack(id, text, speed, 0, 0);
         if (paused) emit("paused", id);
         if (voice == null) {
             voice = new TextToSpeech(this, status -> main.post(() -> {
@@ -361,14 +362,29 @@ public final class TtsPlaybackService extends Service {
         main.post(() -> { if (id.equals(utterance) && track != null) complete(track, ok); });
     }
 
-    private Track replaceTrack(int id, String text, float speed) {
+    private Track replaceTrack(int id, String text, float speed, long offset, long duration) {
         clearTrack();
         track = new Track(id, text);
+        chapterDuration = validChapter(offset, duration) ? duration : 0;
+        chapterOffset = chapterPosition = chapterDuration > 0 ? offset : 0;
         rate = speed;
         if (!paused) holdWake();
         waitForTrack();
         publish();
         return track;
+    }
+
+    private static boolean validChapter(long offset, long duration) {
+        return offset >= 0 && duration > offset && duration <= Integer.MAX_VALUE;
+    }
+
+    void updateChapter(int trackId, long offset, long duration) {
+        if (track == null || track.id != trackId || chapterDuration == 0
+                || !validChapter(offset, duration)
+                || (chapterDuration == duration && chapterOffset == offset)) return;
+        chapterOffset = offset;
+        chapterDuration = duration;
+        publish();
     }
 
     private void startTrack() {
@@ -491,6 +507,7 @@ public final class TtsPlaybackService extends Service {
         } else if (player != null && prepared) {
             try { player.setPlaybackParams(new PlaybackParams().setSpeed(rate).setPitch(1f)); }
             catch (RuntimeException e) { complete(track, false); }
+            publishPlaybackState();
         }
     }
 
@@ -509,6 +526,7 @@ public final class TtsPlaybackService extends Service {
 
     private void clearTrack() {
         main.removeCallbacks(wordTick);
+        if (chapterDuration > 0 && track != null) chapterPosition = chapterOffset + trackPositionMs();
         stopListening(true);
         if (track != null) track.cancelled = true;
         track = null;
@@ -589,7 +607,9 @@ public final class TtsPlaybackService extends Service {
     private void publish() {
         if (!foreground) return;
         String title = metaTitle.isEmpty() ? "Varak · Sesli Okuma" : metaTitle;
-        long duration = trackDurationMs();
+        long duration = chapterDuration > 0
+            ? Math.max(chapterDuration, track == null ? chapterPosition : chapterOffset + trackDurationMs())
+            : trackDurationMs();
         session.setMetadata(new MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title)
@@ -608,7 +628,10 @@ public final class TtsPlaybackService extends Service {
 
     private void publishPlaybackState() {
         int state = paused ? PlaybackStateCompat.STATE_PAUSED : playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_BUFFERING;
-        session.setPlaybackState(new PlaybackStateCompat.Builder().setState(state, trackPositionMs(), playing ? rate : 0f)
+        long position = chapterDuration > 0
+            ? (track == null ? chapterPosition : chapterOffset + trackPositionMs())
+            : trackPositionMs();
+        session.setPlaybackState(new PlaybackStateCompat.Builder().setState(state, position, playing ? rate : 0f)
             .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_PLAY_PAUSE
                 | PlaybackStateCompat.ACTION_SKIP_TO_NEXT | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_STOP).build());
     }
@@ -617,6 +640,7 @@ public final class TtsPlaybackService extends Service {
         clearTrack();
         if (notify) emit("closed", 0);
         events = null;
+        chapterOffset = chapterDuration = chapterPosition = 0;
         metaCover = null;
         metaTitle = metaArtist = "";
         session.setMetadata(null);

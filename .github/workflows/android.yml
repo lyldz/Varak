@@ -5,6 +5,8 @@ on:
     branches: [main, 'deneme/**']
     paths:
       - 'settings-core.js'
+      - 'tts-core.js'
+      - 'tts.js'
       - 'icons.js'
       - 'cover-palette.js'
       - 'shelf-core.js'

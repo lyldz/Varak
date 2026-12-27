@@ -1,0 +1,863 @@
+import * as Core from './tts-core.js';
+
+const HOST = () => window.VarakTtsHost || {};
+const byId = id => document.getElementById(id);
+const SPEED_STEPS = [0.8, 1, 1.2, 1.5, 2];
+const SAMPLE_TEXT = 'Merhaba, Varak ile kitaplarınızı sesli dinleyebilirsiniz.';
+const clampRate = value => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0.5, Math.min(2, n)) : 1;
+};
+const fmtRate = value => Number(clampRate(value)).toLocaleString('tr-TR', {
+  minimumFractionDigits: 1, maximumFractionDigits: 1,
+}) + '×';
+const resetAbort = () => new DOMException('Sesli okuma isteği iptal edildi.', 'AbortError');
+
+const secretStore = Core.createTtsSecretStore({
+  sessionStorage: (() => { try { return window.sessionStorage; } catch { return undefined; } })(),
+  readSecrets: () => window.VarakSecretBridge?.read?.(),
+  writeSecrets: data => window.VarakSecretBridge?.write?.(data),
+});
+const audioCache = Core.createTtsAudioCache({
+  indexedDB: (() => { try { return window.indexedDB; } catch { return null; } })(),
+});
+
+let cachedKeys = null;
+let playlist = [];
+let prefetcher = null;
+let controller = null;
+let active = false;
+let activeIndex = -1;
+let userStopped = false;
+let navigating = false;
+let navTimer = 0;
+let relocTimer = 0;
+let resumeAfterScrub = false;
+let lastHighlight = { para: '', sent: '' };
+let currentChunk = null;
+let lastErrorMessage = '';
+let currentState = { engine: 'gemini', status: 'idle', error: '', fallbackNotice: '' };
+let audioEl = null;
+let audioUrl = '';
+let deviceUtterance = null;
+const sample = { audio: null, url: '', controller: null, onStatus: null, utterance: null };
+
+const geminiClient = Core.createGeminiTtsClient({
+  getKeys: async () => {
+    const keys = await secretStore.getKeys();
+    cachedKeys = keys;
+    return keys;
+  },
+  fetchImpl: (...args) => window.fetch(...args),
+});
+
+function getPrefs() {
+  const prefs = HOST().getPrefs?.() || {};
+  return {
+    ttsEnabled: !!prefs.ttsEnabled,
+    ttsEngine: prefs.ttsEngine === 'device' ? 'device' : 'gemini',
+    ttsModel: prefs.ttsModel === 'gemini-3.8-flash-lite-tts' ? 'gemini-3.8-flash-lite-tts' : 'gemini-3.8-flash-tts',
+    ttsVoice: typeof prefs.ttsVoice === 'string' && prefs.ttsVoice ? prefs.ttsVoice : 'Kore',
+    ttsRate: clampRate(prefs.ttsRate ?? 1),
+    ttsPrefetch: Number.isFinite(Number(prefs.ttsPrefetch)) ? Math.max(0, Math.min(3, Math.round(Number(prefs.ttsPrefetch)))) : 2,
+    ttsAutoFallback: prefs.ttsAutoFallback !== false,
+  };
+}
+
+function announce(message) {
+  const el = byId('ttsStatus');
+  if (el) el.textContent = message || '';
+}
+
+function setError(message) {
+  lastErrorMessage = message || '';
+}
+
+function errorMessage(error) {
+  if (!error) return 'Sesli okuma başlatılamadı.';
+  if (error.code === 'keys') return 'Gemini anahtarı gerekli: Ayarlar’dan birincil veya yedek anahtar ekle ya da Cihaz motorunu seç.';
+  if (error.code === 'quota') return 'Gemini kotası veya harcama sınırı aşıldı.';
+  if (error.code === 'authentication') return 'Gemini anahtarı kabul edilmedi.';
+  if (error.code === 'network') return 'Ağ hatası — internet bağlantını kontrol et.';
+  if (error.code === 'configuration') return 'Seçili model veya ses geçersiz.';
+  if (error.code === 'audio') return 'Gemini oynatılabilir ses döndürmedi.';
+  return error.message || 'Sesli okuma başlatılamadı.';
+}
+
+function resolveTokenColor(token, fallback) {
+  try {
+    const probe = document.createElement('span');
+    probe.style.cssText = `position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;pointer-events:none;background-color:var(${token})`;
+    document.body.appendChild(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    if (color && color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') return color;
+  } catch { /* Use fallback. */ }
+  return fallback;
+}
+
+function clearHighlight(adapter) {
+  const reader = adapter || HOST().getReader?.();
+  if (reader) {
+    for (const cfi of [lastHighlight.para, lastHighlight.sent]) {
+      if (cfi) {
+        try { Promise.resolve(reader.removeAnnotation(cfi)).catch(() => {}); } catch {}
+      }
+    }
+  }
+  lastHighlight = { para: '', sent: '' };
+  currentChunk = null;
+}
+
+function applyHighlight(chunk) {
+  const reader = HOST().getReader?.();
+  if (!reader || !chunk) return;
+  clearHighlight(reader);
+  currentChunk = chunk;
+  const paraColor = resolveTokenColor('--tts-hl-para', 'rgba(155,74,51,.12)');
+  const sentColor = resolveTokenColor('--tts-hl-sent', 'rgba(155,74,51,.30)');
+  const add = (cfi, color, type) => {
+    if (!cfi) return;
+    try { Promise.resolve(reader.addAnnotation(cfi, color, { type })).catch(() => {}); } catch {}
+  };
+  if (chunk.paraCfi && chunk.paraCfi !== chunk.sentCfi) {
+    add(chunk.paraCfi, paraColor, 'tts-para');
+    lastHighlight.para = chunk.paraCfi;
+  }
+  if (chunk.sentCfi || chunk.paraCfi) {
+    const cfi = chunk.sentCfi || chunk.paraCfi;
+    add(cfi, sentColor, 'tts-sent');
+    lastHighlight.sent = cfi;
+  }
+}
+
+function refreshHighlight() {
+  if (!active || !currentChunk) return;
+  const chunk = currentChunk;
+  applyHighlight(chunk);
+}
+
+function buildNormalizedMap(block) {
+  const doc = block.ownerDocument;
+  const tw = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  let out = '';
+  let pendingSpace = false;
+  let started = false;
+  const map = [];
+  let node;
+  while ((node = tw.nextNode())) {
+    const raw = node.nodeValue || '';
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (ch === '\u00AD') continue;
+      if (/\s/.test(ch)) {
+        if (started) pendingSpace = true;
+        continue;
+      }
+      if (pendingSpace) {
+        out += ' ';
+        map.push({ node, offset: i });
+        pendingSpace = false;
+      }
+      started = true;
+      out += ch;
+      map.push({ node, offset: i });
+    }
+  }
+  return { text: out, map };
+}
+
+function rangeForTarget(doc, block, target) {
+  if (!doc || !block) return null;
+  const data = buildNormalizedMap(block);
+  const wanted = String(target || '').replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim();
+  if (!wanted || !data.text) return null;
+  let start = data.text.indexOf(wanted);
+  let length = wanted.length;
+  if (start < 0) {
+    const head = wanted.slice(0, Math.min(24, wanted.length));
+    start = data.text.indexOf(head);
+    if (start >= 0) length = head.length;
+  }
+  if (start < 0 || !data.map[start]) return null;
+  const endIdx = Math.min(data.map.length - 1, start + Math.max(1, length) - 1);
+  const from = data.map[start];
+  const to = data.map[endIdx];
+  try {
+    const range = doc.createRange();
+    range.setStart(from.node, Math.max(0, Math.min(from.node.nodeValue.length, from.offset)));
+    range.setEnd(to.node, Math.max(0, Math.min(to.node.nodeValue.length, to.offset + 1)));
+    return range;
+  } catch { return null; }
+}
+
+function buildPlaylist(adapter) {
+  const section = adapter.ttsCurrentSection?.();
+  if (!section || !section.doc) return { chunks: [], sectionIndex: 0, doc: null };
+  const paragraphs = adapter.ttsParagraphs?.(section.index, section.doc) || [];
+  const chunks = [];
+  for (const para of paragraphs) {
+    let parts = [];
+    try { parts = Core.splitTtsChunks(para.text, { minChars: 1, maxChars: 900 }); } catch { parts = []; }
+    if (!parts.length) parts = [para.text];
+    for (const part of parts) {
+      const text = String(part || '').trim();
+      if (!text) continue;
+      const range = rangeForTarget(section.doc, para.block, text);
+      const sentCfi = range ? adapter.ttsCfiForRange?.(section.index, range) : '';
+      chunks.push({
+        text,
+        paraIndex: para.index,
+        paraCfi: para.cfi || '',
+        sentCfi: sentCfi || para.cfi || '',
+        block: para.block,
+      });
+    }
+  }
+  return { chunks, sectionIndex: section.index, doc: section.doc };
+}
+
+function visibleStartIndex(adapter, chunks) {
+  const visible = HOST().getVisibleRange?.();
+  if (!visible) return 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const block = chunks[i].block;
+    if (!block) continue;
+    try {
+      if (visible.intersectsNode(block) || block.contains(visible.startContainer)) return i;
+    } catch {}
+  }
+  return 0;
+}
+
+function createPrefetcher(book, sectionIndex, chunks) {
+  const p = getPrefs();
+  try { prefetcher?.cancel?.(); } catch {}
+  prefetcher = Core.createTtsPrefetcher({
+    chunks: chunks.map(chunk => chunk.text),
+    synthesize: params => geminiClient.synthesize({
+      text: params.text, model: params.model, voice: params.voice,
+      autoFallback: params.autoFallback, signal: params.signal,
+    }),
+    cache: audioCache,
+    bookId: book?.id || '',
+    chapterId: String(sectionIndex),
+    model: p.ttsModel,
+    voice: p.ttsVoice,
+    prefetch: p.ttsPrefetch,
+    autoFallback: p.ttsAutoFallback,
+  });
+}
+
+function releaseAudio() {
+  if (audioEl) {
+    try { audioEl.pause(); } catch {}
+    audioEl.onended = null;
+    audioEl.onerror = null;
+    audioEl = null;
+  }
+  if (audioUrl) {
+    try { URL.revokeObjectURL(audioUrl); } catch {}
+    audioUrl = '';
+  }
+}
+
+async function navigateToChunk(chunk) {
+  if (!chunk || !chunk.paraCfi) return;
+  const visible = HOST().getVisibleRange?.();
+  if (visible && chunk.block) {
+    try {
+      if (visible.intersectsNode(chunk.block) || chunk.block.contains(visible.startContainer)) return;
+    } catch {}
+  }
+  navigating = true;
+  clearTimeout(navTimer);
+  try { await HOST().goToCfi?.(chunk.paraCfi); } catch {}
+  navTimer = setTimeout(() => { navigating = false; }, 280);
+}
+
+async function advanceAfterEnd(finishedIndex) {
+  if (userStopped || !active) return;
+  if (finishedIndex + 1 < playlist.length) {
+    await playIndex(finishedIndex + 1);
+    return;
+  }
+  finishSession('Okuma tamamlandı');
+}
+
+const geminiAdapter = {
+  async play(request) {
+    releaseAudio();
+    const idx = Number.isInteger(request.index) ? request.index : activeIndex;
+    if (idx < 0 || idx >= playlist.length) throw new Error('Sesli okuma parçası bulunamadı.');
+    activeIndex = idx;
+    const chunk = playlist[idx];
+    try {
+      await navigateToChunk(chunk);
+      if (request.signal.aborted) throw resetAbort();
+      applyHighlight(chunk);
+      const result = await prefetcher.setActiveIndex(idx);
+      if (request.signal.aborted) throw resetAbort();
+      const url = URL.createObjectURL(result.audio);
+      const el = new Audio(url);
+      el.preload = 'auto';
+      el.playbackRate = clampRate(getPrefs().ttsRate);
+      audioEl = el;
+      audioUrl = url;
+      el.onended = () => {
+        if (audioEl !== el) return;
+        releaseAudio();
+        request.onEnded?.();
+        advanceAfterEnd(idx);
+      };
+      el.onerror = () => {
+        if (audioEl !== el) return;
+        releaseAudio();
+        request.onError?.(new Error('Ses oynatılamadı.'));
+      };
+      await el.play();
+      return result;
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      setError(errorMessage(error));
+      throw error;
+    }
+  },
+  pause() { if (audioEl) audioEl.pause(); },
+  resume() { if (audioEl) return audioEl.play(); },
+  stop() { releaseAudio(); },
+};
+
+function deviceStop() {
+  deviceUtterance = null;
+  try { window.speechSynthesis?.cancel(); } catch {}
+}
+
+function pickDeviceVoice() {
+  try {
+    const voices = window.speechSynthesis?.getVoices?.() || [];
+    return voices.find(v => /^tr([-_]|$)/i.test(v.lang || '') || /turkish|türkçe/i.test(v.name || '')) || null;
+  } catch { return null; }
+}
+
+const deviceAdapter = {
+  async play(request) {
+    const synth = window.speechSynthesis;
+    if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') {
+      const error = new Error('Bu cihazda cihaz seslendirmesi kullanılamıyor.');
+      setError('Bu cihazda cihaz seslendirmesi kullanılamıyor. Gemini motorunu seçebilirsin.');
+      throw error;
+    }
+    const idx = Number.isInteger(request.index) ? request.index : activeIndex;
+    if (idx < 0 || idx >= playlist.length) throw new Error('Sesli okuma parçası bulunamadı.');
+    activeIndex = idx;
+    const chunk = playlist[idx];
+    await navigateToChunk(chunk);
+    if (request.signal.aborted) throw resetAbort();
+    applyHighlight(chunk);
+    try { synth.cancel(); } catch {}
+    const utterance = new SpeechSynthesisUtterance(chunk.text);
+    const prefs = getPrefs();
+    utterance.lang = 'tr-TR';
+    utterance.rate = clampRate(prefs.ttsRate);
+    const voice = pickDeviceVoice();
+    if (voice) utterance.voice = voice;
+    deviceUtterance = utterance;
+    utterance.onend = () => {
+      if (deviceUtterance !== utterance) return;
+      deviceUtterance = null;
+      request.onEnded?.();
+      advanceAfterEnd(idx);
+    };
+    utterance.onerror = event => {
+      if (deviceUtterance !== utterance) return;
+      if (event?.error === 'interrupted' || event?.error === 'canceled') return;
+      deviceUtterance = null;
+      setError('Cihaz seslendirmesi kesildi.');
+      request.onError?.(new Error('Cihaz seslendirmesi kesildi.'));
+    };
+    synth.speak(utterance);
+    return { audio: null, activeSlot: null, fallbackUsed: false, fallbackNotice: '' };
+  },
+  pause() { try { window.speechSynthesis?.pause(); } catch {} },
+  resume() { try { window.speechSynthesis?.resume(); } catch {} },
+  stop() { deviceStop(); },
+};
+
+function ensureController(engine) {
+  if (!controller) {
+    controller = Core.createTtsPlaybackController({
+      device: deviceAdapter,
+      gemini: geminiAdapter,
+      engine,
+      onStateChange: handleStateChange,
+    });
+  } else if (controller.getState().engine !== engine) {
+    controller.setEngine(engine);
+  }
+  return controller;
+}
+
+function updateUi() {
+  const p = getPrefs();
+  const status = currentState.status || 'idle';
+  const btn = byId('btnTts');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(active));
+    btn.setAttribute('aria-label', !active ? 'Sesli okumayı başlat'
+      : status === 'playing' ? 'Sesli okumayı duraklat'
+        : status === 'paused' ? 'Sesli okumayı sürdür'
+          : 'Sesli okumayı aç');
+    btn.classList.toggle('on', active);
+  }
+  const playBtn = byId('ttsPlay');
+  if (playBtn) {
+    const playing = status === 'playing';
+    playBtn.setAttribute('aria-pressed', String(playing));
+    playBtn.setAttribute('aria-label', playing ? 'Duraklat' : 'Oynat');
+    try {
+      const name = playing ? 'pause' : 'play';
+      playBtn.setAttribute('data-ic', name);
+      window.VarakIcons?.fillIcons?.(playBtn);
+    } catch {}
+  }
+  const speed = byId('ttsSpeed');
+  if (speed) {
+    const label = fmtRate(p.ttsRate);
+    const glyph = speed.querySelector('.ttsSpeedGlyph');
+    if (glyph) glyph.textContent = label;
+    speed.setAttribute('aria-label', `Okuma hızı: ${label.replace('×', 'x')} — değiştirmek için dokun`);
+  }
+  const prev = byId('ttsPrev');
+  if (prev) prev.setAttribute('aria-disabled', String(!active || activeIndex <= 0));
+  const next = byId('ttsNext');
+  if (next) next.setAttribute('aria-disabled', String(!active || activeIndex < 0 || activeIndex >= playlist.length - 1));
+  const settings = byId('ttsSettings');
+  if (settings) settings.hidden = status !== 'error';
+  const bar = byId('ttsBar');
+  if (bar) {
+    bar.classList.toggle('error', status === 'error' || !!currentState.fallbackNotice);
+    bar.setAttribute('aria-label', status === 'error' ? 'Sesli okuma denetimleri — hata' : 'Sesli okuma denetimleri');
+  }
+}
+
+function handleStateChange(state) {
+  currentState = state || { engine: getPrefs().ttsEngine, status: 'idle', error: '', fallbackNotice: '' };
+  if (currentState.status === 'playing') lastErrorMessage = '';
+  if (currentState.fallbackNotice) announce(currentState.fallbackNotice);
+  if (currentState.status === 'error') {
+    const message = lastErrorMessage || currentState.error || 'Sesli okuma başlatılamadı.';
+    announce(message);
+    try { HOST().toast?.(message, 3600); } catch {}
+  }
+  updateUi();
+}
+
+async function playIndex(index) {
+  if (!active || !playlist.length) return;
+  const p = getPrefs();
+  const idx = Math.max(0, Math.min(playlist.length - 1, index));
+  activeIndex = idx;
+  userStopped = false;
+  currentChunk = playlist[idx];
+  const ctrl = ensureController(p.ttsEngine);
+  updateUi();
+  announce(`Paragraf ${idx + 1} / ${playlist.length}`);
+  await ctrl.play({ index: idx });
+  updateUi();
+}
+
+function stopSession(options = {}) {
+  userStopped = true;
+  active = false;
+  resumeAfterScrub = false;
+  clearTimeout(relocTimer);
+  try { controller?.stop(); } catch {}
+  releaseAudio();
+  deviceStop();
+  try { prefetcher?.cancel?.(); } catch {}
+  clearHighlight();
+  playlist = [];
+  activeIndex = -1;
+  navigating = false;
+  clearTimeout(navTimer);
+  stopSample();
+  HOST().setTtsOn?.(false);
+  currentState = { ...currentState, status: 'idle', error: '', fallbackNotice: '' };
+  updateUi();
+  if (options.message) announce(options.message);
+  try { Promise.resolve(audioCache.clear()).catch(() => {}); } catch {}
+  if (options.focusReturn) {
+    const btn = byId('btnTts');
+    if (btn && btn.offsetParent !== null) { try { btn.focus({ preventScroll: true }); } catch {} }
+  }
+}
+
+function finishSession(message) {
+  stopSession({ message: message || '' });
+}
+
+async function startFromVisible(options = {}) {
+  const book = HOST().getBook?.();
+  const adapter = HOST().getReader?.();
+  if (!book || !adapter) {
+    if (!options.silent) HOST().toast?.('Önce bir kitap aç', 2400);
+    return false;
+  }
+  const prefs = getPrefs();
+  if (!prefs.ttsEnabled) HOST().setTtsPref?.('ttsEnabled', true);
+  try {
+    const keys = await secretStore.getKeys();
+    cachedKeys = keys;
+  } catch {}
+  if (prefs.ttsEngine === 'gemini' && !(cachedKeys && (cachedKeys.key1 || cachedKeys.key2))) {
+    if (!options.silent) {
+      HOST().toast?.('Sesli okuma için Gemini anahtarı gerekli ya da Cihaz motorunu seç.', 3400);
+      HOST().openSettings?.();
+    }
+    return false;
+  }
+  const built = buildPlaylist(adapter);
+  if (!built.chunks.length) {
+    if (!options.silent) HOST().toast?.('Bu bölümde okunacak metin bulunamadı', 2800);
+    return false;
+  }
+  try { controller?.stop(); } catch {}
+  releaseAudio();
+  deviceStop();
+  stopSample();
+  playlist = built.chunks;
+  createReaderPrefetcher(book, built.sectionIndex, playlist);
+  active = true;
+  activeIndex = visibleStartIndex(adapter, playlist);
+  userStopped = false;
+  navigating = false;
+  HOST().setTtsOn?.(true);
+  updateUi();
+  try { HOST().updateOrbitStatus?.(); } catch {}
+  if (!options.silent) announce(`Sesli okuma başladı. Paragraf ${activeIndex + 1} / ${playlist.length}`);
+  await playIndex(activeIndex);
+  return true;
+}
+
+function createReaderPrefetcher(book, sectionIndex, chunks) {
+  return createPrefetcher(book, sectionIndex, chunks);
+}
+
+async function toggle() {
+  if (!active) return startFromVisible();
+  const status = currentState.status;
+  if (status === 'playing') {
+    try { await controller?.pause(); } catch {}
+    return true;
+  }
+  if (status === 'paused') {
+    try { await controller?.resume(); } catch {}
+    return true;
+  }
+  if (status === 'loading') return true;
+  return playIndex(activeIndex >= 0 ? activeIndex : 0);
+}
+
+async function next() {
+  if (!active) return;
+  if (activeIndex + 1 < playlist.length) await playIndex(activeIndex + 1);
+}
+
+async function prev() {
+  if (!active) return;
+  if (activeIndex > 0) await playIndex(activeIndex - 1);
+}
+
+function onBookClose() {
+  stopSession();
+}
+
+function onUserRelocate() {
+  if (!active) return;
+  clearTimeout(relocTimer);
+  relocTimer = setTimeout(() => {
+    if (!active || !HOST().isReaderReady?.()) return;
+    if (currentState.status !== 'playing' && currentState.status !== 'paused' && currentState.status !== 'loading') return;
+    startFromVisible({ silent: true });
+  }, 220);
+}
+
+function onScrubStart() {
+  if (!active) return;
+  const status = currentState.status;
+  resumeAfterScrub = status === 'playing' || status === 'paused' || status === 'loading';
+  if (status === 'playing') {
+    try { controller?.pause(); } catch {}
+  } else if (status === 'loading') {
+    // Yükleme sırasında kaydırma başladıysa yeni konumdan yeniden başlatılacak.
+    try { controller?.stop(); } catch {}
+    releaseAudio();
+    announce('Kaydırma sırasında duraklatıldı');
+  }
+}
+
+function onScrubCancel() {
+  if (!active || !resumeAfterScrub) return;
+  resumeAfterScrub = false;
+  if (currentState.status === 'paused') {
+    try { controller?.resume(); } catch {}
+  }
+}
+
+function onScrubEnd() {
+  if (!active || !resumeAfterScrub) return;
+  resumeAfterScrub = false;
+  startFromVisible({ silent: false });
+}
+
+function onSettingsChanged() {
+  const prefs = getPrefs();
+  if (audioEl) audioEl.playbackRate = clampRate(prefs.ttsRate);
+  if (active && currentState.engine && currentState.engine !== prefs.ttsEngine) {
+    stopSession();
+    startFromVisible({ silent: true });
+    return;
+  }
+  updateUi();
+  try { HOST().updateOrbitStatus?.(); } catch {}
+}
+
+async function getKeys() {
+  const keys = await secretStore.getKeys();
+  cachedKeys = { key1: keys?.key1 || '', key2: keys?.key2 || '' };
+  try { HOST().updateOrbitStatus?.(); } catch {}
+  return { ...cachedKeys };
+}
+
+function getKeysSync() {
+  return cachedKeys ? { ...cachedKeys } : null;
+}
+
+async function setKeys(keys = {}) {
+  const clean = {
+    key1: typeof keys.key1 === 'string' ? keys.key1.trim() : '',
+    key2: typeof keys.key2 === 'string' ? keys.key2.trim() : '',
+  };
+  const location = await secretStore.setKeys(clean);
+  cachedKeys = { ...clean };
+  try { HOST().updateOrbitStatus?.(); } catch {}
+  return location;
+}
+
+async function clearKeys() {
+  await secretStore.clear();
+  cachedKeys = { key1: '', key2: '' };
+  try { HOST().updateOrbitStatus?.(); } catch {}
+}
+
+function releaseSampleAudio() {
+  if (sample.audio) {
+    try { sample.audio.pause(); } catch {}
+    sample.audio.onended = null;
+    sample.audio.onerror = null;
+    sample.audio = null;
+  }
+  if (sample.url) {
+    try { URL.revokeObjectURL(sample.url); } catch {}
+    sample.url = '';
+  }
+}
+
+function stopSample() {
+  if (sample.controller) {
+    try { sample.controller.abort(); } catch {}
+    sample.controller = null;
+  }
+  if (sample.utterance) {
+    sample.utterance = null;
+    try { window.speechSynthesis?.cancel(); } catch {}
+  }
+  releaseSampleAudio();
+  sample.onStatus = null;
+}
+
+function playSample(options = {}) {
+  stopSample();
+  const prefs = { ...getPrefs(), ...options };
+  const status = event => { try { options.onStatus?.(event); } catch {} };
+  if (prefs.ttsEngine === 'device') {
+    let synth = null;
+    try { synth = window.speechSynthesis; } catch {}
+    if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') {
+      status({ status: 'error', message: 'Bu cihazda cihaz seslendirmesi kullanılamıyor; Gemini motorunu seç.', code: 'device' });
+      return false;
+    }
+    try {
+      synth.cancel();
+      const utterance = new SpeechSynthesisUtterance(SAMPLE_TEXT);
+      utterance.lang = 'tr-TR';
+      utterance.rate = clampRate(prefs.ttsRate);
+      const voice = pickDeviceVoice();
+      if (voice) utterance.voice = voice;
+      sample.utterance = utterance;
+      sample.onStatus = status;
+      utterance.onstart = () => status({ status: 'playing', message: 'Örnek oynatılıyor… (Cihaz)', engine: 'device' });
+      utterance.onend = () => {
+        if (sample.utterance !== utterance) return;
+        sample.utterance = null;
+        status({ status: 'idle', message: 'Örnek tamamlandı', engine: 'device' });
+      };
+      utterance.onerror = event => {
+        if (sample.utterance !== utterance) return;
+        if (event?.error === 'interrupted' || event?.error === 'canceled') return;
+        sample.utterance = null;
+        status({ status: 'error', message: 'Örnek oynatılamadı.', engine: 'device' });
+      };
+      status({ status: 'loading', message: 'Örnek hazırlanıyor… (Cihaz)' });
+      synth.speak(utterance);
+      return true;
+    } catch {
+      status({ status: 'error', message: 'Örnek oynatılamadı.', engine: 'device' });
+      return false;
+    }
+  }
+  const abort = new AbortController();
+  sample.controller = abort;
+  sample.onStatus = status;
+  const client = Core.createGeminiTtsClient({
+    getKeys: async () => {
+      if (typeof options.getKeys === 'function') return options.getKeys();
+      const keys = await secretStore.getKeys();
+      cachedKeys = keys;
+      return keys;
+    },
+    fetchImpl: (...args) => window.fetch(...args),
+  });
+  status({ status: 'loading', message: 'Örnek hazırlanıyor…' });
+  (async () => {
+    try {
+      const result = await Core.synthesizeSample({
+        client,
+        model: prefs.ttsModel,
+        voice: prefs.ttsVoice,
+        autoFallback: prefs.ttsAutoFallback !== false,
+        signal: abort.signal,
+      });
+      if (abort.signal.aborted || sample.controller !== abort) return;
+      const slotText = result.activeSlot === 1 ? '1. yuva (birincil)' : result.activeSlot === 2 ? '2. yuva (yedek)' : '';
+      const fallbackUsed = !!result.fallbackUsed;
+      const endedNote = fallbackUsed ? ' — yedek anahtar kullanıldı' : '';
+      if (fallbackUsed) {
+        status({
+          status: 'fallback',
+          message: 'Birincil anahtar kota verdi — yedek anahtarla oynatıldı.',
+          activeSlot: result.activeSlot,
+          fallbackUsed: true,
+          fallbackNotice: result.fallbackNotice,
+        });
+      } else {
+        status({
+          status: 'playing',
+          message: `Örnek oynatılıyor… (${slotText})`,
+          activeSlot: result.activeSlot,
+          fallbackUsed: false,
+        });
+      }
+      const url = URL.createObjectURL(result.audio);
+      const el = new Audio(url);
+      el.playbackRate = clampRate(prefs.ttsRate);
+      sample.audio = el;
+      sample.url = url;
+      el.onended = () => {
+        if (sample.audio !== el) return;
+        releaseSampleAudio();
+        status({ status: 'idle', message: 'Örnek tamamlandı' + endedNote, activeSlot: result.activeSlot, fallbackUsed });
+      };
+      el.onerror = () => {
+        if (sample.audio !== el) return;
+        releaseSampleAudio();
+        status({ status: 'error', message: 'Örnek sesi oynatılamadı.', activeSlot: result.activeSlot, fallbackUsed });
+      };
+      try {
+        await el.play();
+      } catch {
+        if (!abort.signal.aborted) {
+          releaseSampleAudio();
+          status({ status: 'error', message: 'Örnek sesi başlatılamadı.' });
+        }
+      }
+    } catch (error) {
+      if (abort.signal.aborted || error?.name === 'AbortError' || sample.controller !== abort) return;
+      const message = error?.code === 'keys' ? 'Gemini anahtarı gerekli: birincil veya yedek anahtar gir.'
+        : error?.code === 'quota' ? 'Gemini kotası veya harcama sınırı aşıldı.'
+          : error?.code === 'authentication' ? 'Gemini anahtarı kabul edilmedi.'
+            : error?.code === 'network' ? 'Ağ hatası — internet bağlantını kontrol et.'
+              : error?.code === 'configuration' ? 'Seçili model veya ses geçersiz.'
+                : error?.message || 'Örnek oynatılamadı.';
+      status({ status: 'error', message, code: error?.code || 'unknown' });
+    }
+  })();
+  return true;
+}
+
+function cycleSpeed() {
+  const current = getPrefs().ttsRate;
+  const idx = SPEED_STEPS.findIndex(step => Math.abs(step - current) < 0.05);
+  const nextRate = SPEED_STEPS[(idx + 1 + SPEED_STEPS.length) % SPEED_STEPS.length];
+  HOST().setTtsPref?.('ttsRate', nextRate);
+  if (audioEl) audioEl.playbackRate = clampRate(nextRate);
+  updateUi();
+  announce(`Okuma hızı ${fmtRate(nextRate)}`);
+}
+
+function bindUi() {
+  const on = (id, event, handler, options) => {
+    const el = byId(id);
+    if (el) el.addEventListener(event, handler, options);
+  };
+  on('btnTts', 'click', () => toggle());
+  on('ttsPlay', 'click', () => toggle());
+  on('ttsPrev', 'click', () => prev());
+  on('ttsNext', 'click', () => next());
+  on('ttsSpeed', 'click', cycleSpeed);
+  on('ttsSettings', 'click', () => HOST().openSettings?.());
+  on('ttsClose', 'click', () => stopSession({ focusReturn: true, message: 'Sesli okuma kapatıldı' }));
+  const bar = byId('ttsBar');
+  if (bar) {
+    bar.addEventListener('pointerdown', e => { if (e && e.stopPropagation) e.stopPropagation(); });
+    bar.addEventListener('touchstart', e => { if (e && e.stopPropagation) e.stopPropagation(); }, { passive: true });
+    bar.addEventListener('touchend', e => { if (e && e.stopPropagation) e.stopPropagation(); }, { passive: true });
+  }
+  const btn = byId('btnTts');
+  if (btn) btn.setAttribute('aria-pressed', 'false');
+  updateUi();
+}
+
+if (typeof window !== 'undefined') {
+  window.VarakTts = {
+    startFromVisible,
+    toggle,
+    stop: () => stopSession({ focusReturn: true, message: 'Sesli okuma kapatıldı' }),
+    next,
+    prev,
+    isActive: () => active,
+    isNavigating: () => navigating,
+    onBookClose,
+    onUserRelocate,
+    onScrubStart,
+    onScrubCancel,
+    onScrubEnd,
+    refreshHighlight,
+    onSettingsChanged,
+    getState: () => ({ ...currentState }),
+    getKeys,
+    getKeysSync,
+    setKeys,
+    clearKeys,
+    playSample,
+    stopSample,
+  };
+  bindUi();
+  try {
+    secretStore.getKeys().then(keys => {
+      cachedKeys = { key1: keys?.key1 || '', key2: keys?.key2 || '' };
+      HOST().updateOrbitStatus?.();
+    }).catch(() => {});
+  } catch {}
+}

@@ -14,7 +14,7 @@ test('kişi listesi üstte Anlatıcı, altında en çok altı, cinsiyetli ve yal
   const cast = L.pickCast(L.parseCast(castJson), BOOK);
   assert.deepEqual(cast[0], { id: 'narrator', name: 'Anlatıcı', greet: '', gender: 'u' });
   assert.equal(L.NARRATOR_ID, 'narrator');
-  assert.equal(L.CAST_VERSION, 2);
+  assert.equal(L.CAST_VERSION, 3);
   assert.deepEqual(cast.slice(1).map(c => c.name), NAMES.slice(0, 6));
   assert.equal(cast[1].id, 'c:ayşe');
   assert.equal(cast[1].gender, 'f');
@@ -90,23 +90,75 @@ test('sohbet isteği rol talimatını iki sağlayıcıda da değiştirir ve soru
     .body.systemInstruction.parts[0].text, /asla söyleme/);
 });
 
-test('hazır soru sayısı: Anlatıcı 5 ya da kısa metinde 3, karakter her zaman 3', () => {
-  const long = 'a'.repeat(5000);
-  assert.equal(L.buildQuestionsPrompt({ bookText: long }).count, 5);
+test('hazır soru sayısı: Anlatıcı 5 ya da kısa metinde 3 (yalnız 3. şahıs + aktif sahne), karakter her zaman 3 (2. şahıs)', () => {
+  const long = 'Eski bölüm başlangıcı. '.repeat(3000) + 'SON SAHNE: Whitney Cross pembe ojeli parmaklarını masaya vurdu.';
+  const narrReq = L.buildQuestionsPrompt({ bookText: long, chapter: 'KIRK BİR', pct: 0.67 });
+  assert.equal(narrReq.count, 5);
+  const narrText = narrReq.body.contents.at(-1).parts.at(-1).text;
+  assert.match(narrText, /KIRK BİR/);
+  assert.match(narrText, /%67/);
+  assert.match(narrText, /SON sahneye/);
+  assert.match(narrText, /3\. şahısla sorulmalı/);
+  assert.match(narrText, /2\. tekil şahısla hitap eden soru ASLA yazma/);
+  assert.match(narrReq.body.contents[0].parts[0].text, /Whitney Cross pembe ojeli/, 'aktif son sahne soru bağlamında yer almalı');
   assert.equal(L.buildQuestionsPrompt({ bookText: 'kısa' }).count, 3);
   const req = L.buildQuestionsPrompt({ bookText: long, character: { id: 'c:ayşe', name: 'Ayşe' }, count: 5 });
   assert.equal(req.count, 3);
+  assert.match(req.body.contents.at(-1).parts.at(-1).text, /"Ayşe" kişisine 2\. tekil şahısla/);
   assert.equal(req.body.generationConfig.responseMimeType, 'application/json');
   assert.equal(L.buildQuestionsPrompt({ provider: 'deepseek', bookText: long }).body.response_format.type, 'json_object');
 });
 
-test('soru ayrıştırıcı yalnız tekil, soru işaretli ve yeterli sayıda metni kabul eder', () => {
+test('soru ayrıştırıcı yalnız tekil, soru işaretli metinleri alır; Anlatıcı modunda 2. tekil şahıs soruları eler', () => {
   const json = q => JSON.stringify({ questions: q });
   assert.deepEqual(L.parseQuestions('```json\n' + json(['Bir neden?', 'İki neden?', 'Üç neden?', 'Dört neden?']) + '\n```', 3),
     ['Bir neden?', 'İki neden?', 'Üç neden?']);
   for (const bad of ['metin', '[]', json(['Bir neden?', 'bir neden?', 'İki neden?']), json(['Soru değil', 5, 'x'.repeat(120) + '?', 'Tek soru?'])]) {
     assert.throws(() => L.parseQuestions(bad, 3), /hazırlanamadı/);
   }
+  // Gerçek v4 hatalı soruları Anlatıcı modunda kesinlikle elenmeli, 3. şahıs sorular kalmalı!
+  const mixed = json([
+    'Ofisten kovulduğunda Stacie sana gerçekten yardım edemez miydi, Blake?',
+    'Çıkarken arkandan fısır fısır konuşan meslektaşlarınla hiç yüzleştin mi?',
+    'Whitney Cross neden pembe ojeli parmaklarını masaya vurdu?',
+    'Blake ofisten kovulduğunda Stacie neden yardım edemedi?',
+    'O kadın neden mutfakta bütün gece tek başına bekledi?',
+  ]);
+  const filtered = L.parseQuestions(mixed, 3, { narrator: true });
+  assert.deepEqual(filtered, [
+    'Whitney Cross neden pembe ojeli parmaklarını masaya vurdu?',
+    'Blake ofisten kovulduğunda Stacie neden yardım edemedi?',
+    'O kadın neden mutfakta bütün gece tek başına bekledi?',
+  ]);
+  assert.equal(L.isSecondPersonQuestion('Ofisten kovulduğunda Stacie sana gerçekten yardım edemez miydi, Blake?'), true);
+  assert.equal(L.isSecondPersonQuestion('Çıkarken arkandan fısır fısır konuşan meslektaşlarınla hiç yüzleştin mi?'), true);
+  assert.equal(L.isSecondPersonQuestion('Bütün bu ipuçları Krista hakkında ne gösteriyor?'), false);
+});
+
+test('pickCast Türkçe kitaplarda ayrı paragraftaki diyalog/ad+soyad yüzünden elenen ana karakterleri kurtarır, hayalet adı reddeder', () => {
+  const book = [
+    'Blake Porter eve döndü.',
+    '"İçeri gel."',
+    'Krista mutfakta bekliyordu. Krista ona baktı. Krista sessiz kaldı. Krista gülümsedi.',
+    'Whitney masaya oturdu. Whitney anahtarı gösterdi. Whitney kaşlarını çattı. Whitney çıktı.',
+    'Stacie kapıdan seslendi. Stacie gülümsedi. Stacie geri döndü. Stacie bekledi.',
+  ].join('\n');
+  const raw = [
+    { name: 'Blake Porter', lead: true, gender: 'm', greet: 'Ben Blake.' },
+    { name: 'Krista Mars', lead: false, gender: 'f', greet: 'Ben Krista.' },
+    { name: 'Whitney Cross', lead: false, gender: 'f', greet: 'Ben Whitney.' },
+    { name: 'Stacie', lead: false, gender: 'f', greet: 'Ben Stacie.' },
+    { name: 'Hayalet Kişi', lead: false, gender: 'm', greet: 'Yok.' },
+  ];
+  const cast = L.pickCast(raw, book);
+  assert.deepEqual(cast.map(c => c.name), ['Anlatıcı', 'Blake Porter', 'Krista Mars', 'Whitney Cross', 'Stacie']);
+  assert.equal(cast.some(c => c.name === 'Hayalet Kişi'), false, 'metinde geçmeyen hayalet kişi girmemeli');
+
+  const merged = L.mergeCast(
+    [{ id: 'narrator', name: 'Anlatıcı', gender: 'u' }, { id: 'c:blake-porter', name: 'Blake Porter', gender: 'm' }],
+    [{ id: 'narrator', name: 'Anlatıcı', gender: 'u' }, { id: 'c:krista-mars', name: 'Krista Mars', gender: 'f' }],
+  );
+  assert.deepEqual(merged.map(c => c.id), ['narrator', 'c:krista-mars', 'c:blake-porter']);
 });
 
 test('durum makinesi yalnız tanımlı geçişleri yapar', () => {
@@ -165,9 +217,43 @@ test('karşılama metni, rol bazlı ara tepki ve konuşmayla senkron kelime zama
   const nf0 = L.pickFiller({ id: 'narrator' }, 0);
   const nf1 = L.pickFiller({ id: 'narrator' }, 1);
   assert.notEqual(nf0, nf1);
-  assert.equal(L.pickFiller({ id: 'narrator' }, 2), nf0);
+  assert.equal(L.NARRATOR_FILLERS.length, 10);
+  assert.equal(L.CHARACTER_FILLERS.length, 10);
+  assert.ok(L.CASUAL_FILLERS.length >= 4);
   const cf0 = L.pickFiller({ id: 'c:ayşe', name: 'Ayşe' }, 0);
   assert.notEqual(cf0, nf0);
+
+  // Regresyon: arka arkaya 10 farklı soruda aynı tepki üst üste gelmez ve en az 5 farklı tepki seçilir
+  for (const who of [{ id: 'narrator' }, { id: 'c:ayşe', name: 'Ayşe' }]) {
+    const recent = [];
+    const chosen = [];
+    for (let i = 0; i < 10; i++) {
+      const f = L.pickFiller(who, { question: `Bölüm ${i + 1} olayında ne oldu?`, recent, seed: i });
+      if (i > 0) assert.notEqual(f, chosen[i - 1], 'aynı ara tepki arka arkaya gelmemeli');
+      assert.equal(recent.slice(-5).includes(f), false, 'son 5 tepkide olan bir tepki tekrar seçilmemeli');
+      chosen.push(f);
+      recent.push(f);
+    }
+    assert.ok(new Set(chosen).size >= 6, `10 soruda en az 6 farklı tepki seçilmeli, gelen: ${new Set(chosen).size}`);
+  }
+
+  // Sohbet / kısa alakasız girdiler kitap-tarama tepkisi seçmez
+  for (const casual of ['Selam', 'Merhaba!', 'Tamam, teşekkürler.', 'Nasılsın?', 'Harika!']) {
+    assert.equal(L.isCasualQuestion(casual), true, `${casual} sohbet girdisi sayılmalı`);
+    const picked = L.pickFiller({ id: 'narrator' }, { question: casual, recent: [], seed: 0 });
+    assert.ok(L.CASUAL_FILLERS.includes(picked), `${casual} için sohbet havuzu kullanılmalı, gelen: ${picked}`);
+    assert.doesNotMatch(picked, /sayfa|göz at|yere bak/i);
+  }
+  assert.equal(L.isCasualQuestion('Blake neden mutfağa indi?'), false);
+
+  // Önbellekte hazır olan ve son 5'te olmayan tepki öncelikli seçilir
+  const cachedHit = L.pickFiller({ id: 'narrator' }, {
+    question: 'Blake kimdir?',
+    recent: [L.NARRATOR_FILLERS[0]],
+    cached: [L.NARRATOR_FILLERS[0], L.NARRATOR_FILLERS[4]],
+    seed: 0,
+  });
+  assert.equal(cachedHit, L.NARRATOR_FILLERS[4], 'son 5 dışında ve önbellekte hazır olan tepki öncelikli seçilmeli');
 
   const tokens = L.tokenizeSpeechWords('İlk cümle bitti. İkinci, uzun kelime!');
   const words = tokens.filter(t => t.isWord);

@@ -151,6 +151,9 @@ function initMocks() {
     },
     fetchQuestions: async q => {
       window.__listenMock.log('fetchQuestions', q);
+      if (typeof window.__listenMock.fetchQuestionsCustom === 'function') {
+        return window.__listenMock.fetchQuestionsCustom(q);
+      }
       if (window.__listenMock.qDelay) await delay(window.__listenMock.qDelay);
       if (window.__listenMock.qError) throw window.__listenMock.qError;
       return { questions: window.__listenMock.questions.slice(), context: { bookId: window.__listenMock.book.id, readLen: 500 } };
@@ -166,6 +169,15 @@ function initMocks() {
       window.__listenMock.speakLog.push(req);
       window.__listenMock.log('speakText', req);
       const kind = req && req.cacheKey && req.cacheKey.kind;
+      if (!kind && window.__listenMock.speakHold) {
+        await new Promise((resolve, reject) => {
+          window.__listenMock._releaseSpeak = resolve;
+          req?.signal?.addEventListener('abort', () => {
+            if (window.__listenMock._releaseSpeak === resolve) window.__listenMock._releaseSpeak = null;
+            reject(new DOMException('İptal', 'AbortError'));
+          }, { once: true });
+        });
+      }
       if (!kind && window.__listenMock.speakSynthesizeDelay) {
         await new Promise((resolve, reject) => {
           const t = setTimeout(resolve, window.__listenMock.speakSynthesizeDelay);
@@ -188,6 +200,7 @@ function initMocks() {
       window.__listenMock.log('preloadClip', req);
       return { cached: false, preloaded: true };
     },
+    getCachedClipTexts: () => [],
     stopSpeaking: () => window.__listenMock.log('stopSpeaking'),
     startListening: ({ signal, onPartial } = {}) => {
       window.__listenMock.log('startListening');
@@ -387,8 +400,15 @@ test('dokunma hedefleri: üst bar 44, ana alt düğmeler 48, soru/kisi/menü sat
 
   await page.locator('#listenPerson').click();
   await page.waitForSelector('#listenCastList .listenCastRow');
-  const castRow = await measure(['.listenCastRow']);
+  const castRow = await measure(['.listenCastRow', '#listenCastRefresh', '#listenCastClose']);
   assert.ok(castRow['.listenCastRow'].w >= 44 && castRow['.listenCastRow'].h >= 56, `kişi satırı ≥56: ${JSON.stringify(castRow['.listenCastRow'])}`);
+  assert.ok(castRow['#listenCastRefresh'].w >= 44 && castRow['#listenCastRefresh'].h >= 44, `Yenile düğmesi ≥44×44: ${JSON.stringify(castRow['#listenCastRefresh'])}`);
+  // Yenile düğmesi cast'i force: true ile yeniden çeker
+  const beforeRefresh = await page.evaluate(() => window.__listenMock.castCalls);
+  await page.locator('#listenCastRefresh').click();
+  await page.waitForFunction(c => window.__listenMock.castCalls > c, beforeRefresh);
+  const lastCastArg = await page.evaluate(() => window.__listenMock.calls.filter(c => c.name === 'fetchCast').slice(-1)[0].arg);
+  assert.equal(lastCastArg.force, true, 'Yenile düğmesi fetchCast({ force: true }) çağırmalı');
   await page.keyboard.press('Escape');
 
   await page.locator('#listenMore').click();
@@ -658,9 +678,24 @@ test('5 ince ayar: üst Sorular düğmesi, sesli ara tepki, sesli karşılama ve
   await page.locator('#listenCastList .listenCastRow', { hasText: 'Alice' }).click();
   await page.waitForFunction(() => window.__listenMock.speakLog.some(x => x.cacheKey?.kind === 'greet' && x.cacheKey?.characterId === 'c:alice'));
 
-  // 3. Soru sorunca ara tepki balonu + sesli ara tepki, ardından canlı kelime senkronu ve Sorular otomatik kapanışı
+  // 3. Hızlı AI yanıtı (120 ms < 350 ms) ara tepki tetiklemez; gerçek bekleme (900 ms) ara tepki tetikler
   await page.evaluate(() => {
-    window.__listenMock.askDelay = 180;
+    window.__listenMock.speakLog = [];
+    window.__listenMock.askDelay = 120;
+    window.__listenMock.speakDelay = 50;
+    window.__listenMock.askReply = 'Hızlı cevap geldi.';
+  });
+  await page.locator('.listenQ').first().click();
+  await page.waitForFunction(() => document.querySelector('#listenThread').textContent.includes('Hızlı cevap geldi.'));
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
+  const fastFillers = await page.evaluate(() => window.__listenMock.speakLog.filter(x => x.cacheKey?.kind === 'filler').length);
+  assert.equal(fastFillers, 0, 'AI yanıtı 200 ms içinde döndüğünde ara tepki tetiklenmemeli');
+
+  // Yavaş yanıt (900 ms > 350 ms): ara tepki balonu + sesli ara tepki girer, ardından canlı kelime senkronu çalışır
+  await page.locator('#listenQuestionsToggle').click();
+  await page.evaluate(() => {
+    window.__listenMock.speakLog = [];
+    window.__listenMock.askDelay = 900;
     window.__listenMock.speakDelay = 350;
     window.__listenMock.askReply = 'Birinci kelime ikinci kelime üçüncü kelime dördüncü kelime.';
   });
@@ -669,7 +704,7 @@ test('5 ince ayar: üst Sorular düğmesi, sesli ara tepki, sesli karşılama ve
   assert.equal(await page.locator('#listenQuestions').isHidden(), true, 'soru sorulunca hazır sorular kapanmalı');
   assert.equal(await page.locator('#listenQuestionsToggle').getAttribute('aria-expanded'), 'false');
   const fillerCall = await page.evaluate(() => window.__listenMock.speakLog.find(x => x.cacheKey?.kind === 'filler'));
-  assert.ok(fillerCall, 'bekleme anında sesli ara tepki çağrılmalı');
+  assert.ok(fillerCall, 'gerçek beklemede sesli ara tepki çağrılmalı');
 
   // Canlı kelime senkronu: konuşurken kademeli parlaklaşır, bitince tümü parlak
   await page.waitForSelector('.listenLive .listenWord');
@@ -687,6 +722,28 @@ test('5 ince ayar: üst Sorular düğmesi, sesli ara tepki, sesli karşılama ve
   await page.locator('#listenQuestionsToggle').click();
   assert.equal(await page.locator('#listenQuestions').isHidden(), true);
   assert.equal(await page.locator('#listenQuestionsToggle').getAttribute('aria-expanded'), 'false');
+
+  // 5. Regresyon: kişi geçişinde (Alice -> Anlatıcı) geciken eski karakter soruları yeni seçili kişinin sorularını ezmez
+  await page.evaluate(() => {
+    window.__listenMock.fetchQuestionsCustom = async q => {
+      const id = q && q.character && q.character.id;
+      if (id === 'c:alice') {
+        await new Promise(r => setTimeout(r, 300));
+        return { questions: ['Ofisten kovulduğunda sana yardım edemez miydi, Alice?'] };
+      }
+      return { questions: ['Anlatıcıya 3. şahıs soru 1?', 'Anlatıcıya 3. şahıs soru 2?'] };
+    };
+  });
+  await page.locator('#listenPerson').click();
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Alice' }).click();
+  await page.waitForTimeout(30);
+  await page.locator('#listenPerson').click();
+  await page.locator('#listenCastList .listenCastNarrator').click();
+  await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Anlatıcıya 3. şahıs soru 1?'));
+  await page.waitForTimeout(360);
+  const finalQs = await page.locator('#listenQuestions').textContent();
+  assert.match(finalQs, /Anlatıcıya 3\. şahıs soru 1\?/);
+  assert.doesNotMatch(finalQs, /sana yardım edemez miydi, Alice/, 'geciken eski karakter soruları Anlatıcı listesini ezmemeli');
 });
 
 test('regresyon: ses başlamadan 500 ms sonra canlı vurgu hâlâ 0, onStart ile monoton ilerler (başa sarmaz), TTS hatasında tam parlak', async t => {
@@ -694,10 +751,11 @@ test('regresyon: ses başlamadan 500 ms sonra canlı vurgu hâlâ 0, onStart ile
   await openListen(page);
   await page.waitForSelector('.listenQ');
 
-  // 1. Ses sentezi 650 ms sürsün: 500 ms sonra vurgu kesinlikle 0'da beklemeli!
+  // 1. Ses sentezi beklerken (onStart öncesi): 500 ms sonra vurgu kesinlikle 0'da beklemeli!
   await page.evaluate(() => {
     window.__listenMock.askReply = 'Birinci kelime ikinci kelime üçüncü kelime dördüncü kelime beşinci kelime.';
-    window.__listenMock.speakSynthesizeDelay = 650;
+    window.__listenMock.speakHold = true;
+    window.__listenMock.speakSynthesizeDelay = 0;
     window.__listenMock.speakDelay = 350;
     window.__spokenHistory = [];
   });
@@ -718,7 +776,11 @@ test('regresyon: ses başlamadan 500 ms sonra canlı vurgu hâlâ 0, onStart ile
   const beforeAudio = await page.evaluate(() => [...document.querySelectorAll('.listenLive .listenWord')].filter(w => w.dataset.spoken === 'true').length);
   assert.equal(beforeAudio, 0, 'gerçek ses başlamadan 500 ms sonra canlı metin vurgusu hâlâ 0 olmalı');
 
-  // Gerçek ses başlayıp bittikten sonra tüm kelimeler parlak ve geçmiş kesinlikle monoton olmalı (hiç azalmamalı!)
+  // Şimdi gerçek ses başlasın; bitince tüm kelimeler parlak ve geçmiş kesinlikle monoton olmalı (hiç azalmamalı!)
+  await page.evaluate(() => {
+    window.__listenMock.speakHold = false;
+    if (typeof window.__listenMock._releaseSpeak === 'function') window.__listenMock._releaseSpeak();
+  });
   await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
   const after = await page.evaluate(() => {
     const words = [...document.querySelectorAll('.listenLive .listenWord')];
@@ -1053,7 +1115,7 @@ test('uçtan uca entegrasyon: gerçek listen-core + listen-io + listen.js + sett
       }
       const prompt = JSON.stringify(body);
       if (/soru yaz/.test(prompt)) {
-        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: ['Bahçede kim vardı?', 'Neden çağırdın?', 'Sonra ne oldu?'] }) }] } }] }), { status: 200 });
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: ['Bahçede kim vardı?', 'Ayşe neden çağırdı?', 'Sonra ne oldu?', 'Kapı neden açıktı?', 'Anahtar kime aitti?'] }) }] } }] }), { status: 200 });
       }
       if (body.generationConfig?.responseMimeType === 'application/json') {
         return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ list: [{ name: 'Ayşe', greet: 'Bahçeye hoş geldin.', gender: 'f' }] }) }] } }] }), { status: 200 });
@@ -1130,7 +1192,7 @@ test('uçtan uca entegrasyon: gerçek listen-core + listen-io + listen.js + sett
   assert.ok(check.saved && check.saved.characterId === 'c:ayşe', 'sohbet canonical characterId ile kaydedilmeli');
   assert.equal(check.saved.turns.length, 1);
   assert.ok(check.saved.turns[0].n > 0, `turda spoiler koruması için readLen (n) saklanmalı: ${JSON.stringify(check.saved.turns[0])}`);
-  assert.ok(check.audioCount >= 4, 'karşılamalar, ara tepki ve ana yanıt oynatılmalı');
+  assert.ok(check.audioCount >= 3, 'karşılamalar ve ana yanıt oynatılmalı');
   assert.equal(check.lastRate, 1.2, 'VarakListenHost.setPrefs hızı TTS oynatmaya geçmeli');
   assert.equal(check.ttsVoice, check.expectedVoice, 'karakterin deterministik kadın sesi kullanılmalı');
   assert.equal(check.isFemale, true, 'kadın karaktere kadın sesi atanmalı');

@@ -9,9 +9,47 @@
   const NARRATOR_ID = 'narrator';
   const NARRATOR_NAME = 'Anlatıcı';
   const NARRATOR_GREETING = 'Merhaba. Okuduğun yer hakkında ne sormak istersin?';
-  const NARRATOR_FILLERS = ['Bakıyorum hemen.', 'Bir saniye, göz atayım.'];
-  const CHARACTER_FILLERS = ['Hmm, bir düşüneyim.', 'Bir an bekle.'];
-  const CAST_VERSION = 2;
+  const NARRATOR_FILLERS = Object.freeze([
+    'Bir bakayım…',
+    'Hemen hatırlayayım.',
+    'Güzel soru, bir düşüneyim.',
+    'Bir saniye, göz atayım.',
+    'Şöyle bir yoklayayım.',
+    'İlginç, bir bakıp söyleyeyim.',
+    'Hemen toparlayayım.',
+    'Bir an düşüneyim.',
+    'Tam o yere bakalım.',
+    'Biraz düşüneyim.',
+  ]);
+  const CHARACTER_FILLERS = Object.freeze([
+    'Hmm, bir düşüneyim…',
+    'İyi sordun.',
+    'Bir saniye…',
+    'Nasıl anlatsam…',
+    'Dur, hatırlayayım.',
+    'Bakalım, ne diyebilirim…',
+    'İlginç bir soru.',
+    'Şöyle diyeyim…',
+    'Hm, buna ne desem…',
+    'Bir düşüneyim bakalım.',
+  ]);
+  const CASUAL_FILLERS = Object.freeze([
+    'Hımm…',
+    'İyi dedin.',
+    'Bakalım…',
+    'Dinliyorum.',
+    'Anladım…',
+    'Şöyle söyleyeyim…',
+  ]);
+  const CASUAL_PHRASES = new Set([
+    'merhaba', 'selam', 'selamlar', 'günaydın', 'iyi akşamlar', 'iyi geceler', 'hoş bulduk',
+    'nasılsın', 'nasılsınız', 'naber', 'ne haber', 'iyiyim', 'iyiyim sağ ol', 'iyiyim teşekkürler',
+    'tamam', 'peki', 'olur', 'oldu', 'eyvallah', 'teşekkür', 'teşekkürler', 'teşekkür ederim',
+    'sağ ol', 'sağol', 'sağ olasın', 'evet', 'hayır', 'yok', 'anladım', 'anlaşıldı',
+    'güzel', 'harika', 'süper', 'süpersin', 'mükemmel', 'vay', 'vay be', 'aferin',
+    'görüşürüz', 'hoşça kal', 'hoşçakal', 'bay bay', 'bye',
+  ]);
+  const CAST_VERSION = 3;
   const DEFAULT_SPEED = 1;
   const DEFAULT_VOICE = 'Kore';
   const MAX_CHARACTERS = 6;
@@ -115,23 +153,88 @@
     return base.map(p => ({ ...p, gender: genders.get(lower(p.name)) || normalizeGender(p.gender) }));
   }
 
+  const HONORIFIC = new Set(['bay', 'bayan', 'sayın', 'doktor', 'dr', 'profesör', 'prof', 'mr', 'mrs', 'miss', 'sir', 'peder', 'rahip', 'rahibe', 'kardinal', 'komutan', 'yüzbaşı', 'teğmen', 'albay']);
+  const cmpText = s => lower(s).replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const bareTokens = name => {
+    const all = cmpText(name).split(' ').filter(Boolean);
+    const bare = all.filter(t => !HONORIFIC.has(t));
+    return bare.length ? bare : all;
+  };
+  function countNameMentions(paddedBook, item) {
+    const forms = new Set();
+    for (const raw of [item.name, ...(Array.isArray(item.aliases) ? item.aliases : [])]) {
+      const full = cmpText(raw);
+      if (full.length >= 2) forms.add(full);
+      for (const tok of bareTokens(raw)) if (tok.length >= 3) forms.add(tok);
+    }
+    let best = 0;
+    for (const f of forms) {
+      const re = new RegExp('(?<= )' + f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?= )', 'g');
+      const hits = (paddedBook.match(re) || []).length;
+      if (hits > best) best = hits;
+    }
+    return best;
+  }
+
   function pickCast(list, bookText) {
+    const items = Array.isArray(list) ? list.filter(p => p && typeof p === 'object' && p.name) : [];
     const genders = new Map();
-    for (const item of Array.isArray(list) ? list : []) {
-      if (item && typeof item === 'object' && item.name) {
-        const key = lower(item.name);
-        if (!genders.has(key)) genders.set(key, normalizeGender(item.gender));
+    for (const item of items) {
+      const key = lower(item.name);
+      if (!genders.has(key)) genders.set(key, normalizeGender(item.gender));
+    }
+    const mapPerson = p => ({
+      id: characterId(p.name),
+      name: p.name,
+      greet: p.greet || '',
+      gender: genders.get(lower(p.name)) || normalizeGender(p.gender),
+      ...(p.nick ? { nick: true } : {}),
+    });
+    const strict = A.pickCast(items, bookText).slice(0, MAX_CHARACTERS).map(mapPerson);
+    const out = [...strict];
+    // Türkçe kitaplarda ad+soyad ayrı geçebildiği veya diyalog ayrı paragrafta olabildiği için
+    // ask-core'un katı tek-paragraf süzgecinde elenen ama metinde gerçekten geçen ana kişileri kurtar.
+    if (out.length < MAX_CHARACTERS && items.length > out.length) {
+      const rawBook = String(bookText || '');
+      const padded = ' ' + cmpText(rawBook) + ' ';
+      const minMentions = rawBook.length < 4000 ? 2 : 3;
+      const seenIds = new Set(out.map(p => p.id));
+      const seenFirstTokens = new Set(out.flatMap(p => bareTokens(p.name).filter(t => t.length >= 3)));
+      for (const item of items) {
+        if (out.length >= MAX_CHARACTERS) break;
+        const id = characterId(item.name);
+        if (!id || seenIds.has(id)) continue;
+        const toks = bareTokens(item.name).filter(t => t.length >= 3);
+        if (toks.length && toks.every(t => seenFirstTokens.has(t))) continue;
+        const mentions = countNameMentions(padded, item);
+        if (mentions >= minMentions || (item.lead && mentions >= 1)) {
+          seenIds.add(id);
+          for (const t of toks) seenFirstTokens.add(t);
+          out.push(mapPerson(item));
+        }
       }
     }
-    const people = A.pickCast(list, bookText).slice(0, MAX_CHARACTERS)
-      .map(p => ({
-        id: characterId(p.name),
-        name: p.name,
-        greet: p.greet || '',
-        gender: genders.get(lower(p.name)) || normalizeGender(p.gender),
-        ...(p.nick ? { nick: true } : {}),
-      }));
-    return [{ id: NARRATOR_ID, name: NARRATOR_NAME, greet: '', gender: 'u' }, ...people];
+    return [{ id: NARRATOR_ID, name: NARRATOR_NAME, greet: '', gender: 'u' }, ...out.slice(0, MAX_CHARACTERS)];
+  }
+
+  function mergeCast(prev, next) {
+    const out = [{ id: NARRATOR_ID, name: NARRATOR_NAME, greet: '', gender: 'u' }];
+    const seen = new Set([NARRATOR_ID]);
+    const pushItem = item => {
+      if (!item || !item.id || item.id === NARRATOR_ID || seen.has(item.id)) return;
+      if (out.length > MAX_CHARACTERS) return;
+      seen.add(item.id);
+      out.push({
+        id: item.id,
+        name: item.name,
+        greet: item.greet || '',
+        gender: normalizeGender(item.gender),
+        ...(item.nick ? { nick: true } : {}),
+      });
+    };
+    for (const item of Array.isArray(next) ? next : []) pushItem(item);
+    for (const item of Array.isArray(prev) ? prev : []) pushItem(item);
+    return out;
   }
 
   /* ---------- Sistem talimatları ---------- */
@@ -158,10 +261,33 @@
     return `${name} ile konuşuyorsun. Ne sormak istersin?`;
   }
 
-  function pickFiller(character, seed = 0) {
-    const pool = isNarrator(character) ? NARRATOR_FILLERS : CHARACTER_FILLERS;
-    const idx = Math.abs(Math.floor(Number(seed) || 0)) % pool.length;
-    return pool[idx];
+  function isCasualQuestion(question) {
+    const clean = lower(question).replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    if (!clean) return true;
+    if (CASUAL_PHRASES.has(clean)) return true;
+    const words = clean.split(' ');
+    if (words.length <= 3 && words.every(w => CASUAL_PHRASES.has(w))) return true;
+    return false;
+  }
+
+  function fillerPoolFor(character, question) {
+    if (question && isCasualQuestion(question)) return CASUAL_FILLERS;
+    return isNarrator(character) ? NARRATOR_FILLERS : CHARACTER_FILLERS;
+  }
+
+  function pickFiller(character, seedOrOpts = 0) {
+    const opts = seedOrOpts && typeof seedOrOpts === 'object' ? seedOrOpts : { seed: seedOrOpts };
+    const pool = fillerPoolFor(character, opts.question);
+    const recent = Array.isArray(opts.recent) ? opts.recent : [];
+    const windowSize = Math.min(5, Math.max(0, pool.length - 1));
+    const blocked = new Set(recent.slice(-windowSize));
+    const candidates = pool.filter(item => !blocked.has(item));
+    const usable = candidates.length ? candidates : pool;
+    const cachedList = opts.cached instanceof Set ? opts.cached : (Array.isArray(opts.cached) ? new Set(opts.cached) : null);
+    const ready = cachedList && cachedList.size ? usable.filter(item => cachedList.has(item)) : [];
+    const pickFrom = ready.length ? ready : usable;
+    const idx = Math.abs(Math.floor(Number(opts.seed) || 0)) % pickFrom.length;
+    return pickFrom[idx];
   }
 
   function tokenizeSpeechWords(text) {
@@ -217,17 +343,57 @@
     return req;
   }
 
-  /* ---------- Hazır sorular ---------- */
-  function buildQuestionsPrompt({ character, chapter, count, ...rest }) {
-    const n = isNarrator(character)
-      ? (count === 3 || count === 5 ? count : String(rest.bookText || '').length >= ENOUGH_CHARS ? 5 : 3)
+  /* ---------- Hazır sorular (Varak'a Sor kalitesi + katı rol/şahıs denetimi) ---------- */
+  const RECENT_QUESTION_CHARS = 45000;
+  const NOT_2ND_PERSON = new Set(['kadın', 'aydın', 'altın', 'metin', 'çetin', 'bütün', 'tütün', 'odun', 'satın']);
+  const SECOND_PERSON_PRONOUN = /(?:^|[^\p{L}\p{N}])(?:sen|sana|seni|senin|sende|senden|senle|seninle|kendini|kendine|kendinden|kendin|arkandan|yanından|peşinden|karşında|elinden|gözünden|aklından|evinden|işinden)(?=$|[^\p{L}\p{N}])/iu;
+  const SECOND_PERSON_END = /(?:^|[^\p{L}\p{N}])(?:mısın|misin|musun|müsün|mıydın|miydin|muydun|müydün|kimsin|neredesin|nasılsın)(?=$|[^\p{L}\p{N}])/iu;
+  const VOCATIVE_NAME = /,\s*\p{Lu}\p{L}{1,24}\s*\?$/u;
+  const SECOND_PERSON_VERB = /[\p{L}]{3,}(?:yorsun|ıyorsun|iyorsun|uyorsun|üyorsun|acaksın|eceksin|malısın|melisin|abilirsin|ebilirsin|mışsın|mişsin|muşsun|müşsün|[dt]ın|[dt]in|[dt]un|[dt]ün)$/u;
+
+  function isSecondPersonQuestion(q) {
+    const s = String(q || '').trim();
+    if (!s) return false;
+    if (SECOND_PERSON_PRONOUN.test(s) || SECOND_PERSON_END.test(s) || VOCATIVE_NAME.test(s)) return true;
+    const words = s.match(/[\p{L}’']+/gu) || [];
+    for (const raw of words) {
+      if (raw.includes("'") || raw.includes('’')) continue; // özel ad ekleri (örn. "Aydın'ın") elenmesin
+      const w = lower(raw);
+      if (NOT_2ND_PERSON.has(w)) continue;
+      if (SECOND_PERSON_VERB.test(w)) return true;
+    }
+    return false;
+  }
+
+  function buildQuestionsPrompt({ character, chapter, pct, count, bookText, ...rest }) {
+    const narrator = isNarrator(character);
+    const fullText = String(bookText || '');
+    const n = narrator
+      ? (count === 3 || count === 5 ? count : fullText.length >= ENOUGH_CHARS ? 5 : 3)
       : 3;
-    const to = isNarrator(character) ? "kitabın Anlatıcı'sına" : `"${line(character.name, 60)}" kişisine`;
+    // Aktif sahne ağırlığı: son ~45 bin karakter (aktif bölüm + yakın önceki bölümler)
+    const recentText = fullText.length > RECENT_QUESTION_CHARS ? fullText.slice(-RECENT_QUESTION_CHARS) : fullText;
+    const pctNum = typeof pct === 'number' && Number.isFinite(pct) && pct > 0
+      ? Math.min(100, Math.max(1, Math.round(pct * 100)))
+      : 0;
+    const whereLine = chapter && pctNum
+      ? `\n(Aktif konum: "${line(chapter, 80)}" bölümü, okuma ilerlemesi %${pctNum}.)`
+      : chapter ? `\n(Aktif konum: "${line(chapter, 80)}" bölümü.)`
+      : pctNum ? `\n(Okuma ilerlemesi: %${pctNum}.)` : '';
+    const askCount = narrator ? Math.min(7, n + 2) : n;
+    const to = narrator ? "kitabın dışarıdan bakan Anlatıcı'sına" : `"${line(character.name, 60)}" kişisine`;
+    const roleRules = narrator
+      ? `- Tüm sorular dışarıdan bakan Anlatıcı'ya 3. şahısla sorulmalı (ör. "Blake neden...", "Whitney'nin bu hareketi ne anlama geliyor?").
+- Hiçbir karaktere "sen", "sana", "senin", "arkandan", "yaptın", "yüzleştin", "..., <ad>?" biçiminde 2. tekil şahısla hitap eden soru ASLA yazma.`
+      : `- Her soru doğrudan "${line(character.name, 60)}" kişisine 2. tekil şahısla ("sen/sana/senin") seslensin ve bu kişinin aktif sahnede veya son bölümlerde bizzat yaşadığı somut olaylara dayansın.`;
     const req = A.buildRequest({
-      ...rest, history: [], chapter: '', who: '', story: false,
-      question: `Okurun ${to} sorabileceği tam ${n} soru yaz.${chapterLine(chapter)}
-- Her soru metinde gerçekten geçen somut bir kişiye, yere ya da olaya dayansın ve doğrudan ${isNarrator(character) ? "Anlatıcı'ya" : 'o kişiye'} seslensin.
-- Okurun okuduğu yer metnin sonudur; sonrasını, açıklanmamış bir kimliği ya da kitabın sonunu ima eden soru yazma.
+      ...rest, bookText: recentText, history: [], chapter: '', who: '', story: false,
+      question: `Okurun ${to} sorabileceği tam ${askCount} keskin ve somut Türkçe soru yaz.${whereLine}
+- Soruların ağırlığı okurun şu an okuduğu SON sahneye ve aktif bölüme (metnin son kısmı) odaklanmalı; eski bölümlere takılıp kalma.
+- Şu açıları kapsa: (1) aktif sahnedeki somut bir karar, olay ya da kırılma noktası, (2) iki kişi arasındaki çatışma, gerilim ya da ipuçları arasındaki bağ (kişilerin adlarıyla), (3) şu ana kadar hâlâ açık kalan bir gizem veya ayrıntı hakkında şimdiye kadar ne bilindiği.
+- Zaten tanınan karakterler için "X kimdir?" gibi genel, yuvarlak veya boş tanıtım soruları ASLA yazma.
+${roleRules}
+- Okurun okuduğu yer metnin sonudur; sonrasını, açıklanmamış bir kimliği ya da kitabın sonunu ima etme.
 - Her soru Türkçe, en çok 90 karakter, "?" ile biten tek cümle olsun; sorular tekrar etmesin.
 Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi olarak döndür.`,
     });
@@ -236,7 +402,7 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
     return { ...req, count: n };
   }
 
-  function parseQuestions(text, count) {
+  function parseQuestions(text, count, { narrator = false } = {}) {
     let parsed = null;
     try { parsed = JSON.parse(String(text).trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch {}
     const seen = new Set();
@@ -244,10 +410,12 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
     for (const raw of Array.isArray(parsed?.questions) ? parsed.questions : []) {
       const q = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
       if (!q.endsWith('?') || q.length < 5 || q.length > MAX_QUESTION || seen.has(lower(q))) continue;
+      if (narrator && isSecondPersonQuestion(q)) continue;
       seen.add(lower(q));
       out.push(q);
     }
-    if (!count || out.length < count) throw new Error('Sorular hazırlanamadı. Tekrar dene.');
+    const minNeeded = narrator && count > 2 ? Math.min(count, 2) : count;
+    if (!count || out.length < minNeeded) throw new Error('Sorular hazırlanamadı. Tekrar dene.');
     return out.slice(0, count);
   }
 
@@ -322,8 +490,10 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
   }
 
   return {
-    NARRATOR_ID, CAST_VERSION, DEFAULT_SPEED, FEMALE_VOICES, MALE_VOICES, normalizeGender, voiceMeta,
-    clampSpeed, pickCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
+    NARRATOR_ID, CAST_VERSION, DEFAULT_SPEED, FEMALE_VOICES, MALE_VOICES,
+    NARRATOR_FILLERS, CHARACTER_FILLERS, CASUAL_FILLERS,
+    normalizeGender, voiceMeta, isCasualQuestion, fillerPoolFor, isSecondPersonQuestion,
+    clampSpeed, pickCast, mergeCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
     buildChatPrompt, getCharacterStyle, nextState, classifyError, sanitizeThread, searchThreads,
     greetingText, pickFiller, tokenizeSpeechWords, spokenWordCount,
   };

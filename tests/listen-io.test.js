@@ -186,11 +186,65 @@ test('kişiler cinsiyet uyumlu ses/renk ile döner; eski v1 önbelleği geçersi
   assert.ok(L.FEMALE_VOICES.includes(characters[1].voice), `Krista Mars kadın sesi almalı: ${characters[1].voice}`);
   assert.ok(L.MALE_VOICES.includes(characters[2].voice), `Blake Porter erkek sesi almalı: ${characters[2].voice}`);
 
-  // İkinci çağrı aynı readLen ile v2 önbelleğinden 0 API ile döner
+  // İkinci çağrı aynı readLen ile v3 önbelleğinden 0 API ile döner
   const again = await net.fetchCast({ context });
-  assert.equal(castCalls, 1, 'v2 cast önbelleği 0 ek API çağrısı yapmalı');
+  assert.equal(castCalls, 1, 'v3 cast önbelleği 0 ek API çağrısı yapmalı');
   assert.equal(again.cached, true);
+
+  // force: true (Yenile düğmesi) önbelleği atlayıp yeniden çeker
+  const forced = await net.fetchCast({ context, force: true });
+  assert.equal(castCalls, 2, 'force: true önbelleği atlayıp yeniden çekmeli');
+  assert.equal(forced.cached, undefined);
   assert.equal((await net.fetchQuestions({ character: characters[1], context })).questions.length, 3);
+});
+
+test('regresyon: %10 konumunda yalnız 1 karakter varken %67 konumuna ilerleyince cast yenilenip yeni karakterlerle birleşir', async () => {
+  const ch1 = 'Blake Porter yeni eve taşındı. '.repeat(20);
+  const ch41 = 'Krista Mars kapıda bekledi. Whitney Cross anahtarı uzattı. Stacie telefon açtı. '.repeat(25);
+  const texts = [ch1, ch41];
+  let stage = 0;
+  let castCalls = 0;
+  const local = {};
+  const { net } = world({
+    texts,
+    cfi: '0:0:500',
+    local,
+    fetch: async () => {
+      castCalls++;
+      if (stage === 0) return answer(JSON.stringify({ list: [{ name: 'Blake Porter', lead: true, gender: 'm' }] }));
+      return answer(JSON.stringify({
+        list: [
+          { name: 'Krista Mars', gender: 'f' },
+          { name: 'Whitney Cross', gender: 'f' },
+          { name: 'Stacie', gender: 'f' },
+        ],
+      }));
+    },
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(texts),
+        getCur: () => ({ id: 'kiraci', title: 'Kiracı', cfi: stage === 0 ? '0:0:500' : `1:0:${ch41.length}`, pct: stage === 0 ? 0.1 : 0.67 }),
+        getView: () => ({ cfi: stage === 0 ? '0:0:500' : `1:0:${ch41.length}`, pct: stage === 0 ? 0.1 : 0.67 }),
+        getToc: () => [{ href: '0', label: 'Bölüm 1' }, { href: '1', label: 'KIRK BİR' }],
+        getLocation: () => ({ cfi: stage === 0 ? '0:0:500' : `1:0:${ch41.length}`, pct: stage === 0 ? 0.1 : 0.67 }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+
+  const at10 = await net.fetchCast();
+  assert.equal(castCalls, 1);
+  assert.deepEqual(at10.characters.map(c => c.name), ['Anlatıcı', 'Blake Porter']);
+
+  // %67 konumuna ilerle -> önbellek yenilenir ve Blake + yeni karakterler (Krista, Whitney, Stacie) birleşir!
+  stage = 1;
+  const at67 = await net.fetchCast();
+  assert.equal(castCalls, 2, '%10 -> %67 ilerlemesinde cast yenilenmeli');
+  assert.ok(at67.characters.some(c => c.name === 'Blake Porter'));
+  assert.ok(at67.characters.some(c => c.name === 'Krista Mars'));
+  assert.ok(at67.characters.some(c => c.name === 'Whitney Cross'));
+  assert.ok(at67.characters.some(c => c.name === 'Stacie'));
 });
 
 test('yapay zekâ hataları sınıflanır, anahtar iletiye girmez ve iptal AbortError kalır', async () => {
@@ -329,6 +383,7 @@ test('preloadClip ara tepkiyi arka planda önbelleğe alır; sonraki speakText 0
   assert.equal(pre.preloaded, true);
   assert.equal(apiCalls, 1);
   assert.equal(audios.length, 0, 'preload ses çalmamalı');
+  assert.ok(net.getCachedClipTexts('Kore').includes('Bakıyorum hemen.'), 'önbellek dizini ön-yüklenen tepkiyi bildirmeli');
 
   // Aynı klip tekrar preload edilince 0 API
   const pre2 = await net.preloadClip({ text: 'Bakıyorum hemen.', voice: 'Kore', cacheKey });

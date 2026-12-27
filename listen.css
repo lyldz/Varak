@@ -161,6 +161,7 @@ body:is([data-theme=dark],[data-theme=black],[data-theme=navy],[data-theme=fores
 .listenSub[hidden]{display:none!important}
 .listenSubHead{flex:none;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .listenSubHead b{font-size:14px;color:var(--fg);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.listenSubActs{flex:none;display:flex;align-items:center;gap:6px}
 .listenSubClose,.listenRetryBtn{flex:none;min-height:44px;min-width:44px;padding:8px 12px;font-size:13px;font-weight:700;background:var(--soft);border:1px solid var(--line);border-radius:12px;color:var(--fg)}
 
 .listenCastList,.listenVoiceList{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;min-width:0}

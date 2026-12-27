@@ -191,42 +191,60 @@
 
   const CAST_CACHE_PREFIX = 'varak.listenCast.';
 
-  function readCastCache(bookId, readLen) {
+  function readCastCacheEntry(bookId) {
     const raw = stored(CAST_CACHE_PREFIX + bookId);
-    const ver = core().CAST_VERSION || 2;
-    if (!raw || raw.v !== ver || raw.n !== readLen || !Array.isArray(raw.characters) || !raw.characters.length) return null;
-    return raw.characters;
+    const ver = core().CAST_VERSION || 3;
+    if (!raw || raw.v !== ver || !Array.isArray(raw.characters) || !raw.characters.length) return null;
+    return raw;
   }
 
-  function writeCastCache(bookId, readLen, characters) {
+  function isCastCacheFresh(raw, ctx) {
+    if (!raw || !ctx) return false;
+    // Uzun kitapta yalnız 1 karakterlik (Anlatıcı + 1 kişi) seyrek önbelleği kilitleme.
+    if (raw.characters.length <= 2 && ctx.readLen > 12000) return false;
+    if (raw.chapter && ctx.chapter && raw.chapter !== ctx.chapter) return false;
+    if (Number.isFinite(raw.pct) && Number.isFinite(ctx.pct) && Math.abs(ctx.pct - raw.pct) >= 0.05) return false;
+    const delta = Math.abs((ctx.readLen || 0) - (raw.n || 0));
+    if (delta > Math.max(2500, (raw.n || 0) * 0.05)) return false;
+    return true;
+  }
+
+  function writeCastCache(bookId, ctx, characters) {
     try {
       root.localStorage?.setItem(CAST_CACHE_PREFIX + bookId, JSON.stringify({
-        v: core().CAST_VERSION || 2,
-        n: readLen,
+        v: core().CAST_VERSION || 3,
+        n: ctx.readLen || 0,
+        pct: Number.isFinite(ctx.pct) ? ctx.pct : 0,
+        chapter: ctx.chapter || '',
         characters: characters.map(({ id, name, greet, gender, nick }) => ({ id, name, greet: greet || '', gender: gender || 'u', ...(nick ? { nick: true } : {}) })),
       }));
     } catch {}
   }
 
-  async function fetchCast({ context, signal } = {}) {
-    const ctx = context || await collectReadContext();
-    const cached = readCastCache(ctx.bookId, ctx.readLen);
-    if (cached) {
-      return { characters: cached.map(c => styled(ctx.bookId, c)), context: ctx, cached: true };
+  async function fetchCast({ context, signal, force = false } = {}) {
+    const ctx = (!force && context) ? context : await collectReadContext();
+    const prev = readCastCacheEntry(ctx.bookId);
+    if (!force && prev && isCastCacheFresh(prev, ctx)) {
+      return { characters: prev.characters.map(c => styled(ctx.bookId, c)), context: ctx, cached: true };
     }
     const result = await aiCall(signal, ctx, opts => core().buildCastPrompt(opts));
-    const { bookId, text, readLen } = result.context;
+    const { bookId, text } = result.context;
     let characters;
     try { characters = core().pickCast(core().parseCast(result.text), text); }
     catch { throw failure('network', 'Kişiler çıkarılamadı. Tekrar dene.'); }
-    writeCastCache(bookId, readLen, characters);
+    // İleri okuma sırasında mevcut bilinen karakterleri koruyarak yenilerle birleştir (geriye dönünce ileri spoiler sızmasın).
+    if (!force && prev && (result.context.readLen || 0) >= (prev.n || 0) && typeof core().mergeCast === 'function') {
+      characters = core().mergeCast(prev.characters, characters);
+    }
+    writeCastCache(bookId, result.context, characters);
     return { characters: characters.map(c => styled(bookId, c)), context: result.context };
   }
 
   async function fetchQuestions({ character, context, signal } = {}) {
-    const result = await aiCall(signal, context, opts => core().buildQuestionsPrompt({ ...opts, character }));
+    const result = await aiCall(signal, context, (opts, ctx) => core().buildQuestionsPrompt({ ...opts, character, pct: ctx.pct }));
+    const isNarr = !character || character.id === core().NARRATOR_ID;
     let questions;
-    try { questions = core().parseQuestions(result.text, result.request.count); }
+    try { questions = core().parseQuestions(result.text, result.request.count, { narrator: isNarr }); }
     catch (error) { throw failure('network', error.message); }
     return { questions, context: result.context };
   }
@@ -364,7 +382,36 @@
   let speaking = null;
   const clipMem = new Map(); // 0 ms bellek katmanı (IndexedDB okuma gecikmesini ortadan kaldırır)
   const pendingClips = new Map(); // aynı klip için eşzamanlı mükerrer TTS isteğini önler
+  const CLIP_IDX_KEY = 'varak.listenClipIdx';
   const clipKey = id => JSON.stringify([id.bookId, id.chapterId, id.model, id.voice, id.chunkHash, id.languageCode]);
+
+  function readClipIndex() {
+    const raw = stored(CLIP_IDX_KEY);
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  }
+  function noteClipCached(voice, text) {
+    if (!voice || !text) return;
+    try {
+      const idx = readClipIndex();
+      const list = Array.isArray(idx[voice]) ? idx[voice].filter(x => x !== text) : [];
+      list.push(text);
+      idx[voice] = list.slice(-30);
+      root.localStorage?.setItem(CLIP_IDX_KEY, JSON.stringify(idx));
+    } catch {}
+  }
+  function getCachedClipTexts(voice) {
+    const target = voice || prefs().listenVoice;
+    const out = new Set();
+    const idx = readClipIndex();
+    if (Array.isArray(idx[target])) for (const t of idx[target]) if (typeof t === 'string') out.add(t);
+    for (const k of clipMem.keys()) {
+      try {
+        const parsed = JSON.parse(k);
+        if (parsed[3] === target && typeof parsed[4] === 'string') out.add(parsed[4]);
+      } catch {}
+    }
+    return [...out];
+  }
 
   async function client() {
     if (!ttsClient) {
@@ -402,6 +449,7 @@
     const key = clipKey(identity);
     if (clipMem.size >= 48) clipMem.delete(clipMem.keys().next().value);
     clipMem.set(key, audio);
+    noteClipCached(identity.voice, identity.chunkHash);
     if (!ttsCache) return;
     try { await ttsCache.put(identity, audio); } catch {}
   }
@@ -658,7 +706,7 @@
   const clearBookThreads = bookId => root.VarakListenHost.clearBookThreads(bookId);
 
   return {
-    collectReadContext, fetchCast, fetchQuestions, askCharacter, speakText, preloadClip, stopSpeaking,
+    collectReadContext, fetchCast, fetchQuestions, askCharacter, speakText, preloadClip, getCachedClipTexts, stopSpeaking,
     startListening, stopListening, cancelListening, isMicSupported,
     listThreads, getThread, saveThread, deleteThread, clearBookThreads, onNativeEvent,
   };

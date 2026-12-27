@@ -99,7 +99,7 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
   assert.match(modal, /<h2 id="listenTitle" class="srOnly">Varak Dinle<\/h2>/);
   for (const id of [
     'listenTop', 'listenPerson', 'listenPersonName', 'listenQuestionsToggle', 'listenMore', 'listenClose',
-    'listenCastSheet', 'listenCastList', 'listenCastRetry',
+    'listenCastSheet', 'listenCastRefresh', 'listenCastList', 'listenCastRetry',
     'listenMain', 'listenWelcome', 'listenOrb', 'listenStateText', 'listenGreet', 'listenQuestions',
     'listenThread', 'listenTextPane', 'listenChatTab', 'listenHistTab', 'listenHistSearch', 'listenHistList', 'listenHistEmpty',
     'listenError', 'listenErrPrimary', 'listenErrRetry', 'listenErrSecondary',

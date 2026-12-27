@@ -4,6 +4,8 @@
 
   const FALLBACK_VOICES = ['Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi'];
   const DEFAULT_NARRATOR = 'narrator';
+  const FILLER_DELAY_MS = 350;
+  const MAX_PRELOAD_WARM = 6;
   const STATE_TEXT = { idle: 'Hazır', listening: 'Dinliyor…', thinking: 'Düşünüyor…', speaking: 'Konuşuyor', error: 'Hata' };
   const STATE_EVENT = { idle: 'stop', listening: 'listen', thinking: 'ask', speaking: 'speak', error: 'fail' };
   const NO_CONN_SPEC = { title: 'Bağlantı kurulu değil', text: 'Varak Dinle için bağlantı kurulu değil. Ayarlardan bağlantı kodunu gir.', primary: { label: 'Ayarları aç', act: 'settings' } };
@@ -43,13 +45,13 @@
     open: false, seq: 0, castSeq: 0, qSeq: 0, openSeq: 0, micSeq: 0,
     who: '', whoLabel: 'Anlatıcı', turns: [], pendingQ: '', pendingFiller: '', threadId: '', threadCreatedAt: 0,
     context: null, readLen: null,
-    cast: [], castLoaded: false, castOpen: false,
+    cast: [], castLoaded: false, castOpen: false, castReadLen: null,
     questionsOpen: true, questionsFor: '',
     subSheet: null, textMode: false, histTab: false, histSelected: null, history: [],
     voice: 'Kore', speed: 1, orb: 'idle',
     listeningActive: false, stoppingMic: false, micPartial: '',
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null, hintText: '',
-    liveTurnIndex: -1, liveSync: null, fillerPlaying: false,
+    liveTurnIndex: -1, liveSync: null, fillerPlaying: false, fillerTimer: 0, fillerSeed: 0, recentFillers: [],
     castAbort: null, qAbort: null, askAbort: null, speakAbort: null, fillerAbort: null, greetAbort: null, preloadAbort: null, micAbort: null,
   };
 
@@ -59,7 +61,11 @@
       state[key] = null;
     }
   }
+  function clearFillerTimer() {
+    if (state.fillerTimer) { clearTimeout(state.fillerTimer); state.fillerTimer = 0; }
+  }
   function abortAllOps() {
+    clearFillerTimer();
     for (const key of ['castAbort', 'qAbort', 'askAbort', 'speakAbort', 'fillerAbort', 'greetAbort', 'preloadAbort', 'micAbort']) abortKey(key);
   }
   function clampSpeed(v) {
@@ -184,12 +190,24 @@
     if (ch.greet) return ch.greet;
     return `${ch.name || state.whoLabel} ile konuşuyorsun. Ne sormak istersin?`;
   }
-  function fillerFor(ch, seed) {
-    const C = core();
-    if (C && typeof C.pickFiller === 'function') {
-      try { const f = C.pickFiller(ch, seed); if (f) return f; } catch {}
+  function cachedFillersFor(voice) {
+    const N = net();
+    if (N && typeof N.getCachedClipTexts === 'function') {
+      try { const list = N.getCachedClipTexts(voice); if (Array.isArray(list)) return list; } catch {}
     }
-    return (!ch || ch.id === narratorId()) ? 'Bakıyorum hemen.' : 'Hmm, bir düşüneyim.';
+    return [];
+  }
+  function fillerFor(ch, question) {
+    const C = core();
+    const seed = ++state.fillerSeed + state.turns.length;
+    const cached = cachedFillersFor(speakerVoice());
+    let picked = '';
+    if (C && typeof C.pickFiller === 'function') {
+      try { picked = C.pickFiller(ch, { question, recent: state.recentFillers, cached, seed }); } catch {}
+    }
+    if (!picked) picked = (!ch || ch.id === narratorId()) ? 'Bir bakayım…' : 'Hmm, bir düşüneyim…';
+    state.recentFillers = [...state.recentFillers.slice(-7), picked];
+    return picked;
   }
   function tokenizeWords(text) {
     const C = core();
@@ -665,12 +683,12 @@
       if (typeof N.fetchQuestions === 'function') {
         raw = await N.fetchQuestions({ character: ch, context: state.context, signal: ctrl.signal });
       }
-      if (seq !== state.qSeq || !state.open) return;
+      if (seq !== state.qSeq || who !== state.who || !state.open) return;
       if (raw && typeof raw === 'object' && raw.context) cacheContext(raw.context);
       const list = normalizeQuestions(raw);
       renderQuestions(list);
     } catch (err) {
-      if (seq !== state.qSeq || !state.open || isAbort(err)) return;
+      if (seq !== state.qSeq || who !== state.who || !state.open || isAbort(err)) return;
       const kind = classify(err);
       if (['no-config', 'no-connection', 'auth', 'quota', 'offline', 'no-text'].includes(kind)) {
         showError(kind, () => loadQuestionsFor(label, who));
@@ -753,7 +771,7 @@
       if (n) n.hidden = which !== key;
     }
   }
-  async function loadCast() {
+  async function loadCast({ force = false } = {}) {
     const seq = ++state.castSeq;
     abortKey('castAbort');
     state.castLoaded = false;
@@ -768,7 +786,7 @@
     const ctrl = new AbortController();
     state.castAbort = ctrl;
     try {
-      const raw = typeof N.fetchCast === 'function' ? await N.fetchCast({ context: state.context, signal: ctrl.signal }) : [];
+      const raw = typeof N.fetchCast === 'function' ? await N.fetchCast({ context: force ? null : state.context, signal: ctrl.signal, force }) : [];
       if (seq !== state.castSeq || !state.open) return;
       if (raw && typeof raw === 'object' && raw.context) cacheContext(raw.context);
       const nid = narratorId();
@@ -777,6 +795,7 @@
         .filter(item => item && item.id !== nid);
       state.cast = normalized;
       state.castLoaded = true;
+      state.castReadLen = state.readLen;
       renderCastList();
       showCastState(normalized.length ? '' : 'empty');
       if (state.who !== nid && !normalized.some(c => c.id === state.who)) selectWho(nid, 'Anlatıcı');
@@ -796,7 +815,8 @@
     if (person) person.setAttribute('aria-expanded', 'true');
     const sheet = $('listenCastSheet');
     if (sheet) sheet.hidden = false;
-    if (state.castLoaded) { renderCastList(); showCastState(state.cast.length ? '' : 'empty'); }
+    const stalePos = state.castLoaded && state.castReadLen !== state.readLen;
+    if (state.castLoaded && !stalePos) { renderCastList(); showCastState(state.cast.length ? '' : 'empty'); }
     else loadCast();
     requestAnimationFrame(() => {
       const root = $('listenCastSheet');
@@ -819,6 +839,8 @@
     const cur = currentBook();
     const nid = narratorId();
     state.seq++;
+    state.qSeq++;
+    abortKey('qAbort');
     abortKey('askAbort');
     abortKey('speakAbort');
     abortKey('fillerAbort');
@@ -830,6 +852,9 @@
     resetMicUi();
     state.who = who || nid;
     state.whoLabel = label || (state.who === nid ? 'Anlatıcı' : state.who);
+    state.questionsFor = '';
+    const qBox = $('listenQuestions');
+    if (qBox) qBox.textContent = '';
     state.threadId = threadIdFor(cur && cur.id, state.who);
     state.threadCreatedAt = 0;
     state.pendingQ = '';
@@ -847,7 +872,8 @@
     loadThreadForCurrent().then(() => renderThread());
     loadQuestionsFor(state.whoLabel, state.who);
     speakGreeting();
-    preloadActiveFiller();
+    // Bu ses için henüz hiç önbellekli ara tepki yoksa yalnız 1 tane ısıt; tekrar geçişlerde 0 API.
+    if (!cachedFillersFor(speakerVoice()).length) preloadActiveFiller();
   }
 
   /* ---------- Thread kaydı ---------- */
@@ -937,6 +963,7 @@
     if (!N) { showServiceError(); return; }
     abortKey('askAbort');
     abortKey('speakAbort');
+    clearFillerTimer();
     abortKey('fillerAbort');
     abortKey('greetAbort');
     finishLiveSync();
@@ -947,16 +974,23 @@
     clearError();
     setQuestionsOpen(false);
     const ch = currentCharacter();
-    const filler = fillerFor(ch, state.turns.length);
     state.lastUserText = clean;
     state.pendingQ = clean;
-    state.pendingFiller = filler;
+    state.pendingFiller = '';
     renderThread();
     setOrb('thinking', 'ask');
     const seq = ++state.seq;
     const ctrl = new AbortController();
     state.askAbort = ctrl;
-    playFiller(filler, ch, seq);
+    // AI yanıtı 350 ms içinde gelirse ara tepki hiç tetiklenmez; gerçek beklemede doğal tepki girer.
+    state.fillerTimer = setTimeout(() => {
+      state.fillerTimer = 0;
+      if (!state.open || seq !== state.seq || !state.askAbort) return;
+      const filler = fillerFor(ch, clean);
+      state.pendingFiller = filler;
+      renderThread();
+      playFiller(filler, ch, seq);
+    }, FILLER_DELAY_MS);
     const history = state.turns.slice();
     let res;
     try {
@@ -971,6 +1005,7 @@
       if (res && typeof res === 'object' && res.ok === false) throw res;
     } catch (err) {
       if (state.askAbort === ctrl) state.askAbort = null;
+      clearFillerTimer();
       abortKey('fillerAbort');
       try { if (typeof N.stopSpeaking === 'function') N.stopSpeaking(); } catch {}
       if (!state.open || seq !== state.seq) return;
@@ -984,6 +1019,7 @@
       return;
     }
     if (state.askAbort === ctrl) state.askAbort = null;
+    clearFillerTimer();
     if (!state.open || seq !== state.seq) return;
     const reply = normalizeText(res);
     if (!reply) {
@@ -1072,11 +1108,19 @@
   function preloadActiveFiller() {
     const N = net();
     const H = host();
+    const C = core();
     if (!state.open || !N || typeof N.preloadClip !== 'function') return;
     const cfg = H && typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
     if (!cfg.key) return;
     const ch = currentCharacter();
-    const text = fillerFor(ch, 0);
+    const voice = speakerVoice();
+    const pool = C && typeof C.fillerPoolFor === 'function' ? C.fillerPoolFor(ch) : [];
+    const cached = new Set(cachedFillersFor(voice));
+    const cachedFromPool = pool.filter(p => cached.has(p));
+    // Kota dostu ısıtma: havuzda zaten 6+ önbellekli tepki varsa 0 API; yoksa yalnız 1 yeni tepki ısıt.
+    if (pool.length && cachedFromPool.length >= Math.min(MAX_PRELOAD_WARM, pool.length)) return;
+    const nextCold = pool.find(p => !cached.has(p));
+    const text = nextCold || (pool[0] || 'Bir bakayım…');
     if (!text) return;
     abortKey('preloadAbort');
     const ctrl = new AbortController();
@@ -1084,7 +1128,7 @@
     Promise.resolve()
       .then(() => N.preloadClip({
         text,
-        voice: speakerVoice(),
+        voice,
         signal: ctrl.signal,
         cacheKey: { kind: 'filler', bookId: '_shared', characterId: ch.id, text },
       }))
@@ -1227,6 +1271,7 @@
     }
     if (state.orb === 'thinking') {
       state.seq++;
+      clearFillerTimer();
       abortKey('askAbort');
       abortKey('fillerAbort');
       stopAudioAndMic();
@@ -1358,8 +1403,16 @@
     state.histSelected = clean;
     const cur = currentBook();
     const nid = narratorId();
+    const prevWho = state.who;
     state.who = clean.characterId || clean.who || nid;
     state.whoLabel = clean.characterName || clean.displayName || (state.who === nid ? 'Anlatıcı' : state.who);
+    if (state.who !== prevWho) {
+      state.qSeq++;
+      abortKey('qAbort');
+      state.questionsFor = '';
+      const qBox = $('listenQuestions');
+      if (qBox) qBox.textContent = '';
+    }
     state.threadId = clean.id || threadIdFor(cur && cur.id, state.who);
     state.threadCreatedAt = clean.createdAt || 0;
     state.pendingQ = '';
@@ -1702,7 +1755,8 @@
   on('listenPerson', 'click', () => { if (state.castOpen) closeCast(true); else openCast(); });
   on('listenQuestionsToggle', 'click', () => setQuestionsOpen(!state.questionsOpen, { scroll: true }));
   on('listenCastClose', 'click', () => closeCast(true));
-  on('listenCastRetry', 'click', () => { showCastState('loading'); loadCast(); });
+  on('listenCastRefresh', 'click', () => loadCast({ force: true }));
+  on('listenCastRetry', 'click', () => { showCastState('loading'); loadCast({ force: true }); });
   on('listenMore', 'click', () => { if (state.subSheet === 'menu') closeSub(true); else openSub('menu'); });
   on('listenMic', 'click', onMicTap);
   on('listenTextToggle', 'click', () => setTextMode(true));

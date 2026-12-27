@@ -1,10 +1,10 @@
 {
-  "version": "106.06",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.06.apk",
+  "version": "106.07",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.07.apk",
   "notes": [
-    "Sesli okumaya yuvarlatılmış takip kutusu ve dört renk kartı eklendi: Gökyüzü, Sonbahar, Sarı ve Yeşil.",
-    "Sesli okuma durdurulduğunda ses önbelleği korunur. Aynı parçayı tekrar dinlemek için Gemini isteği gerekmez.",
-    "Dakikalık istek sınırı (429) ve kota uyarıları ayrıldı. Birincil anahtar limite takıldığında geçici olarak yedek anahtar kullanılır.",
-    "İstatistiklere günlük, son 7 günlük ve son 30 günlük dinleme özetleri, 7 günlük dinleme grafiği ve en çok dinlenen kitaplar listesi eklendi."
+    "Okuma serisi ve hedef özeti, kitaplıkta Geri al destekli toplu durum değiştirme ve İçindekiler'de bölüm ilerlemesi eklendi.",
+    "R8 kod ve kaynak küçültme açıldı. Android görselleri WebP biçimine taşındı ve PWA ikonları optimize edildi.",
+    "Gereksiz bulanıklık, ağır gölgeler, ham emojiler ve hata ayıklama logları temizlendi. Geçişler 280 ms veya daha kısa ve hareket azaltma ayarıyla uyumlu.",
+    "Okuyucu, ana ekran, kitaplık ve sesli okuma hata durumlarına Tekrar dene seçeneği eklendi."
   ]
 }

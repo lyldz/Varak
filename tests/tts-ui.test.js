@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Settings = require('../settings-core.js');
+if (!global.NodeFilter) global.NodeFilter = { SHOW_TEXT: 4 };
 
 const ROOT = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
@@ -320,16 +321,65 @@ test('örtüşen TTS gezinmeleri birbiri ve yeni kitap için atlama korumasını
   assert.equal(mock.ttsNavigationActive(), false);
 });
 
-async function readerHarness({ read, fetch, prefs, sections, goto, native, language, documentLanguage, recordListening } = {}) {
+function makeFakeParagraphSection(texts, cfis = []) {
+  const nodes = texts.map((text, i) => ({ nodeValue: text, __i: i }));
+  const point = (node, offset) => [node.__i ?? -1, offset];
+  const cmp = (a, b) => a[0] - b[0] || a[1] - b[1];
+  const makeRange = (i, from = 0, to = texts[i].length) => {
+    const range = {
+      startContainer: nodes[i], startOffset: from, endContainer: nodes[i], endOffset: to,
+      setStart(node, offset) { this.startContainer = node; this.startOffset = offset; return this; },
+      setEnd(node, offset) { this.endContainer = node; this.endOffset = offset; return this; },
+      isPointInRange(node, offset) {
+        const p = point(node, offset);
+        return cmp(p, point(this.startContainer, this.startOffset)) >= 0 &&
+          cmp(p, point(this.endContainer, this.endOffset)) <= 0;
+      },
+      comparePoint(node, offset) {
+        const p = point(node, offset);
+        if (cmp(p, point(this.startContainer, this.startOffset)) < 0) return -1;
+        if (cmp(p, point(this.endContainer, this.endOffset)) > 0) return 1;
+        return 0;
+      },
+      compareBoundaryPoints(how, other) {
+        const [an, ao, bn, bo] = how === 0 ? [this.startContainer, this.startOffset, other.startContainer, other.startOffset]
+          : how === 1 ? [this.startContainer, this.startOffset, other.endContainer, other.endOffset]
+            : how === 2 ? [this.endContainer, this.endOffset, other.startContainer, other.startOffset]
+              : [this.endContainer, this.endOffset, other.endContainer, other.endOffset];
+        return cmp(point(an, ao), point(bn, bo));
+      },
+    };
+    return range;
+  };
+  const doc = {
+    documentElement: { getAttribute: () => null },
+    createTreeWalker: block => {
+      let done = false;
+      return { nextNode: () => (done ? null : (done = true, block.__node)) };
+    },
+    createRange: () => makeRange(0, 0, 0),
+  };
+  const blocks = texts.map((text, i) => ({
+    __node: nodes[i], ownerDocument: doc, localName: 'p', textContent: text,
+    querySelector: () => null, closest: () => null,
+  }));
+  return { doc, nodes, blocks, cfis, makeRange };
+}
+
+async function readerHarness({ read, fetch, prefs, sections, goto, native, language, documentLanguage, recordListening, visibleRange } = {}) {
   const core = await ttsCore;
   let book = { id: 'kitap' };
   let sectionIndex = 0;
+  let currentVisibleRange = visibleRange || null;
   const reader = {
     ttsCurrentSection: index => index == null || index === sectionIndex ? {
-      index: sectionIndex, doc: { documentElement: { getAttribute: key => key === 'lang' && documentLanguage } }, language,
+      index: sectionIndex,
+      doc: sections?.[sectionIndex]?.doc || { documentElement: { getAttribute: key => key === 'lang' && documentLanguage } },
+      language,
     } : null,
-    ttsParagraphs: index => sections ? sections[index].texts.map(text => ({ text }))
-      : [{ text: 'İlk paragraf.' }, { text: 'İkinci paragraf.' }],
+    ttsParagraphs: index => sections ? sections[index].texts.map((text, i) => ({
+      text, cfi: sections[index].cfis?.[i] || '', block: sections[index].blocks?.[i] || null,
+    })) : [{ text: 'İlk paragraf.' }, { text: 'İkinci paragraf.' }],
     sectionCount: () => sections?.length ?? 1,
     sectionLinear: index => sections?.[index]?.linear !== false,
   };
@@ -339,7 +389,8 @@ async function readerHarness({ read, fetch, prefs, sections, goto, native, langu
     VarakTtsHost: {
       getBook: () => book, getReader: () => reader, getPrefs: () => ({ ttsEnabled: true, ttsPrefetch: 0, ...prefs }), isReaderReady: () => true,
       recordListening,
-      async goToCfi(index) { await goto?.(index); sectionIndex = index; },
+      getVisibleRange: () => typeof currentVisibleRange === 'function' ? currentVisibleRange() : currentVisibleRange,
+      async goToCfi(target) { await goto?.(target); if (typeof target === 'number') sectionIndex = target; },
     },
     VarakTtsNative: native,
     VarakSecretBridge: { read: read || (() => ({ geminiTtsKey1: 'sahte' })) },
@@ -356,7 +407,11 @@ async function readerHarness({ read, fetch, prefs, sections, goto, native, langu
     core, win, { getElementById: () => null }, {
       createObjectURL: () => 'blob:test-' + ++audioId, revokeObjectURL: url => revoked.push(url),
     }, Audio);
-  return { api: win.VarakTts, media, revoked, changeBook: id => { win.VarakTts.onBookClose(); book = { id }; } };
+  return {
+    api: win.VarakTts, media, revoked,
+    changeBook: id => { win.VarakTts.onBookClose(); book = { id }; },
+    setVisibleRange: value => { currentVisibleRange = value || null; },
+  };
 }
 
 test('gecikmiş Android dinleme raporu eski kitaba yazılır ve aynı toplam iki kez sayılmaz', async () => {
@@ -631,8 +686,12 @@ test('Android köprüsü WAV ve cihaz metnini taşır, native olayları ve eski 
     api = harness.api;
     assert.equal(await api.startFromVisible(), true);
     assert.equal(harness.media.length, 0);
-    const [open, track] = calls;
+    const open = calls.find(call => call.op === 'open');
+    const meta = calls.find(call => call.op === 'meta');
+    const track = calls.find(call => call.op === 'wav' || call.op === 'speak');
     assert.equal(open.op, 'open');
+    assert.equal(meta.title, '');
+    assert.equal(meta.artist, '');
     assert.equal(track.op, engine === 'device' ? 'speak' : 'wav');
     assert.equal(track.rate, 1);
     if (engine === 'device') assert.equal(track.text, 'İlk paragraf.');
@@ -668,4 +727,165 @@ test('Android TTS köprüsü ana çerçeve ve kökeni denetler, dosya adını ke
   assert.match(manifest, /android\.permission\.FOREGROUND_SERVICE_MEDIA_PLAYBACK/);
   assert.match(service, /ServiceInfo\.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK/);
   assert.match(read('wipe.js'), /op: 'wipe'/);
+});
+
+
+const ttsAudioResponse = () => new Response(JSON.stringify({
+  candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }],
+}));
+
+test('#btnTts görünür sayfanın ilk parçasından başlar, görünür konum yoksa index 0a düşer', async () => {
+  const texts = ['Birinci paragraf.', 'İkinci paragraf.', 'Üçüncü paragraf.'];
+  const section = makeFakeParagraphSection(texts);
+  const spoken = [];
+  const harness = await readerHarness({
+    sections: [{ texts, blocks: section.blocks, doc: section.doc }],
+    fetch: (_, { body }) => { spoken.push(JSON.parse(body).contents[0].parts[0].text); return ttsAudioResponse(); },
+  });
+  harness.setVisibleRange(section.makeRange(1, 0, texts[1].length));
+  assert.equal(await harness.api.toggle(), true);
+  assert.match(spoken[0], /^İkinci paragraf\./);
+  const count = spoken.length;
+  await harness.api.toggle();
+  assert.equal(harness.api.getState().status, 'paused');
+  await harness.api.toggle();
+  assert.equal(harness.api.getState().status, 'playing');
+  assert.equal(spoken.length, count, 'Aktif oturumda ikinci dokunuş yeniden başlatmamalı');
+  harness.api.onBookClose();
+
+  const fallback = [];
+  const noVisible = await readerHarness({
+    sections: [{ texts, blocks: section.blocks, doc: section.doc }],
+    fetch: (_, { body }) => { fallback.push(JSON.parse(body).contents[0].parts[0].text); return ttsAudioResponse(); },
+  });
+  assert.equal(await noVisible.api.toggle(), true);
+  assert.match(fallback[0], /^Birinci paragraf\./);
+  noVisible.api.onBookClose();
+});
+
+test('seçim menüsünde Buradan dinle vardır ve seçili CFI/paragraftan başlatır', async () => {
+  const selBarStart = html.indexOf('<div id="selBar"');
+  const selBar = html.slice(selBarStart, html.indexOf('<section id="mAsk"', selBarStart));
+  assert.match(selBar, /id="btnListenSel"[^>]*>Buradan dinle</);
+  assert.match(css, /#selBar\{[^}]*flex-wrap:wrap[^}]*max-width:calc\(100vw - 16px\)/);
+
+  const texts = ['Birinci paragraf.', 'İkinci paragraf.', 'Üçüncü paragraf.'];
+  const cfis = ['epubcfi(/6/4!/4/2)', 'epubcfi(/6/4!/4/4)', 'epubcfi(/6/4!/4/6)'];
+  const section = makeFakeParagraphSection(texts, cfis);
+  const spoken = [];
+  const harness = await readerHarness({
+    sections: [{ texts, cfis, blocks: section.blocks, doc: section.doc }],
+    fetch: (_, { body }) => { spoken.push(JSON.parse(body).contents[0].parts[0].text); return ttsAudioResponse(); },
+  });
+  harness.setVisibleRange(section.makeRange(0, 0, texts[0].length));
+  assert.equal(await harness.api.startFromSelection({
+    cfi: cfis[1], text: 'İkinci paragraf.', range: section.makeRange(1, 0, texts[1].length),
+  }), true);
+  assert.match(spoken[0], /^İkinci paragraf\./);
+  assert.equal(await harness.api.startFromSelection({ cfi: cfis[2], text: 'Üçüncü paragraf.' }), true);
+  assert.match(spoken[1], /^Üçüncü paragraf\./);
+  harness.api.onBookClose();
+
+  const block = app.slice(app.indexOf('function listenFromSelection()'), app.indexOf('async function renderSaved()'));
+  const selBarEl = { hidden: false };
+  let removed = 0, started = null;
+  const win = { VarakTts: { startFromSelection: payload => { started = payload; } } };
+  const mock = new Function('$', 'window', 'initial', `let pendingSel = initial; ${block}; return { listenFromSelection };`)(
+    id => id === '#btnListenSel' ? {} : selBarEl,
+    win,
+    {
+      cfiRange: cfis[1], text: 'İkinci paragraf.', range: { fake: true },
+      win: { getSelection: () => ({ removeAllRanges: () => { removed++; } }) },
+    },
+  );
+  assert.equal(mock.listenFromSelection(), true);
+  assert.equal(selBarEl.hidden, true);
+  assert.equal(removed, 1);
+  assert.equal(started.cfi, cfis[1]);
+  assert.equal(started.text, 'İkinci paragraf.');
+});
+
+test('açık oynatma varken Buradan dinle eski isteği iptal eder ve yeni parçadan temiz başlar', async () => {
+  const texts = ['Birinci paragraf.', 'İkinci paragraf.', 'Üçüncü paragraf.'];
+  const cfis = ['epubcfi(/6/4!/4/2)', 'epubcfi(/6/4!/4/4)', 'epubcfi(/6/4!/4/6)'];
+  const section = makeFakeParagraphSection(texts, cfis);
+  const calls = [];
+  const requested = deferred();
+  let attempt = 0;
+  const harness = await readerHarness({
+    sections: [{ texts, cfis, blocks: section.blocks, doc: section.doc }],
+    fetch: (_, { body, signal }) => {
+      calls.push({ text: JSON.parse(body).contents[0].parts[0].text, signal });
+      if (++attempt === 1) {
+        return new Promise((resolve, reject) => {
+          requested.resolve();
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      }
+      return Promise.resolve(ttsAudioResponse());
+    },
+  });
+  const first = harness.api.startFromVisible();
+  await requested.promise;
+  const second = harness.api.startFromSelection({
+    cfi: cfis[2], text: 'Üçüncü paragraf.', range: section.makeRange(2, 0, texts[2].length),
+  });
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(await first, false);
+  assert.equal(await second, true);
+  assert.match(calls[1].text, /^Üçüncü paragraf\./);
+  assert.equal(harness.media.length, 1);
+  assert.equal(harness.media[0].playing, true);
+
+  assert.equal(await harness.api.startFromSelection({
+    cfi: cfis[1], text: 'İkinci paragraf.', range: section.makeRange(1, 0, texts[1].length),
+  }), true);
+  assert.match(calls[2].text, /^İkinci paragraf\./);
+  assert.equal(harness.media[0].playing, false);
+  assert.ok(harness.revoked.includes(harness.media[0].url));
+  assert.equal(harness.media[1].playing, true);
+  harness.api.onBookClose();
+});
+
+test('seçim menüsü, dokunuşlar ve diğer seçim düğmeleri korunur', () => {
+  const selBarStart = html.indexOf('<div id="selBar"');
+  const selBar = html.slice(selBarStart, html.indexOf('<section id="mAsk"', selBarStart));
+  for (const [cls, hex] of [['hl-yellow', '#e0b84a'], ['hl-green', '#6bb577'], ['hl-blue', '#639cd9'], ['hl-pink', '#d9789b']]) {
+    assert.match(selBar, new RegExp('class="[^"]*hlDot[^"]*' + cls + '[^"]*"[^>]*data-c="' + hex + '"'));
+  }
+  assert.match(selBar, /id="btnNoteSel"[^>]*>Not</);
+  assert.match(selBar, /id="btnAskSel"[^>]*>✦ Sor</);
+  assert.match(app, /\$\('#btnNoteSel'\)\.onclick = \(\) => saveSelection/);
+  assert.match(app, /\$\('#selBar \.hlDot'\)\.forEach\(b => \(b\.onclick = \(\) => saveSelection/);
+  assert.match(app, /function saveSelection\(color, askNote\)/);
+  assert.match(app, /takeSelection: \(\) => \{/);
+  assert.match(app, /if \(P\(\)\.edgeTap && r < zn\) turn\('p'\)/);
+  assert.match(app, /else if \(P\(\)\.edgeTap && r > 1 - zn\) turn\('n'\)/);
+  assert.match(app, /document\.body\.classList\.toggle\('chromeOff'\)/);
+  assert.match(app, /if \(String\(win && win\.getSelection\(\)\)\.length\) return;/);
+  assert.match(read('ask.js'), /\$\('#btnAskSel'\)\.onclick/);
+  assert.match(css, /#selBar button:not\(\.hlDot\)\{[^}]*min-height:44px/);
+});
+
+
+test('div paragrafları ve gövde yedeği metin düğümleriyle aynı kaynaktan eşlenir', () => {
+  assert.match(bridge, /const PARAS = '[^']*figcaption,div'/);
+  assert.match(bridge, /const text = \(block\.textContent \|\| ''\)\.replace\(/);
+  assert.doesNotMatch(bridge, /block === doc\.body \? block\.innerText/);
+});
+
+test('kilit ekranı medya oturumu kitap, bölüm, süre ve ilerleme bilgisini taşır', () => {
+  const service = read('android/app/src/main/java/io/github/lyldz/varak/TtsPlaybackService.java');
+  const native = read('android/app/src/main/java/io/github/lyldz/varak/TtsPlaybackBridge.java');
+  assert.match(service, /METADATA_KEY_TITLE/);
+  assert.match(service, /METADATA_KEY_DISPLAY_SUBTITLE/);
+  assert.match(service, /METADATA_KEY_DURATION/);
+  assert.match(service, /setState\(state, trackPositionMs\(\), playing \? rate : 0f\)/);
+  assert.match(service, /boolean setMeta\(String title, String artist\)/);
+  assert.match(service, /setContentTitle\(title\)\.setContentText\(text\)/);
+  assert.match(service, /player\.getDuration\(\)/);
+  assert.match(native, /case "meta": ok = service\.setMeta\(data\.optString\("title"\), data\.optString\("artist"\)\)/);
+  assert.match(ttsJs, /nativeCall\(owner, 'meta', \{ title: title \|\| '', artist: artist \|\| '' \}\)/);
+  assert.match(app, /getChapterTitle: \(\) => \{/);
+  assert.match(ttsJs, /artist: HOST\(\)\.getChapterTitle\?\.\(\) \|\| ''/);
 });

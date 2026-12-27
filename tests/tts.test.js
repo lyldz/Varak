@@ -60,6 +60,44 @@ test('ses önbelleği otomatik dil ile açık Türkçe sentezi birbirinden ayır
   assert.equal((await createTtsPrefetcher(turkish).setActiveIndex(0)).cacheHit, true);
   assert.deepEqual(languages, [undefined, 'tr-TR']);
 });
+function fakeRange(startNode, startOffset, endNode, endOffset) {
+  const point = (node, offset) => [node.__i, offset];
+  const cmp = (a, b) => a[0] - b[0] || a[1] - b[1];
+  return {
+    startContainer: startNode, startOffset, endContainer: endNode, endOffset,
+    isPointInRange(node, offset) {
+      const p = point(node, offset);
+      return cmp(p, point(this.startContainer, this.startOffset)) >= 0 &&
+        cmp(p, point(this.endContainer, this.endOffset)) <= 0;
+    },
+    comparePoint(node, offset) {
+      const p = point(node, offset);
+      if (cmp(p, point(this.startContainer, this.startOffset)) < 0) return -1;
+      if (cmp(p, point(this.endContainer, this.endOffset)) > 0) return 1;
+      return 0;
+    },
+  };
+}
+
+test('görünür aralık ve metin seçimi TTS parçasına güvenli biçimde eşlenir', async () => {
+  const { visibleTtsChunkIndex, selectionTtsChunkIndex } = await core;
+  const n0 = { __i: 0 }, n1 = { __i: 1 }, n2 = { __i: 2 };
+  const chunks = [
+    { text: 'Birinci paragraf.', paraCfi: 'epubcfi(/6/4!/4/2)', sentCfi: 'epubcfi(/6/4!/4/2)', range: fakeRange(n0, 0, n0, 16) },
+    { text: 'İkinci paragraf.', paraCfi: 'epubcfi(/6/4!/4/4)', sentCfi: 'epubcfi(/6/4!/4/4)', range: fakeRange(n1, 0, n1, 15) },
+    { text: 'Üçüncü paragraf.', paraCfi: 'epubcfi(/6/4!/4/6)', sentCfi: 'epubcfi(/6/4!/4/6)', range: fakeRange(n2, 0, n2, 16) },
+  ];
+  assert.equal(visibleTtsChunkIndex(chunks, fakeRange(n1, 0, n2, 16)), 1);
+  assert.equal(visibleTtsChunkIndex(chunks, fakeRange(n0, 4, n0, 16)), 0);
+  assert.equal(visibleTtsChunkIndex(chunks, null), 0);
+  assert.equal(visibleTtsChunkIndex(chunks, fakeRange({ __i: 9 }, 0, { __i: 9 }, 1)), 0);
+  assert.equal(selectionTtsChunkIndex(chunks, { range: fakeRange(n2, 2, n2, 7) }), 2);
+  assert.equal(selectionTtsChunkIndex(chunks, { cfi: 'epubcfi(/6/4!/4/4)', text: 'İkinci' }), 1);
+  assert.equal(selectionTtsChunkIndex(chunks, { text: 'Üçüncü paragraf.' }), 2);
+  assert.equal(selectionTtsChunkIndex(chunks, { text: 'bulunmayan metin' }), -1);
+  assert.equal(selectionTtsChunkIndex([], { text: 'Birinci' }), -1);
+});
+
 const jsonResponse = (status, payload) => new Response(JSON.stringify(payload), { status });
 const responseAudio = (data = PCM, mimeType = 'audio/L16;codec=pcm;rate=16000') =>
   jsonResponse(200, { candidates: [{ content: { parts: [{ inlineData: { mimeType, data: Buffer.from(data).toString('base64') } }] } }] });

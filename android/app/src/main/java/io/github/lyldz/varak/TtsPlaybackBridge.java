@@ -68,6 +68,7 @@ final class TtsPlaybackBridge {
                     ok = track > 0 && validRate && !text.trim().isEmpty() && text.length() <= TextToSpeech.getMaxSpeechInputLength()
                         && service.speak(track, text, rate);
                     break;
+                case "meta": ok = service.setMeta(data.optString("title"), data.optString("artist")); break;
                 case "discard": service.discard(track); break;
                 case "pause": service.pause(false); break;
                 case "resume": service.resume(); break;

@@ -26,6 +26,52 @@ function lastBoundary(boundaries, limit) {
   return boundaries[left - 1] ?? 0;
 }
 
+const ttsPointInRange = (range, node, offset) => {
+  if (!range || !node) return false;
+  if (range.endContainer === node && range.endOffset === offset) return false;
+  try { return range.isPointInRange(node, offset); } catch { return false; }
+};
+
+export function visibleTtsChunkIndex(chunks, visible) {
+  if (!Array.isArray(chunks) || !chunks.length || !visible) return 0;
+  const starts = chunks.findIndex(chunk =>
+    chunk.range && ttsPointInRange(visible, chunk.range.startContainer, chunk.range.startOffset));
+  if (starts >= 0) return starts;
+  const crossing = chunks.findIndex(chunk =>
+    chunk.range && ttsPointInRange(chunk.range, visible.startContainer, visible.startOffset));
+  return crossing >= 0 ? crossing : 0;
+}
+
+export function selectionTtsChunkIndex(chunks, selection) {
+  if (!Array.isArray(chunks) || !chunks.length || !selection) return -1;
+  const range = selection.range;
+  if (range && range.startContainer != null) {
+    const inside = chunks.findIndex(chunk => ttsPointInRange(chunk.range, range.startContainer, range.startOffset));
+    if (inside >= 0) return inside;
+    let before = -1;
+    for (let i = 0; i < chunks.length; i++) {
+      const chunkRange = chunks[i].range;
+      if (!chunkRange || typeof chunkRange.comparePoint !== 'function') continue;
+      try { if (chunkRange.comparePoint(range.startContainer, range.startOffset) > 0) before = i; } catch {}
+    }
+    if (before >= 0) return before;
+  }
+  const cfi = typeof selection.cfi === 'string' ? selection.cfi : '';
+  if (cfi) {
+    const exact = chunks.findIndex(chunk => chunk.paraCfi === cfi || chunk.sentCfi === cfi);
+    if (exact >= 0) return exact;
+  }
+  const text = String(selection.text || '').replace(/\s+/g, ' ').trim();
+  if (text) {
+    const byText = chunks.findIndex(chunk => {
+      const normalized = String(chunk.text || '').replace(/\s+/g, ' ').trim();
+      return normalized && (normalized.includes(text) || (text.includes(normalized) && normalized.length >= 3));
+    });
+    if (byText >= 0) return byText;
+  }
+  return -1;
+}
+
 export function splitTtsChunks(text, { minChars = 500, maxChars = 1000 } = {}) {
   const source = typeof text === 'string' ? text.replace(/\r\n?/g, '\n').trim() : '';
   if (!source) return [];
@@ -593,5 +639,6 @@ if (typeof window !== 'undefined') {
   window.VarakTtsCore = {
     splitTtsChunks, pcm16ToWav, createGeminiTtsClient, synthesizeSample, createTtsSecretStore,
     createTtsAudioCache, createTtsPrefetcher, createTtsPlaybackController,
+    visibleTtsChunkIndex, selectionTtsChunkIndex,
   };
 }

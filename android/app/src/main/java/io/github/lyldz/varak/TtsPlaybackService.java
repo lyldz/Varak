@@ -83,6 +83,7 @@ public final class TtsPlaybackService extends Service {
         @Override public void run() {
             if (track == null || track.listeningSince < 0) return;
             reportListening(false);
+            publish();
             main.postDelayed(this, 1000);
         }
     };
@@ -108,6 +109,7 @@ public final class TtsPlaybackService extends Service {
     private String utterance;
     private long utteranceSequence;
     private float rate = 1f, volume = 1f;
+    private String metaTitle = "", metaArtist = "";
 
     @Override public void onCreate() {
         super.onCreate();
@@ -170,6 +172,41 @@ public final class TtsPlaybackService extends Service {
         else if (TOGGLE.equals(action)) { if (paused) resume(); else pause(false); }
         else if (CLOSE.equals(action)) close(true);
         return START_NOT_STICKY;
+    }
+
+    boolean setMeta(String title, String artist) {
+        metaTitle = title == null ? "" : title.trim();
+        metaArtist = artist == null ? "" : artist.trim();
+        publish();
+        return true;
+    }
+
+    private long trackDurationMs() {
+        if (track != null && track.text != null) {
+            double charsPerSecond = 14.0 * Math.max(0.5f, rate);
+            return Math.max(1000L, (long) Math.ceil(track.text.length() / charsPerSecond * 1000.0));
+        }
+        if (player != null && prepared) {
+            try {
+                int duration = player.getDuration();
+                if (duration > 0) return duration;
+            } catch (IllegalStateException ignored) {}
+        }
+        return 0L;
+    }
+
+    private long trackPositionMs() {
+        if (track == null) return 0L;
+        long position;
+        if (track.text != null) {
+            position = track.listenedMs + (track.listeningSince >= 0
+                ? Math.max(0L, SystemClock.uptimeMillis() - track.listeningSince) : 0L);
+        } else if (player != null && prepared) {
+            try { position = Math.max(0L, player.getCurrentPosition()); }
+            catch (IllegalStateException ignored) { position = track.listenedMs; }
+        } else position = track.listenedMs;
+        long duration = trackDurationMs();
+        return duration > 0 ? Math.min(Math.max(0L, position), duration) : Math.max(0L, position);
     }
 
     boolean playWav(int id, String encoded, float speed) {
@@ -475,9 +512,12 @@ public final class TtsPlaybackService extends Service {
     private Notification notification() {
         PendingIntent app = PendingIntent.getActivity(this, NOTICE, new Intent(this, MainActivity.class)
             .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE);
+        String stateText = paused ? "Duraklatıldı" : playing ? "Oynatılıyor" : "Hazırlanıyor";
+        String title = metaTitle.isEmpty() ? "Varak · Sesli Okuma" : metaTitle;
+        String text = metaArtist.isEmpty() ? stateText : metaArtist + " · " + stateText;
         return new NotificationCompat.Builder(this, VarakNotifications.CH_TTS_PLAYBACK)
             .setSmallIcon(R.drawable.ic_stat_varak).setColor(VarakNotifications.ACCENT_COLOR)
-            .setContentTitle("Varak · Sesli Okuma").setContentText(paused ? "Duraklatıldı" : playing ? "Oynatılıyor" : "Hazırlanıyor")
+            .setContentTitle(title).setContentText(text)
             .setContentIntent(app).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setSilent(true).setOngoing(true)
             .setStyle(new androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2))
             .addAction(R.drawable.ic_tts_prev, "Önceki", action(PREVIOUS, 1))
@@ -488,8 +528,17 @@ public final class TtsPlaybackService extends Service {
 
     private void publish() {
         if (!foreground) return;
+        String title = metaTitle.isEmpty() ? "Varak · Sesli Okuma" : metaTitle;
+        long duration = trackDurationMs();
+        session.setMetadata(new MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, metaArtist)
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, metaArtist)
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
+            .build());
         int state = paused ? PlaybackStateCompat.STATE_PAUSED : playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_BUFFERING;
-        session.setPlaybackState(new PlaybackStateCompat.Builder().setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, playing ? rate : 0)
+        session.setPlaybackState(new PlaybackStateCompat.Builder().setState(state, trackPositionMs(), playing ? rate : 0f)
             .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_PLAY_PAUSE
                 | PlaybackStateCompat.ACTION_SKIP_TO_NEXT | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_STOP).build());
         NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);

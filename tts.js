@@ -136,12 +136,16 @@ function closeNative(kind) {
   void nativeCall(owner, 'close');
 }
 
-async function nativePlay(kind, { audio, text, rate, signal, ended, error, state }) {
+async function nativePlay(kind, { audio, text, rate, signal, ended, error, state, title, artist }) {
   const owner = nativeOwner;
   const current = () => owner && nativeOwner === owner && owner.kind === kind && !signal.aborted;
   if (!current()) throw resetAbort();
   if (!await owner.ready) throw new Error('Android ses oynatıcısı başlatılamadı.');
   if (!current()) throw resetAbort();
+  if (kind === 'reader') {
+    await nativeCall(owner, 'meta', { title: title || '', artist: artist || '' });
+    if (!current()) throw resetAbort();
+  }
   let fields = { rate, text };
   if (audio) {
     if (audio.size > 8 * 1024 * 1024) throw new Error('Ses parçası oynatma sınırını aşıyor.');
@@ -412,10 +416,11 @@ function chunkCrossesPageStart(chunk, visible) {
 }
 
 function visibleStartIndex(chunks) {
-  const visible = HOST().getVisibleRange?.();
-  if (!visible) return 0;
-  const first = chunks.findIndex(chunk => chunkStartsInRange(chunk, visible));
-  return first < 0 ? Math.max(0, chunks.findIndex(chunk => chunkCrossesPageStart(chunk, visible))) : first;
+  return Core.visibleTtsChunkIndex(chunks, HOST().getVisibleRange?.());
+}
+
+function selectionStartIndex(chunks, selection) {
+  return Core.selectionTtsChunkIndex(chunks, selection);
 }
 
 function createPrefetcher(book, sectionIndex, chunks, languageCode) {
@@ -516,6 +521,8 @@ async function moveSection(direction) {
 function nativeReaderPlay(request, source, index) {
   return nativePlay('reader', {
     ...source, rate: clampRate(getPrefs().ttsRate), signal: request.signal,
+    title: HOST().getBookTitle?.() || '',
+    artist: HOST().getChapterTitle?.() || '',
     ended: () => { request.onEnded?.(); void advanceAfterEnd(index); },
     error: () => request.onError?.(),
     state: status => controller?.syncPlaybackStatus(status),
@@ -852,7 +859,8 @@ async function startFromVisible(options = {}) {
   paintListeningTime();
   createPrefetcher(book, built.sectionIndex, playlist, built.languageCode);
   active = true;
-  activeIndex = visibleStartIndex(playlist);
+  const selected = options.selection ? selectionStartIndex(playlist, options.selection) : -1;
+  activeIndex = selected >= 0 ? selected : visibleStartIndex(playlist);
   userStopped = false;
   HOST().setTtsOn?.(true);
   updateUi();
@@ -860,6 +868,14 @@ async function startFromVisible(options = {}) {
   if (!options.silent) announce(`Sesli okuma başladı. Paragraf ${activeIndex + 1} / ${playlist.length}`);
   await playIndex(activeIndex, true);
   return isCurrent();
+}
+
+async function startFromSelection(selection) {
+  if (!selection || (!selection.cfi && !selection.text && !selection.range)) {
+    HOST().toast?.('Önce metin seç', 2400);
+    return false;
+  }
+  return startFromVisible({ selection });
 }
 
 async function toggle() {
@@ -879,6 +895,7 @@ async function toggle() {
     return true;
   }
   if (status === 'loading') return true;
+  if (status === 'idle') return startFromVisible();
   return playIndex(activeIndex >= 0 ? activeIndex : 0);
 }
 
@@ -1195,6 +1212,7 @@ function bindUi() {
 if (typeof window !== 'undefined') {
   window.VarakTts = {
     startFromVisible,
+    startFromSelection,
     toggle,
     stop: () => stopSession({ focusReturn: true, message: 'Sesli okuma kapatıldı' }),
     next,

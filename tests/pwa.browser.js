@@ -169,7 +169,7 @@ test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur',
 
 async function readerReady(page) {
   await page.waitForFunction(() => typeof cur !== 'undefined' && cur && locReady &&
-    document.querySelector('#readerLoad').hidden && fv?.view.renderer.getContents()[0]?.doc.querySelector('p')?.textContent);
+    document.querySelector('#readerLoad').hidden && fv?.view.renderer.getContents()[0]?.doc.body?.textContent?.trim());
 }
 
 async function updateState(page) {
@@ -400,6 +400,32 @@ test('dinleme sayacı, kitap toplamı ve istatistikler dar ekranda çalışır',
         assert.deepEqual(geometry, { contained: true, targets: true, viewport: true }, String(width) + 'px');
       }
     }
+    await page.evaluate(() => { document.querySelector('#selBar').hidden = false; });
+    for (const width of [320, 360, 430]) {
+      await page.setViewportSize({ width, height: 700 });
+      for (const theme of ['cream', 'dark']) {
+        const geometry = await page.evaluate(theme => {
+          document.body.dataset.theme = theme;
+          const bar = document.querySelector('#selBar');
+          const bounds = bar.getBoundingClientRect();
+          const buttons = [...bar.querySelectorAll('button')];
+          return {
+            viewport: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight,
+            contained: buttons.every(el => {
+              const rect = el.getBoundingClientRect();
+              return rect.left >= bounds.left - 0.5 && rect.right <= bounds.right + 0.5;
+            }),
+            noOverflow: bar.scrollWidth <= bar.clientWidth + 1,
+            hasListen: !!document.querySelector('#btnListenSel'),
+          };
+        }, theme);
+        assert.deepEqual(geometry, { viewport: true, contained: true, noOverflow: true, hasListen: true }, width + 'px ' + theme);
+      }
+    }
+    await page.evaluate(() => {
+      document.querySelector('#selBar').hidden = true;
+      document.body.dataset.theme = 'cream';
+    });
     await page.evaluate(() => VarakTtsHost.openSettings());
     const bookTotal = page.locator('#mTtsBody').getByText(/^Bu kitapta dinlenen: [1-9]/);
     await bookTotal.waitFor();
@@ -480,6 +506,65 @@ test('TTS oynatıcı durumunda gerçek SVG değişir ve uzun paragrafta okuma ko
         assert.deepEqual(await page.evaluate(() => ({
           index: fv.currentLocation().start.index, scrubbing, jumpActive: !!jump,
         })), { index: before.index, scrubbing: false, jumpActive: false });
+      } finally {
+        await context.close();
+      }
+    });
+  }
+});
+
+
+test('div paragraflı bölümde sesli okuma sayfalı ve kaydırmalı modda otomatik ilerler', { timeout: 60000 }, async t => {
+  const fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'varak-tts-div-'));
+  t.after(() => fs.rm(fixtureDir, { recursive: true, force: true }));
+  execFileSync('python3', [path.join(__dirname, 'support/make-epubs.py'), fixtureDir, '1', 'tts-div']);
+  const server = await serveVarak(www);
+  const browser = await chromium.launch();
+  t.after(() => server.close());
+  t.after(() => browser.close());
+
+  for (const view of ['paged', 'scroll']) {
+    await t.test(view === 'paged' ? 'sayfalı görünüm' : 'kaydırmalı görünüm', async () => {
+      const context = await browser.newContext({ viewport: { width: 430, height: 700 }, reducedMotion: 'reduce' });
+      try {
+        await context.addInitScript(mode => {
+          localStorage.setItem('varak.prefs', JSON.stringify({
+            view: mode, ttsEnabled: true, ttsEngine: 'device', autoOpenImport: false, fx: 'none', size: 24,
+          }));
+          const spoken = window.ttsFixtureSpeech = [];
+          Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(text) { this.text = text; } } });
+          Object.defineProperty(window, 'speechSynthesis', { value: {
+            speak(utterance) { spoken.push(utterance); queueMicrotask(() => utterance.onstart?.()); },
+            cancel() {}, pause() {}, resume() {}, getVoices() { return []; },
+          } });
+        }, view);
+        const page = await context.newPage();
+        page.setDefaultTimeout(10000);
+        await page.goto(server.url);
+        await page.locator('#file').setInputFiles(path.join(fixtureDir, 'varak-01.epub'));
+        await page.locator('button[data-p="lib"]').click();
+        await page.locator('#hShelf [data-fk]').first().click();
+        await readerReady(page);
+        await page.evaluate(() => fv.view.renderer.getContents()[0].doc.fonts.ready.then(() => true));
+        await page.locator('#btnTts').dispatchEvent('click');
+        await page.waitForFunction(() => VarakTts.getState().status === 'playing');
+        const position = () => page.evaluate(mode => ({
+          value: mode === 'paged' ? fv.view.renderer.page : fv.view.renderer.start,
+          section: fv.currentLocation().start.index,
+          spoken: window.ttsFixtureSpeech.length,
+        }), view);
+        const start = await position();
+        let moved = false;
+        for (let i = 0; i < 25 && !moved; i++) {
+          const spoken = (await position()).spoken;
+          await page.evaluate(() => window.ttsFixtureSpeech.at(-1).onend());
+          await page.waitForFunction(n => window.ttsFixtureSpeech.length > n, spoken);
+          const next = await position();
+          assert.equal(next.section, start.section);
+          moved = next.value > start.value;
+        }
+        assert.equal(moved, true, view + ' modda otomatik sayfa/satır ilerlemedi');
+        assert.match(await page.evaluate(() => window.ttsFixtureSpeech.at(-1).text), /^Paragraf \d+\./);
       } finally {
         await context.close();
       }

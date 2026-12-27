@@ -246,3 +246,10 @@
 3. **AI Slop denetimi:** Çalışma zamanı UI emojileri 19 → 0 (korunan `✦`/ask ve E-Ink istisnaları hariç); canlı blur/cam 7 satır → 0; generic mor/indigo tonlar ve 4 renkli nav/5 marka gradyanı sadeleştirildi; `tabular-nums` eksikleri kapatıldı; iç içe kart yok; 9 temada WCAG AA ≥4.5:1, ≥11px, ≥44×44px testleri yeşil.
 4. **Animasyon & akıcılık:** Tüm UI süre tokenları ve geçişleri ≤300 ms (`--dur-3 280`, `--dur-count 280`), `box-shadow`/`grid-template-rows`/`backdrop-filter` animasyonu yok, kalan animasyonlar transform/opacity; `prefers-reduced-motion` global + JS kapısı doğrulandı; `.spin`, korunan `#mAsk`, kullanıcı sayfa çevirme süresi ve 3B `curl-gl.js` DESIGN.md'de istisna olarak yazıldı.
 5. **Değişiklik özeti:** En fazla 3 yeni özellik (okuma serisi/hedef, çoklu seçimle toplu durum, içindekilerde bölüm ilerlemesi) + silinen log/emoji/blur/gradyan/ölü kodlar + en az 2–3 manuel cihaz senaryosu: (a) R8 release APK'da gizli bilgi kaydet/oku, TTS başlat/duraklat/kilit ekranı ve paylaş/kaydet; (b) PWA çevrimdışı kurulum + yeni `sw.js` revizyonuyla yenileme; (c) yeni okuma serisi/çoklu seçim/TOC ilerlemesi ve boş/hata/tekrar dene durumları.
+
+## Varak Dinle Aşama 1 (2026-12-27, dal `feat/varak-dinle-asama1`)
+
+- Kitap seslendirme oynatıcısı, takip vurguları, dinleme istatistikleri, cihaz sesi ve Android oynatma servisi kaldırıldı; Gemini ses altyapısı ve "Örnek Dinle" korundu (`TtsSamplePlayer`).
+- Eski yedeklerdeki dinleme alanları doğrulanmadan ve kullanılmadan kabul edilir.
+- Ses önbelleğinin (`createTtsAudioCache`) şu an çalışma anında çağıranı yoktur; Aşama 2 için bırakıldı.
+- Aşama 2 kodlanmadı.

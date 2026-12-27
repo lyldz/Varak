@@ -2,8 +2,13 @@ package io.github.lyldz.varak;
 
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 
 import androidx.webkit.JavaScriptReplyProxy;
@@ -15,7 +20,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 
-/** Gemini örnek sesi (Atölye → Örnek Dinle) için kısa WAV çalar. */
+/**
+ * Kısa Gemini WAV'ı çalar (Atölye → Örnek Dinle ve Varak Dinle). Geçici ses odağı alır; ön plan servisi yoktur.
+ * Bütün çağrılar ana iş parçacığındadır.
+ */
 final class TtsSamplePlayer {
     private static final int MAX_WAV = 8 * 1024 * 1024;
     private static final int MAX_BASE64 = ((MAX_WAV + 2) / 3) * 4;
@@ -24,11 +32,24 @@ final class TtsSamplePlayer {
 
     private final File directory;
     private final EventSink events;
+    private static final int FOCUS_LINGER_MS = 2000; // parçalar arasında başka sesin araya girmesini önler
+    private static final AudioAttributes ATTRIBUTES = new AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+
+    private final AudioManager audioManager;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable abandonFocus = this::abandonFocus;
+    private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
+        if (change < 0) stop();
+    };
+    private AudioFocusRequest focusRequest;
     private MediaPlayer player;
+    private int playingId;
 
     TtsSamplePlayer(Context context, EventSink events) {
         this.directory = new File(context.getCacheDir(), "tts");
         this.events = events;
+        this.audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
     }
 
     void receive(String raw, JavaScriptReplyProxy reply) {
@@ -46,17 +67,19 @@ final class TtsSamplePlayer {
     }
 
     private void play(int id, String encoded, float rate, JavaScriptReplyProxy reply) {
-        release();
+        dropClip();
         if (!(rate >= 0.5f && rate <= 2f) || encoded.length() > MAX_BASE64) { respond(reply, id, false); return; }
         try {
             byte[] wav = Base64.decode(encoded, Base64.NO_WRAP);
-            if (!isWav(wav) || (!directory.isDirectory() && !directory.mkdirs())) { respond(reply, id, false); return; }
+            if (!isWav(wav) || (!directory.isDirectory() && !directory.mkdirs()) || !requestFocus()) {
+                release(); respond(reply, id, false); return;
+            }
             File clip = new File(directory, "sample.wav");
             try (FileOutputStream out = new FileOutputStream(clip)) { out.write(wav); }
             MediaPlayer media = new MediaPlayer();
             player = media;
-            media.setAudioAttributes(new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            playingId = id;
+            media.setAudioAttributes(ATTRIBUTES);
             media.setDataSource(clip.getPath());
             media.setOnPreparedListener(ready -> {
                 if (player != ready) return;
@@ -86,14 +109,57 @@ final class TtsSamplePlayer {
 
     private void finish(MediaPlayer media, String type, int id) {
         if (player != media) return;
-        release();
+        dropClip();
+        handler.postDelayed(abandonFocus, FOCUS_LINGER_MS);
         try { events.send(new JSONObject().put("type", type).put("id", id)); }
         catch (JSONException ignored) {}
     }
 
-    /** Çaları bırakır ve ses dosyalarını siler. */
+    /** Arka plana geçiş ya da odak kaybı: çalmayı keser ve bekleyen tarafı haberdar eder. */
+    void stop() {
+        int interrupted = player == null ? 0 : playingId;
+        release();
+        if (interrupted == 0) return;
+        try { events.send(new JSONObject().put("type", "ended").put("id", interrupted).put("interrupted", true)); }
+        catch (JSONException ignored) {}
+    }
+
+    private boolean requestFocus() {
+        handler.removeCallbacks(abandonFocus);
+        if (audioManager == null) return true;
+        int result;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (focusRequest == null) {
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(ATTRIBUTES).setOnAudioFocusChangeListener(focusListener, handler).build();
+            }
+            result = audioManager.requestAudioFocus(focusRequest);
+        } else {
+            result = audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+        }
+        return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+    }
+
+    private void abandonFocus() {
+        handler.removeCallbacks(abandonFocus);
+        if (audioManager == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (focusRequest != null) audioManager.abandonAudioFocusRequest(focusRequest);
+        } else {
+            audioManager.abandonAudioFocus(focusListener);
+        }
+    }
+
+    /** Çaları ve ses odağını bırakır, ses dosyalarını siler. */
     boolean release() {
+        abandonFocus();
+        return dropClip();
+    }
+
+    private boolean dropClip() {
         if (player != null) { player.release(); player = null; }
+        playingId = 0;
         if (!directory.exists()) return true;
         File[] clips = directory.listFiles();
         if (clips == null) return false;

@@ -78,6 +78,8 @@
       ttsVoice: 'Kore',
       ttsRate: 1,
       ttsAutoFallback: true,
+      listenSpeed: 1,
+      listenVoice: 'Kore',
     };
   }
 
@@ -171,6 +173,8 @@
       ttsVoice: pickEnum(typeof src.ttsVoice === 'string' && src.ttsVoice.trim(), TTS_VOICE_SET, def.ttsVoice),
       ttsRate: clampNum(src.ttsRate ?? def.ttsRate, 0.5, 2, def.ttsRate),
       ttsAutoFallback: typeof src.ttsAutoFallback === 'boolean' ? src.ttsAutoFallback : def.ttsAutoFallback,
+      listenSpeed: clampNum(src.listenSpeed ?? def.listenSpeed, 0.5, 2, def.listenSpeed),
+      listenVoice: pickEnum(src.listenVoice, TTS_VOICE_SET, def.listenVoice),
     };
   }
 

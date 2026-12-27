@@ -85,6 +85,14 @@ public class MainActivity extends BridgeActivity {
     private volatile Set<String> trustedOrigins = Collections.singleton("https://localhost");
     private volatile boolean webMessageSecretsActive = false;
     private TtsSamplePlayer ttsSample;
+    private ListenMicBridge listenMic;
+    private final ActivityResultLauncher<String> micPermissionLauncher =
+        registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+            // Sonuç onResume'dan önce gelir; tanıyıcı öne geçtikten sonra başlatılır.
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (listenMic != null) listenMic.onPermissionResult(Boolean.TRUE.equals(granted));
+            });
+        });
     private final AtomicBoolean legacySecretsClaimed = new AtomicBoolean(false);
     private volatile String pendingAction = null;
     private static final int REQ_POST_NOTIF = 7001;
@@ -97,6 +105,7 @@ public class MainActivity extends BridgeActivity {
         + "try{delete window.VarakSecrets;}catch(e){}"
         + "try{Object.defineProperty(window,'VarakSecrets',{value:undefined,configurable:false,writable:false});}catch(e){}"
         + "try{Object.defineProperty(window,'VarakTtsNative',{value:undefined,configurable:false,writable:false});}catch(e){}"
+        + "try{Object.defineProperty(window,'VarakListenMic',{value:undefined,configurable:false,writable:false});}catch(e){}"
         + "}})();";
     private volatile byte[] pendingExportBytes = null;
     private final ActivityResultLauncher<Intent> createDocLauncher =
@@ -459,7 +468,8 @@ public class MainActivity extends BridgeActivity {
             try {
                 ttsSample = new TtsSamplePlayer(this, event -> {
                     if (isTrustedUrl(wv.getUrl())) {
-                        wv.evaluateJavascript("window.VarakTts?.onNativeEvent(" + event.toString() + ")", null);
+                        wv.evaluateJavascript("window.VarakTts?.onNativeEvent(" + event.toString() + ");"
+                            + "window.VarakListenNet?.onNativeEvent(" + event.toString() + ")", null);
                     }
                 });
                 WebViewCompat.addWebMessageListener(wv, "VarakTtsNative", trustedOrigins,
@@ -470,6 +480,17 @@ public class MainActivity extends BridgeActivity {
                         if (ttsSample != null) ttsSample.receive(message.getData(), reply);
                     });
             } catch (RuntimeException ignored) { ttsSample = null; }
+            try {
+                listenMic = new ListenMicBridge(this,
+                    () -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO));
+                WebViewCompat.addWebMessageListener(wv, "VarakListenMic", trustedOrigins,
+                    (view, message, sourceOrigin, isMainFrame, reply) -> {
+                        String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);
+                        if (!isMainFrame || reply == null || origin == null || !trustedOrigins.contains(origin)
+                                || !isTrustedUrl(view.getUrl())) return;
+                        if (listenMic != null) listenMic.receive(message.getData(), reply);
+                    });
+            } catch (RuntimeException ignored) { listenMic = null; }
         }
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -479,7 +500,14 @@ public class MainActivity extends BridgeActivity {
         wv.addJavascriptInterface(new Native(), "VarakNative");
     }
 
+    @Override public void onPause() {
+        if (ttsSample != null) ttsSample.stop();
+        if (listenMic != null) listenMic.onPause();
+        super.onPause();
+    }
+
     @Override public void onDestroy() {
+        if (listenMic != null) { listenMic.release(); listenMic = null; }
         if (ttsSample != null) { ttsSample.release(); ttsSample = null; }
         super.onDestroy();
     }

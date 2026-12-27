@@ -1,0 +1,126 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const L = require('../listen-core.js');
+const A = require('../ask-core.js');
+const S = require('../settings-core.js');
+const Backup = require('../backup-core.js');
+
+// Altı kereden çok anılan ve konuşan yedi kişi; sekizincisi metinde yok.
+const NAMES = ['Ayşe', 'Mehmet', 'Zeynep', 'Kerem', 'Leyla', 'Orhan', 'Selin'];
+const BOOK = NAMES.map(n => `"Gel," dedi ${n}.\n`.repeat(8)).join('');
+const castJson = JSON.stringify({ list: [...NAMES, 'Hayalet'].map(name => ({ name, greet: 'Merhaba.' })) });
+
+test('kişi listesi üstte Anlatıcı, altında en çok altı ve yalnız okunan metinde geçen karakterdir', () => {
+  const cast = L.pickCast(L.parseCast(castJson), BOOK);
+  assert.deepEqual(cast[0], { id: 'narrator', name: 'Anlatıcı', greet: '' });
+  assert.equal(L.NARRATOR_ID, 'narrator');
+  assert.deepEqual(cast.slice(1).map(c => c.name), NAMES.slice(0, 6));
+  assert.equal(cast[1].id, 'c:ayşe');
+  assert.equal(L.pickCast(L.parseCast(castJson), 'Boş metin.').length, 1);
+  assert.deepEqual(L.buildCastPrompt({ provider: 'gemini', bookText: BOOK }), A.buildCastRequest({ provider: 'gemini', bookText: BOOK }));
+});
+
+test('hız 0.5-2.0 arasına alınır, geçersiz değer 1.0 olur', () => {
+  assert.equal(L.DEFAULT_SPEED, 1);
+  assert.deepEqual([0.1, 0.5, '1.25', 9, NaN, '', null, undefined].map(L.clampSpeed), [0.5, 0.5, 1.25, 2, 1, 1, 1, 1]);
+  const prefs = S.sanitizePrefs({ listenSpeed: 7, listenVoice: 'Yok' });
+  assert.deepEqual([prefs.listenSpeed, prefs.listenVoice], [2, 'Kore']);
+  assert.deepEqual([S.createDefaults().listenSpeed, S.sanitizePrefs({ listenVoice: 'Puck' }).listenVoice], [1, 'Puck']);
+});
+
+test('renk ve ses aynı kitap ve kişi için sabittir; Anlatıcı 0 rengini ve seçilen sesi alır', () => {
+  assert.deepEqual(L.getCharacterStyle('kitap', 'c:ayşe'), L.getCharacterStyle('kitap', 'c:ayşe'));
+  const seen = new Set();
+  for (let i = 0; i < 300; i++) {
+    const style = L.getCharacterStyle('kitap', 'c:' + i);
+    assert.ok(style.color >= 1 && style.color <= 7);
+    assert.ok(S.TTS_VOICES.includes(style.voice));
+    seen.add(style.voice);
+  }
+  assert.equal(seen.size, 30);
+  assert.deepEqual(L.getCharacterStyle('kitap', 'narrator'), { color: 0, voice: 'Kore' });
+  assert.equal(L.getCharacterStyle('kitap', 'narrator', { narratorVoice: 'Puck' }).voice, 'Puck');
+});
+
+test('sohbet isteği rol talimatını iki sağlayıcıda da değiştirir ve soruyu metnin sonuna koyar', () => {
+  const base = { bookText: 'Okunan metin.', question: 'Hava nasıl?', chapter: 'İki', history: [{ q: 'Önce', a: 'Sonra' }] };
+  const gemini = L.buildChatPrompt({ ...base, provider: 'gemini', character: { id: 'c:ayşe', name: 'Ayşe' } });
+  const system = gemini.body.systemInstruction.parts[0].text;
+  assert.match(system, /"Ayşe" kişisisin/);
+  assert.match(system, /İlk sözcükten/);
+  assert.match(system, /dışı sorulara da/);
+  assert.match(system, /Sonrasını anlatma/);
+  assert.match(gemini.body.contents[0].parts[0].text, /Okunan metin\./);
+  assert.match(gemini.body.contents.at(-1).parts[0].text, /Ayşe[\s\S]*"İki"[\s\S]*Hava nasıl\?$/);
+  const deepseek = L.buildChatPrompt({ ...base, provider: 'deepseek', character: { id: 'narrator' } });
+  assert.match(deepseek.body.messages[0].content, /Anlatıcı'sısın/);
+  assert.match(L.buildChatPrompt({ ...base, character: { id: 'c:x', name: 'Gölge', nick: true } })
+    .body.systemInstruction.parts[0].text, /asla söyleme/);
+});
+
+test('hazır soru sayısı: Anlatıcı 5 ya da kısa metinde 3, karakter her zaman 3', () => {
+  const long = 'a'.repeat(5000);
+  assert.equal(L.buildQuestionsPrompt({ bookText: long }).count, 5);
+  assert.equal(L.buildQuestionsPrompt({ bookText: 'kısa' }).count, 3);
+  const req = L.buildQuestionsPrompt({ bookText: long, character: { id: 'c:ayşe', name: 'Ayşe' }, count: 5 });
+  assert.equal(req.count, 3);
+  assert.equal(req.body.generationConfig.responseMimeType, 'application/json');
+  assert.equal(L.buildQuestionsPrompt({ provider: 'deepseek', bookText: long }).body.response_format.type, 'json_object');
+});
+
+test('soru ayrıştırıcı yalnız tekil, soru işaretli ve yeterli sayıda metni kabul eder', () => {
+  const json = q => JSON.stringify({ questions: q });
+  assert.deepEqual(L.parseQuestions('```json\n' + json(['Bir neden?', 'İki neden?', 'Üç neden?', 'Dört neden?']) + '\n```', 3),
+    ['Bir neden?', 'İki neden?', 'Üç neden?']);
+  for (const bad of ['metin', '[]', json(['Bir neden?', 'bir neden?', 'İki neden?']), json(['Soru değil', 5, 'x'.repeat(120) + '?', 'Tek soru?'])]) {
+    assert.throws(() => L.parseQuestions(bad, 3), /hazırlanamadı/);
+  }
+});
+
+test('durum makinesi yalnız tanımlı geçişleri yapar', () => {
+  let state = 'idle';
+  for (const [event, expected] of [['listen', 'listening'], ['ask', 'thinking'], ['listen', 'thinking'], ['speak', 'speaking'],
+    ['listen', 'listening'], ['fail', 'error'], ['done', 'error'], ['ask', 'thinking'], ['cancel', 'idle'], ['bilinmeyen', 'idle']]) {
+    state = L.nextState(state, event);
+    assert.equal(state, expected, event);
+  }
+  assert.equal(L.nextState('uydurma', 'done'), 'idle');
+});
+
+test('hata sınıfları', () => {
+  const cases = [
+    [{ code: 'mic-denied' }, 'mic-denied'], [{ code: 'not-allowed' }, 'mic-denied'], [{ code: 'audio-capture' }, 'mic-busy'],
+    [{ code: 'language-not-supported' }, 'mic-unsupported'], [{ code: 'no-speech' }, 'no-speech'],
+    [{ kind: 'offline' }, 'offline'], [{ kind: 'key' }, 'auth'], [{ kind: 'code' }, 'auth'], [{ kind: 'model' }, 'no-config'],
+    [{ kind: 'day' }, 'quota'], [{ kind: 'billing' }, 'quota'], [{ kind: 'busy' }, 'network'], [{}, 'network'],
+    [{ source: 'tts', code: 'rate_limit' }, 'tts-quota'], [{ source: 'tts', code: 'quota' }, 'tts-quota'],
+    [{ source: 'tts', code: 'network' }, 'tts-network'], [{ source: 'tts', code: 'audio' }, 'tts-network'],
+    [{ source: 'tts', code: 'keys' }, 'no-config'], [{ source: 'tts', code: 'authentication' }, 'auth'],
+    [{ code: 'no-text' }, 'no-text'], [new DOMException('x', 'AbortError'), ''],
+  ];
+  for (const [error, expected] of cases) assert.equal(L.classifyError(error), expected, JSON.stringify(error));
+});
+
+test('sohbet kaydı temizlenir, ileride kalan turlar geri dönen okura gösterilmez ve aranmaz', () => {
+  assert.equal(L.sanitizeThread({ bookId: 'b' }), null);
+  const record = L.sanitizeThread({
+    bookId: 'b', characterId: 'c:ayşe', characterName: 'Ayşe', secret: 'x', updatedAt: 2,
+    turns: [{ q: 'İstanbul nasıl?', a: 'Güzel.', n: 100 }, { q: 'Katil kim?', a: 'Uzak sır.', n: 90000 }, { q: 'yarım' }],
+  });
+  assert.equal(record.id, 'b|c:ayşe');
+  assert.equal(record.turns.length, 2);
+  assert.equal('secret' in record, false);
+  const other = { bookId: 'b', characterId: 'narrator', updatedAt: 5, turns: [{ q: 'Selam?', a: 'Selam.', n: 1 }] };
+  assert.deepEqual(L.searchThreads([record, other, null], '', { bookId: 'b' }).map(r => r.characterId), ['narrator', 'c:ayşe']);
+  assert.equal(L.searchThreads([record], 'istanbul', { readLen: 200 }).length, 1);
+  assert.equal(L.searchThreads([record], 'sır', { readLen: 200 }).length, 0);
+  assert.equal(L.searchThreads([record], '', { readLen: 200 })[0].turns.length, 1);
+  assert.equal(L.searchThreads([record], '', { bookId: 'başka' }).length, 0);
+});
+
+test('dinle sohbetleri yedeğe girmez', () => {
+  const read = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  const backup = read.slice(read.indexOf("$('#btnBackup').onclick"), read.indexOf('/* ---------- Son yedek,'));
+  assert.doesNotMatch(backup, /listenThreads/);
+  assert.equal(Backup.validate({ v: 1, prefs: { listenSpeed: 1.5, listenVoice: 'Puck' } }), '');
+});

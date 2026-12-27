@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-27 • **Sürüm:** `v106.00` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-27 • **Sürüm:** `v106.01` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #109–#118 (v105.04 ile yayınlandı) • **Yedek:** `yedek-2026-12-26-v10504-oncesi`
 
 ---
@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v106-00-pwa1'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v106-01-pwa1'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -23,7 +23,7 @@
    - `pace-core.js` + `pace.js`: Sayfa geçişlerinden kitap bazlı WPM ölçer (`3–240 sn`, `60–900 WPM`, en az `120 sn` örneklem), 14 günlük ortalama okuma süresinden kalan süre ve tahmini bitiş tarihini (`eta`, `fmtDate`) hesaplar. Yazı boyutundan bağımsız 1800 karakterlik sabit sayfa numaralandırması kullanır.
    - `curl.js` (2D Canvas) & `curl-gl.js` (WebGL 3D): `book` (silindirik kıvrım), `book2` (Play Books tarzı parmak takipli kaydırma/çevirme) ve `book3` ("Kitap 3D" WebGL örgü, sürükleme açısına göre silindirik/konik bükülme ve dinamik gölge). Android API 26+ cihazlarda `VarakNative.capturePage` (`PixelCopy`) canlı WebView görüntüsünü yakalayıp doku olarak besler.
 4. **Native Android Köprüsü (`VarakNative` — `MainActivity.java`, `VarakNotifications.java`, `UpdateCheckWorker.java`):**
-   - Tam ekran (`hideSystemBars`, `SHORT_EDGES`, IME alt boşluğu), ses tuşlarıyla sayfa çevirme (`setVolKeys`), ekran parlaklığı (`setBrightness`), sistem paylaşımı, harici tarayıcı, MediaStore indirme (`Downloads/Varak/`).
+   - Tam ekran (`hideSystemBars`, `SHORT_EDGES`, IME alt boşluğu), ekran parlaklığı (`setBrightness`), sistem paylaşımı, harici tarayıcı ve MediaStore indirme (`Downloads/Varak/`). Yan tuşlar Android’in ses denetimine bırakılır.
    - `.epub` ve `.pdf` "Varak ile Aç / Paylaş" (`ACTION_VIEW` / `ACTION_SEND`) intent alıcısı (`cacheDir/incoming/`).
    - Uygulama içi APK güncelleyici + **Arka Plan Güncelleme Bildirimi**: `UpdateCheckWorker` (AndroidX WorkManager, 12 saatte bir, yalnızca internet varken) `version.json` kontrol eder; yeni sürüm varsa `VarakNotifications` üzerinden yeni saf beyaz `ic_stat_varak.xml` vektör ikonuyla sistem bildirimi gönderir, bildirime dokununca doğrudan güncelleme ekranı açılır; APK indirilirken canlı ilerleme bildirimi gösterir.
 5. **Dış Entegrasyonlar & Yazı Tipleri:** OPDS, KOSync (KOReader/CrossPoint uyumlu), BookOrbit ve `pdf-epub` (tamamı kullanıcı tanımlı, kod içinde kişisel URL yok). 2 arayüz yazı tipi (`DM Sans`, `Fraunces`) + `fonts/catalog/` altında **22 gömülü çevrimdışı okuma yazı tipi** (varsayılan `Literata`) + 9 aktif tema (`cream`, `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black`) ve sistemi izleyen `auto`; `eink` teması pasiftir (`EINK_THEME_ENABLED = false`).
@@ -49,7 +49,7 @@
 | `motion.js`, `confirm-undo-core.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu) ve uygulama içi onay sheet'i (`#mConfirm` / `askConfirm`) ile 5 sn "Geri al" kuyruğu (`VarakConfirmUndo`); test: `tests/motion.test.js`, `tests/confirm-undo.test.js`. |
 | `sample-book-core.js`, `assets/sample-tr.epub` | İlk açılışta boş kitaplıkta `"Örnek kitapla dene"` akışı, özgün telifsiz Türkçe örnek EPUB (`Kâğıdın Sessizliği`, `< 30 KB`), `"Örnek"` etiketi, kalıcı silmede `varak.sampleDismissed` kaydı ve KOSync/BookOrbit yalıtımı; test: `tests/sample-book.test.js`. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
-| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v106-00-pwa1`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
+| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v106-01-pwa1`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |
 | `fonts/` & `fonts/catalog/` | UI yazı tipleri ve 22 çevrimdışı okuma yazı tipi (`fonts/catalog.css`). |
 
@@ -57,7 +57,7 @@
 | Dosya / Klasör | Görev |
 |---|---|
 | `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `test:pwa`, `www`, `sync`) ve `www/` paketleyici. |
-| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "106.00"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
+| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "106.01"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
 | `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
 | `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity.java` (`VarakNative` köprüsü), `VarakNotifications.java` (bildirim kanalları ve canlı indirme bildirimi), `UpdateCheckWorker.java` (WorkManager arka plan sürüm kontrolü). |
 | `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan + `ic_launcher_foreground.png`), `drawable/ic_stat_varak.xml` (saf beyaz vektör bildirim & monochrome ikonu), yeni splash ekranları. |
@@ -76,7 +76,7 @@
 - [x] 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme + Android `PixelCopy` ekran yakalama (`play3d` çakışması v101.40'ta kaldırıldı).
 - [x] OPDS, KOSync, BookOrbit, `pdf-epub` entegrasyonu ve AndroidKeyStore AES-256-GCM kimlik bilgisi şifreleme.
 - [x] `.epub`/`.pdf` sistemden açma, birden fazla EPUB/PDF içe aktarma, sıralı PDF işleme ve dosya bazlı sonuç bildirimi.
-- [x] Ses tuşuyla sayfa çevirme, JSON yedekleme, uygulama içi APK güncelleyici, `.deneme` test dalı ve `npm test` test paketi.
+- [x] JSON yedekleme, uygulama içi APK güncelleyici, `.deneme` test dalı ve `npm test` test paketi.
 - [x] **v101.41:** Konsept C logo seti (PWA + Adaptive + Maskable + Splash) + `ic_stat_varak.xml` saf beyaz vektör bildirim ikonu, `POST_NOTIFICATIONS` + WorkManager arka plan güncelleme bildirimi + canlı APK indirme ilerleme bildirimi + CI `paths:` ve dinamik sürüm senkronu + Faz 4 görsel cilaları (klasik tipografik kapaksız ciltler, Devam Et kapak derinliği, yeni boş kütüphane kartı, E-Ink otomatik animasyon/gölge kapatma).
 
 ### Açık İşler

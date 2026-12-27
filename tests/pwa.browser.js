@@ -342,3 +342,78 @@ async function waitForDatabase(page, predicate, argument, message) {
   } while (performance.now() < deadline);
   assert.fail(message);
 }
+
+test('TTS oynatıcı durumunda gerçek SVG değişir ve uzun paragrafta okuma konumu ilerler', { timeout: 60000 }, async t => {
+  const fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'varak-tts-pwa-'));
+  t.after(() => fs.rm(fixtureDir, { recursive: true, force: true }));
+  execFileSync('python3', [path.join(__dirname, 'support/make-epubs.py'), fixtureDir, '1', 'tts']);
+  const server = await serveVarak(www);
+  const browser = await chromium.launch();
+  t.after(() => server.close());
+  t.after(() => browser.close());
+
+  for (const view of ['paged', 'scroll']) {
+    await t.test(view === 'paged' ? 'sayfalı görünüm ve oynat/duraklat simgesi' : 'kaydırmalı görünümde otomatik takip', async () => {
+      const context = await browser.newContext({ viewport: { width: 430, height: 470 }, reducedMotion: 'reduce' });
+      try {
+        await context.addInitScript(mode => {
+          localStorage.setItem('varak.prefs', JSON.stringify({
+            view: mode, ttsEnabled: true, ttsEngine: 'device', autoOpenImport: false, fx: 'none', size: 24,
+          }));
+          const spoken = window.ttsFixtureSpeech = [];
+          Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(text) { this.text = text; } } });
+          Object.defineProperty(window, 'speechSynthesis', { value: {
+            speak(utterance) { spoken.push(utterance); queueMicrotask(() => utterance.onstart?.()); },
+            cancel() {}, pause() {}, resume() {}, getVoices() { return []; },
+          } });
+        }, view);
+        const page = await context.newPage();
+        page.setDefaultTimeout(10000);
+        await page.goto(server.url);
+        await page.locator('#file').setInputFiles(path.join(fixtureDir, 'varak-01.epub'));
+        await page.locator('button[data-p="lib"]').click();
+        await page.locator('#hShelf [data-fk]').first().click();
+        await readerReady(page);
+        await page.evaluate(() => fv.view.renderer.getContents()[0].doc.fonts.ready.then(() => true));
+
+        await page.locator('#btnTts').dispatchEvent('click');
+        await page.waitForFunction(() => VarakTts.getState().status === 'playing');
+        const control = page.locator('#ttsPlay');
+        assert.equal(await control.locator('svg rect').count(), 2);
+        assert.equal(await control.getAttribute('aria-label'), 'Duraklat');
+        assert.equal(await control.getAttribute('title'), 'Duraklat');
+        await control.click();
+        await page.waitForFunction(() => VarakTts.getState().status === 'paused');
+        assert.equal(await control.locator('svg path').count(), 1);
+        assert.equal(await control.getAttribute('aria-label'), 'Devam et');
+        assert.equal(await control.getAttribute('title'), 'Devam et');
+        await control.click();
+        await page.waitForFunction(() => VarakTts.getState().status === 'playing');
+        assert.equal(await control.locator('svg rect').count(), 2);
+
+        assert.match(await page.evaluate(() => window.ttsFixtureSpeech[0].text), /^86\n\nDeneme metninde/);
+        const before = await page.evaluate(mode => {
+          const renderer = fv.view.renderer;
+          const loc = fv.currentLocation();
+          const paragraph = renderer.getContents()[0].doc.querySelector('p');
+          return {
+            position: mode === 'paged' ? renderer.page : renderer.start, index: loc.start.index,
+            inParagraph: loc.range.intersectsNode(paragraph),
+          };
+        }, view);
+        assert.equal(before.inParagraph, true);
+        await page.evaluate(() => window.ttsFixtureSpeech.at(-1).onend());
+        await page.waitForFunction(({ position, mode }) => {
+          const renderer = fv.view.renderer;
+          return window.ttsFixtureSpeech.length >= 2 && VarakTts.getState().status === 'playing' &&
+            (mode === 'paged' ? renderer.page : renderer.start) > position;
+        }, { position: before.position, mode: view });
+        assert.deepEqual(await page.evaluate(() => ({
+          index: fv.currentLocation().start.index, scrubbing, jumpActive: !!jump,
+        })), { index: before.index, scrubbing: false, jumpActive: false });
+      } finally {
+        await context.close();
+      }
+    });
+  }
+});

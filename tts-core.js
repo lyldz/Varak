@@ -175,7 +175,7 @@ export function createGeminiTtsClient({
     return audio;
   }
 
-  async function synthesize({ text, model = DEFAULT_MODEL, voice = DEFAULT_VOICE, autoFallback = true, signal } = {}) {
+  async function synthesize({ text, model = DEFAULT_MODEL, voice = DEFAULT_VOICE, languageCode, autoFallback = true, signal } = {}) {
     checkAbort(signal);
     if (typeof text !== 'string' || !text.trim()) throw ttsError('text', 'Sesli okuma metni boş.');
     if (!MODELS.has(model) || typeof voice !== 'string' || !voice.trim()) {
@@ -195,7 +195,7 @@ export function createGeminiTtsClient({
       contents: [{ parts: [{ text: text.trim() }] }],
       generationConfig: {
         responseModalities: ['AUDIO'],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice.trim() } } },
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice.trim() } }, languageCode },
       },
     });
     if (key1) {
@@ -284,8 +284,10 @@ export function createTtsSecretStore({ sessionStorage, readSecrets, writeSecrets
   return { getKeys, setKeys, clear: () => setKeys() };
 }
 
-function audioCacheKey({ bookId, chapterId, model, voice, chunkHash }) {
-  return JSON.stringify([bookId, chapterId, model, voice, chunkHash]);
+function audioCacheKey({ bookId, chapterId, model, voice, chunkHash, languageCode }) {
+  const key = [bookId, chapterId, model, voice, chunkHash];
+  if (languageCode) key.push(languageCode);
+  return JSON.stringify(key);
 }
 
 export function createTtsAudioCache({
@@ -370,7 +372,7 @@ async function hashChunk(text) {
 
 export function createTtsPrefetcher({
   chunks = [], synthesize, cache, bookId, chapterId, model = DEFAULT_MODEL, voice = DEFAULT_VOICE,
-  prefetch = 2, autoFallback = true,
+  languageCode, prefetch = 2, autoFallback = true,
 } = {}) {
   const count = integerBetween(prefetch, 0, 3, 2);
   const jobs = new Map();
@@ -382,14 +384,14 @@ export function createTtsPrefetcher({
     let identity;
     if (cache && bookId != null && chapterId != null) {
       try {
-        identity = { bookId, chapterId, model, voice, chunkHash: await hashChunk(text) };
+        identity = { bookId, chapterId, model, voice, languageCode, chunkHash: await hashChunk(text) };
         checkAbort(signal);
         const audio = await cache.get(identity);
         if (audio) return { audio, activeSlot: null, fallbackUsed: false, fallbackNotice: '', cacheHit: true };
       } catch { /* Playback continues when the cache is unavailable. */ }
     }
     checkAbort(signal);
-    const result = await synthesize({ text, model, voice, autoFallback, signal });
+    const result = await synthesize({ text, model, voice, languageCode, autoFallback, signal });
     checkAbort(signal);
     if (identity) {
       try { await cache.put(identity, result.audio); } catch { /* Keep the synthesized audio. */ }

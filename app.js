@@ -141,8 +141,7 @@ if (localStorage.getItem('varak.pdfSendOrbit') === '0' && gp.pdfSendOrbit) gp.pd
   Object.assign(gp, window.VarakSettings.applyLegacy(gp, saved, localStorage.getItem('varak.dailyGoalMin'), localStorage.getItem('varak.homeView')));
   if (!EINK_THEME_ENABLED && saved.theme === 'eink') { try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} }
 })();
-if (!localStorage.getItem('varak.mig101')) { gp.textSel = true; if (window.VarakNative && !gp.volKeys) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig101', '1'); } catch {} }
-if (!localStorage.getItem('varak.mig102')) { if (window.VarakNative && (!gp.volKeys || gp.volKeys === 'off')) gp.volKeys = 'down'; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig102', '1'); } catch {} }
+if (!localStorage.getItem('varak.mig101')) { gp.textSel = true; try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); localStorage.setItem('varak.mig101', '1'); } catch {} }
 const conn = loadJ('varak.conn', {
   opds: '', opdsUser: '', opdsPass: '',
   sync: '', syncUser: '', syncPass: '',
@@ -629,7 +628,7 @@ function resetReader(keepHome) {
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
   document.body.classList.remove('hasBook', 'focus', 'chromeOff', 'scrubbing', 'ttsOn');
   syncReaderChrome();
-  resetHeader(); applyLayout(); syncVol();
+  resetHeader(); applyLayout();
   if (!keepHome) renderHome();
 }
 
@@ -704,7 +703,8 @@ $('#jcBack').onclick = () => {
 
 function mountReader({ id, book: meta }) {
   cur = meta;
-  if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; if (!meta.prefs.volKeys) meta.prefs.volKeys = gp.volKeys; }
+  if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; }
+  if (meta.prefs) meta.prefs.volKeys = 'off';
   if (meta.prefs && !EINK_THEME_ENABLED && meta.prefs.theme === 'eink') meta.prefs.theme = 'cream';
   try { localStorage.setItem('varak.last', id); } catch {}
   document.body.classList.add('hasBook', 'chromeOff'); // tam ekran başla: üst/alt menüler yalnızca ortaya dokununca gelsin
@@ -727,7 +727,7 @@ const readerSession = VarakReaderSession.create({
   },
   device: {
     documentId: book => (isSampleBook(book) ? '' : docHash(book)),
-    connect: () => { syncVol(); return reqWakeLock(); },
+    connect: () => reqWakeLock(),
     syncClosing: ({ book, reading }) => (isSampleBook(book) ? Promise.resolve() : Promise.all([syncPush(true), syncSessionPush(reading)])),
     syncOpened: ({ book }) => (isSampleBook(book) ? Promise.resolve() : syncPull()),
   },
@@ -1583,7 +1583,7 @@ function hookFoliateDoc(doc, index, session) {
     const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a && e.target && e.target.tagName === 'IMG' && $('#mImg')) {
       const src = e.target.currentSrc || e.target.src;
-      if (src) { e.preventDefault(); e.stopPropagation(); $('#imgLightEl').src = src; Mo.show($('#mImg')); syncVol(); return; }
+      if (src) { e.preventDefault(); e.stopPropagation(); $('#imgLightEl').src = src; Mo.show($('#mImg')); return; }
     }
     if (a) { // kitap içi bağlantılar openLink'te (foliate 'link' olayı)
       const href = a.getAttribute('href') || '';
@@ -4038,7 +4038,7 @@ function openDrawer(tab = 'toc') {
   if ($('#drawerTitle')) $('#drawerTitle').textContent = isBooks ? 'Kitaplık' : ((cur && cur.title) || 'İçindekiler');
   if ($('#tabs')) $('#tabs').hidden = isBooks;
   $('#drawer').setAttribute('aria-hidden', 'false');
-  $('#scrim').hidden = false; requestAnimationFrame(() => { $('#scrim').classList.add('on'); $('#drawer').classList.add('on'); syncVol(); if (!wasOpen && $('#btnDrawerClose')) { try { $('#btnDrawerClose').focus({ preventScroll: true }); } catch {} } });
+  $('#scrim').hidden = false; requestAnimationFrame(() => { $('#scrim').classList.add('on'); $('#drawer').classList.add('on'); if (!wasOpen && $('#btnDrawerClose')) { try { $('#btnDrawerClose').focus({ preventScroll: true }); } catch {} } });
   $$('#tabs button').forEach(b => {
     const on = b.dataset.tab === tab;
     b.classList.toggle('on', on);
@@ -4052,7 +4052,6 @@ function closeDrawer() {
   drawerLastFocus = null;
   $('#scrim').classList.remove('on'); $('#drawer').classList.remove('on');
   $('#drawer').setAttribute('aria-hidden', 'true');
-  syncVol();
   setTimeout(() => { if (!$('#drawer').classList.contains('on')) $('#scrim').hidden = true; }, 240);
   restoreDialogFocus(prev);
 }
@@ -4654,7 +4653,6 @@ const openModal = id => {
   if (id === '#mAsk') document.body.classList.add('askSheetOpen');
   Mo.show(el);
   syncReaderDockControls();
-  syncVol();
   focusDialog(el);
 };
 // Kapanmakta olan pencere kapalı sayılır; çıkış animasyonu bitince hidden olur
@@ -4701,7 +4699,6 @@ const hideModal = m => {
   if (m.id === 'mServer') clearSrvBlobs();
   if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180);
   syncReaderDockControls();
-  syncVol();
   if (m.id === 'mAskSet' && askSetReturn) { askSetReturn = false; returnToAsk(); return; }
   const next = $$('.modal').filter(Mo.isOpen).pop();
   if (next) {
@@ -4729,7 +4726,6 @@ const closeModals = () => {
   clearSrvBlobs();
   if (hadAsk) setTimeout(() => reflow(60, true), 180);
   syncAaBtn();
-  syncVol();
   restoreDialogFocus(target);
 };
 $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m) hideModal(m); }));
@@ -4764,11 +4760,11 @@ const settleConfirm = ok => {
 const askConfirm = spec => confirmMgr.ask(spec);
 if ($('#confirmOk')) $('#confirmOk').onclick = () => settleConfirm(true);
 if ($('#confirmCancel')) $('#confirmCancel').onclick = () => settleConfirm(false);
-if ($('#mImg')) $('#mImg').onclick = () => { Mo.hide($('#mImg')); syncVol(); };
+if ($('#mImg')) $('#mImg').onclick = () => { Mo.hide($('#mImg')); };
 let lastBackAt = 0;
 window.varakBack = () => {
   if (isConfirmOpen()) { settleConfirm(false); return '1'; }
-  if (Mo.isOpen($('#mImg'))) { Mo.hide($('#mImg')); syncVol(); return '1'; }
+  if (Mo.isOpen($('#mImg'))) { Mo.hide($('#mImg')); return '1'; }
   if ($('#selBar') && !$('#selBar').hidden) { $('#selBar').hidden = true; pendingSel = null; return '1'; }
   if (Mo.isOpen($('#mNote'))) { hideModal($('#mNote')); return '1'; }
   if (Mo.isOpen($('#mSaved'))) { closeSavedView(); return '1'; }
@@ -5275,7 +5271,6 @@ const SCHEMA = {
       { k: 'swipe', t: 'check', lab: 'Sayfayı çevirmek için sağa/sola kaydır' },
       { k: 'textSel', t: 'check', lab: 'Metin seçimi (Vurgu / Not)' },
       { k: 'hlColor', t: 'seg', lab: 'Varsayılan vurgu rengi', cols: 4, opts: [['#e0b84a', 'Sarı'], ['#6bb577', 'Yeşil'], ['#639cd9', 'Mavi'], ['#d9789b', 'Pembe']] },
-      { k: 'volKeys', t: 'seg', lab: 'Ses tuşlarıyla sayfa çevir', show: !!window.VarakNative, opts: [['off', 'Kapalı'], ['down', 'Kısma = ileri'], ['up', 'Açma = ileri']] },
     ]},
   ],
   sys: p => [
@@ -5662,13 +5657,6 @@ const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'w
   'maxw', 'marginL', 'marginV', 'publisher', 'showTop', 'showBot', 'textSel', 'fullRead', 'legibleText']);
 const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'paperTex', 'inkTex', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'showEta', 'footMode', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 let rebuildT;
-function syncVol() {
-  try {
-    const openOverlay = anyModalOpen() || $('#drawer').classList.contains('on');
-    window.VarakNative && window.VarakNative.setVolKeys(cur && !openOverlay ? (P().volKeys || 'down') : 'off');
-  } catch {}
-}
-window.varakVol = d => { if (cur && !anyModalOpen() && !$('#drawer').classList.contains('on')) turn(d); };
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
 const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn', 'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback']);
 function syncReadingReminderPrefs() {
@@ -5701,7 +5689,7 @@ function setPref(k, v, live) {
   }
   if (k === 'wakeLock') { if (p.wakeLock) reqWakeLock(); else relWakeLock(); }
   if (['readingReminderOn', 'readingReminderTime', 'readingReminderDays'].includes(k)) syncReadingReminderPrefs();
-  savePrefs(); syncVol();
+  savePrefs();
   if (cur && cur.prefs && (k === 'bw' || k === 'bwAutoOnOpen')) localStorage.setItem('varak.prefs', JSON.stringify(gp));
   applyLayout(); restyleAll(); paintPreview();
   if (k === 'theme') repaintHighlights();
@@ -5768,7 +5756,6 @@ async function applyPrefsSnapshot(targetBookId, snapshot, prevHomeView, prevPdfS
     } catch {}
   }
   const active = P();
-  syncVol();
   applyLayout();
   restyleAll();
   paintPreview();
@@ -6717,9 +6704,19 @@ function ttsKeyRowHtml(prefix, n, label, delLabel) {
     </div>
   </div>`;
 }
+const TTS_VOICE_TONES = Object.freeze({
+  Achernar: 'Yumuşak', Achird: 'Samimi', Algenib: 'Tok, pürüzlü', Algieba: 'Akıcı',
+  Alnilam: 'Net, kararlı', Aoede: 'Ferah', Autonoe: 'Parlak', Callirrhoe: 'Rahat',
+  Charon: 'Bilgilendirici', Despina: 'Akıcı', Enceladus: 'Nefesli, yumuşak', Erinome: 'Berrak',
+  Fenrir: 'Heyecanlı', Gacrux: 'Olgun', Iapetus: 'Berrak', Kore: 'Net, kararlı',
+  Laomedeia: 'Neşeli', Leda: 'Genç', Orus: 'Net, kararlı', Puck: 'Neşeli',
+  Pulcherrima: 'Net, direkt', Rasalgethi: 'Bilgilendirici', Sadachbia: 'Canlı', Sadaltager: 'Bilgili',
+  Schedar: 'Dengeli', Sulafat: 'Sıcak', Umbriel: 'Rahat', Vindemiatrix: 'Nazik',
+  Zephyr: 'Parlak', Zubenelgenubi: 'Günlük, doğal',
+});
 function ttsFormHtml(prefix, p) {
   const voices = (window.VarakSettings.TTS_VOICES || []).map(v =>
-    `<option value="${escHtml(v)}"${v === p.ttsVoice ? ' selected' : ''}>${escHtml(v)}</option>`).join('');
+    `<option value="${escHtml(v)}"${v === p.ttsVoice ? ' selected' : ''}>${escHtml(TTS_VOICE_TONES[v] ? v + ' — ' + TTS_VOICE_TONES[v] : v)}</option>`).join('');
   const rate = Number(p.ttsRate).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const engines = [['gemini', 'Gemini'], ['device', 'Cihaz']];
   const models = [['gemini-3.8-flash-tts', 'Flash TTS'], ['gemini-3.8-flash-lite-tts', 'Flash-Lite TTS']];
@@ -7614,7 +7611,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '106.00';
+const APP_VERSION = '106.01';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -7888,6 +7885,7 @@ async function ttsNavigateTo(cfi) {
 function setTtsSessionActive(on) {
   // Okuma alanı yeniden boyutlanmaz: ttsOn yalnız mini oynatıcı/alt şerit görünürlüğünü değiştirir.
   document.body.classList.toggle('ttsOn', !!on);
+  try { window.VarakNative?.setTtsVolumeActive?.(!!on); } catch {}
   syncReaderChrome();
 }
 window.VarakTtsHost = {
@@ -7899,6 +7897,7 @@ window.VarakTtsHost = {
   setTtsOn: setTtsSessionActive,
   goToCfi: ttsNavigateTo,
   isTtsNavigating: ttsNavigationActive,
+  isScrubbing: () => scrubbing,
   getVisibleRange: () => {
     try { const loc = fv && fv.currentLocation && fv.currentLocation(); return (loc && loc.range) || null; } catch { return null; }
   },

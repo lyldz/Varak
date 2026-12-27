@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,7 +20,6 @@ import android.provider.Settings;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
-import android.view.KeyEvent;
 import android.view.PixelCopy;
 import android.view.View;
 import android.view.WindowManager;
@@ -76,8 +76,6 @@ import java.net.URL;
  * ekran parlaklığı ayarı, yerel paylaşım ve .epub/.pdf "Varak ile Aç" köprüsü.
  */
 public class MainActivity extends BridgeActivity {
-    // 0 = kapalı, 1 = ses kısma ileri, 2 = ses açma ileri
-    private volatile int volMode = 0;
     // WebView'e CSS px cinsinden iletilen görünür gezinme çubuğu + çentik güvenli payı (yaprak konumu için).
     private volatile float nativeSafeBottom = 0f;
     private volatile float nativeSafeRight = 0f;
@@ -126,9 +124,14 @@ public class MainActivity extends BridgeActivity {
         });
 
     private class Native {
-        @JavascriptInterface public void setVolKeys(String m) {
-            if (!isMainFrameTrusted()) return;
-            volMode = "down".equals(m) ? 1 : ("up".equals(m) ? 2 : 0);
+        // Eski sayfalar bu metodu çağırabilir. Ses tuşları her zaman Android'e bırakılır.
+        @JavascriptInterface public void setVolKeys(String mode) {}
+
+        @JavascriptInterface public void setTtsVolumeActive(boolean active) {
+            runOnUiThread(() -> {
+                if (!isTrustedUrl(getCurrentWebViewUrlOnMain())) return;
+                setVolumeControlStream(active ? AudioManager.STREAM_MUSIC : AudioManager.USE_DEFAULT_STREAM_TYPE);
+            });
         }
 
         @JavascriptInterface public String getSafeAreaInsets() {
@@ -667,25 +670,6 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() == null || getBridge().getWebView() == null) return;
         final String js = "window.varakFileSaved&&window.varakFileSaved(" + ok + "," + JSONObject.quote(status != null ? status : "") + ")";
         getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(js, null));
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(KeyEvent e) {
-        int k = e.getKeyCode();
-        if (volMode != 0 && (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-                if (getBridge() != null && getBridge().getWebView() != null) {
-                    boolean next = (k == KeyEvent.KEYCODE_VOLUME_DOWN) == (volMode == 1);
-                    final String js = "window.varakVol&&window.varakVol('" + (next ? "n" : "p") + "')";
-                    getBridge().getWebView().post(() -> {
-                        if (getBridge() != null && getBridge().getWebView() != null)
-                            getBridge().getWebView().evaluateJavascript(js, null);
-                    });
-                }
-            }
-            return true;
-        }
-        return super.dispatchKeyEvent(e);
     }
 
     @Override

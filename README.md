@@ -40,7 +40,7 @@ Varak şunlar için uygundur:
 - 22 gömülü çevrimdışı yazı tipi ailesi (varsayılan Literata; OpenDyslexic ve Atkinson Hyperlegible dahil) ve kendi yazı tipini içe aktarma.
 - 9 tema: `cream`, `white`, `sepia`, `sage`, `sky`, `dark`, `navy`, `forest`, `black` ve sistemi izleyen `auto` seçeneği (`eink` / E-Paper teması şimdilik pasif); ayrıca siyah-beyaz mod, isteğe bağlı kâğıt/mürekkep dokuları ve karanlık temada görsel seçenekleri (orijinal / kıs / ters çevir).
 - Tek elle okuma için alt hızlı erişim çubuğu (Kitaplık, Bölümler, Yer imi, Ayarlar, Menü); sayfanın ortasına dokununca açılır.
-- Kitap başına ayar, dipnot açılır penceresi, ses tuşlarıyla (Android) ve kenara dokunarak sayfa çevirme.
+- Kitap başına ayar, dipnot açılır penceresi ve kenara dokunarak sayfa çevirme.
 
 ### Sayfa çevirme efektleri
 - `slide` (kaydır), `fade` (solma), `none` (yok).
@@ -180,7 +180,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.00** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.01** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

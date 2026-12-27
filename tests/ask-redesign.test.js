@@ -395,7 +395,8 @@ test('Varak\'a Sor görünümü: başlık, grup kartları, sohbet, aynı soru ku
   assert.ok(html.includes('placeholder="Kitapla ilgili bir şey sor..."') && html.includes('aria-label="Gönder">➤<'));
   for (const th of ['dark', 'black', 'navy', 'forest', 'eink']) assert.ok(css.includes(`body[data-theme=${th}] #mAsk{`), th);
   assert.ok(!css.includes('+ 38px') && !css.includes('+ 80px') && !css.includes('body.askOn #foot'));
-  assert.ok(html.includes('id="selBar"') && html.includes('id="btnAskSel"') && html.includes('✦ Sor'));
+  const selectionToolbar = html.slice(html.indexOf('<div id="selBar"'), html.indexOf('<section id="mAsk"'));
+  assert.match(selectionToolbar, /<button id="btnAskSel" type="button">✦ Sor<\/button>/);
   const mainJava = fs.readFileSync(path.join(ROOT, 'android/app/src/main/java/io/github/lyldz/varak/MainActivity.java'), 'utf8');
   assert.ok(mainJava.includes('getSafeAreaInsets') && mainJava.includes('window.varakBack'));
   assert.ok(mainJava.includes('window.VarakAsk&&window.VarakAsk.syncSafeArea&&window.VarakAsk.syncSafeArea()'));

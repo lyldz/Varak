@@ -110,7 +110,7 @@ test('style.css içinde belgelenmiş minyatür kapak istisnaları dışında < 1
 
 test('küçük etkileşimli kontrollerin >= 44x44px etkin dokunma alanı CSS kuralları tanımlıdır', () => {
   const mustHaveHitArea = [
-    '.hlDot::after',
+    '#selBar .hlDot::after',
     '.noteColors .hlDot::after',
     '.calBtn::after',
     '.libDirBtn::after',
@@ -131,6 +131,10 @@ test('küçük etkileşimli kontrollerin >= 44x44px etkin dokunma alanı CSS kur
     assert.ok(css.includes(token), `Dokunma hedefi kuralı eksik: ${token}`);
   }
   assert.match(css, /#jcClose\{[^}]*width:44px;height:44px/);
+  assert.match(css, /#selBar \.hlDot\{[^}]*width:40px!important;height:44px!important/);
+  const toolbar = html.match(/<div id="selBar" role="toolbar" aria-label="Seçim araçları" hidden>[\s\S]*?(?=<section id="mAsk")/)?.[0];
+  assert.ok(toolbar);
+  for (const [button] of toolbar.matchAll(/<button\b[^>]*>/g)) assert.match(button, /type="button"/);
   assert.match(css, /#mAa \.aaFontImportBtn\{[^}]*min-height:44px/);
   assert.match(css, /#mAa \.aaThemeBtn\.auto-theme\{[^}]*min-height:44px/);
 });

@@ -58,7 +58,10 @@ public class UpdateCheckWorker extends Worker {
             if (remoteVer.isEmpty()) return Result.success();
 
             String currentVer = getInstalledVersion(ctx);
-            if (cmpVer(remoteVer, currentVer) <= 0) return Result.success();
+            if (cmpVer(remoteVer, currentVer) <= 0) {
+                clearInstalledUpdateNotification(ctx);
+                return Result.success();
+            }
 
             String lastNotified = sp.getString(KEY_LAST_NOTIFIED, "");
             if (cmpVer(remoteVer, lastNotified) <= 0) return Result.success();
@@ -86,20 +89,26 @@ public class UpdateCheckWorker extends Worker {
         }
     }
 
-    private static String getInstalledVersion(Context ctx) {
+    static void clearInstalledUpdateNotification(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String last = sp.getString(KEY_LAST_NOTIFIED, "");
+        if (!last.isEmpty() && cmpVer(last, getInstalledVersion(ctx)) <= 0) {
+            VarakNotifications.cancelUpdateAvailable(ctx);
+        }
+    }
+
+    static String getInstalledVersion(Context ctx) {
         try {
             PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-            String vn = pi.versionName != null ? pi.versionName : "0";
-            int dash = vn.indexOf('-');
-            return dash > 0 ? vn.substring(0, dash) : vn;
+            return pi.versionName != null ? pi.versionName : "";
         } catch (Exception e) {
-            return "0";
+            return "";
         }
     }
 
     static int cmpVer(String a, String b) {
-        String[] pa = (a == null ? "" : a.replaceFirst("^[vV]", "")).split("\\.");
-        String[] pb = (b == null ? "" : b.replaceFirst("^[vV]", "")).split("\\.");
+        String[] pa = versionParts(a);
+        String[] pb = versionParts(b);
         int len = Math.max(pa.length, pb.length);
         for (int i = 0; i < len; i++) {
             int va = i < pa.length ? parseIntSafe(pa[i]) : 0;
@@ -107,6 +116,10 @@ public class UpdateCheckWorker extends Worker {
             if (va != vb) return va - vb;
         }
         return 0;
+    }
+
+    private static String[] versionParts(String version) {
+        return (version == null ? "" : version.trim().replaceFirst("^[vV]", "")).split("-", 2)[0].split("\\.");
     }
 
     private static int parseIntSafe(String s) {

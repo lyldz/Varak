@@ -2,14 +2,13 @@ import * as Core from './tts-core.js';
 
 const HOST = () => window.VarakTtsHost || {};
 const byId = id => document.getElementById(id);
-const SPEED_STEPS = [0.8, 1, 1.2, 1.5, 2];
 const SAMPLE_TEXT = 'Merhaba, Varak ile kitaplarınızı sesli dinleyebilirsiniz.';
 const clampRate = value => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.max(0.5, Math.min(2, n)) : 1;
 };
 const fmtRate = value => Number(clampRate(value)).toLocaleString('tr-TR', {
-  minimumFractionDigits: 1, maximumFractionDigits: 1,
+  minimumFractionDigits: 1, maximumFractionDigits: 2,
 }) + '×';
 const resetAbort = () => new DOMException('Sesli okuma isteği iptal edildi.', 'AbortError');
 const isPlaybackCurrent = request => !request.signal.aborted && request.isReaderCurrent();
@@ -783,7 +782,19 @@ function updateUi() {
     const label = fmtRate(p.ttsRate);
     const glyph = speed.querySelector('.ttsSpeedGlyph');
     if (glyph) glyph.textContent = label;
-    speed.setAttribute('aria-label', `Okuma hızı: ${label.replace('×', 'x')} — değiştirmek için dokun`);
+    speed.setAttribute('aria-label', `Okuma hızı: ${label}`);
+    const range = byId('ttsSpeedRange');
+    if (range) {
+      range.value = p.ttsRate;
+      range.setAttribute('aria-valuetext', label);
+      byId('ttsSpeedValue').textContent = label;
+      byId('ttsSpeedReset').setAttribute('aria-disabled', String(p.ttsRate === 1));
+      byId('ttsSpeedDown').setAttribute('aria-disabled', String(p.ttsRate <= 0.5));
+      byId('ttsSpeedUp').setAttribute('aria-disabled', String(p.ttsRate >= 2));
+      for (const preset of byId('ttsSpeedPanel').querySelectorAll('[data-rate]')) {
+        preset.setAttribute('aria-pressed', String(Number(preset.dataset.rate) === p.ttsRate));
+      }
+    }
   }
   const prev = byId('ttsPrev');
   if (prev) prev.setAttribute('aria-disabled', String(!active || (activeIndex <= 0 && !hasLinearSection(-1))));
@@ -1232,14 +1243,20 @@ function playSample(options = {}) {
   return true;
 }
 
-function cycleSpeed() {
-  const current = getPrefs().ttsRate;
-  const idx = SPEED_STEPS.findIndex(step => Math.abs(step - current) < 0.05);
-  const nextRate = SPEED_STEPS[(idx + 1 + SPEED_STEPS.length) % SPEED_STEPS.length];
-  HOST().setTtsPref?.('ttsRate', nextRate);
-  if (audioEl) { webListening.tick(); audioEl.playbackRate = clampRate(nextRate); }
-  updateUi();
-  announce(`Okuma hızı ${fmtRate(nextRate)}`);
+function setRate(rate) {
+  const next = clampRate(Math.round(Number(rate) * 100) / 100);
+  if (next !== getPrefs().ttsRate) HOST().setTtsPref?.('ttsRate', next);
+}
+
+function closeSpeedPanel(restoreFocus = false) {
+  const panel = byId('ttsSpeedPanel');
+  if (!panel || panel.hidden) return false;
+  const speed = byId('ttsSpeed');
+  const focusInside = panel.contains(document.activeElement);
+  panel.hidden = true;
+  speed.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && focusInside) speed.focus({ preventScroll: true });
+  return true;
 }
 
 function bindUi() {
@@ -1251,7 +1268,22 @@ function bindUi() {
   on('ttsPlay', 'click', () => toggle());
   on('ttsPrev', 'click', () => prev());
   on('ttsNext', 'click', () => next());
-  on('ttsSpeed', 'click', cycleSpeed);
+  on('ttsSpeed', 'click', () => {
+    if (closeSpeedPanel()) return;
+    byId('ttsSpeedPanel').hidden = false;
+    byId('ttsSpeed').setAttribute('aria-expanded', 'true');
+  });
+  on('ttsSpeedDown', 'click', () => setRate(getPrefs().ttsRate - 0.1));
+  on('ttsSpeedUp', 'click', () => setRate(getPrefs().ttsRate + 0.1));
+  on('ttsSpeedRange', 'input', e => setRate(e.target.value));
+  on('ttsSpeedReset', 'click', () => setRate(1));
+  on('ttsSpeedPanel', 'click', e => {
+    const preset = e.target.closest('[data-rate]');
+    if (preset) setRate(preset.dataset.rate);
+  });
+  document.addEventListener?.('pointerdown', e => {
+    if (!e.target.closest?.('#ttsSpeed,#ttsSpeedPanel')) closeSpeedPanel();
+  }, { capture: true, passive: true });
   on('ttsSettings', 'click', () => HOST().openSettings?.());
   on('ttsClose', 'click', () => stopSession({ focusReturn: true, message: 'Sesli okuma kapatıldı' }));
   const bar = byId('ttsBar');
@@ -1281,6 +1313,7 @@ if (typeof window !== 'undefined') {
     onScrubCancel,
     onScrubEnd,
     refreshHighlight,
+    closeSpeedPanel,
     onSettingsChanged,
     getState: () => ({ ...currentState }),
     getKeys,

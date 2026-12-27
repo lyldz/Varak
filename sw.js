@@ -1,11 +1,12 @@
 importScripts('sw-guard-core.js');
 
 // Aynı uygulama sürümünde kabuk değişirse pwa revizyonunu artır.
-const CACHE = 'varak-v106-04-pwa1';
+const CACHE = 'varak-v106-05-pwa2';
 // Eski tek parçalı sürümler ile v103 döneminin iki -sor adı da Varak'a ait.
 const VARAK_CACHE = /^varak-v(?:\d+(?:-\d+(?:-pwa[1-9]\d*)?)?|103-(?:12|13)-sor)$/;
 const INSTALL_TIMEOUT_MS = 60000;
 const FETCH_TIMEOUT_MS = 3000;
+const ANDROID_WEBVIEW = /; wv\)/i.test(self.navigator?.userAgent || '');
 const SHELL = [
   'index.html', 'boot.js', 'style.css', 'icons.js', 'cover-palette.js', 'settings-core.js', 'tts-core.js', 'tts.js',
   'shelf-core.js', 'toc-core.js', 'pace-core.js', 'pace.js', 'timeline-core.js', 'jump-core.js', 'scrub-core.js', 'lucide-icons.js', 'ask-registry.js', 'ask-core.js', 'ask-catalog-core.js',
@@ -57,15 +58,25 @@ async function installShell() {
 
 self.addEventListener('install', e => {
   // Tarayıcı, eski worker'ı kullanan son sekme kapanana kadar bekler.
-  e.waitUntil(installShell());
+  e.waitUntil(installShell().then(() => {
+    if (ANDROID_WEBVIEW) return self.skipWaiting();
+  }));
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys
+  e.waitUntil((async () => {
+    const deleted = await Promise.all((await caches.keys())
       .filter(key => key !== CACHE && VARAK_CACHE.test(key))
-      .map(key => caches.delete(key))))
-  );
+      .map(key => caches.delete(key)));
+    if (!ANDROID_WEBVIEW || !deleted.some(Boolean)) return;
+    const windows = await self.clients.matchAll({ type: 'window' });
+    if (!windows.length) return;
+    await self.clients.claim();
+    for (const client of windows) {
+      // Fetch olayları activate bitene kadar bekleyebilir. Gezinmeyi bekleme.
+      void client.navigate(client.url).catch(() => {});
+    }
+  })());
 });
 
 const SHELL_PATHS = new Set(SHELL);
@@ -80,8 +91,7 @@ self.addEventListener('fetch', e => {
   if (!SHELL_PATHS.has(path) && !path.startsWith('fonts/catalog/')) return;
 
   e.respondWith((async () => {
-    const cache = await caches.open(CACHE);
-    const hit = await cache.match(new URL(path, scope));
+    const hit = await caches.match(new URL(path, scope), { cacheName: CACHE });
     if (hit) return hit;
     // Önbellek girdisi kaybolmuşsa sınırlandırılmış ağ denemesi yap.
     const controller = new AbortController();

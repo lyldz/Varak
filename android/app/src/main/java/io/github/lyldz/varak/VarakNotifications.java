@@ -134,6 +134,12 @@ public final class VarakNotifications {
         } catch (SecurityException ignored) {}
     }
 
+    public static void cancelUpdateAvailable(Context ctx) {
+        try {
+            NotificationManagerCompat.from(ctx).cancel(ID_UPDATE_AVAILABLE);
+        } catch (SecurityException ignored) {}
+    }
+
     public static void cancelDownloadProgress(Context ctx) {
         try {
             NotificationManagerCompat.from(ctx).cancel(ID_UPDATE_DOWNLOAD);

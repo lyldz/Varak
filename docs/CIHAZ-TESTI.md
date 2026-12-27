@@ -16,6 +16,7 @@ Test bilgisi: Tarih ______ · Telefon / Android ______ · Uygulama sürümü ___
 - [ ] Kurulum "Uygulama yüklenmedi" / imza çakışması derse durun; uygulamayı **kaldırmayın** (veri silinir). → Sorun kaydedilir: imza anahtarı değişmiş olabilir.
 - [ ] Güncellemeden sonra uygulamayı son uygulamalardan kapatıp yeniden açın. → Android uygulama adı ("Varak vX") ve uygulama içindeki sürüm yeni sürümü gösterir. (İlk açılışta eski arayüz görünürse ayrıca not edin.)
 - [ ] (Yalnız daha yüksek bir sürüm yayınlandığında) Güncelleme penceresinde "Şimdi Güncelle"ye dokunun; istenirse kurulum iznini verip tekrar dokunun. → APK iner, kurulum ekranı açılır, veriler korunur.
+- [ ] Uygulama içinden güncellemeyi kurup Varak'ı ilk kez açın. → Uygulama içindeki sürüm yükselir, aynı güncelleme penceresi tekrar açılmaz ve güncelleme bildirimi kalkar.
 - [ ] Başka bir uygulamadan bir `.epub` dosyasını "Varak ile aç / paylaş". → Kitap kitaplığa eklenir; aynı dosya ikinci kez eklenince "zaten kitaplıkta" bilgisi çıkar.
 
 ## 2. Çevrimdışı açılış ve PWA güncelleme

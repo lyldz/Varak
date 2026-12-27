@@ -140,6 +140,14 @@ test('style.css içinde tema/token blokları ve belgelenen istisnalar dışında
   );
 });
 
+test('seçim menüsü ve hız paneli temanın kart yüzeyini kullanır', () => {
+  for (const selector of ['#selBar', '#ttsSpeedPanel']) {
+    assert.match(css, new RegExp(selector + '\\{[^}]*background:var\\(--card\\);[^}]*border:1px solid var\\(--line\\);box-shadow:var\\(--shadow-md\\)'));
+  }
+  assert.match(css, /:root,body\{[^}]*--sel-hover:color-mix\(in srgb,var\(--fg\)/);
+  assert.doesNotMatch(css, /#selBar button(?:\{|:hover)/);
+});
+
 test('index.html içinde <svg> dışı inline sabit hex yoktur ve vurgu noktaları token sınıflarını kullanır', () => {
   // <svg>...</svg> bloklarını çıkar (belgelenen SVG illüstrasyon istisnası)
   const htmlNoSvg = html.replace(/<svg\b[\s\S]*?<\/svg>/gi, '<svg></svg>');

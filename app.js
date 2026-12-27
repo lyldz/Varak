@@ -568,6 +568,7 @@ function syncReaderChrome() {
     bar.hidden = !ttsOn;
     bar.setAttribute('aria-hidden', String(!visible));
     if ('inert' in bar) bar.inert = !visible;
+    if (!visible) window.VarakTts?.closeSpeedPanel?.();
     if (!visible && document.activeElement && bar.contains(document.activeElement)) {
       try { document.activeElement.blur(); } catch {}
     }
@@ -1558,6 +1559,8 @@ function hookFoliateDoc(doc, index, session) {
   const win = doc.defaultView;
   if (P().lang !== 'book') try { doc.documentElement.setAttribute('lang', P().lang); } catch {}
   ['touchstart', 'mousedown', 'keyup', 'scroll'].forEach(ev => listen(ev, touch, { passive: true }));
+  listen('pointerdown', () => window.VarakTts?.closeSpeedPanel?.(), { capture: true, passive: true });
+  listen('scroll', dismissSelection, { capture: true, passive: true });
   let sx = 0, sy = 0, lastTouchX = -1, lastTouchY = -1, swiped = false, edgeG = false, tStart = 0, brDrag = false, brStart = 0;
   listen('touchstart', e => {
     const t = e.changedTouches[0];
@@ -1606,7 +1609,7 @@ function hookFoliateDoc(doc, index, session) {
     const gy = lastTouchY >= 0 ? lastTouchY : (e.screenY - (window.screenY || 0));
     lastTouchX = -1; lastTouchY = -1;
     if (swiped || edgeG || b3.active || turning || Date.now() - (b3.lastDragEnd || 0) < 450 || Date.now() - lastResizeAt < 600 || gy > window.innerHeight - 52) return;
-    $('#selBar').hidden = true;
+    if (dismissSelection()) return;
     if (String(win && win.getSelection()).length) return;
     const r = Math.max(0, Math.min(1, (gx - vr.left) / Math.max(1, vr.width)));
     const zn = (P().zone || 28) / 100;
@@ -1630,6 +1633,8 @@ function hookFoliateDoc(doc, index, session) {
     const cfiRange = fv.getCFI(index, range);
     if (cfiRange) {
       pendingSel = { cfiRange, text: txt, win, range: range.cloneRange() };
+      const color = P().hlColor;
+      $$('#selBar .hlDot').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === color)));
       $('#selBar').hidden = false;
     }
   };
@@ -1676,12 +1681,14 @@ function closeUiOnEsc() {
   if (askStepBack()) return true;
   if (anyModalOpen()) { closeModals(); return true; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return true; }
+  if (dismissSelection() || window.VarakTts?.closeSpeedPanel?.(true)) return true;
   if (document.body.classList.contains('focus')) { setFocus(false); return true; }
   return false;
 }
 window.addEventListener('keyup', e => {
   if (e.key === 'Escape') { closeUiOnEsc(); return; }
   if (!P().keyNav) return;
+  if (e.target?.closest?.('#ttsSpeedPanel,#ttsSpeed')) return;
   const tag = e.target && e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
   if (!cur || anyModalOpen() || $('#drawer').classList.contains('on')) return;
@@ -4457,6 +4464,19 @@ $('#noteDel').onclick = async () => {
   await removeSaved(s);
 };
 
+function dismissSelection() {
+  const bar = $('#selBar');
+  if (bar.hidden) return false;
+  const sel = pendingSel;
+  pendingSel = null;
+  bar.hidden = true;
+  sel?.win?.getSelection()?.removeAllRanges();
+  return true;
+}
+document.addEventListener('pointerdown', e => {
+  if (!e.composedPath().includes($('#selBar'))) dismissSelection();
+}, { capture: true, passive: true });
+
 async function saveSelection(color, askNote) {
   if (!pendingSel || !cur) return;
   const session = readerSession.current, book = cur;
@@ -4860,12 +4880,13 @@ let lastBackAt = 0;
 window.varakBack = () => {
   if (isConfirmOpen()) { settleConfirm(false); return '1'; }
   if (Mo.isOpen($('#mImg'))) { Mo.hide($('#mImg')); return '1'; }
-  if ($('#selBar') && !$('#selBar').hidden) { $('#selBar').hidden = true; pendingSel = null; return '1'; }
+  if (dismissSelection()) return '1';
   if (Mo.isOpen($('#mNote'))) { hideModal($('#mNote')); return '1'; }
   if (Mo.isOpen($('#mSaved'))) { closeSavedView(); return '1'; }
   if (askStepBack()) return '1';
   if (anyModalOpen()) { closeModals(); return '1'; }
   if ($('#drawer').classList.contains('on')) { closeDrawer(); return '1'; }
+  if (window.VarakTts?.closeSpeedPanel?.(true)) return '1';
   if (cur) { closeBook(); localStorage.removeItem('varak.last'); return '1'; }
   if (homePane === 'orbit' && orbitSub) {
     if (orbitSub === 'orbit' && srvStack.length > 1) { srvStack.pop(); srvOpen(srvStack.pop()); return '1'; }
@@ -6814,7 +6835,7 @@ const TTS_VOICE_TONES = Object.freeze({
 function ttsFormHtml(prefix, p) {
   const voices = (window.VarakSettings.TTS_VOICES || []).map(v =>
     `<option value="${escHtml(v)}"${v === p.ttsVoice ? ' selected' : ''}>${escHtml(TTS_VOICE_TONES[v] ? v + ' — ' + TTS_VOICE_TONES[v] : v)}</option>`).join('');
-  const rate = Number(p.ttsRate).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const rate = Number(p.ttsRate).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
   const engines = [['gemini', 'Gemini'], ['device', 'Cihaz']];
   const models = [['gemini-3.8-flash-tts', 'Flash TTS'], ['gemini-3.8-flash-lite-tts', 'Flash-Lite TTS']];
   return `
@@ -6833,7 +6854,7 @@ function ttsFormHtml(prefix, p) {
         ${models.map(([v, l]) => `<button type="button" data-tts-model="${v}" class="${p.ttsModel === v ? 'on' : ''}" aria-pressed="${p.ttsModel === v}">${l}</button>`).join('')}
       </div><p class="ttsFormNote">Flash TTS daha doğal ses; Flash-Lite TTS daha hızlı ve ekonomik.</p></div>
       <div class="connField"><label for="${prefix}Voice">Ses</label><select id="${prefix}Voice" data-tts-field="ttsVoice">${voices}</select></div>
-      <label class="ttsRange"><span class="ttsRangeHead"><span>Okuma hızı</span><output data-tts-out="ttsRate">${rate}×</output></span><input type="range" data-tts-field="ttsRate" min="0.5" max="2" step="0.1" value="${p.ttsRate}" aria-label="Okuma hızı"></label>
+      <label class="ttsRange"><span class="ttsRangeHead"><span>Okuma hızı</span><output data-tts-out="ttsRate">${rate}×</output></span><input type="range" data-tts-field="ttsRate" min="0.5" max="2" step="0.05" value="${p.ttsRate}" aria-label="Okuma hızı"></label>
       <label class="ttsRange"><span class="ttsRangeHead"><span>Ön tampon</span><output data-tts-out="ttsPrefetch">${p.ttsPrefetch} paragraf</output></span><input type="range" data-tts-field="ttsPrefetch" min="0" max="3" step="1" value="${p.ttsPrefetch}" aria-label="Ön tampon paragraf sayısı"></label>
       <label class="aaSwitchRow">
         <span class="aaSwitchTxt"><b>Otomatik yedek geçişi</b><small>Birincil anahtar limite takılınca yedek anahtara geçer</small></span>
@@ -6877,7 +6898,7 @@ function bindTtsForm(container, prefix, opts = {}) {
   const voice = q('[data-tts-field="ttsVoice"]');
   const rate = q('[data-tts-field="ttsRate"]');
   const pref = q('[data-tts-field="ttsPrefetch"]');
-  const fmtRate = v => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '×';
+  const fmtRate = v => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + '×';
   rate.oninput = () => { const out = q('[data-tts-out="ttsRate"]'); if (out) out.textContent = fmtRate(rate.value); };
   pref.oninput = () => { const out = q('[data-tts-out="ttsPrefetch"]'); if (out) out.textContent = pref.value + ' paragraf'; };
   qa('input[type=checkbox][role=switch]').forEach(cb => (cb.onchange = () => cb.setAttribute('aria-checked', String(!!cb.checked))));
@@ -7209,7 +7230,7 @@ function renderOrbitSubBackup(testNote = '') {
         <span class="orbMiniTag ${updNotifOn && hasPerm ? 'on' : (!updNotifOn ? '' : 'warn')}">${!updNotifOn ? 'Kapalı' : (hasPerm ? 'Açık' : 'İzin Ver')}</span>
       </button>
       <button type="button" class="orbLrow" id="orbBkUpd">
-        <div class="orbLrowL"><span class="icTile violet">${ic('sync')}</span><div class="txt"><b>Sürüm Kontrolü</b><small>Mevcut sürüm: v${APP_VERSION}</small></div></div>
+        <div class="orbLrowL"><span class="icTile violet">${ic('sync')}</span><div class="txt"><b>Sürüm Kontrolü</b><small>Mevcut sürüm: v${INSTALLED_VERSION}</small></div></div>
         <span class="orbLinkTxt">Kontrol Et</span>
       </button>
       <div class="orbLrow orbLrowClick" id="orbBkTest" role="button" tabindex="0">
@@ -7718,14 +7739,24 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '106.04';
-if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
+const APP_VERSION = '106.05';
+function installedAppVersion() {
+  try {
+    const version = window.VarakNative?.getVersionName?.()?.trim();
+    if (/^\d+(?:\.\d+)+(?:-[a-z0-9][a-z0-9.-]*)?$/i.test(version)) return version;
+  } catch {}
+  return APP_VERSION;
+}
+const INSTALLED_VERSION = installedAppVersion();
+if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + INSTALLED_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;
+let updateCheckInFlight = null, updateCheckManual = false;
 function cmpVer(a, b) {
-  const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
-  const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  const parts = version => String(version || '').trim().replace(/^v/i, '').split('-', 1)[0]
+    .split('.').map(n => parseInt(n, 10) || 0);
+  const pa = parts(a), pb = parts(b);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
     if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
   }
@@ -7766,12 +7797,12 @@ window.varakUpdateProgress = (pct, state, msg) => {
 };
 let updLastFocus = null;
 function showUpdateBanner(info) {
-  if (!info) return;
+  if (!info || cmpVer(info.version, INSTALLED_VERSION) <= 0) return;
   const bn = $('#updBanner'); if (!bn) return;
   if (!Mo.isOpen(bn) && document.activeElement instanceof Element && !bn.contains(document.activeElement)) {
     updLastFocus = document.activeElement;
   }
-  if ($('#updCurVer')) $('#updCurVer').textContent = 'v' + APP_VERSION;
+  if ($('#updCurVer')) $('#updCurVer').textContent = 'v' + INSTALLED_VERSION;
   $('#updVer').textContent = 'v' + String(info.version || '').replace(/^v/i, '');
   const ul = $('#updNotes'); ul.innerHTML = '';
   const notes = Array.isArray(info.notes) && info.notes.length ? info.notes : ['Yeni sürüm indirilebilir durumda.'];
@@ -7809,9 +7840,16 @@ function dismissUpdateSheet() {
     setUpdateIndicators(true);
   }
 }
+function clearInstalledUpdateNotification() {
+  try { window.VarakNative?.clearInstalledUpdateNotification?.(); } catch {}
+}
 function maybeNotifyUpdate(info) {
   if (!info || !info.version) return;
-  const ver = String(info.version).replace(/^v/i, '').trim();
+  const ver = String(info.version).trim().replace(/^v/i, '');
+  if (cmpVer(ver, INSTALLED_VERSION) <= 0) {
+    clearInstalledUpdateNotification();
+    return;
+  }
   const notesText = Array.isArray(info.notes) && info.notes.length
     ? info.notes.slice(0, 4).map(n => '• ' + n).join('\n')
     : 'Yeni sürüm indirilebilir durumda.';
@@ -7833,14 +7871,23 @@ function maybeNotifyUpdate(info) {
     } catch {}
   }
 }
-async function checkAppUpdate(manual = false) {
+function checkAppUpdate(manual = false) {
+  updateCheckManual ||= manual;
+  if (updateCheckInFlight) return updateCheckInFlight;
   lastUpdCheckAt = Date.now();
+  updateCheckInFlight = runAppUpdateCheck().finally(() => {
+    updateCheckInFlight = null;
+    updateCheckManual = false;
+  });
+  return updateCheckInFlight;
+}
+async function runAppUpdateCheck() {
   try {
     const r = await fetch(UPD_URL + '?t=' + Date.now(), { cache: 'no-store' });
-    if (!r.ok) { if (manual) toast('Güncelleme kontrol edilemedi'); return; }
+    if (!r.ok) { if (updateCheckManual) toast('Güncelleme kontrol edilemedi'); return; }
     const d = await r.json();
     if (!d || !d.version) return;
-    if (cmpVer(d.version, APP_VERSION) > 0) {
+    if (cmpVer(d.version, INSTALLED_VERSION) > 0) {
       latestUpdate = d;
       setUpdateIndicators(true);
       maybeNotifyUpdate(d);
@@ -7848,14 +7895,15 @@ async function checkAppUpdate(manual = false) {
       const disAt = parseInt(localStorage.getItem('varak.updDismissAt') || '0', 10) || 0;
       const newerDrop = !disVer || cmpVer(d.version, disVer) > 0;
       const snoozeOver = !disAt || (Date.now() - disAt >= UPD_SNOOZE_MS);
-      if (manual || newerDrop || snoozeOver) showUpdateBanner(d);
+      if (updateCheckManual || newerDrop || snoozeOver) showUpdateBanner(d);
     } else {
       latestUpdate = null;
       setUpdateIndicators(false);
       Mo.hide($('#updBanner'));
-      if (manual) toast(`Varak güncel (v${APP_VERSION}) ✓`, 2800, { drop: true });
+      clearInstalledUpdateNotification();
+      if (updateCheckManual) toast(`Varak güncel (v${INSTALLED_VERSION}) ✓`, 2800, { drop: true });
     }
-  } catch { if (manual) toast('Güncelleme sunucusuna ulaşılamadı'); }
+  } catch { if (updateCheckManual) toast('Güncelleme sunucusuna ulaşılamadı'); }
 }
 if ($('#updClose')) $('#updClose').onclick = dismissUpdateSheet;
 if ($('#updBanner')) $('#updBanner').addEventListener('click', e => { if (e.target === $('#updBanner')) dismissUpdateSheet(); });
@@ -8047,7 +8095,18 @@ window.addEventListener('unhandledrejection', e => {
   try { toast('Beklenmeyen bir hata oluştu'); } catch (_) {}
 });
 applyLayout();
-if ('serviceWorker' in navigator) {
+if (window.VarakNative) {
+  (async () => {
+    try {
+      const registrations = await navigator.serviceWorker?.getRegistrations();
+      await Promise.allSettled((registrations || []).map(registration => registration.unregister()));
+    } catch {}
+    try {
+      const keys = await window.caches?.keys();
+      await Promise.allSettled((keys || []).filter(key => key.startsWith('varak-v')).map(key => caches.delete(key)));
+    } catch {}
+  })();
+} else if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 (async () => {
@@ -8061,5 +8120,5 @@ if ('serviceWorker' in navigator) {
   const savedJob = loadJ('varak.pdfJob', null);
   if (savedJob && savedJob.jid) pollPdfJob(savedJob);
   if (window.varakCheckAction) await window.varakCheckAction();
-  setTimeout(() => checkAppUpdate(false), 1800);
+  setTimeout(() => { if (!lastUpdCheckAt) checkAppUpdate(false); }, 1800);
 })();

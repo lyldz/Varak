@@ -268,7 +268,26 @@
   <button type="button" id="ttsPrev" aria-label="Önceki paragraf" data-ic="stepBack"></button>
   <button type="button" id="ttsPlay" aria-label="Oynat" aria-pressed="false" data-ic="play"></button>
   <button type="button" id="ttsNext" aria-label="Sonraki paragraf" data-ic="stepForward"></button>
-  <button type="button" id="ttsSpeed" aria-label="Okuma hızı: 1,0x — değiştirmek için dokun"><span class="ttsSpeedGlyph">1,0×</span></button>
+  <button type="button" id="ttsSpeed" aria-label="Okuma hızı: 1,0×" aria-controls="ttsSpeedPanel" aria-expanded="false"><span class="ttsSpeedGlyph">1,0×</span></button>
+  <div id="ttsSpeedPanel" role="group" aria-labelledby="ttsSpeedLabel" hidden>
+    <div class="ttsSpeedHead">
+      <label id="ttsSpeedLabel" for="ttsSpeedRange">Okuma hızı</label>
+      <output id="ttsSpeedValue" for="ttsSpeedRange">1,0×</output>
+      <button type="button" id="ttsSpeedReset" aria-label="Hızı 1,0× olarak sıfırla" aria-disabled="true">Sıfırla</button>
+    </div>
+    <div class="ttsSpeedAdjust">
+      <button type="button" id="ttsSpeedDown" aria-label="Hızı azalt">−</button>
+      <input type="range" id="ttsSpeedRange" min="0.5" max="2.0" step="0.05" value="1" aria-valuetext="1,0×">
+      <button type="button" id="ttsSpeedUp" aria-label="Hızı artır">+</button>
+    </div>
+    <div class="ttsSpeedPresets" role="group" aria-label="Hazır hızlar">
+      <button type="button" data-rate="0.8" aria-pressed="false">0,8×</button>
+      <button type="button" data-rate="1" aria-pressed="true">1,0×</button>
+      <button type="button" data-rate="1.25" aria-pressed="false">1,25×</button>
+      <button type="button" data-rate="1.5" aria-pressed="false">1,5×</button>
+      <button type="button" data-rate="1.75" aria-pressed="false">1,75×</button>
+    </div>
+  </div>
   <button type="button" id="ttsSettings" aria-label="Sesli okuma ayarları" data-ic="gear" hidden></button>
   <button type="button" id="ttsClose" aria-label="Sesli okumayı kapat" data-ic="close"></button>
   <span id="ttsListenTimer" role="timer" aria-label="Bu oturumda dinlenen süre">00:00</span>
@@ -701,16 +720,16 @@
   </div>
 </section>
 
-<div id="selBar" hidden>
+<div id="selBar" role="toolbar" aria-label="Seçim araçları" hidden>
   <div class="hlColors">
-    <button class="hlDot hl-yellow" data-c="#e0b84a" aria-label="Sarı vurgula"></button>
-    <button class="hlDot hl-green" data-c="#6bb577" aria-label="Yeşil vurgula"></button>
-    <button class="hlDot hl-blue" data-c="#639cd9" aria-label="Mavi vurgula"></button>
-    <button class="hlDot hl-pink" data-c="#d9789b" aria-label="Pembe vurgula"></button>
+    <button type="button" class="hlDot hl-yellow" data-c="#e0b84a" aria-label="Sarı vurgula" aria-pressed="false"></button>
+    <button type="button" class="hlDot hl-green" data-c="#6bb577" aria-label="Yeşil vurgula" aria-pressed="false"></button>
+    <button type="button" class="hlDot hl-blue" data-c="#639cd9" aria-label="Mavi vurgula" aria-pressed="false"></button>
+    <button type="button" class="hlDot hl-pink" data-c="#d9789b" aria-label="Pembe vurgula" aria-pressed="false"></button>
   </div>
-  <button id="btnNoteSel">Not</button>
+  <button id="btnNoteSel" type="button">Not</button>
   <button id="btnAskSel" type="button">✦ Sor</button>
-  <button id="btnListenSel" type="button">Buradan dinle</button>
+  <button id="btnListenSel" type="button" aria-label="Buradan dinle"><span data-ic="headphones" aria-hidden="true"></span>Dinle</button>
 </div>
 <section id="mAsk" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="askName" hidden>
   <div class="card askSheet">

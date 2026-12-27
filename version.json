@@ -1,9 +1,9 @@
 {
-  "version": "106.04",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.04.apk",
+  "version": "106.05",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.05.apk",
   "notes": [
-    "Sesli okuma, bir cümle veya paragraf sayfa sınırını aşsa bile sayfalı ve kaydırmalı görünümde sıradaki metni ekrana getirir.",
-    "Mini oynatıcı açıkken okunan metin çubuğun üstünde kalır.",
-    "Elle sayfa çevirdikten sonra sesli okuma yeni sayfanın ilk görünen parçasından sürer."
+    "Metin seçimi menüsü yenilendi. Vurgu renkleri her temada görünür.",
+    "Mini oynatıcıda hızı elle ayarlayabilir ve tek dokunuşla 1,0× hıza dönebilirsiniz.",
+    "Android'de uygulama içi güncellemeden sonra aynı güncelleme penceresinin tekrar görünmesi düzeltildi."
   ]
 }

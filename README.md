@@ -76,6 +76,10 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
+### v107.01 Varak Dinle
+
+- Karakter seçerken oluşan "Sorular yüklenemedi." hatası giderildi: 5 aday soru, 140 karakter sınırı, esnek JSON/satır soru ayrıştırması, JSON'a özel sistem talimatı, tekil soru isteği ve `cast` hazır soru yedeği eklendi.
+
 ### v107.00 Varak Dinle
 
 - Anlatıcı veya okunan yere kadar karşılaşılan kitap karakterleriyle (cinsiyet uyumlu Gemini sesleri, tek-dokunuş konuşma tuşu, başa sarmayan canlı metin vurgusu, aktif sahneye özel hazır sorular, tekrarsız sesli ara tepkiler ve ileri atlama onayıyla) sesli/yazılı sohbet eklendi.
@@ -203,7 +207,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.00** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.01** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

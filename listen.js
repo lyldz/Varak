@@ -154,6 +154,7 @@
       name,
       greet: typeof item.greet === 'string' ? item.greet.trim() : '',
       gender,
+      qs: Array.isArray(item.qs) ? item.qs.filter(q => typeof q === 'string' && q.trim()).map(q => q.trim()).slice(0, 3) : [],
       nick: !!item.nick,
       color: Number.isInteger(item.color) ? item.color : style.color,
       voice: typeof item.voice === 'string' && item.voice ? item.voice : style.voice,
@@ -442,7 +443,7 @@
     if (txt) txt.textContent = STATE_TEXT[out] || STATE_TEXT.idle;
     updateMicButton();
   }
-  function setQuestionsOpen(on, { scroll = false } = {}) {
+  function setQuestionsOpen(on, { scroll = false, load = true } = {}) {
     state.questionsOpen = !!on;
     const box = $('listenQuestions');
     if (box) box.hidden = !state.questionsOpen;
@@ -450,7 +451,7 @@
     if (btn) btn.setAttribute('aria-expanded', String(state.questionsOpen));
     if (state.questionsOpen) {
       if (state.histTab) showChatTab();
-      if (box && !box.children.length && state.open) loadQuestionsFor(state.whoLabel, state.who);
+      if (load && box && !box.children.length && state.open) loadQuestionsFor(state.whoLabel, state.who);
       if (scroll && box && typeof box.scrollIntoView === 'function') {
         try { box.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' }); } catch {}
       }
@@ -773,6 +774,12 @@
       box.appendChild(b);
     }
   }
+  function safeQuestionErrorMessage(err) {
+    const raw = err && typeof err.message === 'string' ? err.message.trim() : '';
+    if (!raw || raw.length > 140 || /[\r\n<>{}\[\]]|\bat\s+\S+/i.test(raw)) return 'Sorular yüklenemedi.';
+    if (/^(?:typeerror|referenceerror|syntaxerror|error):/i.test(raw)) return 'Sorular yüklenemedi.';
+    return raw;
+  }
   async function loadQuestionsFor(label, who) {
     const seq = ++state.qSeq;
     abortKey('qAbort');
@@ -798,10 +805,21 @@
     } catch (err) {
       if (seq !== state.qSeq || who !== state.who || !state.open || isAbort(err)) return;
       const kind = classify(err);
-      if (['no-config', 'no-connection', 'auth', 'quota', 'offline', 'no-text'].includes(kind)) {
+      const fatalKinds = ['no-config', 'no-connection', 'auth', 'offline', 'no-text'];
+      if (fatalKinds.includes(kind)) {
+        showError(kind, () => loadQuestionsFor(label, who));
+        return;
+      }
+      // Sıfır-API yedek: karakter için cast cevabından gelen temiz sorular varsa hata yerine onları göster.
+      const fallbackQs = who !== narratorId() && ch && Array.isArray(ch.qs) && ch.qs.length ? ch.qs : [];
+      if (fallbackQs.length) {
+        renderQuestions(fallbackQs);
+        return;
+      }
+      if (kind === 'quota') {
         showError(kind, () => loadQuestionsFor(label, who));
       } else {
-        renderQNote('Sorular yüklenemedi.', true);
+        renderQNote(safeQuestionErrorMessage(err), true);
       }
     } finally {
       if (state.qAbort === ctrl) state.qAbort = null;
@@ -976,7 +994,7 @@
     hideTtsNote();
     clearError();
     setOrb('idle');
-    setQuestionsOpen(true);
+    setQuestionsOpen(true, { load: false });
     loadThreadForCurrent().then(() => renderThread());
     loadQuestionsFor(state.whoLabel, state.who);
     speakGreeting();

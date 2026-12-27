@@ -90,7 +90,7 @@ test('sohbet isteği rol talimatını iki sağlayıcıda da değiştirir ve soru
     .body.systemInstruction.parts[0].text, /asla söyleme/);
 });
 
-test('hazır soru sayısı: Anlatıcı 5 ya da kısa metinde 3 (yalnız 3. şahıs + aktif sahne), karakter her zaman 3 (2. şahıs)', () => {
+test('hazır soru sayısı: Anlatıcı 5 ya da kısa metinde 3 (yalnız 3. şahıs + aktif sahne), karakter her zaman 3 (5 aday + JSON sistem talimatı + MINIMAL thinking)', () => {
   const long = 'Eski bölüm başlangıcı. '.repeat(3000) + 'SON SAHNE: Whitney Cross pembe ojeli parmaklarını masaya vurdu.';
   const narrReq = L.buildQuestionsPrompt({ bookText: long, chapter: 'KIRK BİR', pct: 0.67 });
   assert.equal(narrReq.count, 5);
@@ -100,22 +100,52 @@ test('hazır soru sayısı: Anlatıcı 5 ya da kısa metinde 3 (yalnız 3. şah�
   assert.match(narrText, /SON sahneye/);
   assert.match(narrText, /3\. şahısla sorulmalı/);
   assert.match(narrText, /2\. tekil şahısla hitap eden soru ASLA yazma/);
+  assert.match(narrReq.body.systemInstruction.parts[0].text, /JSON nesnesi/);
+  assert.equal(narrReq.body.generationConfig.thinkingConfig?.thinkingLevel, 'MINIMAL');
   assert.match(narrReq.body.contents[0].parts[0].text, /Whitney Cross pembe ojeli/, 'aktif son sahne soru bağlamında yer almalı');
   assert.equal(L.buildQuestionsPrompt({ bookText: 'kısa' }).count, 3);
   const req = L.buildQuestionsPrompt({ bookText: long, character: { id: 'c:ayşe', name: 'Ayşe' }, count: 5 });
   assert.equal(req.count, 3);
+  assert.match(req.body.contents.at(-1).parts.at(-1).text, /tam 5 keskin/);
   assert.match(req.body.contents.at(-1).parts.at(-1).text, /"Ayşe" kişisine 2\. tekil şahısla/);
+  assert.match(req.body.systemInstruction.parts[0].text, /JSON nesnesi/);
   assert.equal(req.body.generationConfig.responseMimeType, 'application/json');
-  assert.equal(L.buildQuestionsPrompt({ provider: 'deepseek', bookText: long }).body.response_format.type, 'json_object');
+  const ds = L.buildQuestionsPrompt({ provider: 'deepseek', bookText: long });
+  assert.equal(ds.body.response_format.type, 'json_object');
+  assert.match(ds.body.messages[0].content, /JSON nesnesi/);
 });
 
-test('soru ayrıştırıcı yalnız tekil, soru işaretli metinleri alır; Anlatıcı modunda 2. tekil şahıs soruları eler', () => {
+test('soru ayrıştırıcı esnek JSON/satır/tırnak/kesilme ve 140 karakter desteğini korur; Anlatıcı modunda 2. tekil şahıs soruları eler', () => {
   const json = q => JSON.stringify({ questions: q });
   assert.deepEqual(L.parseQuestions('```json\n' + json(['Bir neden?', 'İki neden?', 'Üç neden?', 'Dört neden?']) + '\n```', 3),
     ['Bir neden?', 'İki neden?', 'Üç neden?']);
-  for (const bad of ['metin', '[]', json(['Bir neden?', 'bir neden?', 'İki neden?']), json(['Soru değil', 5, 'x'.repeat(120) + '?', 'Tek soru?'])]) {
+  // Boş veya hiç geçerli soru içermeyen yanıtlar hâlâ hata fırlatır
+  for (const bad of ['metin', '[]', json(['Soru değil', 5, 'x'.repeat(150) + '?'])]) {
     assert.throws(() => L.parseQuestions(bad, 3), /hazırlanamadı/);
   }
+  // Karakter modunda 111–140 karakterli uzun özel adlı soru, tırnaklı bitiş, düz dizi, farklı anahtar, kesilme (…), 2/3 soru ve bozuk JSON satır fallback
+  const longCharQ = 'Kamerlengo Carlo Ventresca ile yüzleştiğinde babanın bilimsel mirasını ve antimadde sırrını neden hemen açıklamadın?';
+  assert.ok(longCharQ.length > 110 && longCharQ.length <= 140);
+  assert.deepEqual(L.parseQuestions(json([longCharQ, '“Babanı neden korumadın?”', "Langdon'a güvendin mi?’"]), 3), [
+    longCharQ,
+    'Babanı neden korumadın?',
+    "Langdon'a güvendin mi?",
+  ]);
+  assert.deepEqual(L.parseQuestions(JSON.stringify(['Babanı nasıl kaybettin?', 'Antimadde ne kadar dayanır?']), 3), [
+    'Babanı nasıl kaybettin?',
+    'Antimadde ne kadar dayanır?',
+  ]);
+  assert.deepEqual(L.parseQuestions(JSON.stringify({ sorular: ['Vatikan arşivinde ne gördün?', 'Kohler neden aradı?'] }), 3), [
+    'Vatikan arşivinde ne gördün?',
+    'Kohler neden aradı?',
+  ]);
+  assert.deepEqual(L.parseQuestions(json(['Birinci soru?', 'İkinci soru?']) + '…', 3), ['Birinci soru?', 'İkinci soru?']);
+  assert.deepEqual(L.parseQuestions('{\n"questions": [\n"İlk soru neydi?",\n"İkinci soru yarım kaldı', 3), ['İlk soru neydi?']);
+  // Bozuk JSON satır fallback Anlatıcı modunda da 2. tekil şahıs soruları elemeye devam eder
+  assert.deepEqual(L.parseQuestions('1. "Ofisten kovulduğunda sana yardım edemez miydi, Blake?"\n2. "Whitney neden pembe ojeli parmaklarını masaya vurdu?"', 3, { narrator: true }), [
+    'Whitney neden pembe ojeli parmaklarını masaya vurdu?',
+  ]);
+
   // Gerçek v4 hatalı soruları Anlatıcı modunda kesinlikle elenmeli, 3. şahıs sorular kalmalı!
   const mixed = json([
     'Ofisten kovulduğunda Stacie sana gerçekten yardım edemez miydi, Blake?',

@@ -55,7 +55,7 @@
   const MAX_CHARACTERS = 6;
   const COLOR_COUNT = 8; // 0 Anlatıcı'ya ayrılmış
   const ENOUGH_CHARS = 4000; // bundan kısa metinde Anlatıcı için 5 yerine 3 soru
-  const MAX_QUESTION = 110;
+  const MAX_QUESTION = 140;
   const MAX_Q = 2000, MAX_A = 8000, MAX_TURNS = 100;
 
   // Resmi Google Gemini TTS / Chirp 3: HD 30 ses cinsiyet ve ton eşleştirmesi (14 Kadın + 16 Erkek = 30)
@@ -183,13 +183,17 @@
       const key = lower(item.name);
       if (!genders.has(key)) genders.set(key, normalizeGender(item.gender));
     }
-    const mapPerson = p => ({
-      id: characterId(p.name),
-      name: p.name,
-      greet: p.greet || '',
-      gender: genders.get(lower(p.name)) || normalizeGender(p.gender),
-      ...(p.nick ? { nick: true } : {}),
-    });
+    const mapPerson = p => {
+      const qs = cleanQuestionList(p.qs || p.questions, { narrator: false, limit: 3 });
+      return {
+        id: characterId(p.name),
+        name: p.name,
+        greet: p.greet || '',
+        gender: genders.get(lower(p.name)) || normalizeGender(p.gender),
+        ...(qs.length ? { qs } : {}),
+        ...(p.nick ? { nick: true } : {}),
+      };
+    };
     const strict = A.pickCast(items, bookText).slice(0, MAX_CHARACTERS).map(mapPerson);
     const out = [...strict];
     // Türkçe kitaplarda ad+soyad ayrı geçebildiği veya diyalog ayrı paragrafta olabildiği için
@@ -224,11 +228,13 @@
       if (!item || !item.id || item.id === NARRATOR_ID || seen.has(item.id)) return;
       if (out.length > MAX_CHARACTERS) return;
       seen.add(item.id);
+      const qs = cleanQuestionList(item.qs || item.questions, { narrator: false, limit: 3 });
       out.push({
         id: item.id,
         name: item.name,
         greet: item.greet || '',
         gender: normalizeGender(item.gender),
+        ...(qs.length ? { qs } : {}),
         ...(item.nick ? { nick: true } : {}),
       });
     };
@@ -345,6 +351,7 @@
 
   /* ---------- Hazır sorular (Varak'a Sor kalitesi + katı rol/şahıs denetimi) ---------- */
   const RECENT_QUESTION_CHARS = 45000;
+  const QUESTIONS_SYSTEM = 'Sen bir Türkçe kitap sohbeti için kısa, somut ve spoilersız hazır soru üreten asistansın. Yalnız verilen okunmuş kitap metnine dayan; metnin sonrasını asla ima etme. Yanıtı yalnızca {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi olarak döndür.';
   const NOT_2ND_PERSON = new Set(['kadın', 'aydın', 'altın', 'metin', 'çetin', 'bütün', 'tütün', 'odun', 'satın']);
   const SECOND_PERSON_PRONOUN = /(?:^|[^\p{L}\p{N}])(?:sen|sana|seni|senin|sende|senden|senle|seninle|kendini|kendine|kendinden|kendin|arkandan|yanından|peşinden|karşında|elinden|gözünden|aklından|evinden|işinden)(?=$|[^\p{L}\p{N}])/iu;
   const SECOND_PERSON_END = /(?:^|[^\p{L}\p{N}])(?:mısın|misin|musun|müsün|mıydın|miydin|muydun|müydün|kimsin|neredesin|nasılsın)(?=$|[^\p{L}\p{N}])/iu;
@@ -365,6 +372,41 @@
     return false;
   }
 
+  function cleanQuestionText(raw) {
+    if (typeof raw !== 'string') return '';
+    let q = raw.replace(/\s+/g, ' ').trim();
+    q = q.replace(/^(?:[-*•]|\d+[.)])\s*/, '');
+    q = q.replace(/^["“”'‘’]+/, '').replace(/["“”'‘’]+$/, '').trim();
+    return q;
+  }
+
+  function cleanQuestionList(rawList, { narrator = false, limit = 5 } = {}) {
+    const seen = new Set();
+    const out = [];
+    for (const raw of Array.isArray(rawList) ? rawList : []) {
+      const q = cleanQuestionText(raw);
+      if (!q.endsWith('?') || q.length < 5 || q.length > MAX_QUESTION || seen.has(lower(q))) continue;
+      if (narrator && isSecondPersonQuestion(q)) continue;
+      seen.add(lower(q));
+      out.push(q);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  function extractLineQuestions(text) {
+    const out = [];
+    for (const rawLine of String(text || '').split(/\r?\n/)) {
+      let s = rawLine.trim();
+      if (!s || /^[{}\[\]]+$/.test(s)) continue;
+      s = s.replace(/^"(?:questions|sorular|items)"\s*:\s*\[?\s*/i, '');
+      s = s.replace(/,\s*$/, '').replace(/\]\s*}?\s*$/, '').trim();
+      s = cleanQuestionText(s);
+      if (s.endsWith('?')) out.push(s);
+    }
+    return out;
+  }
+
   function buildQuestionsPrompt({ character, chapter, pct, count, bookText, ...rest }) {
     const narrator = isNarrator(character);
     const fullText = String(bookText || '');
@@ -380,42 +422,49 @@
       ? `\n(Aktif konum: "${line(chapter, 80)}" bölümü, okuma ilerlemesi %${pctNum}.)`
       : chapter ? `\n(Aktif konum: "${line(chapter, 80)}" bölümü.)`
       : pctNum ? `\n(Okuma ilerlemesi: %${pctNum}.)` : '';
-    const askCount = narrator ? Math.min(7, n + 2) : n;
+    const askCount = narrator ? Math.min(7, n + 2) : Math.min(5, n + 2);
     const to = narrator ? "kitabın dışarıdan bakan Anlatıcı'sına" : `"${line(character.name, 60)}" kişisine`;
     const roleRules = narrator
       ? `- Tüm sorular dışarıdan bakan Anlatıcı'ya 3. şahısla sorulmalı (ör. "Blake neden...", "Whitney'nin bu hareketi ne anlama geliyor?").
 - Hiçbir karaktere "sen", "sana", "senin", "arkandan", "yaptın", "yüzleştin", "..., <ad>?" biçiminde 2. tekil şahısla hitap eden soru ASLA yazma.`
       : `- Her soru doğrudan "${line(character.name, 60)}" kişisine 2. tekil şahısla ("sen/sana/senin") seslensin ve bu kişinin aktif sahnede veya son bölümlerde bizzat yaşadığı somut olaylara dayansın.`;
     const req = A.buildRequest({
-      ...rest, bookText: recentText, history: [], chapter: '', who: '', story: false,
+      ...rest, thinking: 'MINIMAL', bookText: recentText, history: [], chapter: '', who: '', story: false,
       question: `Okurun ${to} sorabileceği tam ${askCount} keskin ve somut Türkçe soru yaz.${whereLine}
 - Soruların ağırlığı okurun şu an okuduğu SON sahneye ve aktif bölüme (metnin son kısmı) odaklanmalı; eski bölümlere takılıp kalma.
 - Şu açıları kapsa: (1) aktif sahnedeki somut bir karar, olay ya da kırılma noktası, (2) iki kişi arasındaki çatışma, gerilim ya da ipuçları arasındaki bağ (kişilerin adlarıyla), (3) şu ana kadar hâlâ açık kalan bir gizem veya ayrıntı hakkında şimdiye kadar ne bilindiği.
 - Zaten tanınan karakterler için "X kimdir?" gibi genel, yuvarlak veya boş tanıtım soruları ASLA yazma.
 ${roleRules}
 - Okurun okuduğu yer metnin sonudur; sonrasını, açıklanmamış bir kimliği ya da kitabın sonunu ima etme.
-- Her soru Türkçe, en çok 90 karakter, "?" ile biten tek cümle olsun; sorular tekrar etmesin.
+- Her soru Türkçe, en çok 100 karakter, "?" ile biten tek cümle olsun; sorular tekrar etmesin.
 Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi olarak döndür.`,
     });
-    if (req.body.messages) req.body.response_format = { type: 'json_object' };
-    else req.body.generationConfig.responseMimeType = 'application/json';
+    if (req.body.messages) {
+      req.body.messages[0].content = QUESTIONS_SYSTEM;
+      req.body.response_format = { type: 'json_object' };
+    } else {
+      req.body.systemInstruction = { parts: [{ text: QUESTIONS_SYSTEM }] };
+      req.body.generationConfig.responseMimeType = 'application/json';
+    }
     return { ...req, count: n };
   }
 
   function parseQuestions(text, count, { narrator = false } = {}) {
+    const cleaned = String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '').replace(/…+\s*$/, '').trim();
     let parsed = null;
-    try { parsed = JSON.parse(String(text).trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch {}
-    const seen = new Set();
-    const out = [];
-    for (const raw of Array.isArray(parsed?.questions) ? parsed.questions : []) {
-      const q = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
-      if (!q.endsWith('?') || q.length < 5 || q.length > MAX_QUESTION || seen.has(lower(q))) continue;
-      if (narrator && isSecondPersonQuestion(q)) continue;
-      seen.add(lower(q));
-      out.push(q);
+    try { parsed = JSON.parse(cleaned); } catch {}
+    let rawList = [];
+    if (Array.isArray(parsed)) rawList = parsed;
+    else if (parsed && typeof parsed === 'object') {
+      rawList = Array.isArray(parsed.questions)
+        ? parsed.questions
+        : (Object.values(parsed).find(Array.isArray) || []);
     }
-    const minNeeded = narrator && count > 2 ? Math.min(count, 2) : count;
-    if (!count || out.length < minNeeded) throw new Error('Sorular hazırlanamadı. Tekrar dene.');
+    let out = cleanQuestionList(rawList, { narrator, limit: count || 5 });
+    if (!out.length) {
+      out = cleanQuestionList(extractLineQuestions(cleaned), { narrator, limit: count || 5 });
+    }
+    if (!count || out.length < 1) throw new Error('Sorular hazırlanamadı. Tekrar dene.');
     return out.slice(0, count);
   }
 

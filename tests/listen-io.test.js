@@ -306,19 +306,26 @@ test('kişiler cinsiyet uyumlu ses/renk ile döner; eski v1 önbelleği geçersi
     fetch: async (_, { body }) => {
       if (/soru yaz/.test(body)) return answer(JSON.stringify({ questions: ['Bir neden?', 'İki neden?', 'Üç neden?'] }));
       castCalls++;
-      return answer(JSON.stringify({ list: [{ name: 'Krista Mars', gender: 'f' }, { name: 'Blake Porter', gender: 'm' }] }));
+      return answer(JSON.stringify({
+        list: [
+          { name: 'Krista Mars', gender: 'f', questions: ['“O gece kapıyı neden kilitledin?”', 'Blake ile ne konuştun?'] },
+          { name: 'Blake Porter', gender: 'm', questions: ['İşten ayrılınca ne hissettin?'] },
+        ],
+      }));
     },
   });
   const { characters, context } = await net.fetchCast();
   assert.equal(castCalls, 1, 'eski v1 önbelleği geçersiz sayılmalı ve yeniden çekilmeli');
   assert.deepEqual(characters.map(c => [c.id, c.color > 0]), [['narrator', false], ['c:krista-mars', true], ['c:blake-porter', true]]);
+  assert.deepEqual(characters[1].qs, ['O gece kapıyı neden kilitledin?', 'Blake ile ne konuştun?'], 'cast qs yedek soruları temizlenip korunmalı');
   assert.ok(L.FEMALE_VOICES.includes(characters[1].voice), `Krista Mars kadın sesi almalı: ${characters[1].voice}`);
   assert.ok(L.MALE_VOICES.includes(characters[2].voice), `Blake Porter erkek sesi almalı: ${characters[2].voice}`);
 
-  // İkinci çağrı aynı readLen ile v3 önbelleğinden 0 API ile döner
+  // İkinci çağrı aynı readLen ile v3 önbelleğinden 0 API ile döner ve qs yedeklerini korur
   const again = await net.fetchCast({ context });
   assert.equal(castCalls, 1, 'v3 cast önbelleği 0 ek API çağrısı yapmalı');
   assert.equal(again.cached, true);
+  assert.deepEqual(again.characters[1].qs, ['O gece kapıyı neden kilitledin?', 'Blake ile ne konuştun?']);
 
   // force: true (Yenile düğmesi) önbelleği atlayıp yeniden çeker
   const forced = await net.fetchCast({ context, force: true });

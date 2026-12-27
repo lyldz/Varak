@@ -940,7 +940,9 @@ test('kilit ekranı medya oturumu kitap, bölüm, süre ve ilerleme bilgisini ta
   assert.match(service, /METADATA_KEY_ALBUM_ART, artwork\(\)/);
   assert.match(service, /METADATA_KEY_DISPLAY_ICON, artwork\(\)/);
   assert.match(service, /METADATA_KEY_DURATION/);
-  assert.match(service, /setState\(state, trackPositionMs\(\), playing \? rate : 0f\)/);
+  assert.match(service, /chapterOffset \+ trackPositionMs\(\)/);
+  assert.match(service, /setState\(state, position, playing \? rate : 0f\)/);
+  assert.doesNotMatch(service, /ACTION_SEEK_TO|onSeekTo/);
   assert.match(service, /setContentTitle\(title\)\.setContentText\(text\)\.setLargeIcon\(artwork\(\)\)/);
   assert.match(service, /BitmapFactory\.decodeByteArray/);
   assert.match(service, /options\.inSampleSize/);

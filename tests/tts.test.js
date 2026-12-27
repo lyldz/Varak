@@ -10,6 +10,48 @@ const KEY1 = 'sahte-test-anahtari-1';
 const KEY2 = 'sahte-test-anahtari-2';
 const PCM = Uint8Array.of(0, 0, 127, 0);
 
+test('Gemini bölüm zamanı parça geçişi, ortadan başlatma ve iki yönlü atlamada doğru ofseti kullanır', async () => {
+  const { createTtsChapterTimeline, pcm16ToWav } = await core;
+  const chunks = ['a'.repeat(140), 'b'.repeat(140), 'c'.repeat(140)];
+  const chapter = createTtsChapterTimeline(chunks);
+  const wav = seconds => new Blob([pcm16ToWav(new Uint8Array(seconds * 48000))]);
+  await chapter.measure(0, wav(10));
+  await chapter.measure(1, wav(12));
+  await chapter.measure(2, wav(8));
+  const start = chapter.snapshot(0);
+  const next = chapter.snapshot(1);
+  const last = chapter.snapshot(2);
+  assert.deepEqual(start, { chapterOffset: 0, chapterDuration: 30000 });
+  assert.deepEqual(next, { chapterOffset: 10000, chapterDuration: 30000 });
+  assert.deepEqual(last, { chapterOffset: 22000, chapterDuration: 30000 });
+  assert.deepEqual(chapter.snapshot(0), start);
+
+  const newChapter = createTtsChapterTimeline(chunks);
+  assert.deepEqual(newChapter.snapshot(1), { chapterOffset: 10000, chapterDuration: 30000 });
+  await newChapter.measure(1, wav(12));
+  assert.equal(newChapter.snapshot(1).chapterOffset, 10000);
+  assert.ok(newChapter.snapshot(1).chapterDuration > 30000);
+  assert.equal(newChapter.snapshot(0).chapterOffset, 0);
+});
+
+test('önbellekteki bölüm parçaları ek sentez olmadan zaman hesabına girer', async () => {
+  const { createTtsAudioCache, createTtsChapterTimeline, createTtsPrefetcher, pcm16ToWav } = await core;
+  const cache = createTtsAudioCache({ indexedDB: null });
+  const chunks = ['a'.repeat(140), 'b'.repeat(140)];
+  const wav = seconds => new Blob([pcm16ToWav(new Uint8Array(seconds * 48000))]);
+  const options = { chunks, bookId: 'kitap', chapterId: '1', cache, prefetch: 0 };
+  await createTtsPrefetcher({ ...options, synthesize: async () => ({ audio: wav(12) }) }).setActiveIndex(0);
+  const chapterTimeline = createTtsChapterTimeline(chunks);
+  const requests = [];
+  const prefetcher = createTtsPrefetcher({ ...options, chapterTimeline, synthesize: async ({ text }) => {
+    requests.push(text);
+    return { audio: wav(8) };
+  } });
+  await prefetcher.setActiveIndex(1);
+  assert.deepEqual(requests, [chunks[1]]);
+  assert.deepEqual(chapterTimeline.snapshot(1), { chapterOffset: 12000, chapterDuration: 20000 });
+});
+
 test('dinleme saati yalnızca aktif oynatmayı sayar ve saat sıçramasını atlar', async () => {
   const { createTtsListeningMeter } = await core;
   let time = 0;

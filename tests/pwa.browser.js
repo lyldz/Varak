@@ -922,8 +922,14 @@ test('TTS renk kartları, kelime vurgusu, mini oynatıcı boşluğu ve ses önbe
     };
     await VarakTts.startFromVisible();
     const meta = requests.find(request => request.op === 'meta');
+    const wav = requests.find(request => request.op === 'wav');
+    const speed = document.querySelector('#ttsSpeedRange');
+    speed.value = '1.5';
+    speed.dispatchEvent(new Event('input'));
+    const rateCommand = requests.find(request => request.op === 'rate' && request.rate === 1.5);
     const image = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + meta.cover)).blob());
     const result = { title: meta.title, expectedTitle: book.title, artist: meta.artist,
+      offset: wav.chapterOffset, duration: wav.chapterDuration, rateCommand,
       width: image.width, height: image.height, size: meta.cover.length, jpeg: meta.cover.startsWith('/9j/') };
     image.close();
     VarakTts.stop();
@@ -932,6 +938,9 @@ test('TTS renk kartları, kelime vurgusu, mini oynatıcı boşluğu ve ses önbe
   });
   assert.equal(mediaCard.title, mediaCard.expectedTitle);
   assert.equal(mediaCard.artist, 'Dan Brown · Bölüm 84');
+  assert.ok(mediaCard.offset >= 0 && mediaCard.duration > mediaCard.offset);
+  assert.equal(mediaCard.rateCommand?.rate, 1.5);
+  assert.equal(mediaCard.rateCommand?.chapterDuration, undefined);
   assert.ok(mediaCard.jpeg && mediaCard.size <= 256 * 1024);
   assert.deepEqual([mediaCard.width, mediaCard.height], [240, 320]);
 });

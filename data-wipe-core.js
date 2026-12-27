@@ -20,7 +20,7 @@
     for (const k of keys) if (k && k !== FLAG && k.startsWith('varak.')) storage.removeItem(k);
   }
 
-  async function run({ local, session, deleteDb, clearSecrets, stopNative }) {
+  async function run({ local, session, deleteDb, clearSecrets, stopNative, clearNativeAudio = () => true }) {
     if (!pending(local)) return { ok: false, skipped: true, failed: [] };
     const failed = [];
     const step = async (name, fn) => {
@@ -28,7 +28,9 @@
     };
     await step('parolalar ve anahtarlar', clearSecrets);
     await step('hatırlatıcı', stopNative);
+    await step('Android ses dosyaları', clearNativeAudio);
     await step('kitaplar, notlar ve istatistikler', () => deleteDb(DB_NAME));
+    await step('sesli okuma önbelleği', () => deleteDb('varak-tts-audio'));
     await step('ayarlar ve eşitleme kuyruğu', () => { clearKeys(session); clearKeys(local); });
     if (!failed.length) cancel(local);
     return { ok: !failed.length, skipped: false, failed };

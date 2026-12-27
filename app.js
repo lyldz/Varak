@@ -151,11 +151,22 @@ const conn = loadJ('varak.conn', {
   askProvider: 'gemini', deepseekKey: '', deepseekModel: '',
 });
 const _SECRET_KEYS = ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'deepseekKey', 'askCode'];
-const _secretsJson = sec => JSON.stringify({
-  opdsPass: sec.opdsPass || '', syncPass: sec.syncPass || '', pdfPass: sec.pdfPass || '',
-  geminiKey: sec.geminiKey || '', askCode: sec.askCode || '',
-  ...(sec.deepseekKey ? { deepseekKey: sec.deepseekKey } : {}),
-});
+const _TTS_SECRET_KEYS = ['geminiTtsKey1', 'geminiTtsKey2'];
+const _stripTtsSecrets = data => {
+  for (const key of _TTS_SECRET_KEYS) delete data[key];
+  return data;
+};
+const _hadLocalTtsSecrets = _TTS_SECRET_KEYS.some(key => key in conn);
+_stripTtsSecrets(conn);
+let _legacySecretCache;
+let _secretWrites = Promise.resolve();
+let _connSecretsLoaded = false;
+const _parseSecretsObject = raw => {
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch { return null; }
+};
 const _hasSecretBridge = () => !!(window.VarakSecrets && typeof window.VarakSecrets.postMessage === 'function');
 let _secretBridgeSeq = 0;
 let _secretBridgeBound = false;
@@ -189,16 +200,40 @@ const _callSecretBridge = (op, data) => new Promise(resolve => {
     resolve({ ok: false });
   }
 });
+const _hasNativeSecretStore = () => _hasSecretBridge() || !!(window.VarakNative && window.VarakNative.setSecrets);
 const _loadConnSecrets = () => {
-  try { if (window.VarakNative && window.VarakNative.getSecrets) return JSON.parse(window.VarakNative.getSecrets() || '{}') || {}; } catch {}
-  return {};
+  if (_legacySecretCache !== undefined) return _legacySecretCache;
+  try { _legacySecretCache = _parseSecretsObject(window.VarakNative?.getSecrets?.()); }
+  catch { _legacySecretCache = null; }
+  return _legacySecretCache;
 };
-const _saveConnSecrets = sec => {
-  try {
-    if (window.VarakNative && window.VarakNative.setSecrets)
-      return window.VarakNative.setSecrets(_secretsJson(sec)) === true;
-  } catch {}
-  return false;
+const _readSecretObject = async () => {
+  if (!_hasSecretBridge()) return _hasNativeSecretStore() ? _loadConnSecrets() : null;
+  const res = await _callSecretBridge('get');
+  return res?.ok ? _parseSecretsObject(res.data) : null;
+};
+const _saveConnSecrets = (patch, removeLegacy = false) => {
+  const write = _secretWrites.then(async () => {
+    const saved = await _readSecretObject();
+    if (!saved) return false;
+    const merged = { ...saved, ...patch };
+    if (removeLegacy) {
+      delete merged.loreToken;
+      if (patch.deepseekKey === '') delete merged.deepseekKey;
+    }
+    const json = JSON.stringify(merged);
+    if (_hasSecretBridge()) return (await _callSecretBridge('set', json))?.ok === true;
+    if (window.VarakNative.setSecrets(json) !== true) return false;
+    _legacySecretCache = merged;
+    return true;
+  }).catch(() => false);
+  _secretWrites = write;
+  return write;
+};
+window.VarakSecretBridge = {
+  read: async () => { await _secretWrites; return _readSecretObject(); },
+  write: patch => _saveConnSecrets(Object.fromEntries(_TTS_SECRET_KEYS
+    .filter(key => typeof patch?.[key] === 'string').map(key => [key, patch[key]]))),
 };
 const _syncSessionSecretFallback = (ai, serverSecs, hasNativeSecrets, stored) => {
   try {
@@ -214,44 +249,38 @@ const saveConn = () => {
   const rest = { ...conn }, ai = { geminiKey: conn.geminiKey || '', deepseekKey: conn.deepseekKey || '', askCode: conn.askCode || '' };
   const serverSecs = { opdsPass: opdsPass || '', syncPass: syncPass || '', pdfPass: pdfPass || '' };
   for (const k of Object.keys(ai)) { delete safeConn[k]; delete rest[k]; }
-  const hasBridge = _hasSecretBridge();
-  const hasNativeSecrets = hasBridge || !!(window.VarakNative && window.VarakNative.setSecrets);
-  if (hasBridge) {
-    localStorage.setItem('varak.conn', JSON.stringify(safeConn));
-    _callSecretBridge('set', _secretsJson({ ...serverSecs, ...ai })).then(res => {
-      _syncSessionSecretFallback(ai, serverSecs, true, !!(res && res.ok));
-    });
-    return;
+  _stripTtsSecrets(conn);
+  _stripTtsSecrets(safeConn);
+  _stripTtsSecrets(rest);
+  const hasNativeSecrets = _hasNativeSecretStore();
+  localStorage.setItem('varak.conn', JSON.stringify(hasNativeSecrets ? safeConn : rest));
+  const payload = { ...serverSecs, ...ai };
+  if (!_connSecretsLoaded) {
+    // Açılış okuması başarısızsa boş başlangıç değerleri bilinmeyen sırları silmesin.
+    for (const key of _SECRET_KEYS) if (!payload[key]) delete payload[key];
   }
-  const stored = _saveConnSecrets({ ...serverSecs, ...ai });
-  localStorage.setItem('varak.conn', JSON.stringify((stored || hasNativeSecrets) ? safeConn : rest));
-  // Ücretli erişim: anahtar/kod localStorage'a hiç yazılmaz; güvenli depo yoksa yalnız bu oturumda (sessionStorage) kalır.
-  _syncSessionSecretFallback(ai, serverSecs, hasNativeSecrets, stored);
+  const write = hasNativeSecrets ? _saveConnSecrets(payload, true) : Promise.resolve(false);
+  return write.then(stored => {
+    _syncSessionSecretFallback(ai, serverSecs, hasNativeSecrets, stored);
+    return stored;
+  });
 };
-// Açılışta: güvenli depodaki şifreleri yükle; localStorage'da düz metin şifre/anahtar kaldıysa güvenli depoya taşı.
-let _secretsReady = Promise.resolve();
-(() => {
-  const applyLoadedSecrets = sec => {
-    for (const k of _SECRET_KEYS) if (!conn[k] && sec[k]) conn[k] = sec[k];
-    try { for (const k of _SECRET_KEYS) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
-    const hasNative = _hasSecretBridge() || !!(window.VarakNative && window.VarakNative.setSecrets);
-    if (hasNative && (localStorage.getItem('varak.conn') || '').match(/"(opdsPass|syncPass|pdfPass|geminiKey|deepseekKey|askCode)":"[^"]/)) saveConn();
-    // Kaldırılan özellikten kalan adres ve anahtar cihazdan silinir (güvenli depo yeniden yazılır).
-    if ('lore' in conn || 'loreToken' in conn || sec.loreToken) { delete conn.lore; delete conn.loreToken; saveConn(); }
-    localStorage.removeItem('varak.loreDepth');
-  };
-  if (_hasSecretBridge()) {
-    try { for (const k of _SECRET_KEYS) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
-    _secretsReady = _callSecretBridge('get').then(res => {
-      let sec = {};
-      try { if (res && res.ok && res.data) sec = JSON.parse(res.data) || {}; } catch {}
-      applyLoadedSecrets(sec);
-      try { if (typeof renderOrbitStatus === 'function') renderOrbitStatus(); } catch {}
-    }).catch(() => {});
-  } else {
-    applyLoadedSecrets(_loadConnSecrets());
+// Eski köprü yalnız bir kez okunur. Diğer tüm işlemler aynı anlık görüntüyü ve yazma kuyruğunu kullanır.
+function applyLoadedSecrets(sec) {
+  _connSecretsLoaded = !!sec;
+  for (const k of _SECRET_KEYS) if (!conn[k] && sec?.[k]) conn[k] = sec[k];
+  try { for (const k of _SECRET_KEYS) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
+  const cleanLegacy = 'lore' in conn || 'loreToken' in conn || sec?.loreToken;
+  if (cleanLegacy) { delete conn.lore; delete conn.loreToken; }
+  localStorage.removeItem('varak.loreDepth');
+  if (_hadLocalTtsSecrets || cleanLegacy || (_hasNativeSecretStore() &&
+      (localStorage.getItem('varak.conn') || '').match(/"(opdsPass|syncPass|pdfPass|geminiKey|deepseekKey|askCode)":"[^"]/))) {
+    return saveConn();
   }
-})();
+}
+let _secretsReady = _hasSecretBridge() ? _readSecretObject().then(applyLoadedSecrets).then(() => {
+  try { if (typeof renderOrbitStatus === 'function') renderOrbitStatus(); } catch {}
+}).catch(() => {}) : Promise.resolve(applyLoadedSecrets(_loadConnSecrets()));
 let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
 let wiping = VarakWipe.pending(localStorage); // "Tüm verimi sil" sürerken hiçbir şey gönderilmez
@@ -441,6 +470,7 @@ function restyleAll() {
     applyLegibility(d);
     applyPaperInkDoc(d);
   }
+  try { window.VarakTts?.refreshHighlight?.(); } catch {}
 }
 
 // Okuma alanını piksel olarak sabitle: ana ekrana kaydırma/sistem çubuğu sırasında pencere geçici
@@ -511,15 +541,30 @@ function relWakeLock() {
 // Kullanıcı sistemden (geri / yukarı-aşağı kaydırma) tam ekrandan çıkarsa odak modu da kapanır.
 const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
 function syncReaderChrome() {
+  const ttsOn = document.body.classList.contains('ttsOn');
   const dock = $('#readerDock');
-  if (!dock) return;
-  const visible = document.body.classList.contains('hasBook')
-    && !document.body.classList.contains('chromeOff')
-    && !document.body.classList.contains('focus');
-  dock.setAttribute('aria-hidden', String(!visible));
-  if ('inert' in dock) dock.inert = !visible;
-  if (!visible && document.activeElement && dock.contains(document.activeElement)) {
-    try { document.activeElement.blur(); } catch {}
+  if (dock) {
+    const visible = document.body.classList.contains('hasBook')
+      && !document.body.classList.contains('chromeOff')
+      && !document.body.classList.contains('focus')
+      && !ttsOn;
+    dock.setAttribute('aria-hidden', String(!visible));
+    if ('inert' in dock) dock.inert = !visible;
+    if (!visible && document.activeElement && dock.contains(document.activeElement)) {
+      try { document.activeElement.blur(); } catch {}
+    }
+  }
+  const bar = $('#ttsBar');
+  if (bar) {
+    const visible = ttsOn && document.body.classList.contains('hasBook')
+      && !document.body.classList.contains('focus')
+      && !document.body.classList.contains('scrubbing');
+    bar.hidden = !ttsOn;
+    bar.setAttribute('aria-hidden', String(!visible));
+    if ('inert' in bar) bar.inert = !visible;
+    if (!visible && document.activeElement && bar.contains(document.activeElement)) {
+      try { document.activeElement.blur(); } catch {}
+    }
   }
 }
 function setFocus(on) {
@@ -554,7 +599,7 @@ function resetReader(keepHome) {
   relocSeq++;
   lastRelocLoc = null;
   searchTok++;
-  for (const close of [() => window.Pace?.onBookClose(), () => window.VarakAsk?.onBookClose()]) {
+  for (const close of [() => window.Pace?.onBookClose(), () => window.VarakAsk?.onBookClose(), () => window.VarakTts?.onBookClose()]) {
     try { close(); } catch (error) { console.error(error); }
   }
   for (const timer of [syncT, metaT, reflowT, rebuildT, jumpT, b3IdleT, b3.drag?.wd]) clearTimeout(timer);
@@ -573,6 +618,7 @@ function resetReader(keepHome) {
   clearTimeout(b3IdleT);
   b3.drag = b3.img = null;
   if ($('#pageTurnFx')) $('#pageTurnFx').className = '';
+  clearTtsNavigation();
   fv = cur = null; view = jump = null; trustNav = false; locReady = false; bookDirty = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
   if ($('#jumpBack')) $('#jumpBack').hidden = true;
@@ -581,7 +627,7 @@ function resetReader(keepHome) {
   scrubBookmarks = [];
   if ($('#mImg')) $('#mImg').hidden = true;
   if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch {} }
-  document.body.classList.remove('hasBook', 'focus', 'chromeOff', 'scrubbing');
+  document.body.classList.remove('hasBook', 'focus', 'chromeOff', 'scrubbing', 'ttsOn');
   syncReaderChrome();
   resetHeader(); applyLayout(); syncVol();
   if (!keepHome) renderHome();
@@ -696,7 +742,9 @@ const readerSession = VarakReaderSession.create({
         onLoad: session.guard((doc, index) => hookFoliateDoc(doc, index, session)),
         onLink: session.guard(openLink),
         onRelocate: session.guard(onRelocated),
-        onShowAnnotation: session.guard(item => { if (item) openNoteModal(item); }),
+        onShowAnnotation: session.guard(item => {
+          if (item && !(item.type && String(item.type).startsWith('tts'))) openNoteModal(item);
+        }),
       }, session.signal);
     },
     prepare({ view: reader }) {
@@ -802,9 +850,10 @@ async function onRelocated(loc) {
   // 'anchor': yalnız yeniden dizilim (yazı tipi, boyut, döndürme); konum değişmiş ya da okunmuş sayılmaz
   if (locReady && loc.reason !== 'anchor') {
     const before = jump, saved = cur.pct || 0;
-    const r = trustNav ? { state: null, save: true } : VarakJump.step(jump, saved, p, Date.now(), pi ? pi.total : 0);
+    const trusted = trustNav || ttsNavigationActive();
+    const r = trusted ? { state: null, save: true } : VarakJump.step(jump, saved, p, Date.now(), pi ? pi.total : 0);
     jump = r.state;
-    jcUpdate(before, p, saved, trustNav);
+    jcUpdate(before, p, saved, trusted);
     if (r.save) savePlace();
   }
   const pct = Math.round(p * 100);
@@ -820,6 +869,9 @@ async function onRelocated(loc) {
   $('#syncDot').hidden = !syncOn();
   queueMeta();
   window.VarakAsk && VarakAsk.onRelocate();
+  if (!scrubbing && loc.reason !== 'anchor' && window.VarakTts?.isActive?.() && !window.VarakTts?.isNavigating?.()) {
+    try { window.VarakTts.onUserRelocate?.(); } catch {}
+  }
   marksOnPage(loc).then(m => { if (cur && myReloc === relocSeq) setPageMarked(m.length > 0); }).catch(() => {});
   if (window.Pace) {
     if (!scrubbing && $('#footPct')) $('#footPct').textContent = pc;
@@ -894,6 +946,8 @@ function hideScrubTip(restore) {
   const orig = scrubOrig;
   scrubbing = false;
   document.body.classList.remove('scrubbing');
+  syncReaderChrome();
+  if (restore) { try { window.VarakTts?.onScrubCancel?.(); } catch {} }
   scrubOrig = null;
   scrubTarget = null;
   if ($('#scrubTip')) $('#scrubTip').hidden = true;
@@ -915,6 +969,8 @@ $('#scrubber').oninput = e => {
   if (!scrubbing) {
     scrubbing = true;
     document.body.classList.add('scrubbing');
+    syncReaderChrome();
+    try { window.VarakTts?.onScrubStart?.(); } catch {}
     scrubOrig = {
       title: $('#footTitle').textContent,
       page: $('#footPage').textContent,
@@ -974,8 +1030,12 @@ $('#scrubber').onchange = e => {
   hideScrubTip(false);
   if (!fv) return;
   pushJumpBack();
-  if (target && target.cfi && target.cfi.startsWith('epubcfi(')) fv.goTo(target.cfi);
-  else fv.goToFraction(target ? target.pct : (+e.target.value / 1000));
+  const done = target && target.cfi && target.cfi.startsWith('epubcfi(')
+    ? fv.goTo(target.cfi)
+    : fv.goToFraction(target ? target.pct : (+e.target.value / 1000));
+  Promise.resolve(done).catch(() => {}).finally(() => {
+    try { window.VarakTts?.onScrubEnd?.(); } catch {}
+  });
 };
 $('#scrubber').addEventListener('pointercancel', () => { if (scrubbing) hideScrubTip(true); });
 $('#scrubber').addEventListener('touchcancel', () => { if (scrubbing) hideScrubTip(true); });
@@ -1840,7 +1900,7 @@ async function renderBooks() {
         const tag = document.createElement('span'); tag.className = 'sampleTag'; tag.textContent = 'Örnek';
         meta.append(tag);
       }
-      const orb = document.createElement('button'); orb.className = 'x'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
+      const orb = document.createElement('button'); orb.className = 'x'; orb.setAttribute('aria-label', "BookOrbit'e gönder"); orb.title = "BookOrbit'e gönder"; orb.innerHTML = ic('upload');
       orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(m.id); };
       orb.hidden = sample;
       const del = document.createElement('button'); del.className = 'x'; del.setAttribute('aria-label', 'Sil'); del.innerHTML = ic('trash');
@@ -3180,7 +3240,7 @@ function buildCoverCard(b) {
   el.dataset.fk = b.id; el._book = b;
   const sample = isSampleBook(b);
   const cv = coverEl(b);
-  const orb = document.createElement('button'); orb.className = 'cv-act orb'; orb.setAttribute('aria-label', "Orbit'e gönder"); orb.title = "Orbit'e gönder"; orb.innerHTML = ic('upload');
+  const orb = document.createElement('button'); orb.className = 'cv-act orb'; orb.setAttribute('aria-label', "BookOrbit'e gönder"); orb.title = "BookOrbit'e gönder"; orb.innerHTML = ic('upload');
   orb.onclick = e => { e.stopPropagation(); sendBookToOrbit(b.id); };
   orb.hidden = sample;
   const del = document.createElement('button'); del.className = 'cv-act del'; del.setAttribute('aria-label', 'Kitabı sil'); del.title = 'Kitabı sil'; del.innerHTML = ic('trash');
@@ -3686,7 +3746,7 @@ async function convertPdf(file, force = false) {
       modes.innerHTML = '';
       const bOrb = document.createElement('button');
       bOrb.type = 'button'; bOrb.className = 'primary'; bOrb.style.cssText = 'padding:8px 14px;font-size:13px;border-radius:10px';
-      bOrb.textContent = "Orbit'te aç";
+      bOrb.textContent = "BookOrbit'te aç";
       bOrb.onclick = () => { closeModals(); switchHomePane('orbit'); openOrbitSub('orbit'); if ($('#orbFilter') && a.title) { $('#orbFilter').value = a.title; srvRender(); } };
       const bForce = document.createElement('button');
       bForce.type = 'button'; bForce.className = 'outline'; bForce.style.cssText = 'padding:8px 14px;font-size:13px;border-radius:10px';
@@ -3695,7 +3755,7 @@ async function convertPdf(file, force = false) {
       modes.append(bOrb, bForce);
       $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
       $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
-      toast("Bu kitap Orbit'te zaten mevcut", 3500);
+      toast("Bu kitap BookOrbit'te zaten mevcut", 3500);
       return { status: 'needs-action', reason: 'kitap BookOrbit’te zaten var' };
     }
     Mo.bar(fill, 12); msg.textContent = 'Otomatik modlar seçildi, dönüştürme başlatılıyor…';
@@ -3819,7 +3879,7 @@ async function pollPdfJob(job) {
     if (stopped()) return { status: 'cancelled' };
     console.error(e);
     // İş kaydı kalır: uygulama yeniden açılınca ya da karttan tekrar denenir.
-    idle('Çeviri hazır ama telefona alınamadı. Orbit > PDF Çevirici kartından "Kitaplığa ekle" de.');
+    idle('Çeviri hazır ama telefona alınamadı. Atölye > PDF Çevirici kartından "Kitaplığa ekle" de.');
     return { status: 'needs-action', reason: e.message || 'çıktı indirilemedi; iş kaydı korundu' };
   } finally {
     if (pdfPolling === job.jid) pdfPolling = false;
@@ -4636,6 +4696,7 @@ const hideModal = m => {
   const prev = modalLastFocus.get(m);
   modalLastFocus.delete(m);
   if (m.id === 'mAsk') document.body.classList.remove('askSheetOpen');
+  if (m.id === 'mTtsSet') window.VarakTts?.stopSample?.();
   Mo.hide(m);
   if (m.id === 'mServer') clearSrvBlobs();
   if (m.id === 'mAsk') setTimeout(() => reflow(60, true), 180);
@@ -4663,6 +4724,7 @@ const closeModals = () => {
   lastFocus = null;
   const hadAsk = askPanelOpen();
   if (hadAsk) document.body.classList.remove('askSheetOpen');
+  if ($('#mTtsSet') && Mo.isOpen($('#mTtsSet'))) window.VarakTts?.stopSample?.();
   $$('.modal').forEach(m => { modalLastFocus.delete(m); Mo.hide(m); });
   clearSrvBlobs();
   if (hadAsk) setTimeout(() => reflow(60, true), 180);
@@ -4905,7 +4967,7 @@ function exportTextFile(filename, mime, text, webToast, onSaved = () => {}) {
 $('#btnBackup').onclick = async () => {
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, geminiKey, deepseekKey, askCode, askUrl, ...safeConn } = conn;
-  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
+  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: _stripTtsSecrets(safeConn), books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
     ask: window.VarakAskCore.askBackup(localStorage, await DB.all('askThreads')) };
   const jsonStr = JSON.stringify(data, null, 2);
   exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi', markBackup);
@@ -4956,6 +5018,7 @@ async function wipeAllData() {
 }
 function leaveForWipe(page = 'wipe.html') {
   wiping = true;
+  window.VarakTts?.onBookClose?.();
   clearTimeout(syncT); clearTimeout(metaT);
   location.replace(page);
 }
@@ -4968,6 +5031,7 @@ $('#backupFile').onchange = async e => {
   try {
     // Önce dosyanın tümü denetlenir; geçmezse hiçbir şey yazılmaz
     d = JSON.parse(await f.text());
+    if (d?.conn && typeof d.conn === 'object') _stripTtsSecrets(d.conn);
     const why = VarakBackup.validate(d);
     if (why) { toast(why, 5000); return; }
     const okSrvUrl = u => {
@@ -5219,6 +5283,7 @@ const SCHEMA = {
       { k: 'wakeLock', t: 'check', lab: 'Okurken ekranı açık tut', desc: 'Ekran kendiliğinden kapanmaz' },
       { k: 'footnotePopup', t: 'check', lab: 'Dipnotları açılır pencerede göster' },
       { k: 'keyNav', t: 'check', lab: 'Klavye kısayolları', desc: 'Ok tuşları, Boşluk, PageUp/PageDown' },
+      { t: 'action', lab: 'Sesli okuma ayarları', run: () => openTtsSettings() },
     ]},
     { t: 'group', lab: 'Senkronizasyon · KOSync', items: [
       { k: 'autoSync', t: 'check', lab: 'Otomatik senkronizasyon', desc: 'Okuma konumunu eşitler' },
@@ -5233,11 +5298,11 @@ const SCHEMA = {
       { k: 'backupReminderOn', t: 'check', lab: 'Yedek hatırlatması', desc: 'Yedek yoksa ya da 30 günden eskiyse ana ekranda' },
       { t: 'action', lab: 'Veri ve gizlilik', run: () => openPrivacy() },
     ]},
-    { t: 'adv', lab: 'Görünüm ve başlangıç', desc: 'İçe aktarma, Orbit ve bildirim süresi seçenekleri.', items: [
+    { t: 'adv', lab: 'Görünüm ve başlangıç', desc: 'İçe aktarma, Atölye ve bildirim süresi seçenekleri.', items: [
       { k: 'showHomeStats', t: 'check', lab: 'Ana ekranda istatistik kartlarını göster' },
       { k: 'autoResume', t: 'check', lab: 'Açılışta son kitabı otomatik aç' },
       { k: 'autoOpenImport', t: 'check', lab: 'Tek kitap eklenince otomatik aç' },
-      { k: 'pdfSendOrbit', t: 'check', lab: "PDF dönüşümünü Orbit'e de gönder" },
+      { k: 'pdfSendOrbit', t: 'check', lab: "PDF dönüşümünü BookOrbit'e de gönder" },
       { k: 'curlDurationMs', t: 'range', lab: 'Sayfa kıvrım animasyon süresi', min: 150, max: 1200, step: 30, fmt: v => v + ' ms' },
       { k: 'toastMs', t: 'range', lab: 'Bilgi bildirimi süresi', min: 1000, max: 8000, step: 200, fmt: v => nf(v / 1000, 1) + ' sn' },
     ]},
@@ -5605,7 +5670,7 @@ function syncVol() {
 }
 window.varakVol = d => { if (cur && !anyModalOpen() && !$('#drawer').classList.contains('on')) turn(d); };
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
-const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn']);
+const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn', 'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback']);
 function syncReadingReminderPrefs() {
   const native = window.VarakNative;
   if (!native || typeof native.setReadingReminder !== 'function') return;
@@ -6594,11 +6659,307 @@ $('#srvBack').onclick = () => { if (srvStack.length > 1) { srvStack.pop(); srvOp
 $('#srvFilter').oninput = srvRender;
 $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
 
+/* ---------- Sesli Okuma (TTS) ayarları: Varak Atölye alt ekranı + #mTtsSet ortak formu ---------- */
+const TTS_PREF_KEYS = ['ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback'];
+const ttsPrefs = () => {
+  const clean = window.VarakSettings.sanitizePrefs({ ...gp }, !!window.VarakNative);
+  return {
+    ttsEnabled: clean.ttsEnabled, ttsEngine: clean.ttsEngine, ttsModel: clean.ttsModel,
+    ttsVoice: clean.ttsVoice, ttsRate: clean.ttsRate, ttsPrefetch: clean.ttsPrefetch,
+    ttsAutoFallback: clean.ttsAutoFallback,
+  };
+};
+function setTtsPrefValueBatch(values) {
+  const clean = window.VarakSettings.sanitizePrefs({ ...gp, ...values }, !!window.VarakNative);
+  for (const key of TTS_PREF_KEYS) {
+    gp[key] = clean[key];
+    if (cur && cur.prefs) cur.prefs[key] = clean[key];
+  }
+  try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {}
+  if (cur && cur.prefs) queueMeta();
+  try { window.VarakTts?.onSettingsChanged?.(); } catch {}
+  updateTtsStatusPill();
+}
+const setTtsPrefValue = (k, v) => {
+  if (!TTS_PREF_KEYS.includes(k)) return;
+  setTtsPrefValueBatch({ [k]: v });
+};
+function updateTtsStatusPill() {
+  const el = $('#orbStTts'); if (!el) return;
+  const p = ttsPrefs();
+  const render = (on, txt, warn = false) => {
+    el.classList.toggle('on', !!on);
+    el.classList.toggle('warn', !!warn);
+    const b = el.querySelector('b'); if (b) b.textContent = txt;
+  };
+  if (!p.ttsEnabled) { render(false, 'Kapalı'); return; }
+  if (p.ttsEngine === 'device') { render(true, 'Hazır'); return; }
+  const syncKeys = window.VarakTts && typeof window.VarakTts.getKeysSync === 'function' ? window.VarakTts.getKeysSync() : null;
+  if (syncKeys) {
+    const ok = !!(syncKeys.key1 || syncKeys.key2);
+    render(ok, ok ? 'Hazır' : 'Anahtar yok', !ok);
+    return;
+  }
+  render(false, 'Hazır');
+  if (window.VarakTts && typeof window.VarakTts.getKeys === 'function') {
+    window.VarakTts.getKeys().then(keys => {
+      const ok = !!(keys && (keys.key1 || keys.key2));
+      render(ok, ok ? 'Hazır' : 'Anahtar yok', !ok);
+    }).catch(() => {});
+  }
+}
+function ttsKeyRowHtml(prefix, n, label, delLabel) {
+  return `<div class="ttsKeyRow" data-tts-key-row="${n}">
+    <div class="ttsKeyHead"><label for="${prefix}Key${n}">${label} (${n})</label><span class="ttsKeyState" data-tts-key-state="${n}"><i></i><b>Kayıtlı değil</b></span></div>
+    <div class="ttsKeyLine">
+      <div class="passWrap"><input id="${prefix}Key${n}" data-tts-field="key${n}" type="password" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="passEye" data-tts-eye="${prefix}Key${n}" aria-label="Anahtarı göster" data-ic="eye"></button></div>
+      <button type="button" class="ttsKeyDel" data-tts-del="${n}" aria-label="${delLabel}" data-ic="trash"></button>
+    </div>
+  </div>`;
+}
+function ttsFormHtml(prefix, p) {
+  const voices = (window.VarakSettings.TTS_VOICES || []).map(v =>
+    `<option value="${escHtml(v)}"${v === p.ttsVoice ? ' selected' : ''}>${escHtml(v)}</option>`).join('');
+  const rate = Number(p.ttsRate).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const engines = [['gemini', 'Gemini'], ['device', 'Cihaz']];
+  const models = [['gemini-3.8-flash-tts', 'Flash TTS'], ['gemini-3.8-flash-lite-tts', 'Flash-Lite TTS']];
+  return `
+  <div class="ttsForm" data-tts-form="${prefix}">
+    <div class="orbGroupLabel">Sesli okuma</div>
+    <label class="aaSwitchRow">
+      <span class="aaSwitchTxt"><b>Sesli okumayı etkinleştir</b><small>Kapalıyken Varak Atölye kartı Kapalı görünür</small></span>
+      <span class="aaSwitchCtl"><input type="checkbox" data-tts-field="ttsEnabled" role="switch" aria-checked="${p.ttsEnabled ? 'true' : 'false'}"${p.ttsEnabled ? ' checked' : ''}><span class="orbSw" aria-hidden="true"></span></span>
+    </label>
+    <div class="orbGroupLabel">Motor ve ses</div>
+    <div class="ttsCard">
+      <div class="ttsRange"><span class="fl-lab">Motor</span><div class="ttsSeg" role="group" aria-label="Motor">
+        ${engines.map(([v, l]) => `<button type="button" data-tts-engine="${v}" class="${p.ttsEngine === v ? 'on' : ''}" aria-pressed="${p.ttsEngine === v}">${l}</button>`).join('')}
+      </div></div>
+      <div class="ttsRange"><span class="fl-lab">Model</span><div class="ttsSeg" role="group" aria-label="Model">
+        ${models.map(([v, l]) => `<button type="button" data-tts-model="${v}" class="${p.ttsModel === v ? 'on' : ''}" aria-pressed="${p.ttsModel === v}">${l}</button>`).join('')}
+      </div><p class="ttsFormNote">Flash TTS daha doğal ses; Flash-Lite TTS daha hızlı ve ekonomik.</p></div>
+      <div class="connField"><label for="${prefix}Voice">Ses</label><select id="${prefix}Voice" data-tts-field="ttsVoice">${voices}</select></div>
+      <label class="ttsRange"><span class="ttsRangeHead"><span>Okuma hızı</span><output data-tts-out="ttsRate">${rate}×</output></span><input type="range" data-tts-field="ttsRate" min="0.5" max="2" step="0.1" value="${p.ttsRate}" aria-label="Okuma hızı"></label>
+      <label class="ttsRange"><span class="ttsRangeHead"><span>Ön tampon</span><output data-tts-out="ttsPrefetch">${p.ttsPrefetch} paragraf</output></span><input type="range" data-tts-field="ttsPrefetch" min="0" max="3" step="1" value="${p.ttsPrefetch}" aria-label="Ön tampon paragraf sayısı"></label>
+      <label class="aaSwitchRow">
+        <span class="aaSwitchTxt"><b>Otomatik yedek geçişi</b><small>Birincil anahtar limite takılınca yedek anahtara geçer</small></span>
+        <span class="aaSwitchCtl"><input type="checkbox" data-tts-field="ttsAutoFallback" role="switch" aria-checked="${p.ttsAutoFallback ? 'true' : 'false'}"${p.ttsAutoFallback ? ' checked' : ''}><span class="orbSw" aria-hidden="true"></span></span>
+      </label>
+    </div>
+    <div class="orbGroupLabel">Gemini API anahtarları</div>
+    <div class="ttsCard">
+      ${ttsKeyRowHtml(prefix, 1, 'Birincil anahtar', 'Birincil anahtarı sil')}
+      ${ttsKeyRowHtml(prefix, 2, 'Yedek anahtar', 'Yedek anahtarı sil')}
+      <p class="ttsKeyHelp">Anahtarlar yalnız bu cihazda şifreli/oturumluk saklanır; yedeğe ve localStorage'a girmez. Birincil limit/kota hatasında yedek anahtar kullanılır.</p>
+      <div class="ttsSampleRow">
+        <button type="button" class="ttsSamplePrimary" data-tts-action="sample" aria-busy="false">Örnek Dinle</button>
+        <span id="${prefix}SampleMsg" class="ttsSampleMsg" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+    <div class="ttsCallout" role="note"><span data-ic="info" aria-hidden="true"></span><span>Yalnız okunan paragraf Google Gemini'ye gönderilir. Anahtarlar JSON yedeğine ve localStorage'a yazılmaz.</span></div>
+    <div id="${prefix}KeyState" class="ttsKeyHelp" role="status" aria-live="polite">Etkin anahtar: birincil yuva</div>
+    <div class="ttsFormActions">
+      <button type="button" class="outline" data-tts-action="cancel">Vazgeç</button>
+      <button type="button" class="primary" data-tts-action="save">Kaydet</button>
+    </div>
+  </div>`;
+}
+function bindTtsForm(container, prefix, opts = {}) {
+  const form = container.querySelector(`[data-tts-form="${prefix}"]`);
+  if (!form) return null;
+  fillIcons(form);
+  const q = sel => form.querySelector(sel);
+  const qa = sel => [...form.querySelectorAll(sel)];
+  const draft = { deleted: { 1: false, 2: false }, stored: { key1: '', key2: '' } };
+  let sampleBusy = false;
+  const setSeg = (attr, val) => qa(`[${attr}]`).forEach(b => {
+    const on = b.getAttribute(attr) === val;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  const segValue = attr => (qa(`[${attr}]`).find(b => b.classList.contains('on')) || qa(`[${attr}]`)[0])?.getAttribute(attr) || '';
+  qa('[data-tts-engine]').forEach(b => (b.onclick = () => setSeg('data-tts-engine', b.getAttribute('data-tts-engine'))));
+  qa('[data-tts-model]').forEach(b => (b.onclick = () => setSeg('data-tts-model', b.getAttribute('data-tts-model'))));
+  const voice = q('[data-tts-field="ttsVoice"]');
+  const rate = q('[data-tts-field="ttsRate"]');
+  const pref = q('[data-tts-field="ttsPrefetch"]');
+  const fmtRate = v => Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '×';
+  rate.oninput = () => { const out = q('[data-tts-out="ttsRate"]'); if (out) out.textContent = fmtRate(rate.value); };
+  pref.oninput = () => { const out = q('[data-tts-out="ttsPrefetch"]'); if (out) out.textContent = pref.value + ' paragraf'; };
+  qa('input[type=checkbox][role=switch]').forEach(cb => (cb.onchange = () => cb.setAttribute('aria-checked', String(!!cb.checked))));
+  qa('[data-tts-eye]').forEach(b => (b.onclick = () => {
+    const inp = form.querySelector('#' + b.dataset.ttsEye);
+    if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+  }));
+  const updateKeyBadge = (n, state, text) => {
+    const el = q(`[data-tts-key-state="${n}"]`); if (!el) return;
+    el.classList.toggle('on', state === 'on');
+    el.classList.toggle('warn', state === 'warn');
+    el.classList.toggle('err', state === 'err');
+    const b = el.querySelector('b'); if (b) b.textContent = text;
+  };
+  const refreshStoredBadges = () => {
+    for (const n of [1, 2]) {
+      const stored = draft.stored[n === 1 ? 'key1' : 'key2'];
+      const has = !!(stored && !draft.deleted[n]);
+      updateKeyBadge(n, has ? 'on' : '', has ? 'Kayıtlı' : 'Kayıtlı değil');
+      const inp = q(`[data-tts-field="key${n}"]`);
+      if (inp) inp.placeholder = has ? 'Kayıtlı anahtar (değiştirmek için yaz)' : 'AIza…';
+    }
+  };
+  const hydrateKeys = async () => {
+    try {
+      if (window.VarakTts && typeof window.VarakTts.getKeys === 'function') {
+        const keys = await window.VarakTts.getKeys();
+        draft.stored = { key1: (keys && keys.key1) || '', key2: (keys && keys.key2) || '' };
+        refreshStoredBadges();
+      }
+    } catch {}
+  };
+  hydrateKeys();
+  for (const n of [1, 2]) {
+    const inp = q(`[data-tts-field="key${n}"]`);
+    inp.oninput = () => {
+      if (inp.value.trim()) { draft.deleted[n] = false; updateKeyBadge(n, 'warn', 'Kaydedilmedi'); }
+      else refreshStoredBadges();
+    };
+    const del = q(`[data-tts-del="${n}"]`);
+    del.onclick = () => {
+      draft.deleted[n] = true;
+      inp.value = '';
+      updateKeyBadge(n, '', 'Kayıtlı değil');
+    };
+  }
+  const collect = () => ({
+    ttsEnabled: !!q('[data-tts-field="ttsEnabled"]').checked,
+    ttsEngine: segValue('data-tts-engine') || 'gemini',
+    ttsModel: segValue('data-tts-model') || 'gemini-3.8-flash-tts',
+    ttsVoice: voice.value,
+    ttsRate: Number(rate.value),
+    ttsPrefetch: Number(pref.value),
+    ttsAutoFallback: !!q('[data-tts-field="ttsAutoFallback"]').checked,
+  });
+  const resolveKeys = async () => {
+    if (!draft.stored.key1 && !draft.stored.key2) await hydrateKeys();
+    const in1 = (q('[data-tts-field="key1"]').value || '').trim();
+    const in2 = (q('[data-tts-field="key2"]').value || '').trim();
+    return {
+      key1: draft.deleted[1] ? '' : (in1 || draft.stored.key1 || ''),
+      key2: draft.deleted[2] ? '' : (in2 || draft.stored.key2 || ''),
+    };
+  };
+  const setKeyState = (text, cls = '') => {
+    const el = q(`#${prefix}KeyState`); if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('warn', cls === 'warn');
+    el.classList.toggle('err', cls === 'err');
+    el.classList.toggle('ok', cls === 'ok');
+  };
+  const setSampleMsg = (text, cls = '') => {
+    const el = q(`#${prefix}SampleMsg`); if (!el) return;
+    el.textContent = text;
+    el.className = 'ttsSampleMsg' + (cls ? ' ' + cls : '');
+  };
+  const sampleBtn = q('[data-tts-action="sample"]');
+  const describeSlot = ev => ev.activeSlot === 1 ? '1. yuva (birincil)' : ev.activeSlot === 2 ? '2. yuva (yedek)' : '';
+  const runSample = async () => {
+    if (!window.VarakTts || typeof window.VarakTts.playSample !== 'function') { setSampleMsg('Sesli okuma modülü yüklenemedi.', 'err'); return false; }
+    const values = collect();
+    sampleBusy = true;
+    sampleBtn.textContent = 'Durdur';
+    sampleBtn.setAttribute('aria-busy', 'true');
+    setSampleMsg('Örnek hazırlanıyor…', '');
+    let sampleFallback = false;
+    const started = await window.VarakTts.playSample({
+      ...values, getKeys: resolveKeys,
+      onStatus: ev => {
+        if (!ev) return;
+        if (ev.fallbackUsed || (ev.activeSlot === 2 && ev.status !== 'error')) sampleFallback = true;
+        if (ev.status === 'idle' || ev.status === 'error') {
+          sampleBusy = false;
+          sampleBtn.textContent = 'Örnek Dinle';
+          sampleBtn.setAttribute('aria-busy', 'false');
+        }
+        const cls = ev.status === 'error' ? 'err'
+          : (ev.status === 'fallback' || ev.status === 'warning' || sampleFallback) ? 'warn'
+            : (ev.status === 'playing' || ev.status === 'ok') ? 'ok' : '';
+        if (ev.message) setSampleMsg(ev.message, cls);
+        if (ev.activeSlot) {
+          const slot = describeSlot(ev);
+          setKeyState(`${sampleFallback ? 'Yedek kullanıldı — ' : 'Etkin anahtar: '}${slot}`, sampleFallback ? 'warn' : 'ok');
+        }
+        if (sampleFallback && ev.activeSlot === 2) updateKeyBadge(2, 'warn', 'Yedek kullanıldı');
+        if (ev.status === 'error' && ev.code === 'keys') updateKeyBadge(1, 'warn', 'Anahtar gerekli');
+      },
+    });
+    if (started === false) {
+      sampleBusy = false; sampleBtn.textContent = 'Örnek Dinle'; sampleBtn.setAttribute('aria-busy', 'false');
+    }
+    return started !== false;
+  };
+  sampleBtn.onclick = async () => {
+    if (sampleBusy) {
+      window.VarakTts?.stopSample?.();
+      sampleBusy = false; sampleBtn.textContent = 'Örnek Dinle'; sampleBtn.setAttribute('aria-busy', 'false');
+      setSampleMsg('Örnek durduruldu', '');
+      return;
+    }
+    await runSample();
+  };
+  form._runSample = runSample;
+  q('[data-tts-action="save"]').onclick = async () => {
+    const values = collect();
+    setTtsPrefValueBatch(values);
+    const keys = await resolveKeys();
+    let location = 'memory';
+    if (window.VarakTts && typeof window.VarakTts.setKeys === 'function') {
+      try { location = await window.VarakTts.setKeys(keys); } catch {}
+    }
+    draft.stored = { ...keys };
+    draft.deleted = { 1: false, 2: false };
+    q('[data-tts-field="key1"]').value = '';
+    q('[data-tts-field="key2"]').value = '';
+    refreshStoredBadges();
+    const keyMessage = location === 'native' ? 'Anahtarlar güvenli depoya kaydedildi.'
+      : location === 'session' ? 'Anahtarlar bu oturumda saklanıyor.' : 'Anahtarlar kalıcı olarak kaydedilemedi.';
+    setKeyState(keys.key1 || keys.key2 ? keyMessage : 'Anahtar kayıtlı değil.', location === 'native' ? 'ok' : 'warn');
+    updateTtsStatusPill();
+    toast('Sesli okuma ayarları kaydedildi');
+    if (opts.modal) closeModals();
+  };
+  q('[data-tts-action="cancel"]').onclick = () => {
+    window.VarakTts?.stopSample?.();
+    if (opts.modal) closeModals(); else renderOrbitSubTts();
+  };
+  return { form, collect, resolveKeys, runSample };
+}
+function renderOrbitSubTts() {
+  const box = $('#orbSubTts'); if (!box) return;
+  window.VarakTts?.stopSample?.();
+  box.innerHTML = ttsFormHtml('ttsSub', ttsPrefs());
+  bindTtsForm(box, 'ttsSub', { modal: false });
+}
+function openTtsSettings() {
+  const body = $('#mTtsBody'); if (!body) return;
+  window.VarakTts?.stopSample?.();
+  body.innerHTML = ttsFormHtml('tts', ttsPrefs());
+  bindTtsForm(body, 'tts', { modal: true });
+  openModal('#mTtsSet');
+}
+function triggerTtsSample(prefix) {
+  const form = document.querySelector(`[data-tts-form="${prefix}"]`);
+  if (form && typeof form._runSample === 'function') { form._runSample(); return; }
+  if (window.VarakTts && typeof window.VarakTts.playSample === 'function') {
+    window.VarakTts.playSample({ ...ttsPrefs(), onStatus: () => {} });
+  } else toast('Sesli okuma modülü yüklenemedi');
+}
+
 let orbitSub = null;
 const ORB_SUB_META = {
   orbit: { title: 'BookOrbit', sub: 'OPDS kütüphane & indirme', cls: 'orbIcOrbit', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal('opds') },
   sync: { title: 'CrossPoint Sync', sub: 'Eşitleme & bağlı cihazlar', cls: 'orbIcSync', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal('sync') },
   pdf: { title: 'PDF Çevirici', sub: 'PDF / CBZ → temiz EPUB', cls: 'orbIcPdf', act: 'Bağlantı', icon: 'gear', onAct: () => openConnModal('pdf') },
+  tts: { title: 'Sesli Okuma', sub: 'Gemini TTS · cihaz sesi', cls: 'orbIcTts', act: 'Örnek Dinle', icon: 'play', onAct: () => triggerTtsSample('ttsSub') },
   backup: { title: 'Yedek & Ayarlar', sub: 'Yedekleme · bağlantılar', cls: 'orbIcBackup', act: 'Test', icon: 'sync', onAct: () => testOrbitServices() }
 };
 function renderOrbitStatus() {
@@ -6620,6 +6981,7 @@ function renderOrbitStatus() {
   setPill('#orbStSync', syncOk, 'Aktif');
   setPill('#orbStPdf', pdfOk, 'Hazır');
   setPill('#orbStAsk', askOk, 'Bağlı');
+  updateTtsStatusPill(); // TTS bir sunucu değildir; 0/4 sayacına dahil edilmez.
   if (orbitSub === 'sync') renderOrbitSubSync();
   if (orbitSub === 'pdf') renderOrbitSubPdf();
   if (orbitSub === 'backup') renderOrbitSubBackup();
@@ -6819,10 +7181,12 @@ function openOrbitSub(id) {
     }
   } else if (id === 'sync') renderOrbitSubSync();
   else if (id === 'pdf') renderOrbitSubPdf();
+  else if (id === 'tts') renderOrbitSubTts();
   else if (id === 'backup') renderOrbitSubBackup();
   if ($('#home')) $('#home').scrollTop = 0;
 }
 function closeOrbitSub() {
+  if (orbitSub === 'tts') window.VarakTts?.stopSample?.();
   orbitSub = null;
   if ($('#orbSubView')) $('#orbSubView').hidden = true;
   if ($('#orbHubView')) $('#orbHubView').hidden = false;
@@ -6855,7 +7219,7 @@ async function orbitLogin(base, force = false) {
     body: JSON.stringify({ username: conn.opdsUser, password: conn.opdsPass, clientKind: 'native' }),
   });
   let d = {}; try { d = await r.json(); } catch {}
-  if (!r.ok || !d.accessToken) throw new Error(d.message || 'Orbit girişi başarısız (' + r.status + ')');
+  if (!r.ok || !d.accessToken) throw new Error(d.message || 'BookOrbit girişi başarısız (' + r.status + ')');
   orbitToken = d.accessToken;
   orbitTokenKey = key;
   return orbitToken;
@@ -6864,9 +7228,9 @@ async function orbitDefaultLib(base, token) {
   const r = await fetch(base + '/api/v1/libraries', { headers: { Authorization: 'Bearer ' + token } });
   let d = null; try { d = await r.json(); } catch {}
   if (r.status === 401) throw Object.assign(new Error('Yetkisiz'), { status: 401 });
-  if (!r.ok) throw new Error((d && d.message) || 'Orbit kütüphaneleri alınamadı (' + r.status + ')');
+  if (!r.ok) throw new Error((d && d.message) || 'BookOrbit kütüphaneleri alınamadı (' + r.status + ')');
   const list = Array.isArray(d) ? d : ((d && (d.data || d.libraries)) || []);
-  if (!list.length) throw new Error('Orbit üzerinde kütüphane bulunamadı');
+  if (!list.length) throw new Error('BookOrbit üzerinde kütüphane bulunamadı');
   return list.find(l => l.isDefault) || list[0];
 }
 const normOrbitTitle = s => String(s || '')
@@ -6903,7 +7267,7 @@ async function orbitHasBook(base, token, title, author = '') {
 }
 async function sendBlobToOrbit(blob, filename, title, author = '') {
   const base = orbitBaseUrl();
-  if (!base) { toast('Önce Bağlantı ayarlarından Orbit (OPDS) adresini gir', 3200); return; }
+  if (!base) { toast('Önce Bağlantı ayarlarından BookOrbit (OPDS) adresini gir', 3200); return; }
   if (!conn.opdsUser || !conn.opdsPass) {
     toast('Önce Bağlantı ayarlarından BookOrbit kullanıcı adı ve parolasını gir', 3500);
     return;
@@ -6911,7 +7275,7 @@ async function sendBlobToOrbit(blob, filename, title, author = '') {
   const label = title || filename || 'Kitap';
   const safeName = (filename || (label + '.epub')).replace(/[\\/:*?"<>|]/g, '_');
   const epubName = /\.epub$/i.test(safeName) ? safeName : safeName + '.epub';
-  toast("Orbit kontrol ediliyor: " + label, 2500);
+  toast("BookOrbit kontrol ediliyor: " + label, 2500);
   try {
     const buf = blob instanceof Blob ? await blob.arrayBuffer() : blob;
     const uploadBlob = new Blob([buf], { type: 'application/epub+zip' });
@@ -6919,7 +7283,7 @@ async function sendBlobToOrbit(blob, filename, title, author = '') {
       const token = await orbitLogin(base, forceLogin);
       if (await orbitHasBook(base, token, label, author)) return { status: 409, text: '{}', ok: false };
       const lib = await orbitDefaultLib(base, token);
-      toast("Orbit'e gönderiliyor: " + label, 2500);
+      toast("BookOrbit'e gönderiliyor: " + label, 2500);
       const fd = new FormData();
       fd.append('file', uploadBlob, epubName);
       return await xhrPost(`${base}/api/v1/libraries/${lib.id}/upload`, fd, { Authorization: 'Bearer ' + token });
@@ -6933,14 +7297,14 @@ async function sendBlobToOrbit(blob, filename, title, author = '') {
       else throw err;
     }
     let d = {}; try { d = JSON.parse(r.text || '{}'); } catch {}
-    if (r.status === 409) { toast("Bu kitap zaten Orbit'te var: " + label, 3500); return { dup: true }; }
-    if (r.status === 403) throw new Error('Orbit kütüphanesine yükleme yetkin yok');
-    if (!r.ok) throw new Error(d.message || 'Orbit yükleme hatası (' + r.status + ')');
-    toast("Orbit'e gönderildi: " + label, 3500);
+    if (r.status === 409) { toast("Bu kitap zaten BookOrbit'te var: " + label, 3500); return { dup: true }; }
+    if (r.status === 403) throw new Error('BookOrbit kütüphanesine yükleme yetkin yok');
+    if (!r.ok) throw new Error(d.message || 'BookOrbit yükleme hatası (' + r.status + ')');
+    toast("BookOrbit'e gönderildi: " + label, 3500);
     return { ok: true, data: d };
   } catch (e) {
     console.error(e);
-    toast('Orbit hatası: ' + (e.message || 'Gönderilemedi'), 4000);
+    toast('BookOrbit hatası: ' + (e.message || 'Gönderilemedi'), 4000);
     throw e;
   }
 }
@@ -7250,7 +7614,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '105.04';
+const APP_VERSION = '106.00';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -7495,6 +7859,56 @@ window.VarakAskHost = {
   closeAsk: () => hideModal($('#mAsk')),
   reshot: () => jcReshot(), // şerit değişti: 3D çevirme görüntüsü tazelensin
   toast,
+};
+
+/* ---------- Sesli okuma (tts.js modülü) için host köprüsü ---------- */
+let ttsNavigation = null;
+function ttsNavigationActive() {
+  return !!(ttsNavigation && ttsNavigation.reader === fv &&
+    ttsNavigation.session === readerSession.current && ttsNavigation.ops.size);
+}
+function clearTtsNavigation() {
+  if (!ttsNavigation) return;
+  for (const op of ttsNavigation.ops) clearTimeout(op.timer);
+  ttsNavigation = null;
+}
+async function ttsNavigateTo(cfi) {
+  if (!fv || !cur || cfi == null || cfi === '') return;
+  if (!ttsNavigationActive()) {
+    clearTtsNavigation();
+    ttsNavigation = { reader: fv, session: readerSession.current, ops: new Set() };
+  }
+  const nav = ttsNavigation;
+  const op = { timer: 0 };
+  nav.ops.add(op);
+  try { await nav.reader.goTo(cfi); } catch {}
+  if (ttsNavigation !== nav) return;
+  op.timer = setTimeout(() => nav.ops.delete(op), 180);
+}
+function setTtsSessionActive(on) {
+  // Okuma alanı yeniden boyutlanmaz: ttsOn yalnız mini oynatıcı/alt şerit görünürlüğünü değiştirir.
+  document.body.classList.toggle('ttsOn', !!on);
+  syncReaderChrome();
+}
+window.VarakTtsHost = {
+  getBook: () => cur,
+  getReader: () => fv,
+  getPrefs: () => ({ ...P(), ...ttsPrefs() }),
+  getTtsPrefs: () => ttsPrefs(),
+  setTtsPref: (k, v) => setTtsPrefValue(k, v),
+  setTtsOn: setTtsSessionActive,
+  goToCfi: ttsNavigateTo,
+  isTtsNavigating: ttsNavigationActive,
+  getVisibleRange: () => {
+    try { const loc = fv && fv.currentLocation && fv.currentLocation(); return (loc && loc.range) || null; } catch { return null; }
+  },
+  openSettings: () => openTtsSettings(),
+  toast: (msg, ms) => toast(msg, ms),
+  updateOrbitStatus: () => updateTtsStatusPill(),
+  isReaderReady: () => !!(cur && fv && locReady),
+  getBookTitle: () => (cur && cur.title) || '',
+  getSectionCount: () => (fv && fv.sections ? fv.sections.length : 0),
+  isNative: () => !!window.VarakNative,
 };
 
 /* ---------- Başlangıç ---------- */

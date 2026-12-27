@@ -28,6 +28,21 @@
   };
   const NAMES = { books: 'kitaplar', saved: 'notlar', stats: 'istatistikler', sessions: 'oturumlar' };
 
+  function hasTtsSecrets(data) {
+    const pending = [data];
+    const visited = new Set();
+    while (pending.length) {
+      const value = pending.pop();
+      if (!value || typeof value !== 'object' || visited.has(value)) continue;
+      visited.add(value);
+      for (const key of Object.keys(value)) {
+        if (key === 'geminiTtsKey1' || key === 'geminiTtsKey2') return true;
+        if (value[key] && typeof value[key] === 'object') pending.push(value[key]);
+      }
+    }
+    return false;
+  }
+
   // '' = geçerli; değilse kullanıcıya gösterilecek neden
   function validate(d) {
     if (!isObj(d)) return 'Geçersiz yedek dosyası';
@@ -38,6 +53,7 @@
       if (d[k] === undefined) continue;
       if (!Array.isArray(d[k]) || !d[k].every(r => isObj(r) && CHECKS[k](r))) return 'Yedek bozuk: ' + NAMES[k];
     }
+    if (hasTtsSecrets(d)) return 'Yedek sesli okuma anahtarı içeriyor';
     return '';
   }
 

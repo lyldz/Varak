@@ -1,0 +1,492 @@
+package io.github.lyldz.varak;
+
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.media.PlaybackParams;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
+import android.util.Base64;
+
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import androidx.media.session.MediaButtonReceiver;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+public final class TtsPlaybackService extends Service {
+    static final String OPEN = "varak.tts.OPEN";
+    private static final String PREVIOUS = "varak.tts.PREVIOUS", NEXT = "varak.tts.NEXT",
+        TOGGLE = "varak.tts.TOGGLE", CLOSE = "varak.tts.CLOSE";
+    private static final int NOTICE = 4401;
+    static final int MAX_WAV = 8 * 1024 * 1024;
+    private static final long WAIT_MS = 45_000;
+    private static final Object CACHE_LOCK = new Object();
+    private static TtsPlaybackService live;
+
+    interface Events { void send(String type, int track); }
+    final class LocalBinder extends Binder {
+        TtsPlaybackService service() { return TtsPlaybackService.this; }
+    }
+
+    // MediaSession's explicit, private receiver never starts playback on its own.
+    public static final class ButtonReceiver extends BroadcastReceiver {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction()) && live != null && live.foreground) {
+                MediaButtonReceiver.handleIntent(live.session, intent);
+            }
+        }
+    }
+
+    private static final class Track {
+        final int id;
+        final String text;
+        volatile boolean cancelled;
+        int offset;
+        Track(int id, String text) { this.id = id; this.text = text; }
+    }
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ThreadPoolExecutor wavWriter = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1));
+    private final Runnable timeout = () -> close(true);
+    private final AudioAttributes speechAudio = new AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+    private final AudioManager.OnAudioFocusChangeListener focusListener = this::focusChanged;
+    private final BroadcastReceiver noisy = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) pause(false);
+        }
+    };
+
+    private MediaSessionCompat session;
+    private AudioManager audio;
+    private AudioFocusRequest focusRequest;
+    private PowerManager.WakeLock wake;
+    private Events events;
+    private Track track;
+    private MediaPlayer player;
+    private File file;
+    private TextToSpeech voice;
+    private boolean voiceReady, foreground, focus, paused, playing, prepared, resumeOnFocus;
+    private String utterance;
+    private long utteranceSequence;
+    private float rate = 1f, volume = 1f;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        live = this;
+        clearCache(this);
+        audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+        if (power != null) {
+            wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, getPackageName() + ":tts");
+            wake.setReferenceCounted(false);
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(speechAudio).setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener(focusListener, main).build();
+        }
+        VarakNotifications.ensureChannels(this);
+        ComponentName receiver = new ComponentName(this, ButtonReceiver.class);
+        session = new MediaSessionCompat(this, "VarakTts", receiver, null);
+        session.setMetadata(new MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Varak · Sesli Okuma").build());
+        session.setCallback(new MediaSessionCompat.Callback() {
+            @Override public void onPlay() { resume(); }
+            @Override public void onPause() { pause(false); }
+            @Override public void onSkipToPrevious() { emit("previous", 0); }
+            @Override public void onSkipToNext() { emit("next", 0); }
+            @Override public void onStop() { close(true); }
+        });
+        ContextCompat.registerReceiver(this, noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    @Override public IBinder onBind(Intent intent) { return new LocalBinder(); }
+
+    boolean open(Events listener) {
+        events = listener;
+        if (foreground) return true;
+        try {
+            paused = false;
+            session.setActive(true);
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTICE, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            else startForeground(NOTICE, notification());
+            foreground = true;
+            holdWake();
+            waitForTrack();
+            publish();
+            return true;
+        } catch (RuntimeException e) {
+            close(false);
+            return false;
+        }
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent == null ? null : intent.getAction();
+        if (OPEN.equals(action)) {
+            // Binding and delivery of the start command may happen in either order.
+            if (!foreground) open(events);
+        } else if (!foreground) stopSelf();
+        else if (PREVIOUS.equals(action)) emit("previous", 0);
+        else if (NEXT.equals(action)) emit("next", 0);
+        else if (TOGGLE.equals(action)) { if (paused) resume(); else pause(false); }
+        else if (CLOSE.equals(action)) close(true);
+        return START_NOT_STICKY;
+    }
+
+    boolean playWav(int id, String encoded, float speed) {
+        if (!foreground) return false;
+        Track next = replaceTrack(id, null, speed);
+        if (paused) emit("paused", id);
+        wavWriter.execute(() -> {
+            File staged = null;
+            try {
+                byte[] data = Base64.decode(encoded, Base64.NO_WRAP);
+                if (!isWav(data)) throw new IOException("wav");
+                synchronized (CACHE_LOCK) {
+                    if (next.cancelled) return;
+                    File dir = cacheDirectory(this);
+                    if (!dir.isDirectory() && !dir.mkdir()) throw new IOException("directory");
+                    staged = File.createTempFile("clip-", ".wav", dir);
+                    try (FileOutputStream out = new FileOutputStream(staged)) { out.write(data); }
+                }
+            } catch (IOException | IllegalArgumentException e) {
+                if (staged != null) staged.delete();
+                main.post(() -> complete(next, false));
+                return;
+            }
+            File ready = staged;
+            main.post(() -> preparePlayer(next, ready));
+        });
+        return true;
+    }
+
+    private static boolean isWav(byte[] bytes) {
+        return bytes.length > 44 && bytes.length <= MAX_WAV
+            && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+            && bytes[8] == 'W' && bytes[9] == 'A' && bytes[10] == 'V' && bytes[11] == 'E';
+    }
+
+    private void preparePlayer(Track next, File ready) {
+        if (track != next) { ready.delete(); return; }
+        file = ready;
+        try {
+            MediaPlayer media = new MediaPlayer();
+            player = media;
+            media.setAudioAttributes(speechAudio);
+            media.setDataSource(ready.getPath());
+            media.setOnPreparedListener(ignored -> {
+                if (track != next) return;
+                prepared = true;
+                if (!paused) startTrack();
+            });
+            media.setOnCompletionListener(ignored -> complete(next, true));
+            media.setOnErrorListener((ignored, what, extra) -> { complete(next, false); return true; });
+            media.prepareAsync();
+        } catch (IOException | RuntimeException e) { complete(next, false); }
+    }
+
+    boolean speak(int id, String text, float speed) {
+        if (!foreground) return false;
+        Track next = replaceTrack(id, text, speed);
+        if (paused) emit("paused", id);
+        if (voice == null) {
+            voice = new TextToSpeech(this, status -> main.post(() -> {
+                if (voice == null) return;
+                voiceReady = status == TextToSpeech.SUCCESS;
+                if (voiceReady) {
+                    int language = voice.setLanguage(Locale.forLanguageTag("tr-TR"));
+                    if (language < TextToSpeech.LANG_AVAILABLE) language = voice.setLanguage(Locale.getDefault());
+                    if (language < TextToSpeech.LANG_AVAILABLE) language = voice.setLanguage(Locale.ENGLISH);
+                    voiceReady = language >= TextToSpeech.LANG_AVAILABLE;
+                }
+                if (voiceReady) {
+                    voice.setAudioAttributes(speechAudio);
+                    voice.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override public void onStart(String id) { main.post(() -> {
+                            if (id.equals(utterance) && track != null) started();
+                        }); }
+                        @Override public void onDone(String id) { finishUtterance(id, true); }
+                        @Override public void onError(String id) { finishUtterance(id, false); }
+                        @Override public void onRangeStart(String id, int start, int end, int frame) {
+                            main.post(() -> { if (id.equals(utterance) && track != null) track.offset = utteranceOffset + start; });
+                        }
+                    });
+                } else {
+                    voice.shutdown();
+                    voice = null;
+                }
+                if (track != null && track.text != null) {
+                    if (!voiceReady) complete(track, false);
+                    else if (!paused) startTrack();
+                }
+            }));
+        } else if (voiceReady && track == next && !paused) startTrack();
+        return true;
+    }
+
+    private int utteranceOffset;
+
+    private void finishUtterance(String id, boolean ok) {
+        main.post(() -> { if (id.equals(utterance) && track != null) complete(track, ok); });
+    }
+
+    private Track replaceTrack(int id, String text, float speed) {
+        clearTrack();
+        track = new Track(id, text);
+        rate = speed;
+        if (!paused) holdWake();
+        waitForTrack();
+        publish();
+        return track;
+    }
+
+    private void startTrack() {
+        Track current = track;
+        if (current == null || paused || (!prepared && !(current.text != null && voiceReady))) return;
+        if (!claimFocus()) { complete(current, false); return; }
+        try {
+            if (current.text != null) {
+                utteranceOffset = Math.min(current.offset, current.text.length() - 1);
+                utterance = Long.toString(++utteranceSequence);
+                voice.setSpeechRate(rate);
+                if (voice.speak(current.text.substring(utteranceOffset), TextToSpeech.QUEUE_FLUSH, null, utterance) == TextToSpeech.ERROR) {
+                    complete(current, false);
+                }
+            } else {
+                player.setVolume(volume, volume);
+                player.setPlaybackParams(new PlaybackParams().setSpeed(rate).setPitch(1f));
+                player.start();
+                started();
+            }
+        } catch (RuntimeException e) { complete(current, false); }
+    }
+
+    private boolean claimFocus() {
+        if (focus) return true;
+        if (audio == null) return false;
+        int result = Build.VERSION.SDK_INT >= 26 ? audio.requestAudioFocus(focusRequest)
+            : audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        focus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        return focus;
+    }
+
+    private void releaseFocus() {
+        if (!focus || audio == null) return;
+        focus = false;
+        if (Build.VERSION.SDK_INT >= 26) audio.abandonAudioFocusRequest(focusRequest);
+        else audio.abandonAudioFocus(focusListener);
+    }
+
+    private void focusChanged(int change) {
+        if (!foreground || !focus) return;
+        if (change == AudioManager.AUDIOFOCUS_LOSS) pause(false);
+        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) pause(true);
+        else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+            if (player != null && playing) setVolume(0.2f);
+            else pause(true);
+        } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+            setVolume(1f);
+            if (resumeOnFocus) resume();
+        }
+    }
+
+    private void setVolume(float value) {
+        volume = value;
+        if (player != null && prepared) {
+            try { player.setVolume(value, value); }
+            catch (IllegalStateException ignored) {}
+        }
+    }
+
+    private void started() {
+        if (track == null || paused) return;
+        main.removeCallbacks(timeout);
+        playing = true;
+        emit("playing", track.id);
+        publish();
+    }
+
+    void pause(boolean transientLoss) {
+        if (!foreground) return;
+        resumeOnFocus = transientLoss && (!paused || resumeOnFocus);
+        paused = true;
+        playing = false;
+        if (player != null && prepared) {
+            try { player.pause(); }
+            catch (IllegalStateException ignored) {}
+        }
+        stopUtterance();
+        if (!transientLoss) releaseFocus();
+        releaseWake();
+        main.removeCallbacks(timeout);
+        if (track != null) emit("paused", track.id);
+        publish();
+    }
+
+    void resume() {
+        if (!foreground || !paused) return;
+        paused = false;
+        resumeOnFocus = false;
+        volume = 1f;
+        holdWake();
+        waitForTrack();
+        startTrack();
+        publish();
+    }
+
+    void setRate(float speed) {
+        if (rate == speed) return;
+        rate = speed;
+        if (!playing || track == null) return;
+        if (track.text != null) {
+            stopUtterance();
+            waitForTrack();
+            startTrack();
+        } else if (player != null && prepared) {
+            try { player.setPlaybackParams(new PlaybackParams().setSpeed(rate).setPitch(1f)); }
+            catch (RuntimeException e) { complete(track, false); }
+        }
+    }
+
+    void discard(int trackId) {
+        if (track == null || track.id != trackId) return;
+        clearTrack();
+        waitForTrack();
+        publish();
+    }
+
+    private void stopUtterance() {
+        if (utterance == null) return;
+        utterance = null;
+        if (voice != null) voice.stop();
+    }
+
+    private void clearTrack() {
+        if (track != null) track.cancelled = true;
+        track = null;
+        wavWriter.getQueue().clear();
+        stopUtterance();
+        if (player != null) { player.release(); player = null; }
+        if (file != null) { file.delete(); file = null; }
+        playing = prepared = false;
+        volume = 1f;
+    }
+
+    private void complete(Track done, boolean ok) {
+        if (track != done) return;
+        clearTrack();
+        waitForTrack();
+        publish();
+        emit(ok ? "ended" : "error", done.id);
+    }
+
+    private void emit(String type, int id) {
+        if (events != null) events.send(type, id);
+    }
+
+    private void waitForTrack() {
+        main.removeCallbacks(timeout);
+        if (!paused) main.postDelayed(timeout, WAIT_MS);
+    }
+
+    private void holdWake() { if (wake != null) wake.acquire(10 * 60_000L); }
+    private void releaseWake() { if (wake != null && wake.isHeld()) wake.release(); }
+
+    private PendingIntent action(String action, int id) {
+        return PendingIntent.getService(this, id, new Intent(this, TtsPlaybackService.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private Notification notification() {
+        PendingIntent app = PendingIntent.getActivity(this, NOTICE, new Intent(this, MainActivity.class)
+            .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE);
+        return new NotificationCompat.Builder(this, VarakNotifications.CH_TTS_PLAYBACK)
+            .setSmallIcon(R.drawable.ic_stat_varak).setColor(VarakNotifications.ACCENT_COLOR)
+            .setContentTitle("Varak · Sesli Okuma").setContentText(paused ? "Duraklatıldı" : playing ? "Oynatılıyor" : "Hazırlanıyor")
+            .setContentIntent(app).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setSilent(true).setOngoing(true)
+            .setStyle(new androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2))
+            .addAction(R.drawable.ic_tts_prev, "Önceki", action(PREVIOUS, 1))
+            .addAction(paused ? R.drawable.ic_tts_play : R.drawable.ic_tts_pause, paused ? "Oynat" : "Duraklat", action(TOGGLE, 2))
+            .addAction(R.drawable.ic_tts_next, "Sonraki", action(NEXT, 3))
+            .addAction(R.drawable.ic_tts_close, "Kapat", action(CLOSE, 4)).build();
+    }
+
+    private void publish() {
+        if (!foreground) return;
+        int state = paused ? PlaybackStateCompat.STATE_PAUSED : playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_BUFFERING;
+        session.setPlaybackState(new PlaybackStateCompat.Builder().setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, playing ? rate : 0)
+            .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_PLAY_PAUSE
+                | PlaybackStateCompat.ACTION_SKIP_TO_NEXT | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_STOP).build());
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (manager != null) {
+            try { manager.notify(NOTICE, notification()); } catch (SecurityException ignored) {}
+        }
+    }
+
+    void close(boolean notify) {
+        if (notify) emit("closed", 0);
+        events = null;
+        main.removeCallbacks(timeout);
+        clearTrack();
+        releaseFocus();
+        releaseWake();
+        session.setActive(false);
+        if (foreground) stopForeground(STOP_FOREGROUND_REMOVE);
+        foreground = false;
+        clearCache(this);
+        stopSelf();
+    }
+
+    private static File cacheDirectory(Context ctx) { return new File(ctx.getCacheDir(), "tts"); }
+
+    static boolean clearCache(Context ctx) {
+        synchronized (CACHE_LOCK) {
+            File dir = cacheDirectory(ctx);
+            if (!dir.exists()) return true;
+            File[] clips = dir.listFiles();
+            if (clips == null) return false;
+            boolean removed = true;
+            for (File clip : clips) removed &= clip.delete();
+            return removed && dir.delete();
+        }
+    }
+
+    @Override public void onTaskRemoved(Intent rootIntent) { close(true); }
+
+    @Override public void onDestroy() {
+        close(false);
+        wavWriter.shutdownNow();
+        unregisterReceiver(noisy);
+        if (voice != null) { voice.shutdown(); voice = null; }
+        session.release();
+        if (live == this) live = null;
+        super.onDestroy();
+    }
+}

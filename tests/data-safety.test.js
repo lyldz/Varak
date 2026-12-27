@@ -48,14 +48,14 @@ test('silme: veritabanı, güvenli depo, Varak anahtarları ve eşitleme kuyruğ
   assert.equal(W.pending(e.local), true);
   const res = await W.run(e);
   assert.deepEqual(res, { ok: true, skipped: false, failed: [] });
-  assert.deepEqual(e.log.sort(), ['db:varak', 'native', 'secrets']);
+  assert.deepEqual(e.log.sort(), ['db:varak', 'db:varak-tts-audio', 'native', 'secrets']);
   assert.deepEqual(e.local.keys(), ['baska.uygulama']); // aynı kökendeki başka uygulama korunur
   assert.deepEqual(e.session.keys(), ['baska']);
   assert.equal(W.pending(e.local), false);
 });
 
 test('silme: bir adım başarısızsa işaret kalır, diğer adımlar yine yapılır', async () => {
-  for (const over of [{ clearSecrets: async () => false }, { deleteDb: async () => { throw new Error('kilitli'); } }]) {
+  for (const over of [{ clearSecrets: async () => false }, { deleteDb: async name => { if (name === 'varak') throw new Error('kilitli'); } }]) {
     const e = env(over);
     W.begin(e.local);
     const res = await W.run(e);

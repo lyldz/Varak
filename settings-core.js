@@ -23,6 +23,15 @@
   const HOME_SORT_DIRS = new Set(['desc', 'asc']);
   const HOME_VIEWS = new Set(['spine', 'cover', 'collections']);
   const FOOT_MODES = new Set(['chapter', 'book', 'page']);
+  const TTS_ENGINES = new Set(['device', 'gemini']);
+  const TTS_MODELS = new Set(['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
+  const TTS_VOICES = Object.freeze([
+    'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe',
+    'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore',
+    'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima', 'Rasalgethi', 'Sadachbia',
+    'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi',
+  ]);
+  const TTS_VOICE_SET = new Set(TTS_VOICES);
 
   function createDefaults(isNative) {
     return {
@@ -67,6 +76,13 @@
       jumpBannerMs: 12000,
       metaSaveDelayMs: 800,
       longPressMs: 520,
+      ttsEnabled: false,
+      ttsEngine: 'gemini',
+      ttsModel: 'gemini-3.8-flash-tts',
+      ttsVoice: 'Kore',
+      ttsRate: 1,
+      ttsPrefetch: 2,
+      ttsAutoFallback: true,
     };
   }
 
@@ -156,6 +172,13 @@
       jumpBannerMs: Math.round(clampNum(src.jumpBannerMs, 3000, 30000, def.jumpBannerMs)),
       metaSaveDelayMs: Math.round(clampNum(src.metaSaveDelayMs, 200, 5000, def.metaSaveDelayMs)),
       longPressMs: Math.round(clampNum(src.longPressMs, 300, 1200, def.longPressMs)),
+      ttsEnabled: typeof src.ttsEnabled === 'boolean' ? src.ttsEnabled : def.ttsEnabled,
+      ttsEngine: pickEnum(src.ttsEngine, TTS_ENGINES, def.ttsEngine),
+      ttsModel: pickEnum(src.ttsModel, TTS_MODELS, def.ttsModel),
+      ttsVoice: pickEnum(typeof src.ttsVoice === 'string' && src.ttsVoice.trim(), TTS_VOICE_SET, def.ttsVoice),
+      ttsRate: clampNum(src.ttsRate ?? def.ttsRate, 0.5, 2, def.ttsRate),
+      ttsPrefetch: Math.round(clampNum(src.ttsPrefetch ?? def.ttsPrefetch, 0, 3, def.ttsPrefetch)),
+      ttsAutoFallback: typeof src.ttsAutoFallback === 'boolean' ? src.ttsAutoFallback : def.ttsAutoFallback,
     };
   }
 
@@ -169,5 +192,5 @@
     return out;
   }
 
-  return { EINK_THEME_ENABLED, createDefaults, sanitizePrefs, applyLegacy };
+  return { EINK_THEME_ENABLED, TTS_VOICES, createDefaults, sanitizePrefs, applyLegacy };
 });

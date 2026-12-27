@@ -1,0 +1,553 @@
+const DEFAULT_MODEL = 'gemini-3.8-flash-tts';
+const DEFAULT_VOICE = 'Kore';
+const MODELS = new Set([DEFAULT_MODEL, 'gemini-3.8-flash-lite-tts']);
+const SAMPLE_TEXT = 'Merhaba, Varak ile kitaplarınızı sesli dinleyebilirsiniz.';
+const FALLBACK_NOTICE = 'Sesli okuma yedek Gemini anahtarıyla devam ediyor.';
+const DB_NAME = 'varak-tts-audio';
+const SECRET_FIELDS = ['geminiTtsKey1', 'geminiTtsKey2'];
+const ABBREVIATIONS = new Set([
+  'dr', 'prof', 'doç', 'yrd', 'yrd.doç', 'sn', 'av', 'uzm', 'öğr', 'bkz', 'vb', 'vs', 'vd',
+  'örn', 'ör', 'sf', 's', 'sy', 'no', 'mah', 'cad', 'sok', 'apt', 'tel', 'mr', 'mrs', 'ms',
+  'st', 'jr', 'sr', 'etc', 'e.g', 'i.e',
+]);
+
+function integerBetween(value, min, max, fallback) {
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
+}
+
+function lastBoundary(boundaries, limit) {
+  let left = 0;
+  let right = boundaries.length;
+  while (left < right) {
+    const middle = (left + right) >>> 1;
+    if (boundaries[middle] <= limit) left = middle + 1;
+    else right = middle;
+  }
+  return boundaries[left - 1] ?? 0;
+}
+
+export function splitTtsChunks(text, { minChars = 500, maxChars = 1000 } = {}) {
+  const source = typeof text === 'string' ? text.replace(/\r\n?/g, '\n').trim() : '';
+  if (!source) return [];
+  const max = integerBetween(maxChars, 2, Number.MAX_SAFE_INTEGER, 1000);
+  const min = integerBetween(minChars, 1, max, Math.min(500, max));
+  const paragraphs = Array.from(source.matchAll(/\n[^\S\n]*\n/g), match => match.index);
+  const spaces = Array.from(source.matchAll(/\s+/g), match => match.index);
+  const sentences = [];
+  for (const match of source.matchAll(/([.!?…]+)[”’"'»)\]]*(?=\s|$)/gu)) {
+    if (match[1] === '.') {
+      const token = source.slice(Math.max(0, match.index - 32), match.index).match(/[\p{L}.]+$/u)?.[0];
+      const word = token?.toLowerCase();
+      if (word && (word.length === 1 || ABBREVIATIONS.has(word) || /^(?:\p{L}\.)+\p{L}$/u.test(word))) continue;
+    }
+    sentences.push(match.index + match[0].length);
+  }
+
+  const chunks = [];
+  let start = 0;
+  while (start < source.length) {
+    const limit = Math.min(start + max, source.length);
+    let end = limit;
+    if (limit < source.length) {
+      const paragraph = lastBoundary(paragraphs, limit);
+      const sentence = lastBoundary(sentences, limit);
+      const space = lastBoundary(spaces, limit);
+      if (paragraph >= start + min) end = paragraph;
+      else if (sentence >= start + min) end = sentence;
+      else if (Math.max(paragraph, sentence) > start) end = Math.max(paragraph, sentence);
+      else if (space > start) end = space;
+      else if (/[\uD800-\uDBFF]/.test(source[end - 1])) end--;
+    }
+    chunks.push(source.slice(start, end).trim());
+    start = end;
+    while (start < source.length && /\s/.test(source[start])) start++;
+  }
+  return chunks;
+}
+
+export function pcm16ToWav(pcm, { sampleRate = 24000, channels = 1 } = {}) {
+  const bytes = ArrayBuffer.isView(pcm) ? new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+    : pcm instanceof ArrayBuffer ? new Uint8Array(pcm) : null;
+  const frameSize = channels * 2;
+  if (!bytes || !bytes.length || bytes.length > 0xffffffff - 36 ||
+      !Number.isInteger(channels) || channels < 1 || channels > 32 || bytes.length % frameSize ||
+      !Number.isInteger(sampleRate) || sampleRate < 1 || sampleRate * frameSize > 0xffffffff) {
+    throw new Error('Geçersiz PCM ses verisi.');
+  }
+  const wav = new Uint8Array(44 + bytes.length);
+  const header = new DataView(wav.buffer);
+  wav.set([82, 73, 70, 70], 0); // RIFF
+  header.setUint32(4, wav.length - 8, true);
+  wav.set([87, 65, 86, 69, 102, 109, 116, 32], 8); // WAVEfmt
+  header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true);
+  header.setUint16(22, channels, true);
+  header.setUint32(24, sampleRate, true);
+  header.setUint32(28, sampleRate * frameSize, true);
+  header.setUint16(32, frameSize, true);
+  header.setUint16(34, 16, true);
+  wav.set([100, 97, 116, 97], 36); // data
+  header.setUint32(40, bytes.length, true);
+  wav.set(bytes, 44);
+  return wav;
+}
+
+const abortError = () => new DOMException('Sesli okuma isteği iptal edildi.', 'AbortError');
+function checkAbort(signal) {
+  if (signal?.aborted) throw abortError();
+}
+
+function ttsError(code, message, status) {
+  const error = new Error(message);
+  error.code = code;
+  if (Number.isInteger(status)) error.status = status;
+  return error;
+}
+
+function rejectionCode(status, apiError) {
+  const details = [apiError?.status, apiError?.message];
+  if (Array.isArray(apiError?.details)) {
+    for (const detail of apiError.details) details.push(detail?.reason);
+  }
+  const text = details.filter(value => typeof value === 'string').join(' ');
+  if (status === 429 || /quota|resource[_ ]exhausted|rate[_ -]?limit|spend(?:ing)?[ _-]?(?:cap|limit)|billing[_ ]limit/i.test(text)) return 'quota';
+  if (status === 401 || status === 403 || /api[_ ]key[_ ]invalid/i.test(text)) return 'authentication';
+  return 'request';
+}
+
+function readAudio(payload) {
+  for (const candidate of payload?.candidates ?? []) {
+    for (const part of candidate?.content?.parts ?? []) {
+      const audio = part?.inlineData;
+      const mime = typeof audio?.mimeType === 'string' ? audio.mimeType.toLowerCase() : '';
+      const format = mime.split(';', 1)[0].trim();
+      if (typeof audio?.data !== 'string' || !audio.data || !['audio/l16', 'audio/wav'].includes(format)) continue;
+      const bytes = Uint8Array.from(atob(audio.data), char => char.charCodeAt(0));
+      if (format === 'audio/wav') {
+        if (bytes.length <= 44 || String.fromCharCode(...bytes.subarray(0, 4)) !== 'RIFF' ||
+            String.fromCharCode(...bytes.subarray(8, 12)) !== 'WAVE') continue;
+        return new Blob([bytes], { type: 'audio/wav' });
+      }
+      const sampleRate = Number(mime.match(/;\s*rate\s*=\s*(\d+)/)?.[1] ?? 24000);
+      const channels = Number(mime.match(/;\s*channels\s*=\s*(\d+)/)?.[1] ?? 1);
+      return new Blob([pcm16ToWav(bytes, { sampleRate, channels })], { type: 'audio/wav' });
+    }
+  }
+  return null;
+}
+
+const cleanKey = value => typeof value === 'string' ? value.trim() : '';
+
+export function createGeminiTtsClient({
+  getKeys, fetchImpl = globalThis.fetch?.bind(globalThis),
+  baseUrl = 'https://generativelanguage.googleapis.com',
+} = {}) {
+  const endpoint = baseUrl.replace(/\/+$/, '').replace(/\/v1beta$/, '') + '/v1beta/models/';
+
+  async function request(key, model, body, signal) {
+    let response;
+    try {
+      response = await fetchImpl(endpoint + model + ':generateContent', {
+        method: 'POST', signal, redirect: 'error', credentials: 'omit', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body,
+      });
+    } catch {
+      checkAbort(signal);
+      throw ttsError('network', 'Gemini ses hizmetine bağlanılamadı.');
+    }
+    checkAbort(signal);
+    const payload = await Promise.resolve().then(() => response.json()).catch(() => null);
+    checkAbort(signal);
+    if (!response.ok || payload?.error) {
+      const status = response.ok ? payload?.error?.code : response.status;
+      const code = rejectionCode(status, payload?.error);
+      const message = {
+        quota: 'Gemini sesli okuma kotası veya harcama sınırı aşıldı.',
+        authentication: 'Gemini sesli okuma anahtarı kabul edilmedi.',
+        request: 'Gemini sesli okuma isteği başarısız oldu.',
+      }[code];
+      throw ttsError(code, message, status);
+    }
+    let audio;
+    try { audio = readAudio(payload); } catch { /* Geçersiz uzak ses yanıtı. */ }
+    if (!audio) throw ttsError('audio', 'Gemini oynatılabilir ses döndürmedi.');
+    return audio;
+  }
+
+  async function synthesize({ text, model = DEFAULT_MODEL, voice = DEFAULT_VOICE, autoFallback = true, signal } = {}) {
+    checkAbort(signal);
+    if (typeof text !== 'string' || !text.trim()) throw ttsError('text', 'Sesli okuma metni boş.');
+    if (!MODELS.has(model) || typeof voice !== 'string' || !voice.trim()) {
+      throw ttsError('configuration', 'Gemini sesli okuma modeli veya sesi geçersiz.');
+    }
+    let keys;
+    try { keys = await getKeys?.(); } catch {
+      checkAbort(signal);
+      throw ttsError('keys', 'Gemini sesli okuma anahtarları okunamadı.');
+    }
+    checkAbort(signal);
+    const key1 = cleanKey(keys?.key1 ?? keys?.geminiTtsKey1);
+    const key2 = cleanKey(keys?.key2 ?? keys?.geminiTtsKey2);
+    const canFallback = autoFallback === true && key2 && key2 !== key1;
+    if (!key1 && !canFallback) throw ttsError('keys', 'Gemini sesli okuma anahtarı eksik.');
+    const body = JSON.stringify({
+      contents: [{ parts: [{ text: text.trim() }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice.trim() } } },
+      },
+    });
+    if (key1) {
+      try {
+        const audio = await request(key1, model, body, signal);
+        return { audio, activeSlot: 1, fallbackUsed: false, fallbackNotice: '' };
+      } catch (error) {
+        if (!canFallback || !['quota', 'authentication'].includes(error.code)) throw error;
+      }
+    }
+    checkAbort(signal);
+    const audio = await request(key2, model, body, signal);
+    return { audio, activeSlot: 2, fallbackUsed: true, fallbackNotice: FALLBACK_NOTICE };
+  }
+
+  return { synthesize };
+}
+
+export function synthesizeSample({ client, model, voice, text = SAMPLE_TEXT, autoFallback, signal } = {}) {
+  const sample = splitTtsChunks(text, { minChars: 1, maxChars: 180 })[0] || SAMPLE_TEXT;
+  return client.synthesize({ text: sample, model, voice, autoFallback, signal });
+}
+
+// The native adapters read and replace the full secrets object. Serialize writes and
+// preserve unrelated fields. A failed native read must never trigger a replacement.
+export function createTtsSecretStore({ sessionStorage, readSecrets, writeSecrets, patchSecrets } = {}) {
+  if (!sessionStorage) {
+    try { sessionStorage = globalThis.sessionStorage; } catch { /* Storage is unavailable. */ }
+  }
+  let pending = Promise.resolve();
+  let current;
+
+  async function readNative() {
+    if (typeof readSecrets !== 'function') return null;
+    try {
+      const raw = await readSecrets();
+      const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+    } catch { /* The caller only receives a safe status. */ }
+    return null;
+  }
+
+  async function getKeys() {
+    await pending;
+    if (current) return { ...current };
+    const native = await readNative();
+    const values = SECRET_FIELDS.map(field => {
+      try {
+        const sessionValue = sessionStorage?.getItem('varak.' + field);
+        if (sessionValue != null) return cleanKey(sessionValue);
+      } catch { /* Fall back to the native value. */ }
+      return cleanKey(native?.[field]);
+    });
+    return current ? { ...current } : { key1: values[0], key2: values[1] };
+  }
+
+  function setKeys({ key1 = '', key2 = '' } = {}) {
+    const values = [cleanKey(key1), cleanKey(key2)];
+    const save = pending.then(async () => {
+      let stored = false;
+      const patch = { [SECRET_FIELDS[0]]: values[0], [SECRET_FIELDS[1]]: values[1] };
+      try {
+        if (typeof patchSecrets === 'function') stored = await patchSecrets(patch) === true;
+        else if (typeof writeSecrets === 'function') {
+          const native = await readNative();
+          if (native) stored = await writeSecrets({ ...native, ...patch }) === true;
+        }
+      } catch { /* Use session storage if the native write fails. */ }
+      let location = stored ? 'native' : 'memory';
+      try {
+        if (sessionStorage) {
+          for (const [index, field] of SECRET_FIELDS.entries()) {
+            if (stored) sessionStorage.removeItem('varak.' + field);
+            else sessionStorage.setItem('varak.' + field, values[index]);
+          }
+          if (!stored) location = 'session';
+        }
+      } catch { /* The current process still has the new values. */ }
+      current = { key1: values[0], key2: values[1] };
+      return location;
+    });
+    pending = save;
+    return save;
+  }
+
+  return { getKeys, setKeys, clear: () => setKeys() };
+}
+
+function audioCacheKey({ bookId, chapterId, model, voice, chunkHash }) {
+  return JSON.stringify([bookId, chapterId, model, voice, chunkHash]);
+}
+
+export function createTtsAudioCache({
+  indexedDB = globalThis.indexedDB, maxEntries = 96, maxBytes = 64 * 1024 * 1024, now = Date.now,
+} = {}) {
+  const memory = new Map();
+  const storeName = 'audio';
+  maxEntries = integerBetween(maxEntries, 0, Number.MAX_SAFE_INTEGER, 96);
+  maxBytes = integerBetween(maxBytes, 0, Number.MAX_SAFE_INTEGER, 64 * 1024 * 1024);
+
+  async function update(change) {
+    if (!indexedDB) return change([...memory.values()], memory);
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open(DB_NAME, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore(storeName, { keyPath: 'key' });
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(new Error('Ses önbelleği açılamadı.'));
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(storeName, 'readwrite');
+        const store = transaction.objectStore(storeName);
+        const records = store.getAll();
+        let result;
+        records.onsuccess = () => {
+          try {
+            result = change(records.result, {
+              set: (key, value) => store.put(value),
+              delete: key => store.delete(key),
+              clear: () => store.clear(),
+            });
+          } catch {
+            transaction.abort();
+          }
+        };
+        transaction.oncomplete = () => resolve(result);
+        transaction.onabort = () => reject(new Error('Ses önbelleği işlemi tamamlanamadı.'));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  // Every read-write transaction computes a later timestamp even when accesses share a clock tick.
+  const nextAccess = records => records.reduce((time, record) => Math.max(time, record.access + 1), now());
+
+  function get(identity) {
+    const key = audioCacheKey(identity);
+    return update((records, store) => {
+      const hit = records.find(record => record.key === key);
+      if (!hit) return null;
+      store.set(key, { ...hit, access: nextAccess(records) });
+      return hit.audio;
+    });
+  }
+
+  function put(identity, audio) {
+    const key = audioCacheKey(identity);
+    if (!(audio instanceof Blob) || !audio.size || audio.size > maxBytes || !maxEntries) return Promise.resolve(false);
+    return update((records, store) => {
+      const existing = records.filter(record => record.key !== key).sort((a, b) => a.access - b.access);
+      let bytes = existing.reduce((sum, record) => sum + record.audio.size, audio.size);
+      let count = existing.length + 1;
+      for (const record of existing) {
+        if (bytes <= maxBytes && count <= maxEntries) break;
+        bytes -= record.audio.size;
+        count--;
+        store.delete(record.key);
+      }
+      store.set(key, { key, audio, access: nextAccess(records) });
+      return true;
+    });
+  }
+
+  return { get, put, clear: () => update((records, store) => { store.clear(); }) };
+}
+
+async function hashChunk(text) {
+  const hash = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function createTtsPrefetcher({
+  chunks = [], synthesize, cache, bookId, chapterId, model = DEFAULT_MODEL, voice = DEFAULT_VOICE,
+  prefetch = 2, autoFallback = true,
+} = {}) {
+  const count = integerBetween(prefetch, 0, 3, 2);
+  const jobs = new Map();
+  let activeIndex = -1;
+  let running = null;
+
+  async function prepare(index, signal) {
+    const text = chunks[index];
+    let identity;
+    if (cache && bookId != null && chapterId != null) {
+      try {
+        identity = { bookId, chapterId, model, voice, chunkHash: await hashChunk(text) };
+        checkAbort(signal);
+        const audio = await cache.get(identity);
+        if (audio) return { audio, activeSlot: null, fallbackUsed: false, fallbackNotice: '', cacheHit: true };
+      } catch { /* Playback continues when the cache is unavailable. */ }
+    }
+    checkAbort(signal);
+    const result = await synthesize({ text, model, voice, autoFallback, signal });
+    checkAbort(signal);
+    if (identity) {
+      try { await cache.put(identity, result.audio); } catch { /* Keep the synthesized audio. */ }
+    }
+    return { ...result, cacheHit: false };
+  }
+
+  function pump() {
+    if (running || activeIndex < 0) return;
+    const next = [...jobs.values()].find(job => job.index === activeIndex && !job.started)
+      || [...jobs.values()].find(job => !job.started);
+    if (!next) return;
+    next.started = true;
+    running = next;
+    prepare(next.index, next.controller.signal).then(result => {
+      checkAbort(next.controller.signal);
+      next.resolve(result);
+    }).catch(error => {
+      if (jobs.get(next.index) === next) jobs.delete(next.index);
+      next.reject(error);
+    }).finally(() => {
+      if (running === next) running = null;
+      pump();
+    });
+  }
+
+  function drop(job) {
+    jobs.delete(job.index);
+    if (running === job) running = null;
+    job.controller.abort();
+    job.reject(abortError());
+  }
+
+  function setActiveIndex(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= chunks.length) {
+      return Promise.reject(ttsError('index', 'Sesli okuma parçası bulunamadı.'));
+    }
+    activeIndex = index;
+    const last = Math.min(chunks.length - 1, index + count);
+    for (const job of jobs.values()) if (job.index < index || job.index > last) drop(job);
+    for (let next = index; next <= last; next++) {
+      if (jobs.has(next)) continue;
+      const controller = new AbortController();
+      let resolve, reject;
+      const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+      promise.catch(() => {}); // A background prefetch has no awaiting caller yet.
+      jobs.set(next, { index: next, controller, promise, resolve, reject, started: false });
+    }
+    const active = jobs.get(index).promise;
+    pump();
+    return active;
+  }
+
+  function cancel() {
+    activeIndex = -1;
+    for (const job of jobs.values()) drop(job);
+  }
+
+  return { setActiveIndex, cancel };
+}
+
+// Adapters implement play({ ...request, signal, onEnded, onError, onFallback }),
+// resolving when playback starts. Their optional stop() synchronously cancels output.
+export function createTtsPlaybackController({ device, gemini, onStateChange, engine = 'gemini' } = {}) {
+  const engines = { device, gemini };
+  let state = { engine: engine === 'device' ? 'device' : 'gemini', status: 'idle', error: '', fallbackNotice: '' };
+  let session = null;
+
+  function getState() {
+    return { ...state };
+  }
+
+  function update(changes) {
+    state = { ...state, ...changes };
+    onStateChange?.(getState());
+    return getState();
+  }
+
+  function cancelPlayback() {
+    const previous = session;
+    session = null;
+    if (previous) {
+      previous.controller.abort();
+      try { engines[state.engine]?.stop?.(); } catch { /* The session is already cancelled. */ }
+    }
+  }
+
+  function stop() {
+    cancelPlayback();
+    return update({ status: 'idle', error: '', fallbackNotice: '' });
+  }
+
+  function setEngine(next) {
+    if ((next !== 'device' && next !== 'gemini') || next === state.engine) return getState();
+    cancelPlayback();
+    return update({ engine: next, status: 'idle', error: '', fallbackNotice: '' });
+  }
+
+  function fail(current) {
+    if (session !== current) return getState();
+    cancelPlayback();
+    return update({ status: 'error', error: 'Sesli okuma başlatılamadı veya kesildi.' });
+  }
+
+  async function play(request = {}) {
+    cancelPlayback();
+    const current = { controller: new AbortController() };
+    session = current;
+    update({ status: 'loading', error: '', fallbackNotice: '' });
+    const onEnded = () => {
+      if (session !== current) return;
+      session = null;
+      update({ status: 'idle', fallbackNotice: '' });
+    };
+    const onFallback = () => {
+      if (session === current && state.engine === 'gemini') update({ fallbackNotice: FALLBACK_NOTICE });
+    };
+    try {
+      if (session !== current) return getState();
+      const result = await engines[state.engine].play({
+        ...request, signal: current.controller.signal, onEnded, onError: () => fail(current), onFallback,
+      });
+      if (session === current) {
+        if (result?.fallbackUsed) onFallback();
+        if (session === current) return update({ status: 'playing' });
+      }
+      return getState();
+    } catch {
+      return fail(current);
+    }
+  }
+
+  async function transition(method, from, to) {
+    if (!session || state.status !== from || typeof engines[state.engine]?.[method] !== 'function') return getState();
+    const current = session;
+    try {
+      await engines[state.engine][method]();
+      return session === current && state.status === from ? update({ status: to }) : getState();
+    } catch {
+      return fail(current);
+    }
+  }
+
+  return {
+    getState, setEngine, play, stop,
+    syncPlaybackStatus(status) {
+      if (session && ['playing', 'paused'].includes(state.status) && ['playing', 'paused'].includes(status) && status !== state.status) {
+        update({ status });
+      }
+    },
+    pause: () => transition('pause', 'playing', 'paused'),
+    resume: () => transition('resume', 'paused', 'playing'),
+  };
+}
+
+if (typeof window !== 'undefined') {
+  window.VarakTtsCore = {
+    splitTtsChunks, pcm16ToWav, createGeminiTtsClient, synthesizeSample, createTtsSecretStore,
+    createTtsAudioCache, createTtsPrefetcher, createTtsPlaybackController,
+  };
+}

@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=80">
+<link rel="stylesheet" href="style.css?v=81">
 </head>
 <body data-theme="cream" data-pane="home">
 <script src="boot.js"></script>
@@ -32,6 +32,7 @@
   <button type="button" id="homeMeta" aria-label="Okuma takvimi"></button>
   <button id="btnStats" class="ib" aria-label="İstatistikler" data-ic="chart"></button>
   <button id="btnAa" class="ib aa" aria-label="Okuma ayarları" aria-controls="mAa" aria-expanded="false">Aa</button>
+  <button type="button" id="btnTts" class="ib" aria-label="Sesli okumayı başlat" aria-controls="ttsBar" aria-pressed="false" data-ic="headphones"></button>
   <button id="btnMark" class="ib" aria-label="Yer işareti" aria-pressed="false" data-ic="bookmark"></button>
   <button id="btnMore" class="ib" aria-label="Kitap menüsü" aria-controls="mMore" aria-expanded="false" data-ic="more"></button>
 </header>
@@ -127,14 +128,14 @@
       <div id="hShelf"></div>
     </div>
 
-    <!-- Sekme 3: Orbit Merkezi (2x2 Hub + 4 Alt Menü) -->
+    <!-- Sekme 3: Varak Atölye (2x2 Hub + 5 Alt Menü) -->
     <div id="paneOrbit" class="hPane" hidden>
       <!-- Ana 2x2 Hub -->
       <div id="orbHubView">
         <div class="orbHubTop">
           <div>
-            <h1>Orbit Merkezi</h1>
-            <p>Kütüphanen, eşitleme ve sunucu araçların tek yerde.</p>
+            <h1>Varak Atölye</h1>
+            <p>Kütüphanen, eşitleme, sesli okuma ve sunucu araçların tek yerde.</p>
           </div>
           <span id="orbHubBadge" class="orbHubBadge">● 0/4 Bağlı</span>
         </div>
@@ -178,6 +179,16 @@
             </div>
             <div class="orbHubMeta"><strong>Varak'a sor</strong><small>Kitaba soru sor</small></div>
           </button>
+
+          <button type="button" class="orbHubCard orbHubWide" data-osub="tts">
+            <div class="orbHubWideL">
+              <div class="orbHubIc orbIcTts">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
+              </div>
+              <div class="orbHubMeta"><strong>Sesli Okuma</strong><small>Gemini TTS · cihaz sesi</small></div>
+            </div>
+            <span id="orbStTts" class="orbCardPill"><i></i><b>Kapalı</b></span>
+          </button>
         </div>
         <div class="orbSecLabel orbToolsLabel">Araçlar</div>
         <button type="button" class="orbHubCard orbHubTool" data-osub="backup">
@@ -193,7 +204,7 @@
       <div id="orbSubView" hidden>
         <div class="orbSubHead">
           <div class="orbSubHeadL">
-            <button type="button" id="orbSubBack" class="orbSubBackBtn" aria-label="Orbit Merkezine dön">←</button>
+            <button type="button" id="orbSubBack" class="orbSubBackBtn" aria-label="Varak Atölye'ye dön">←</button>
             <div id="orbSubIcon" class="orbHubIc sm"></div>
             <div class="orbSubTitles">
               <strong id="orbSubTitle">BookOrbit</strong>
@@ -207,7 +218,7 @@
         <div id="orbSubOrbit" class="orbSubPanel" hidden>
           <div class="orbCatHead">
             <button type="button" id="orbBack" class="ib" aria-label="Üst klasör" data-ic="back" hidden></button>
-            <input id="orbFilter" class="hFilter" style="margin:0;flex:1" placeholder="Orbit'te ara (Enter) ya da listeyi süz…">
+            <input id="orbFilter" class="hFilter" style="margin:0;flex:1" placeholder="BookOrbit'te ara (Enter) ya da listeyi süz…">
             <button type="button" id="orbRefresh" class="ib" aria-label="Yenile" data-ic="sync"></button>
           </div>
           <div id="orbBody" class="orbBody"></div>
@@ -219,7 +230,10 @@
         <!-- Alt Menü 3: PDF Çevirici -->
         <div id="orbSubPdf" class="orbSubPanel" hidden></div>
 
-        <!-- Alt Menü 4: Yedek & Ayarlar -->
+        <!-- Alt Menü 4: Sesli Okuma -->
+        <div id="orbSubTts" class="orbSubPanel" hidden></div>
+
+        <!-- Alt Menü 5: Yedek & Ayarlar -->
         <div id="orbSubBackup" class="orbSubPanel" hidden></div>
       </div>
     </div>
@@ -236,7 +250,7 @@
 <nav id="bnav" aria-label="Ana gezinme">
   <button type="button" data-p="home" class="on" aria-current="page"><span data-ic="home"></span><small>Ana Sayfa</small></button>
   <button type="button" data-p="lib"><span data-ic="sidebar"></span><small>Kitaplık</small></button>
-  <button type="button" data-p="orbit"><span data-ic="cloud"></span><small>Orbit</small></button>
+  <button type="button" data-p="orbit"><span data-ic="cloud"></span><small>Atölye</small></button>
   <button type="button" data-p="stats"><span data-ic="chart"></span><small>İstatistik</small></button>
 </nav>
 
@@ -247,6 +261,17 @@
   <button type="button" id="dockMark" aria-label="Yer işareti ekle" aria-pressed="false"><span data-ic="bookmark" aria-hidden="true"></span><small>Yer imi</small></button>
   <button type="button" id="dockAa" aria-label="Okuma ayarları" aria-controls="mAa" aria-expanded="false"><span class="dockAaGlyph" aria-hidden="true">Aa</span><small>Ayarlar</small></button>
   <button type="button" id="dockMore" aria-label="Kitap menüsü ve okuma süresi" aria-controls="mMore" aria-expanded="false"><span data-ic="more" aria-hidden="true"></span><small>Menü</small></button>
+</nav>
+
+<!-- Sesli okuma mini oynatıcı (TTS aktifken; chromeOff'ta görünür, focus/scrubbing'de gizlenir) -->
+<nav id="ttsBar" class="ttsBar" aria-label="Sesli okuma denetimleri" aria-hidden="true" hidden>
+  <button type="button" id="ttsPrev" aria-label="Önceki paragraf" data-ic="stepBack"></button>
+  <button type="button" id="ttsPlay" aria-label="Oynat" aria-pressed="false" data-ic="play"></button>
+  <button type="button" id="ttsNext" aria-label="Sonraki paragraf" data-ic="stepForward"></button>
+  <button type="button" id="ttsSpeed" aria-label="Okuma hızı: 1,0x — değiştirmek için dokun"><span class="ttsSpeedGlyph">1,0×</span></button>
+  <button type="button" id="ttsSettings" aria-label="Sesli okuma ayarları" data-ic="gear" hidden></button>
+  <button type="button" id="ttsClose" aria-label="Sesli okumayı kapat" data-ic="close"></button>
+  <span id="ttsStatus" class="srOnly" role="status" aria-live="polite"></span>
 </nav>
 
 <footer id="foot">
@@ -336,7 +361,7 @@
         </section>
         <section class="bmGroup">
           <h3>Kitap yönetimi</h3>
-          <button class="bmItem" type="button" data-act="orbit">Orbit'e gönder</button>
+          <button class="bmItem" type="button" data-act="orbit">BookOrbit'e gönder</button>
           <button class="bmItem danger" type="button" data-act="remove">Kitabı kaldır</button>
         </section>
       </details>
@@ -510,6 +535,15 @@
 </section>
 
 
+<!-- Sesli okuma ayarları (mini oynatıcı / Aa → Sistem kısayolu; aynı form #orbSubTts içinde de kullanılır) -->
+<section id="mTtsSet" class="modal sheet" role="dialog" aria-modal="true" aria-labelledby="ttsSetTitle" hidden>
+  <div class="card tall ttsSetCard">
+    <div class="aaGrab"></div>
+    <div class="mHead"><h2 id="ttsSetTitle">Sesli Okuma</h2><button class="ib mClose" aria-label="Kapat" data-ic="close"></button></div>
+    <div class="mBody ttsSetBody" id="mTtsBody"></div>
+  </div>
+</section>
+
 <!-- Yedekleme -->
 <section id="mBackup" class="modal" role="dialog" aria-modal="true" aria-labelledby="backupTitle" hidden>
   <div class="card bkCard">
@@ -545,7 +579,7 @@
       </div>
       <div class="bkGroup">
         <div class="t">Sunucuya gidenler (yalnız sen bağlarsan)</div>
-        <p><b>BookOrbit:</b> giriş bilgileri, arama ve indirme istekleri; "Orbit'e gönder" dersen kitap dosyası.</p>
+        <p><b>BookOrbit:</b> giriş bilgileri, arama ve indirme istekleri; "BookOrbit'e gönder" dersen kitap dosyası.</p>
         <p><b>KOSync / CrossPoint:</b> kitap kimliği, adı, yazarı, dosya adı, okuma yeri, cihaz adı ve kimliği, vurgu metinleri, notlar, yer işaretleri, okuma oturumları.</p>
         <p><b>PDF çevirici:</b> seçtiğin dosya; künye aramasında kitap adı, yazar ve ISBN.</p>
         <p><b>Varak'a Sor:</b> sorun ve kitabın okuduğun (ya da onayladığın) kısmı Google, DeepSeek ya da kendi sunucuna.</p>
@@ -626,7 +660,7 @@
           <select id="pdfXtcDark"><option value="normal">Normal</option><option value="darker">Koyu</option><option value="darkest">En Koyu</option></select>
         </label>
       </div>
-      <label class="chk" id="pdfOrbitWrap" style="margin:6px 0 4px"><input type="checkbox" id="pdfSendOrbit"><span>Çevirince Orbit'e de gönder</span></label>
+      <label class="chk" id="pdfOrbitWrap" style="margin:6px 0 4px"><input type="checkbox" id="pdfSendOrbit"><span>Çevirince BookOrbit'e de gönder</span></label>
       <label class="chk" id="pdfSaveWrap" style="margin:4px 0 10px"><input type="checkbox" id="pdfSaveFile"><span>Dosyayı İndirilenler'e de kaydet</span></label>
       <div id="pdfProg" hidden>
         <div class="pbar"><i id="pdfFill"></i></div>
@@ -861,7 +895,7 @@
 
       <div class="baQuickGrid">
         <button type="button" id="baEdit" class="baQuickBtn"><span data-ic="file"></span><span>Künye</span></button>
-        <button type="button" id="baOrbit" class="baQuickBtn"><span data-ic="upload"></span><span>Orbit</span></button>
+        <button type="button" id="baOrbit" class="baQuickBtn"><span data-ic="upload"></span><span>BookOrbit</span></button>
         <button type="button" id="baDone" class="baQuickBtn"><span data-ic="bookmark"></span><span id="baDoneTxt">Bitirildi</span></button>
         <button type="button" id="baConvert" class="baQuickBtn"><span data-ic="phone"></span><span>Xteink</span></button>
       </div>
@@ -1003,5 +1037,6 @@
 <script src="app.js?v=100"></script>
 <script src="pace.js?v=4"></script>
 <script src="ask.js?v=2"></script>
+<script type="module" src="tts.js?v=1"></script>
 </body>
 </html>

@@ -46,6 +46,8 @@ function searchDocTr(doc, qNorm, makeCfi) {
 
 const PACE_SKIP = new Set(['img', 'svg', 'video', 'audio', 'canvas', 'table', 'object', 'picture', 'iframe']);
 const PACE_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,article,pre,dd,dt,figcaption';
+const ttsAnnotationKey = (cfi, type) =>
+  type === 'tts-para' || type === 'tts-sent' ? 'varak:' + type + ':' + cfi : cfi;
 
 // Okuma hızı için bölüm düz metni: boşluklar tek boşluğa iner, blok sınırlarına '\n' konur, yumuşak tire atılır;
 // görsel/tablo/svg içeriği ve script/style sayılmaz. entries: metin düğümü + metindeki başlangıç sırası
@@ -154,14 +156,17 @@ async function createView(container, file, callbacks = {}, signal) {
 
   listen('create-overlay', () => {
     for (const ann of annotations.values()) {
-      try { view.addAnnotation(ann); } catch {}
+      try {
+        const pending = view.addAnnotation(ann);
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+      } catch {}
     }
   });
 
   listen('draw-annotation', e => {
     const { draw, annotation } = e.detail || {};
     if (draw && annotation) {
-      draw(Overlayer.highlight, { color: annotation.color || '#e0b84a' });
+      draw(Overlayer.highlight, { color: annotation.color || '#e0b84a', interactive: !annotation.transient });
     }
   });
 
@@ -261,21 +266,33 @@ async function createView(container, file, callbacks = {}, signal) {
     },
     addAnnotation(cfi, color, item) {
       if (!cfi) return;
-      const ann = { value: cfi, color: color || '#e0b84a', item };
-      annotations.set(cfi, ann);
-      try { view.addAnnotation(ann); } catch {}
+      const value = ttsAnnotationKey(cfi, item?.type);
+      const ann = { value, cfi, transient: value !== cfi, color: color || '#e0b84a', item };
+      annotations.set(value, ann);
+      try {
+        const pending = view.addAnnotation(ann);
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+      } catch {}
     },
-    removeAnnotation(cfi) {
+    removeAnnotation(cfi, type) {
       if (!cfi) return;
-      const ann = annotations.get(cfi) || { value: cfi };
-      annotations.delete(cfi);
-      try { view.deleteAnnotation(ann); } catch {}
+      const value = ttsAnnotationKey(cfi, type);
+      const ann = annotations.get(value) || { value, cfi };
+      annotations.delete(value);
+      try {
+        const pending = view.deleteAnnotation(ann);
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+      } catch {}
     },
     clearAnnotations() {
       for (const ann of annotations.values()) {
-        try { view.deleteAnnotation(ann); } catch {}
+        if (ann.transient) continue;
+        annotations.delete(ann.value);
+        try {
+          const pending = view.deleteAnnotation(ann);
+          if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+        } catch {}
       }
-      annotations.clear();
     },
     sectionCount() {
       return (view.book && view.book.sections && view.book.sections.length) || 0;
@@ -466,6 +483,45 @@ async function createView(container, file, callbacks = {}, signal) {
         } catch {}
       }
       return total;
+    },
+    // TTS: o anki canlı bölüm belgesi/paragrafları ve aralık→CFI eşlemesi.
+    ttsCurrentSection(expectedIndex) {
+      try {
+        const contents = view.renderer && view.renderer.getContents ? view.renderer.getContents() : [];
+        const index = expectedIndex ?? lastDetail?.index;
+        const live = contents.find(c => c?.doc?.body && (index == null || c.index === index));
+        if (live && typeof live.index === 'number') return { index: live.index, doc: live.doc };
+        if (lastDetail?.index === index && index != null) {
+          const doc = loadedDocs.get(index);
+          if (doc && doc.body) return { index, doc };
+        }
+      } catch {}
+      return null;
+    },
+    ttsParagraphs(index, doc) {
+      if (!doc || !doc.body) return [];
+      const PARAS = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,dt,dd,figcaption';
+      const out = [];
+      let blocks = [];
+      try { blocks = [...doc.body.querySelectorAll(PARAS)]; } catch { return []; }
+      if (!blocks.length && doc.body.innerText?.trim()) blocks.push(doc.body);
+      for (const block of blocks) {
+        if (block.closest('script,style,noscript')) continue;
+        if (block.querySelector(PARAS)) continue; // iç içe bloklarda en içteki paragrafı al
+        const text = ((block === doc.body ? block.innerText : block.textContent) || '').replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim();
+        if (!text) continue;
+        let cfi = '';
+        try {
+          const range = doc.createRange();
+          range.selectNodeContents(block);
+          cfi = view.getCFI(index, range) || '';
+        } catch {}
+        out.push({ index: out.length, text, cfi, block });
+      }
+      return out;
+    },
+    ttsCfiForRange(index, range) {
+      try { return view.getCFI(index, range) || ''; } catch { return ''; }
     },
     destroy,
   };

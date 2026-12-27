@@ -86,6 +86,7 @@ public class MainActivity extends BridgeActivity {
     private final Object secretsLock = new Object();
     private volatile Set<String> trustedOrigins = Collections.singleton("https://localhost");
     private volatile boolean webMessageSecretsActive = false;
+    private TtsPlaybackBridge ttsBridge;
     private final AtomicBoolean legacySecretsClaimed = new AtomicBoolean(false);
     private volatile String pendingAction = null;
     private static final int REQ_POST_NOTIF = 7001;
@@ -97,6 +98,7 @@ public class MainActivity extends BridgeActivity {
         + "try{Object.defineProperty(window,'VarakNative',{value:undefined,configurable:false,writable:false});}catch(e){}"
         + "try{delete window.VarakSecrets;}catch(e){}"
         + "try{Object.defineProperty(window,'VarakSecrets',{value:undefined,configurable:false,writable:false});}catch(e){}"
+        + "try{Object.defineProperty(window,'VarakTtsNative',{value:undefined,configurable:false,writable:false});}catch(e){}"
         + "}})();";
     private volatile byte[] pendingExportBytes = null;
     private final ActivityResultLauncher<Intent> createDocLauncher =
@@ -350,9 +352,9 @@ public class MainActivity extends BridgeActivity {
         // WebViewCompat.addWebMessageListener ("VarakSecrets") kanalıyla erişilir.
         // Eski WebView yedek yolunda köken doğrulaması + tek seferlik okuma uygulanır.
         @JavascriptInterface public String getSecrets() {
-            if (webMessageSecretsActive) return "{}";
-            if (!isMainFrameTrusted()) return "{}";
-            if (!legacySecretsClaimed.compareAndSet(false, true)) return "{}";
+            if (webMessageSecretsActive) return null;
+            if (!isMainFrameTrusted()) return null;
+            if (!legacySecretsClaimed.compareAndSet(false, true)) return null;
             return readSecretsInternal();
         }
 
@@ -439,12 +441,35 @@ public class MainActivity extends BridgeActivity {
         } catch (Throwable ignored) {
             webMessageSecretsActive = false;
         }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            try {
+                ttsBridge = new TtsPlaybackBridge(this, event -> {
+                    if (isTrustedUrl(wv.getUrl())) {
+                        wv.evaluateJavascript("window.VarakTts?.onNativeEvent(" + event.toString() + ")", null);
+                    } else if (ttsBridge != null) {
+                        ttsBridge.close();
+                    }
+                });
+                WebViewCompat.addWebMessageListener(wv, "VarakTtsNative", trustedOrigins,
+                    (view, message, sourceOrigin, isMainFrame, reply) -> {
+                        String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);
+                        if (!isMainFrame || reply == null || origin == null || !trustedOrigins.contains(origin)
+                                || !isTrustedUrl(view.getUrl())) return;
+                        if (ttsBridge != null) ttsBridge.receive(message.getData(), reply);
+                    });
+            } catch (RuntimeException ignored) { ttsBridge = null; }
+        }
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(wv, SUBFRAME_GUARD_JS, trustedOrigins);
             }
         } catch (Throwable ignored) {}
         wv.addJavascriptInterface(new Native(), "VarakNative");
+    }
+
+    @Override public void onDestroy() {
+        if (ttsBridge != null) { ttsBridge.close(); ttsBridge = null; }
+        super.onDestroy();
     }
 
     private void handleSecretsMessage(
@@ -466,8 +491,9 @@ public class MainActivity extends BridgeActivity {
             JSONObject resp = new JSONObject();
             resp.put("id", id);
             if ("get".equals(op)) {
-                resp.put("ok", true);
-                resp.put("data", readSecretsInternal());
+                String secrets = readSecretsInternal();
+                resp.put("ok", secrets != null);
+                if (secrets != null) resp.put("data", secrets);
             } else if ("set".equals(op)) {
                 String payload = req.optString("data", "{}");
                 resp.put("ok", writeSecretsInternal(payload));
@@ -485,13 +511,13 @@ public class MainActivity extends BridgeActivity {
                 String raw = sp.getString("conn_secrets", null);
                 if (raw == null || raw.isEmpty()) return "{}";
                 byte[] blob = Base64.decode(raw, Base64.NO_WRAP);
-                if (blob.length <= 12) return "{}";
+                if (blob.length <= 12) return null;
                 Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
                 c.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), new GCMParameterSpec(128, blob, 0, 12));
                 byte[] plain = c.doFinal(blob, 12, blob.length - 12);
                 return new String(plain, StandardCharsets.UTF_8);
             } catch (Exception e) {
-                return "{}";
+                return null;
             }
         }
     }

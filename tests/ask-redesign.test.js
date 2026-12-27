@@ -1793,7 +1793,7 @@ test('kapalı ekran, az metin ve anahtarsız kullanımda kategori isteği gitmez
   assert.strictEqual(m.catCalls.length, 1, 'ekran kapanınca sonraki parça gitmez');
   const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const app = read('app.js'), sw = read('sw.js'), html = read('index.html');
-  for (const src of [app, sw]) assert.ok(src.includes("indexedDB.open('varak', 5)") && src.includes("createObjectStore('askCatalog', { keyPath: 'id' })"));
+  for (const src of [app, sw]) assert.ok(src.includes("indexedDB.open('varak', 6)") && src.includes("createObjectStore('askCatalog', { keyPath: 'id' })"));
   assert.ok(app.includes("DB.byIndex('askCatalog', 'bookId', id)") && app.includes("DB.clear('askCatalog')"));
   assert.ok(html.indexOf('<script src="ask-catalog-core.js') > html.indexOf('<script src="ask-core.js'));
   assert.ok(sw.includes("'ask-catalog-core.js'") && read('scripts/build-www.js').includes("'ask-catalog-core.js'"));

@@ -302,3 +302,33 @@ test('Android mikrofon köprüsü kökeni denetler; izin, tanıma sorgusu ve ark
   assert.match(manifest, /<queries>\s*<intent>\s*<action android:name="android\.speech\.RecognitionService"/);
   assert.doesNotMatch(manifest, /<service|FOREGROUND_SERVICE/);
 });
+
+test('v5 veritabanı app.js ya da sw.js hangisi önce açarsa açsın v6 olur, veri korunur, listenThreads kurulur', () => {
+  const read = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', file), 'utf8');
+  for (const [file, variable] of [['app.js', 'r'], ['sw.js', 'req']]) {
+    const source = read(file);
+    assert.ok(source.includes("indexedDB.open('varak', 6)"), file);
+    const from = source.indexOf(`${variable}.onupgradeneeded = () => {`);
+    const block = source.slice(source.indexOf('{', from) + 1, source.indexOf('\n    };', from));
+    const stores = new Map(['books', 'files', 'saved', 'fonts', 'stats', 'sessions', 'askThreads', 'askCatalog']
+      .map(name => [name, { rows: ['eski'], indexes: new Set(['bookId']) }]));
+    const api = store => ({ indexNames: { contains: n => store.indexes.has(n) }, createIndex: n => store.indexes.add(n) });
+    const request = {
+      result: {
+        objectStoreNames: { contains: name => stores.has(name) },
+        createObjectStore(name) {
+          assert.equal(stores.has(name), false, name + ' yeniden kurulmamalı');
+          const store = { rows: [], indexes: new Set() };
+          stores.set(name, store);
+          return api(store);
+        },
+      },
+      transaction: { objectStore: name => api(stores.get(name)) },
+    };
+    const upgrade = new Function(variable, block);
+    upgrade(request);
+    upgrade(request); // ikinci açan hiçbir şeyi yeniden kurmaz
+    assert.deepEqual([...stores.get('listenThreads').indexes], ['bookId'], file);
+    assert.deepEqual([...stores.values()].flatMap(store => store.rows), Array(8).fill('eski'), file);
+  }
+});

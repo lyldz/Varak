@@ -79,6 +79,7 @@ test('settings are editable in app.js apart from the TTS form and legacy volume-
   const separateSettings = new Set([
     'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor', 'ttsWordHighlight',
     'volKeys',
+    'listenSpeed', 'listenVoice', // Varak Dinle penceresinden değişir
   ]);
   const missing = KEYS.filter(k => !separateSettings.has(k) && !new RegExp(`k: '${k}'`).test(src));
   assert.deepEqual(missing, [], `Ayar ekranında olmayan anahtarlar: ${missing.join(', ')}`);

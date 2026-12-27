@@ -44,10 +44,28 @@
     if (native && native.setReadingReminder) native.setReadingReminder(false, '20:00', '1,2,3,4,5,6,7');
   }
 
+  function clearNativeAudio() {
+    const bridge = window.VarakTtsNative;
+    if (!bridge || typeof bridge.postMessage !== 'function') return true;
+    return new Promise(resolve => {
+      const timer = setTimeout(() => resolve(false), 5000);
+      bridge.onmessage = ev => {
+        try {
+          const response = JSON.parse(ev.data);
+          if (response.id !== 1) return;
+          clearTimeout(timer);
+          resolve(response.ok === true);
+        } catch { clearTimeout(timer); resolve(false); }
+      };
+      try { bridge.postMessage(JSON.stringify({ id: 1, op: 'wipe' })); }
+      catch { clearTimeout(timer); resolve(false); }
+    });
+  }
+
   (async () => {
     // Diğer açık sekmelerin işareti görüp durması için kısa bir bekleme
     await new Promise(r => setTimeout(r, 400));
-    const res = await W.run({ local: localStorage, session: sessionStorage, deleteDb, clearSecrets, stopNative });
+    const res = await W.run({ local: localStorage, session: sessionStorage, deleteDb, clearSecrets, stopNative, clearNativeAudio });
     if (res.skipped) { idle(); return; } // başka bir sekme bitirdi
     if (res.ok) {
       show('Veriler silindi', 'Bu cihazdaki Varak verileri temizlendi. Sunucudaki veriler duruyor.');

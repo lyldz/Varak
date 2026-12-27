@@ -535,6 +535,11 @@ export function createTtsPlaybackController({ device, gemini, onStateChange, eng
 
   return {
     getState, setEngine, play, stop,
+    syncPlaybackStatus(status) {
+      if (session && ['playing', 'paused'].includes(state.status) && ['playing', 'paused'].includes(status) && status !== state.status) {
+        update({ status });
+      }
+    },
     pause: () => transition('pause', 'playing', 'paused'),
     resume: () => transition('resume', 'paused', 'playing'),
   };

@@ -155,7 +155,7 @@ test('TTS modülü Aşama 1 core ihraçlarını kullanır; foliate vurgu kancala
   assert.match(ttsJs, /--tts-hl-sent/);
   assert.match(css, /--tts-hl-para:/);
   assert.match(css, /--tts-hl-sent:/);
-  assert.match(bridge, /ttsCurrentSection\(\)/);
+  assert.match(bridge, /ttsCurrentSection\(expectedIndex\)/);
   assert.match(bridge, /ttsParagraphs\(index, doc\)/);
   assert.match(bridge, /ttsCfiForRange\(index, range\)/);
   assert.match(app, /String\(item\.type\)\.startsWith\('tts'\)/);
@@ -318,17 +318,25 @@ test('örtüşen TTS gezinmeleri birbiri ve yeni kitap için atlama korumasını
   assert.equal(mock.ttsNavigationActive(), false);
 });
 
-async function readerHarness({ read, fetch } = {}) {
+async function readerHarness({ read, fetch, prefs, sections, goto, native } = {}) {
   const core = await ttsCore;
   const book = { id: 'kitap' };
+  let sectionIndex = 0;
   const reader = {
-    ttsCurrentSection: () => ({ index: 0, doc: {} }),
-    ttsParagraphs: () => [{ text: 'İlk paragraf.' }, { text: 'İkinci paragraf.' }],
+    ttsCurrentSection: index => index == null || index === sectionIndex ? { index: sectionIndex, doc: {} } : null,
+    ttsParagraphs: index => sections ? sections[index].texts.map(text => ({ text }))
+      : [{ text: 'İlk paragraf.' }, { text: 'İkinci paragraf.' }],
+    sectionCount: () => sections?.length ?? 1,
+    sectionLinear: index => sections?.[index]?.linear !== false,
   };
   const revoked = [], media = [];
   let audioId = 0;
   const win = {
-    VarakTtsHost: { getBook: () => book, getReader: () => reader, getPrefs: () => ({ ttsEnabled: true, ttsPrefetch: 0 }), isReaderReady: () => true },
+    VarakTtsHost: {
+      getBook: () => book, getReader: () => reader, getPrefs: () => ({ ttsEnabled: true, ttsPrefetch: 0, ...prefs }), isReaderReady: () => true,
+      async goToCfi(index) { await goto?.(index); sectionIndex = index; },
+    },
+    VarakTtsNative: native,
     VarakSecretBridge: { read: read || (() => ({ geminiTtsKey1: 'sahte' })) },
     fetch: fetch || (() => new Response(JSON.stringify({ candidates: [{ content: { parts: [{
       inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' },
@@ -422,4 +430,108 @@ test('aynı CFI üzerinde geçici TTS vurgusu kullanıcı notunu değiştirmez',
   api.removeAnnotation(cfi, 'tts-para');
   assert.deepEqual([...drawn.keys()], [cfi]);
   assert.equal(annotations.get(cfi).item.type, 'highlight');
+});
+
+const turn = () => new Promise(resolve => setImmediate(resolve));
+async function until(predicate) {
+  for (let i = 0; !predicate() && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(predicate(), true);
+}
+
+test('bölüm bittiğinde boş ve lineer olmayan bölümler atlanır, önceki ve kitap sonu temiz çalışır', async () => {
+  const visited = [];
+  const { api, media, revoked } = await readerHarness({
+    sections: [{ texts: ['Bir.'] }, { texts: ['Atla.'], linear: false }, { texts: [] }, { texts: ['Dört.'] }],
+    goto: index => visited.push(index),
+  });
+  assert.equal(await api.startFromVisible(), true);
+  media[0].onended();
+  await until(() => media[1]?.playing === true);
+  assert.deepEqual(visited, [2, 3]);
+  assert.ok(revoked.includes(media[0].url));
+  await api.prev();
+  assert.deepEqual(visited, [2, 3, 2, 0]);
+  assert.equal(media[2].playing, true);
+  await api.next();
+  assert.equal(media[3].playing, true);
+  media[3].onended();
+  assert.equal(api.isActive(), false);
+  assert.equal(api.getState().status, 'idle');
+  assert.ok(revoked.includes(media[3].url));
+});
+
+test('kitap kapanırken tamamlanan bölüm gezintisi eski oynatmayı yeniden başlatmaz', async () => {
+  const waiting = deferred(), entered = deferred();
+  const { api, media } = await readerHarness({
+    sections: [{ texts: ['Bir.'] }, { texts: ['İki.'] }],
+    goto: () => { entered.resolve(); return waiting.promise; },
+  });
+  await api.startFromVisible();
+  media[0].onended();
+  await entered.promise;
+  api.onBookClose();
+  waiting.resolve();
+  await turn();
+  assert.equal(api.isActive(), false);
+  assert.equal(media.length, 1);
+});
+
+test('Android köprüsü WAV ve cihaz metnini taşır, native olayları ve eski oturumları ayırır', async () => {
+  for (const engine of ['gemini', 'device']) {
+    const calls = [];
+    let listener, api;
+    const native = {
+      addEventListener: (_, fn) => { listener = fn; },
+      postMessage(raw) {
+        const request = JSON.parse(raw);
+        calls.push(request);
+        queueMicrotask(() => {
+          listener({ data: JSON.stringify({ id: request.id, ok: true }) });
+          if (request.op === 'wav' || request.op === 'speak') {
+            api.onNativeEvent({ type: 'playing', session: request.session, track: request.track });
+          }
+        });
+      },
+    };
+    const harness = await readerHarness({ prefs: { ttsEngine: engine }, native });
+    api = harness.api;
+    assert.equal(await api.startFromVisible(), true);
+    assert.equal(harness.media.length, 0);
+    const [open, track] = calls;
+    assert.equal(open.op, 'open');
+    assert.equal(track.op, engine === 'device' ? 'speak' : 'wav');
+    assert.equal(track.rate, 1);
+    if (engine === 'device') assert.equal(track.text, 'İlk paragraf.');
+    else assert.equal(Buffer.from(track.audio, 'base64').subarray(0, 4).toString(), 'RIFF');
+    assert.doesNotMatch(JSON.stringify(calls), /geminiTtsKey|sahte/);
+    api.onNativeEvent({ type: 'paused', session: track.session, track: track.track });
+    assert.equal(api.getState().status, 'paused');
+    api.onNativeEvent({ type: 'playing', session: track.session, track: track.track });
+    assert.equal(api.getState().status, 'playing');
+    api.onNativeEvent({ type: 'ended', session: track.session, track: track.track });
+    await until(() => calls.filter(call => call.op === track.op).length === 2);
+    const next = calls.findLast(call => call.op === track.op);
+    assert.notEqual(next.track, track.track);
+    api.onBookClose();
+    assert.equal(calls.at(-1).op, 'close');
+    api.onNativeEvent({ type: 'playing', session: track.session, track: next.track });
+    assert.equal(api.getState().status, 'idle');
+    await turn();
+  }
+});
+
+test('Android TTS köprüsü ana çerçeve ve kökeni denetler, dosya adını kendisi üretir', () => {
+  const dir = 'android/app/src/main/java/io/github/lyldz/varak/';
+  const activity = read(dir + 'MainActivity.java');
+  const native = read(dir + 'TtsPlaybackBridge.java');
+  const service = read(dir + 'TtsPlaybackService.java');
+  const manifest = read('android/app/src/main/AndroidManifest.xml');
+  assert.match(activity, /"VarakTtsNative", trustedOrigins,[\s\S]*?!isMainFrame[\s\S]*?!trustedOrigins\.contains\(origin\)[\s\S]*?!isTrustedUrl\(view\.getUrl\(\)\)/);
+  assert.match(native, /raw\.length\(\) > MAX_BASE64 \+ 256/);
+  assert.match(service, /File\.createTempFile\("clip-", "\.wav", dir\)/);
+  assert.doesNotMatch(native + service, /putExtra\(|Log\.[a-z]\(/);
+  assert.match(manifest, /android:exported="false" android:foregroundServiceType="mediaPlayback"/);
+  assert.match(manifest, /android\.permission\.FOREGROUND_SERVICE_MEDIA_PLAYBACK/);
+  assert.match(service, /ServiceInfo\.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK/);
+  assert.match(read('wipe.js'), /op: 'wipe'/);
 });

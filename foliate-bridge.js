@@ -485,14 +485,15 @@ async function createView(container, file, callbacks = {}, signal) {
       return total;
     },
     // TTS: o anki canlı bölüm belgesi/paragrafları ve aralık→CFI eşlemesi.
-    ttsCurrentSection() {
+    ttsCurrentSection(expectedIndex) {
       try {
         const contents = view.renderer && view.renderer.getContents ? view.renderer.getContents() : [];
-        const live = contents.find(c => c && c.doc && c.doc.body);
+        const index = expectedIndex ?? lastDetail?.index;
+        const live = contents.find(c => c?.doc?.body && (index == null || c.index === index));
         if (live && typeof live.index === 'number') return { index: live.index, doc: live.doc };
-        if (lastDetail) {
-          const doc = loadedDocs.get(lastDetail.index);
-          if (doc && doc.body) return { index: lastDetail.index, doc };
+        if (lastDetail?.index === index && index != null) {
+          const doc = loadedDocs.get(index);
+          if (doc && doc.body) return { index, doc };
         }
       } catch {}
       return null;
@@ -503,10 +504,11 @@ async function createView(container, file, callbacks = {}, signal) {
       const out = [];
       let blocks = [];
       try { blocks = [...doc.body.querySelectorAll(PARAS)]; } catch { return []; }
+      if (!blocks.length && doc.body.innerText?.trim()) blocks.push(doc.body);
       for (const block of blocks) {
         if (block.closest('script,style,noscript')) continue;
         if (block.querySelector(PARAS)) continue; // iç içe bloklarda en içteki paragrafı al
-        const text = (block.textContent || '').replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim();
+        const text = ((block === doc.body ? block.innerText : block.textContent) || '').replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim();
         if (!text) continue;
         let cfi = '';
         try {

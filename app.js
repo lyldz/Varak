@@ -5018,6 +5018,7 @@ async function wipeAllData() {
 }
 function leaveForWipe(page = 'wipe.html') {
   wiping = true;
+  window.VarakTts?.onBookClose?.();
   clearTimeout(syncT); clearTimeout(metaT);
   location.replace(page);
 }
@@ -7872,7 +7873,7 @@ function clearTtsNavigation() {
   ttsNavigation = null;
 }
 async function ttsNavigateTo(cfi) {
-  if (!fv || !cur || !cfi) return;
+  if (!fv || !cur || cfi == null || cfi === '') return;
   if (!ttsNavigationActive()) {
     clearTtsNavigation();
     ttsNavigation = { reader: fv, session: readerSession.current, ops: new Set() };

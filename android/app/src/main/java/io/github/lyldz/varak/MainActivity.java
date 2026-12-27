@@ -86,6 +86,7 @@ public class MainActivity extends BridgeActivity {
     private final Object secretsLock = new Object();
     private volatile Set<String> trustedOrigins = Collections.singleton("https://localhost");
     private volatile boolean webMessageSecretsActive = false;
+    private TtsPlaybackBridge ttsBridge;
     private final AtomicBoolean legacySecretsClaimed = new AtomicBoolean(false);
     private volatile String pendingAction = null;
     private static final int REQ_POST_NOTIF = 7001;
@@ -97,6 +98,7 @@ public class MainActivity extends BridgeActivity {
         + "try{Object.defineProperty(window,'VarakNative',{value:undefined,configurable:false,writable:false});}catch(e){}"
         + "try{delete window.VarakSecrets;}catch(e){}"
         + "try{Object.defineProperty(window,'VarakSecrets',{value:undefined,configurable:false,writable:false});}catch(e){}"
+        + "try{Object.defineProperty(window,'VarakTtsNative',{value:undefined,configurable:false,writable:false});}catch(e){}"
         + "}})();";
     private volatile byte[] pendingExportBytes = null;
     private final ActivityResultLauncher<Intent> createDocLauncher =
@@ -439,12 +441,35 @@ public class MainActivity extends BridgeActivity {
         } catch (Throwable ignored) {
             webMessageSecretsActive = false;
         }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            try {
+                ttsBridge = new TtsPlaybackBridge(this, event -> {
+                    if (isTrustedUrl(wv.getUrl())) {
+                        wv.evaluateJavascript("window.VarakTts?.onNativeEvent(" + event.toString() + ")", null);
+                    } else if (ttsBridge != null) {
+                        ttsBridge.close();
+                    }
+                });
+                WebViewCompat.addWebMessageListener(wv, "VarakTtsNative", trustedOrigins,
+                    (view, message, sourceOrigin, isMainFrame, reply) -> {
+                        String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);
+                        if (!isMainFrame || reply == null || origin == null || !trustedOrigins.contains(origin)
+                                || !isTrustedUrl(view.getUrl())) return;
+                        if (ttsBridge != null) ttsBridge.receive(message.getData(), reply);
+                    });
+            } catch (RuntimeException ignored) { ttsBridge = null; }
+        }
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(wv, SUBFRAME_GUARD_JS, trustedOrigins);
             }
         } catch (Throwable ignored) {}
         wv.addJavascriptInterface(new Native(), "VarakNative");
+    }
+
+    @Override public void onDestroy() {
+        if (ttsBridge != null) { ttsBridge.close(); ttsBridge = null; }
+        super.onDestroy();
     }
 
     private void handleSecretsMessage(

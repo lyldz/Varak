@@ -29,6 +29,7 @@ let prefetcher = null;
 let controller = null;
 let active = false;
 let activeIndex = -1;
+let playlistSection = null;
 let userStopped = false;
 let readerGeneration = 0;
 let starting = false;
@@ -42,6 +43,123 @@ let audioEl = null;
 let audioUrl = '';
 let deviceUtterance = null;
 const sample = { audio: null, url: '', controller: null, onStatus: null, utterance: null };
+let nativeOwner = null;
+let nativeTrack = null;
+let nativeSequence = 0;
+let nativeReady = false;
+const nativeReplies = new Map();
+const nativeBridge = () => typeof window.VarakTtsNative?.postMessage === 'function' ? window.VarakTtsNative : null;
+
+function nativeCall(owner, op, fields = {}) {
+  const bridge = nativeBridge();
+  if (!owner || !bridge) return Promise.resolve(false);
+  if (!nativeReady) {
+    const reply = event => {
+      try {
+        const msg = JSON.parse(event.data);
+        nativeReplies.get(msg.id)?.(msg.ok === true);
+      } catch {}
+    };
+    if (typeof bridge.addEventListener === 'function') bridge.addEventListener('message', reply);
+    else bridge.onmessage = reply;
+    nativeReady = true;
+  }
+  const id = ++nativeSequence;
+  return new Promise(resolve => {
+    const finish = ok => { clearTimeout(timer); nativeReplies.delete(id); resolve(ok); };
+    const timer = setTimeout(() => finish(false), 5000);
+    nativeReplies.set(id, finish);
+    try { bridge.postMessage(JSON.stringify({ id, op, session: owner.id, ...fields })); }
+    catch { finish(false); }
+  });
+}
+
+function openNative(kind) {
+  if (!nativeBridge()) return null;
+  if (nativeOwner?.kind === kind) return nativeOwner;
+  const owner = { kind, id: Date.now().toString(36) + (++nativeSequence).toString(36) };
+  nativeOwner = owner;
+  owner.ready = nativeCall(owner, 'open');
+  return owner;
+}
+
+function discardNative(kind) {
+  const track = nativeTrack;
+  if (!track || track.owner.kind !== kind) return;
+  nativeTrack = null;
+  track.signal.removeEventListener('abort', track.abort);
+  track.resolve(false);
+  void nativeCall(track.owner, 'discard', { track: track.id });
+}
+
+function closeNative(kind) {
+  const owner = nativeOwner;
+  if (!owner || owner.kind !== kind) return;
+  discardNative(kind);
+  nativeOwner = null;
+  void nativeCall(owner, 'close');
+}
+
+async function nativePlay(kind, { audio, text, rate, signal, ended, error, state }) {
+  const owner = nativeOwner;
+  const current = () => owner && nativeOwner === owner && owner.kind === kind && !signal.aborted;
+  if (!current()) throw resetAbort();
+  if (!await owner.ready) throw new Error('Android ses oynatıcısı başlatılamadı.');
+  if (!current()) throw resetAbort();
+  let fields = { rate, text };
+  if (audio) {
+    if (audio.size > 8 * 1024 * 1024) throw new Error('Ses parçası oynatma sınırını aşıyor.');
+    const bytes = new Uint8Array(await audio.arrayBuffer());
+    if (!current()) throw resetAbort();
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+    fields = { rate, audio: btoa(binary) };
+  }
+  const id = ++nativeSequence;
+  const track = { id, owner, signal, ended, error, state, started: false };
+  const playing = new Promise(resolve => { track.resolve = resolve; });
+  track.abort = () => { if (nativeTrack === track) discardNative(kind); };
+  nativeTrack = track;
+  signal.addEventListener('abort', track.abort, { once: true });
+  const accepted = await nativeCall(owner, audio ? 'wav' : 'speak', { ...fields, track: id });
+  if (!current()) throw resetAbort();
+  if (!accepted) {
+    if (nativeTrack === track) discardNative(kind);
+    throw new Error('Android ses parçasını kabul etmedi.');
+  }
+  if (!await playing) {
+    if (!current()) throw resetAbort();
+    throw new Error('Android ses parçasını oynatamadı.');
+  }
+  if (!current()) throw resetAbort();
+}
+
+function onNativeEvent(event) {
+  const owner = nativeOwner;
+  if (!owner || event?.session !== owner.id) return;
+  if (event.type === 'closed') {
+    if (owner.kind === 'reader') stopSession({ message: 'Android ses oynatması sona erdi.' });
+    else stopSample();
+    return;
+  }
+  if (owner.kind === 'reader' && event.type === 'next') { void next(); return; }
+  if (owner.kind === 'reader' && event.type === 'previous') { void prev(); return; }
+  const track = nativeTrack;
+  if (!track || event.track !== track.id || track.signal.aborted) return;
+  if (event.type === 'playing' || event.type === 'paused') {
+    owner.paused = event.type === 'paused';
+    if (event.type === 'playing' && !track.started) {
+      track.started = true;
+      track.resolve(true);
+    } else track.state?.(event.type);
+  } else if (event.type === 'ended' || event.type === 'error') {
+    nativeTrack = null;
+    track.signal.removeEventListener('abort', track.abort);
+    track.resolve(event.type === 'ended');
+    if (event.type === 'ended') track.ended?.();
+    else if (track.started) track.error?.();
+  }
+}
 
 const geminiClient = Core.createGeminiTtsClient({
   getKeys: async () => {
@@ -192,9 +310,10 @@ function rangeForTarget(doc, block, target) {
   } catch { return null; }
 }
 
-function buildPlaylist(adapter) {
-  const section = adapter.ttsCurrentSection?.();
+function buildPlaylist(adapter, expectedIndex) {
+  const section = adapter.ttsCurrentSection?.(expectedIndex);
   if (!section || !section.doc) return { chunks: [], sectionIndex: 0, doc: null };
+  if (expectedIndex != null && section.index !== expectedIndex) return { chunks: [], sectionIndex: expectedIndex, doc: null };
   const paragraphs = adapter.ttsParagraphs?.(section.index, section.doc) || [];
   const chunks = [];
   for (const para of paragraphs) {
@@ -280,7 +399,66 @@ async function advanceAfterEnd(finishedIndex) {
     await playIndex(finishedIndex + 1);
     return;
   }
-  finishSession('Okuma tamamlandı');
+  await moveSection(1);
+}
+
+function hasLinearSection(direction) {
+  const reader = HOST().getReader?.();
+  const count = reader?.sectionCount?.() ?? 0;
+  if (playlistSection == null) return false;
+  for (let i = playlistSection + direction; i >= 0 && i < count; i += direction) {
+    if (reader.sectionLinear(i)) return true;
+  }
+  return false;
+}
+
+async function moveSection(direction) {
+  if (!active || starting) return;
+  if (!hasLinearSection(direction)) {
+    if (direction > 0) finishSession('Okuma tamamlandı');
+    return;
+  }
+  const reader = HOST().getReader?.();
+  const book = HOST().getBook?.();
+  const original = playlistSection;
+  cancelReaderPlayback();
+  starting = true;
+  const generation = readerGeneration;
+  const current = () => generation === readerGeneration && reader === HOST().getReader?.() && book === HOST().getBook?.();
+  const count = reader.sectionCount();
+  for (let index = original + direction; index >= 0 && index < count; index += direction) {
+    if (!reader.sectionLinear(index)) continue;
+    try { await HOST().goToCfi?.(index); } catch {}
+    if (!current()) return;
+    const built = buildPlaylist(reader, index);
+    if (!built.chunks.length) continue;
+    playlist = built.chunks;
+    playlistSection = built.sectionIndex;
+    createPrefetcher(book, playlistSection, playlist);
+    starting = false;
+    await playIndex(direction > 0 ? 0 : playlist.length - 1);
+    return;
+  }
+  if (direction > 0) { finishSession('Okuma tamamlandı'); return; }
+  // Önceki okunabilir bölüm yoksa, mevcut bölümün başına dön.
+  try { await HOST().goToCfi?.(original); } catch {}
+  if (!current()) return;
+  await startFromVisible({ silent: true });
+}
+
+function nativeReaderPlay(request, source, index) {
+  return nativePlay('reader', {
+    ...source, rate: clampRate(getPrefs().ttsRate), signal: request.signal,
+    ended: () => { request.onEnded?.(); void advanceAfterEnd(index); },
+    error: () => request.onError?.(),
+    state: status => controller?.syncPlaybackStatus(status),
+  });
+}
+
+function readerNativeCommand(op) {
+  if (nativeOwner?.kind === 'reader') return nativeCall(nativeOwner, op).then(ok => {
+    if (!ok) throw new Error('Android oynatma denetimi kullanılamadı.');
+  });
 }
 
 const geminiAdapter = {
@@ -298,6 +476,11 @@ const geminiAdapter = {
       applyHighlight(chunk);
       const result = await prepared;
       if (!isPlaybackCurrent(request)) throw resetAbort();
+      if (nativeBridge()) {
+        await nativeReaderPlay(request, { audio: result.audio }, idx);
+        if (!isPlaybackCurrent(request)) throw resetAbort();
+        return result;
+      }
       audioUrl = URL.createObjectURL(result.audio);
       const el = new Audio(audioUrl);
       el.preload = 'auto';
@@ -323,9 +506,9 @@ const geminiAdapter = {
       throw error;
     }
   },
-  pause() { if (audioEl) audioEl.pause(); },
-  resume() { if (audioEl) return audioEl.play(); },
-  stop() { releaseAudio(); },
+  pause() { if (nativeBridge()) return readerNativeCommand('pause'); if (audioEl) audioEl.pause(); },
+  resume() { if (nativeBridge()) return readerNativeCommand('resume'); if (audioEl) return audioEl.play(); },
+  stop() { discardNative('reader'); releaseAudio(); },
 };
 
 function deviceStop() {
@@ -342,6 +525,15 @@ function pickDeviceVoice() {
 
 const deviceAdapter = {
   async play(request) {
+    if (nativeBridge()) {
+      const chunk = playlist[request.index];
+      await navigateToChunk(chunk);
+      if (!isPlaybackCurrent(request)) throw resetAbort();
+      applyHighlight(chunk);
+      await nativeReaderPlay(request, { text: chunk.text }, request.index);
+      if (!isPlaybackCurrent(request)) throw resetAbort();
+      return;
+    }
     const synth = window.speechSynthesis;
     if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') {
       const error = new Error('Bu cihazda cihaz seslendirmesi kullanılamıyor.');
@@ -379,9 +571,9 @@ const deviceAdapter = {
     synth.speak(utterance);
     return { audio: null, activeSlot: null, fallbackUsed: false, fallbackNotice: '' };
   },
-  pause() { try { window.speechSynthesis?.pause(); } catch {} },
-  resume() { try { window.speechSynthesis?.resume(); } catch {} },
-  stop() { deviceStop(); },
+  pause() { if (nativeBridge()) return readerNativeCommand('pause'); try { window.speechSynthesis?.pause(); } catch {} },
+  resume() { if (nativeBridge()) return readerNativeCommand('resume'); try { window.speechSynthesis?.resume(); } catch {} },
+  stop() { discardNative('reader'); deviceStop(); },
 };
 
 function ensureController(engine) {
@@ -429,9 +621,9 @@ function updateUi() {
     speed.setAttribute('aria-label', `Okuma hızı: ${label.replace('×', 'x')} — değiştirmek için dokun`);
   }
   const prev = byId('ttsPrev');
-  if (prev) prev.setAttribute('aria-disabled', String(!active || activeIndex <= 0));
+  if (prev) prev.setAttribute('aria-disabled', String(!active || (activeIndex <= 0 && !hasLinearSection(-1))));
   const next = byId('ttsNext');
-  if (next) next.setAttribute('aria-disabled', String(!active || activeIndex < 0 || activeIndex >= playlist.length - 1));
+  if (next) next.setAttribute('aria-disabled', String(!active || activeIndex < 0 || (activeIndex >= playlist.length - 1 && !hasLinearSection(1))));
   const settings = byId('ttsSettings');
   if (settings) settings.hidden = status !== 'error';
   const bar = byId('ttsBar');
@@ -446,6 +638,7 @@ function handleStateChange(state) {
   if (currentState.status === 'playing') lastErrorMessage = '';
   if (currentState.fallbackNotice) announce(currentState.fallbackNotice);
   if (currentState.status === 'error') {
+    closeNative('reader');
     const message = lastErrorMessage || currentState.error || 'Sesli okuma başlatılamadı.';
     announce(message);
     try { HOST().toast?.(message, 3600); } catch {}
@@ -462,6 +655,7 @@ async function playIndex(index) {
   userStopped = false;
   currentChunk = playlist[idx];
   const ctrl = ensureController(p.ttsEngine);
+  openNative('reader');
   updateUi();
   announce(`Paragraf ${idx + 1} / ${playlist.length}`);
   const generation = readerGeneration;
@@ -486,7 +680,9 @@ function stopSession(options = {}) {
   active = false;
   resumeAfterScrub = false;
   cancelReaderPlayback();
+  closeNative('reader');
   playlist = [];
+  playlistSection = null;
   activeIndex = -1;
   stopSample();
   HOST().setTtsOn?.(false);
@@ -515,6 +711,7 @@ async function startFromVisible(options = {}) {
   if (!prefs.ttsEnabled) HOST().setTtsPref?.('ttsEnabled', true);
   cancelReaderPlayback();
   stopSample();
+  openNative('reader');
   const generation = readerGeneration;
   const isCurrent = () => generation === readerGeneration && book === HOST().getBook?.() && adapter === HOST().getReader?.();
   starting = true;
@@ -528,6 +725,7 @@ async function startFromVisible(options = {}) {
   if (!isCurrent()) return false;
   starting = false;
   if (prefs.ttsEngine === 'gemini' && !(cachedKeys && (cachedKeys.key1 || cachedKeys.key2))) {
+    closeNative('reader');
     if (active) stopSession();
     if (!options.silent) {
       HOST().toast?.('Sesli okuma için Gemini anahtarı gerekli ya da Cihaz motorunu seç.', 3400);
@@ -537,11 +735,13 @@ async function startFromVisible(options = {}) {
   }
   const built = buildPlaylist(adapter);
   if (!built.chunks.length) {
+    closeNative('reader');
     if (active) stopSession();
     if (!options.silent) HOST().toast?.('Bu bölümde okunacak metin bulunamadı', 2800);
     return false;
   }
   playlist = built.chunks;
+  playlistSection = built.sectionIndex;
   createReaderPrefetcher(book, built.sectionIndex, playlist);
   active = true;
   activeIndex = visibleStartIndex(adapter, playlist);
@@ -570,18 +770,24 @@ async function toggle() {
     try { await controller?.resume(); } catch {}
     return true;
   }
+  if (status === 'loading' && nativeOwner?.paused) {
+    try { await readerNativeCommand('resume'); } catch {}
+    return true;
+  }
   if (status === 'loading') return true;
   return playIndex(activeIndex >= 0 ? activeIndex : 0);
 }
 
 async function next() {
-  if (!active) return;
+  if (!active || starting) return;
   if (activeIndex + 1 < playlist.length) await playIndex(activeIndex + 1);
+  else if (hasLinearSection(1)) await moveSection(1);
 }
 
 async function prev() {
-  if (!active) return;
+  if (!active || starting) return;
   if (activeIndex > 0) await playIndex(activeIndex - 1);
+  else await moveSection(-1);
 }
 
 function onBookClose() {
@@ -630,6 +836,7 @@ function onScrubEnd() {
 function onSettingsChanged() {
   const prefs = getPrefs();
   if (audioEl) audioEl.playbackRate = clampRate(prefs.ttsRate);
+  if (nativeOwner?.kind === 'reader') void nativeCall(nativeOwner, 'rate', { rate: clampRate(prefs.ttsRate) });
   if (active && currentState.engine && currentState.engine !== prefs.ttsEngine) {
     stopSession();
     startFromVisible({ silent: true });
@@ -690,6 +897,7 @@ function stopSample() {
     try { window.speechSynthesis?.cancel(); } catch {}
   }
   releaseSampleAudio();
+  closeNative('sample');
   sample.onStatus = null;
 }
 
@@ -698,7 +906,25 @@ function playSample(options = {}) {
   stopSample();
   const prefs = { ...getPrefs(), ...options };
   const status = event => { try { options.onStatus?.(event); } catch {} };
+  if (nativeBridge()) openNative('sample');
   if (prefs.ttsEngine === 'device') {
+    if (nativeBridge()) {
+      const abort = new AbortController();
+      sample.controller = abort;
+      status({ status: 'loading', message: 'Örnek hazırlanıyor… (Cihaz)' });
+      const finish = (state, message) => {
+        if (sample.controller !== abort) return;
+        stopSample();
+        status({ status: state, message, engine: 'device' });
+      };
+      nativePlay('sample', { text: SAMPLE_TEXT, rate: clampRate(prefs.ttsRate), signal: abort.signal,
+        ended: () => finish('idle', 'Örnek tamamlandı'),
+        error: () => finish('error', 'Örnek oynatılamadı.'),
+      }).then(() => {
+        if (!abort.signal.aborted) status({ status: 'playing', message: 'Örnek oynatılıyor… (Cihaz)' });
+      }).catch(() => finish('error', 'Cihazda örnek oynatılamadı.'));
+      return true;
+    }
     let synth = null;
     try { synth = window.speechSynthesis; } catch {}
     if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') {
@@ -779,6 +1005,18 @@ function playSample(options = {}) {
         });
       }
       if (abort.signal.aborted || sample.controller !== abort) return;
+      if (nativeBridge()) {
+        const finish = (state, message) => {
+          if (sample.controller !== abort) return;
+          stopSample();
+          status({ status: state, message, activeSlot: result.activeSlot, fallbackUsed });
+        };
+        await nativePlay('sample', { audio: result.audio, rate: clampRate(prefs.ttsRate), signal: abort.signal,
+          ended: () => finish('idle', 'Örnek tamamlandı' + endedNote),
+          error: () => finish('error', 'Örnek sesi oynatılamadı.'),
+        });
+        return;
+      }
       sample.url = URL.createObjectURL(result.audio);
       const el = new Audio(sample.url);
       el.playbackRate = clampRate(prefs.ttsRate);
@@ -804,6 +1042,7 @@ function playSample(options = {}) {
     } catch (error) {
       if (abort.signal.aborted || error?.name === 'AbortError' || sample.controller !== abort) return;
       releaseSampleAudio();
+      closeNative('sample');
       const message = error?.code === 'keys' ? 'Gemini anahtarı gerekli: birincil veya yedek anahtar gir.'
         : error?.code === 'quota' ? 'Gemini kotası veya harcama sınırı aşıldı.'
           : error?.code === 'authentication' ? 'Gemini anahtarı kabul edilmedi.'
@@ -872,7 +1111,9 @@ if (typeof window !== 'undefined') {
     clearKeys,
     playSample,
     stopSample,
+    onNativeEvent,
   };
+  window.addEventListener?.('pagehide', () => { closeNative('reader'); closeNative('sample'); });
   bindUi();
   try {
     secretStore.getKeys().then(keys => {

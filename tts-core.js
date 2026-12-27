@@ -151,14 +151,31 @@ function ttsError(code, message, status) {
 }
 
 function rejectionCode(status, apiError) {
-  const details = [apiError?.status, apiError?.message];
-  if (Array.isArray(apiError?.details)) {
-    for (const detail of apiError.details) details.push(detail?.reason);
-  }
-  const text = details.filter(value => typeof value === 'string').join(' ');
-  if (status === 429 || /quota|resource[_ ]exhausted|rate[_ -]?limit|spend(?:ing)?[ _-]?(?:cap|limit)|billing[_ ]limit/i.test(text)) return 'quota';
-  if (status === 401 || status === 403 || /api[_ ]key[_ ]invalid/i.test(text)) return 'authentication';
+  const details = Array.isArray(apiError?.details) ? apiError.details : [];
+  const text = [apiError?.status, apiError?.message, ...details.map(detail => JSON.stringify(detail))].join(' ');
+  // Gemini's generic 429 message can mention plan and billing details.
+  if (/spend|budget|billing[_ -]+(?:limit|cap|disabled|not[_ -]enabled|quota|(?:is |must be )?required)|payment[_ -]+required|insufficient[_ -]?quota|hard[_ -]?quota|daily|per[_ -]?day|\b[rt]pd\b/i.test(text)) return 'quota';
+  if (status === 401 || /api[_ ]key[_ ]invalid/i.test(text)) return 'authentication';
+  if (status === 429 || /rate[_ -]?limit|per[_ -]?minute|\b[rt]pm\b|RetryInfo|resource[_ ]exhausted/i.test(text)) return 'rate_limit';
+  if (/quota/i.test(text)) return 'quota';
+  if (status === 403) return 'authentication';
   return 'request';
+}
+
+function retryDelayMs(response, apiError, now) {
+  const header = response.headers?.get?.('Retry-After')?.trim();
+  const delays = [];
+  if (header) delays.push(/^\d+(?:\.\d+)?$/.test(header) ? Number(header) * 1000 : Date.parse(header) - now);
+  if (Array.isArray(apiError?.details)) {
+    for (const { retryDelay } of apiError.details.filter(Boolean)) {
+      if (typeof retryDelay === 'string' && /^\d+(?:\.\d+)?s$/.test(retryDelay)) {
+        delays.push(Number.parseFloat(retryDelay) * 1000);
+      } else if (retryDelay && typeof retryDelay === 'object') {
+        delays.push(Number(retryDelay.seconds ?? 0) * 1000 + Number(retryDelay.nanos ?? 0) / 1e6);
+      }
+    }
+  }
+  return Math.max(0, ...delays.filter(delay => Number.isFinite(delay) && delay > 0));
 }
 
 function readAudio(payload) {
@@ -186,9 +203,16 @@ const cleanKey = value => typeof value === 'string' ? value.trim() : '';
 
 export function createGeminiTtsClient({
   getKeys, fetchImpl = globalThis.fetch?.bind(globalThis),
-  baseUrl = 'https://generativelanguage.googleapis.com',
+  baseUrl = 'https://generativelanguage.googleapis.com', now = Date.now,
 } = {}) {
   const endpoint = baseUrl.replace(/\/+$/, '').replace(/\/v1beta$/, '') + '/v1beta/models/';
+  let keyPair;
+  let primaryBlockedUntil = 0;
+
+  function resetCooldown() {
+    keyPair = undefined;
+    primaryBlockedUntil = 0;
+  }
 
   async function request(key, model, body, signal) {
     let response;
@@ -209,11 +233,14 @@ export function createGeminiTtsClient({
       const status = response.ok ? payload?.error?.code : response.status;
       const code = rejectionCode(status, payload?.error);
       const message = {
-        quota: 'Gemini sesli okuma kotası veya harcama sınırı aşıldı.',
+        rate_limit: 'Gemini dakikalık istek sınırına ulaşıldı — birkaç saniye sonra tekrar dene.',
+        quota: 'Gemini kotası veya harcama sınırı aşıldı.',
         authentication: 'Gemini sesli okuma anahtarı kabul edilmedi.',
         request: 'Gemini sesli okuma isteği başarısız oldu.',
       }[code];
-      throw ttsError(code, message, status);
+      const error = ttsError(code, message, status);
+      if (code === 'rate_limit' || code === 'quota') error.retryDelayMs = retryDelayMs(response, payload?.error, now());
+      throw error;
     }
     let audio;
     try { audio = readAudio(payload); } catch { /* Geçersiz uzak ses yanıtı. */ }
@@ -235,6 +262,11 @@ export function createGeminiTtsClient({
     checkAbort(signal);
     const key1 = cleanKey(keys?.key1 ?? keys?.geminiTtsKey1);
     const key2 = cleanKey(keys?.key2 ?? keys?.geminiTtsKey2);
+    if (keyPair?.key1 !== key1 || keyPair?.key2 !== key2) {
+      resetCooldown();
+      keyPair = { key1, key2 };
+    }
+    const requestKeys = keyPair;
     const canFallback = autoFallback === true && key2 && key2 !== key1;
     if (!key1 && !canFallback) throw ttsError('keys', 'Gemini sesli okuma anahtarı eksik.');
     const body = JSON.stringify({
@@ -244,12 +276,18 @@ export function createGeminiTtsClient({
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice.trim() } }, languageCode },
       },
     });
-    if (key1) {
+    if (key1 && (!canFallback || now() >= primaryBlockedUntil)) {
       try {
         const audio = await request(key1, model, body, signal);
         return { audio, activeSlot: 1, fallbackUsed: false, fallbackNotice: '' };
       } catch (error) {
-        if (!canFallback || !['quota', 'authentication'].includes(error.code)) throw error;
+        checkAbort(signal);
+        const limited = error.code === 'rate_limit' || error.code === 'quota';
+        if (limited && keyPair === requestKeys) {
+          const delay = error.retryDelayMs || (error.code === 'rate_limit' ? 60000 : 600000);
+          primaryBlockedUntil = Math.max(primaryBlockedUntil, now() + delay);
+        }
+        if (!canFallback || (!limited && error.code !== 'authentication')) throw error;
       }
     }
     checkAbort(signal);
@@ -257,7 +295,7 @@ export function createGeminiTtsClient({
     return { audio, activeSlot: 2, fallbackUsed: true, fallbackNotice: FALLBACK_NOTICE };
   }
 
-  return { synthesize };
+  return { synthesize, resetCooldown };
 }
 
 export function synthesizeSample({ client, model, voice, text = SAMPLE_TEXT, autoFallback, signal } = {}) {
@@ -508,7 +546,7 @@ export function createTtsPrefetcher({
 
   function drop(job) {
     jobs.delete(job.index);
-    if (running === job) running = null;
+    // The running job owns the slot until its abort settles in pump().
     job.controller.abort();
     job.reject(abortError());
   }

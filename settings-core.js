@@ -24,6 +24,8 @@
   const FOOT_MODES = new Set(['chapter', 'book', 'page']);
   const TTS_ENGINES = new Set(['device', 'gemini']);
   const TTS_MODELS = new Set(['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']);
+  const TTS_HIGHLIGHT_COLORS = Object.freeze({ sky: 'Gökyüzü', fall: 'Sonbahar', yellow: 'Sarı', green: 'Yeşil' });
+  const DEFAULT_TTS_HIGHLIGHT_COLOR = 'sky';
   const TTS_VOICES = Object.freeze([
     'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe',
     'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore',
@@ -82,6 +84,7 @@
       ttsRate: 1,
       ttsPrefetch: 2,
       ttsAutoFallback: true,
+      ttsHighlightColor: DEFAULT_TTS_HIGHLIGHT_COLOR,
     };
   }
 
@@ -178,6 +181,8 @@
       ttsRate: clampNum(src.ttsRate ?? def.ttsRate, 0.5, 2, def.ttsRate),
       ttsPrefetch: Math.round(clampNum(src.ttsPrefetch ?? def.ttsPrefetch, 0, 3, def.ttsPrefetch)),
       ttsAutoFallback: typeof src.ttsAutoFallback === 'boolean' ? src.ttsAutoFallback : def.ttsAutoFallback,
+      ttsHighlightColor: typeof src.ttsHighlightColor === 'string' && Object.hasOwn(TTS_HIGHLIGHT_COLORS, src.ttsHighlightColor)
+        ? src.ttsHighlightColor : def.ttsHighlightColor,
     };
   }
 
@@ -191,5 +196,5 @@
     return out;
   }
 
-  return { EINK_THEME_ENABLED, TTS_VOICES, createDefaults, sanitizePrefs, applyLegacy };
+  return { EINK_THEME_ENABLED, TTS_VOICES, TTS_HIGHLIGHT_COLORS, DEFAULT_TTS_HIGHLIGHT_COLOR, createDefaults, sanitizePrefs, applyLegacy };
 });

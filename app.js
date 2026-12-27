@@ -711,6 +711,7 @@ $('#jcBack').onclick = () => {
 
 function mountReader({ id, book: meta }) {
   cur = meta;
+  if (cur.prefs) cur.prefs.ttsHighlightColor = gp.ttsHighlightColor;
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; }
   if (meta.prefs) meta.prefs.volKeys = 'off';
   if (meta.prefs && !EINK_THEME_ENABLED && meta.prefs.theme === 'eink') meta.prefs.theme = 'cream';
@@ -2057,36 +2058,54 @@ const fmtListen = secs => {
   return [n >= 3600 ? Math.floor(n / 3600) + ' sa' : '', minutes ? minutes + ' dk' : '',
     seconds || n < 60 ? seconds + ' sn' : ''].filter(Boolean).join(' ');
 };
+function summarizeListening(map, now) {
+  const daysAgo = n => {
+    const d = new Date(now);
+    d.setDate(d.getDate() - n);
+    return d;
+  };
+  const todayKey = dayKey(now), monthStart = dayKey(daysAgo(29));
+  const listenByBook = new Map();
+  const listenByDay = new Map();
+  let listenTotal = 0, listenMonth = 0;
+  for (const [day, rec] of Object.entries(map)) {
+    let daily = 0;
+    for (const [id, value] of Object.entries(rec.listenBooks || {})) {
+      const sec = safeListenSec(value);
+      if (!sec) continue;
+      listenByBook.set(id, (listenByBook.get(id) || 0) + sec);
+      daily += sec;
+    }
+    listenTotal += daily;
+    if (day >= monthStart && day <= todayKey) {
+      listenMonth += daily;
+      listenByDay.set(day, daily);
+    }
+  }
+  const listenDays = Array.from({ length: 7 }, (_, i) => {
+    const d = daysAgo(6 - i), k = dayKey(d);
+    return { k, wd: d.toLocaleDateString('tr-TR', { weekday: 'short' }), sec: listenByDay.get(k) || 0, today: k === todayKey };
+  });
+  return {
+    listenToday: listenDays[6].sec, listenWeek: listenDays.reduce((sum, day) => sum + day.sec, 0),
+    listenMonth, listenTotal, listenDays, listenByBook,
+  };
+}
 async function statSummary() {
   await flushListening();
   if (!statsRows) statsRows = Object.fromEntries((await DB.all('stats')).map(d => [d.day, d]));
   const map = { ...statsRows };
   if (stat) map[stat.day] = { ...stat, listenBooks: map[stat.day]?.listenBooks };
-  const listenByBook = new Map();
-  const todayKey = dayKey(new Date());
-  let listenTotal = 0, listenToday = 0;
-  for (const [day, rec] of Object.entries(map)) {
-    for (const [id, value] of Object.entries(rec.listenBooks || {})) {
-      const sec = safeListenSec(value);
-      listenByBook.set(id, (listenByBook.get(id) || 0) + sec);
-      listenTotal += sec;
-      if (day === todayKey) listenToday += sec;
-    }
-  }
-  const days = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d);
-    const rec = map[k] || {};
-    days.push({ k, wd: d.toLocaleDateString('tr-TR', { weekday: 'short' }), sec: rec.sec || 0, pages: rec.pages || 0, today: i === 0 });
-  }
-  let streak = 0; const d = new Date();
+  const d = new Date(), listening = summarizeListening(map, d);
+  const days = listening.listenDays.map(({ k, wd, today }) => ({ k, wd, today, sec: map[k]?.sec || 0, pages: map[k]?.pages || 0 }));
+  let streak = 0;
   const minStreak = P().streakMinSec || 60;
   if (!((map[dayKey(d)] || {}).sec >= minStreak)) d.setDate(d.getDate() - 1);
   while (((map[dayKey(d)] || {}).sec || 0) >= minStreak) { streak++; d.setDate(d.getDate() - 1); }
   const total = Object.values(map).reduce((a, x) => a + (x.sec || 0), 0), pages = Object.values(map).reduce((a, x) => a + (x.pages || 0), 0);
   const weekPages = days.reduce((a, x) => a + x.pages, 0);
   return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, total, pages,
-    listenByBook, listenTotal, listenToday };
+    ...listening };
 }
 const getDailyGoalMin = () => gp.dailyGoalMin;
 const setDailyGoalMin = m => { gp.dailyGoalMin = Math.max(5, Math.min(240, m)); try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} };
@@ -2497,6 +2516,69 @@ function buildStatsTimeline(S, books) {
 
   return wrap;
 }
+function buildStatsChart(days, listening = false) {
+  const max = Math.max(60, ...days.map(day => day.sec));
+  const chart = document.createElement('div');
+  chart.className = 'chart';
+  if (listening) {
+    chart.setAttribute('role', 'img');
+    chart.setAttribute('aria-label', days.map(day => `${day.wd}${day.today ? ' (bugün)' : ''} ${fmtListen(day.sec)}`).join(', '));
+  }
+  for (const day of days) {
+    const col = document.createElement('div');
+    col.className = 'col' + (day.today ? ' today' : '');
+    col.innerHTML = '<div class="barT"><div class="bar"></div><span class="val"></span></div><span></span>';
+    const pct = listening && !day.sec ? 0 : Math.max(3, day.sec / max * 100);
+    const val = col.querySelector('.val');
+    val.textContent = day.sec ? (day.sec < 60 ? '<1' : Math.round(day.sec / 60)) : '';
+    val.style.bottom = `calc(${pct}% + 4px)`;
+    Mo.bar(col.querySelector('.bar'), pct, (listening ? 'listenDay:' : 'day:') + day.k, 'Y');
+    col.children[1].textContent = day.wd;
+    if (listening) col.title = fmtListen(day.sec);
+    chart.append(col);
+  }
+  return chart;
+}
+
+function buildListeningStats(summary, books, tile) {
+  const section = document.createElement('section');
+  section.className = 'listenStats';
+  section.innerHTML = `<h3>Dinleme</h3>
+    <div class="sgrid"></div>
+    <div class="statCard"><h4 class="statCardCap">Son 7 gün · dakika</h4></div>
+    <div class="statCard"><h4 class="statCardCap">En çok dinlenen kitaplar</h4></div>`;
+  for (const [label, seconds] of [
+    ['Bugün', summary.listenToday], ['Son 7 gün', summary.listenWeek],
+    ['Son 30 gün', summary.listenMonth], ['Toplam', summary.listenTotal],
+  ]) {
+    section.children[1].append(tile(fmtListen(seconds), label, '', 'listen:' + label));
+  }
+  section.children[2].append(buildStatsChart(summary.listenDays, true));
+  const bookCard = section.children[3];
+  const ranked = [...summary.listenByBook].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  if (!ranked.length) {
+    const empty = document.createElement('p');
+    empty.className = 'calDetEmpty';
+    empty.textContent = 'Henüz dinleme kaydı yok.';
+    bookCard.append(empty);
+    return section;
+  }
+  const titles = new Map(books.map(book => [book.id, book.title]));
+  const list = document.createElement('ol');
+  list.className = 'listenBooks';
+  for (const [id, seconds] of ranked) {
+    const item = document.createElement('li');
+    const title = document.createElement('b');
+    const duration = document.createElement('span');
+    title.textContent = titles.get(id) || 'Kitap bulunamadı';
+    duration.textContent = fmtListen(seconds);
+    item.append(title, duration);
+    list.append(item);
+  }
+  bookCard.append(list);
+  return section;
+}
+
 async function showStats(targetBox) {
   const isEl = targetBox instanceof Element;
   const S = await statSummary(), books = (await allBooks()).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
@@ -2589,11 +2671,11 @@ async function showStats(targetBox) {
     });
     box.append(gc);
 
-    const tile = (v, l, sub) => {
+    const tile = (v, l, sub, key = l) => {
       const t = document.createElement('div'); t.className = 'tile';
       t.innerHTML = '<b></b><span></span>' + (sub ? '<small></small>' : '');
-      Mo.count(t.children[0], String(v), 'st:' + l); t.children[1].textContent = l;
-      if (sub) Mo.count(t.children[2], sub, 'stSub:' + l);
+      Mo.count(t.children[0], String(v), 'st:' + key); t.children[1].textContent = l;
+      if (sub) Mo.count(t.children[2], sub, 'stSub:' + key);
       return t;
     };
     const g = document.createElement('div'); g.className = 'sgrid';
@@ -2603,24 +2685,7 @@ async function showStats(targetBox) {
       tile(fmtDur(S.week), 'Son 7 gün', `${nf(S.weekPages)} sayfa`),
       tile(fmtDur(S.total), 'Toplam', `${nf(S.pages)} sayfa`)
     );
-    box.append(g);
-    const listening = document.createElement('div');
-    listening.className = 'sgrid';
-    listening.append(tile(fmtListen(S.listenTotal), 'Toplam dinleme'), tile(fmtListen(S.listenToday), 'Bugün dinlenen'));
-    box.append(listening);
-
-    const max = Math.max(60, ...S.days.map(x => x.sec)), ch = document.createElement('div'); ch.className = 'chart';
-    for (const x of S.days) {
-      const c = document.createElement('div'); c.className = 'col' + (x.today ? ' today' : '');
-      c.innerHTML = '<div class="barT"><div class="bar"></div><span class="val"></span></div><span></span>';
-      const pct = Math.max(3, x.sec / max * 100), val = c.querySelector('.val');
-      val.textContent = x.sec ? (x.sec < 60 ? '<1' : Math.round(x.sec / 60)) : '';
-      val.style.bottom = `calc(${pct}% + 4px)`;
-      Mo.bar(c.querySelector('.bar'), pct, 'day:' + x.k, 'Y');
-      c.children[1].textContent = x.wd;
-      ch.append(c);
-    }
-    box.append(ch);
+    box.append(g, buildStatsChart(S.days));
 
     const speed = S.total >= 300 && S.pages ? nf(S.pages / (S.total / 3600), 0) + ' syf/sa' : '—';
     const doneCnt = books.filter(b => isBookDone(b)).length;
@@ -2628,6 +2693,7 @@ async function showStats(targetBox) {
     mini.innerHTML = `<div><small>Okuma hızı</small><b>${speed}</b></div><div><small>Bitirilen</small><b>${doneCnt} kitap</b></div><div><small>Kitaplık</small><b>${books.length} kitap</b></div>`;
     box.append(mini);
     mini.querySelectorAll('b').forEach((b, i) => Mo.count(b, b.textContent, 'stMini:' + i));
+    box.append(buildListeningStats(S, books, tile));
 
     if (syncOn()) {
       const sCard = document.createElement('div'); sCard.className = 'statCard';
@@ -5776,7 +5842,7 @@ const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'w
 const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'paperTex', 'inkTex', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'showEta', 'footMode', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 let rebuildT;
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
-const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn', 'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback']);
+const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn', 'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor']);
 function syncReadingReminderPrefs() {
   const native = window.VarakNative;
   if (!native || typeof native.setReadingReminder !== 'function') return;
@@ -5845,6 +5911,7 @@ async function applyPrefsSnapshot(targetBookId, snapshot, prevHomeView, prevPdfS
   const clean = window.VarakSettings.sanitizePrefs(window.VarakConfirmUndo.clonePrefs(snapshot), !!window.VarakNative);
   const wasView = P().view, wasDir = P().pageDir, wasTheme = P().theme;
   if (targetBookId) {
+    clean.ttsHighlightColor = gp.ttsHighlightColor;
     if (cur && cur.id === targetBookId && cur.prefs) {
       for (const k of Object.keys(cur.prefs)) delete cur.prefs[k];
       Object.assign(cur.prefs, clean);
@@ -6765,13 +6832,13 @@ $('#srvFilter').oninput = srvRender;
 $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
 
 /* ---------- Sesli Okuma (TTS) ayarları: Varak Atölye alt ekranı + #mTtsSet ortak formu ---------- */
-const TTS_PREF_KEYS = ['ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback'];
+const TTS_PREF_KEYS = ['ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor'];
 const ttsPrefs = () => {
   const clean = window.VarakSettings.sanitizePrefs({ ...gp }, !!window.VarakNative);
   return {
     ttsEnabled: clean.ttsEnabled, ttsEngine: clean.ttsEngine, ttsModel: clean.ttsModel,
     ttsVoice: clean.ttsVoice, ttsRate: clean.ttsRate, ttsPrefetch: clean.ttsPrefetch,
-    ttsAutoFallback: clean.ttsAutoFallback,
+    ttsAutoFallback: clean.ttsAutoFallback, ttsHighlightColor: clean.ttsHighlightColor,
   };
 };
 function setTtsPrefValueBatch(values) {
@@ -6861,6 +6928,14 @@ function ttsFormHtml(prefix, p) {
         <span class="aaSwitchCtl"><input type="checkbox" data-tts-field="ttsAutoFallback" role="switch" aria-checked="${p.ttsAutoFallback ? 'true' : 'false'}"${p.ttsAutoFallback ? ' checked' : ''}><span class="orbSw" aria-hidden="true"></span></span>
       </label>
     </div>
+    <div class="orbGroupLabel">Takip kutusu</div>
+    <div class="ttsCard">
+      <div class="ttsColors" role="group" aria-label="Takip kutusu rengi">
+        ${Object.entries(window.VarakSettings.TTS_HIGHLIGHT_COLORS).map(([value, label]) =>
+          `<button type="button" data-tts-highlight="${value}" aria-pressed="${p.ttsHighlightColor === value}"><span class="ttsColorPreview" aria-hidden="true"><i></i><i></i></span>${label}</button>`).join('')}
+      </div>
+      <button type="button" class="ttsColorReset" data-tts-action="reset-highlight">Varsayılana dön</button>
+    </div>
     <div class="orbGroupLabel">Gemini API anahtarları</div>
     <div class="ttsCard">
       ${ttsKeyRowHtml(prefix, 1, 'Birincil anahtar', 'Birincil anahtarı sil')}
@@ -6895,6 +6970,15 @@ function bindTtsForm(container, prefix, opts = {}) {
   const segValue = attr => (qa(`[${attr}]`).find(b => b.classList.contains('on')) || qa(`[${attr}]`)[0])?.getAttribute(attr) || '';
   qa('[data-tts-engine]').forEach(b => (b.onclick = () => setSeg('data-tts-engine', b.getAttribute('data-tts-engine'))));
   qa('[data-tts-model]').forEach(b => (b.onclick = () => setSeg('data-tts-model', b.getAttribute('data-tts-model'))));
+  const pickHighlight = color => {
+    setTtsPrefValue('ttsHighlightColor', color);
+    window.VarakTts?.refreshHighlight?.();
+    for (const button of document.querySelectorAll('[data-tts-form] [data-tts-highlight]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.ttsHighlight === P().ttsHighlightColor));
+    }
+  };
+  qa('[data-tts-highlight]').forEach(button => (button.onclick = () => pickHighlight(button.dataset.ttsHighlight)));
+  q('[data-tts-action="reset-highlight"]').onclick = () => pickHighlight(window.VarakSettings.DEFAULT_TTS_HIGHLIGHT_COLOR);
   const voice = q('[data-tts-field="ttsVoice"]');
   const rate = q('[data-tts-field="ttsRate"]');
   const pref = q('[data-tts-field="ttsPrefetch"]');
@@ -7739,7 +7823,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '106.05';
+const APP_VERSION = '106.06';
 function installedAppVersion() {
   try {
     const version = window.VarakNative?.getVersionName?.()?.trim();

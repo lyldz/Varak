@@ -246,24 +246,11 @@ function setError(message) {
 function errorMessage(error) {
   if (!error) return 'Sesli okuma başlatılamadı.';
   if (error.code === 'keys') return 'Gemini anahtarı gerekli: Ayarlar’dan birincil veya yedek anahtar ekle ya da Cihaz motorunu seç.';
-  if (error.code === 'quota') return 'Gemini kotası veya harcama sınırı aşıldı.';
   if (error.code === 'authentication') return 'Gemini anahtarı kabul edilmedi.';
   if (error.code === 'network') return 'Ağ hatası — internet bağlantını kontrol et.';
   if (error.code === 'configuration') return 'Seçili model veya ses geçersiz.';
   if (error.code === 'audio') return 'Gemini oynatılabilir ses döndürmedi.';
   return error.message || 'Sesli okuma başlatılamadı.';
-}
-
-function resolveTokenColor(token, fallback) {
-  try {
-    const probe = document.createElement('span');
-    probe.style.cssText = `position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;pointer-events:none;background-color:var(${token})`;
-    document.body.appendChild(probe);
-    const color = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    if (color && color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') return color;
-  } catch { /* Use fallback. */ }
-  return fallback;
 }
 
 function clearHighlight(adapter) {
@@ -284,19 +271,18 @@ function applyHighlight(chunk) {
   if (!reader || !chunk) return;
   clearHighlight(reader);
   currentChunk = chunk;
-  const paraColor = resolveTokenColor('--tts-hl-para', 'rgba(155,74,51,.12)');
-  const sentColor = resolveTokenColor('--tts-hl-sent', 'rgba(155,74,51,.30)');
-  const add = (cfi, color, type) => {
+  const color = HOST().getPrefs?.()?.ttsHighlightColor;
+  const add = (cfi, type) => {
     if (!cfi) return;
     try { Promise.resolve(reader.addAnnotation(cfi, color, { type })).catch(() => {}); } catch {}
   };
   if (chunk.paraCfi && chunk.paraCfi !== chunk.sentCfi) {
-    add(chunk.paraCfi, paraColor, 'tts-para');
+    add(chunk.paraCfi, 'tts-para');
     lastHighlight.para = chunk.paraCfi;
   }
   if (chunk.sentCfi || chunk.paraCfi) {
     const cfi = chunk.sentCfi || chunk.paraCfi;
-    add(cfi, sentColor, 'tts-sent');
+    add(cfi, 'tts-sent');
     lastHighlight.sent = cfi;
   }
 }
@@ -868,7 +854,6 @@ function stopSession(options = {}) {
   currentState = { ...currentState, status: 'idle', error: '', fallbackNotice: '' };
   updateUi();
   if (options.message) announce(options.message);
-  try { Promise.resolve(audioCache.clear()).catch(() => {}); } catch {}
   if (options.focusReturn) {
     const btn = byId('btnTts');
     if (btn && btn.offsetParent !== null) { try { btn.focus({ preventScroll: true }); } catch {} }
@@ -1051,6 +1036,7 @@ async function setKeys(keys = {}) {
     key2: typeof keys.key2 === 'string' ? keys.key2.trim() : '',
   };
   const location = await secretStore.setKeys(clean);
+  geminiClient.resetCooldown();
   cachedKeys = { ...clean };
   try { HOST().updateOrbitStatus?.(); } catch {}
   return location;
@@ -1058,6 +1044,7 @@ async function setKeys(keys = {}) {
 
 async function clearKeys() {
   await secretStore.clear();
+  geminiClient.resetCooldown();
   cachedKeys = { key1: '', key2: '' };
   try { HOST().updateOrbitStatus?.(); } catch {}
 }

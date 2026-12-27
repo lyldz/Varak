@@ -117,24 +117,33 @@ test('TTS varsayılanları, tercih sınırları ve izinli seçenekler', () => {
   const fields = prefs => Object.fromEntries(Object.entries(prefs).filter(([key]) => key.startsWith('tts')));
   assert.deepEqual(fields(Settings.createDefaults(false)), {
     ttsEnabled: false, ttsEngine: 'gemini', ttsModel: 'gemini-3.8-flash-tts',
-    ttsVoice: 'Kore', ttsRate: 1, ttsPrefetch: 2, ttsAutoFallback: true,
+    ttsVoice: 'Kore', ttsRate: 1, ttsPrefetch: 2, ttsAutoFallback: true, ttsHighlightColor: 'sky',
   });
   assert.deepEqual(fields(Settings.sanitizePrefs({
     ttsEnabled: true, ttsEngine: 'device', ttsModel: 'gemini-3.8-flash-lite-tts',
     ttsVoice: ' Zephyr ', ttsRate: 5, ttsPrefetch: -2, ttsAutoFallback: false,
   })), {
     ttsEnabled: true, ttsEngine: 'device', ttsModel: 'gemini-3.8-flash-lite-tts',
-    ttsVoice: 'Zephyr', ttsRate: 2, ttsPrefetch: 0, ttsAutoFallback: false,
+    ttsVoice: 'Zephyr', ttsRate: 2, ttsPrefetch: 0, ttsAutoFallback: false, ttsHighlightColor: 'sky',
   });
   assert.deepEqual(fields(Settings.sanitizePrefs({
     ttsEnabled: 'true', ttsEngine: 'unknown', ttsModel: 'unknown', ttsVoice: '  ',
     ttsRate: 0, ttsPrefetch: 9, ttsAutoFallback: 'false',
   })), {
     ttsEnabled: false, ttsEngine: 'gemini', ttsModel: 'gemini-3.8-flash-tts',
-    ttsVoice: 'Kore', ttsRate: 0.5, ttsPrefetch: 3, ttsAutoFallback: true,
+    ttsVoice: 'Kore', ttsRate: 0.5, ttsPrefetch: 3, ttsAutoFallback: true, ttsHighlightColor: 'sky',
   });
   assert.equal(Settings.sanitizePrefs({ ttsVoice: 'Geçersiz', ttsPrefetch: 1.7 }).ttsVoice, 'Kore');
   assert.equal(Settings.sanitizePrefs({ ttsPrefetch: 1.7 }).ttsPrefetch, 2);
+});
+
+test('yedekten gelen takip rengi yalnızca dört geçerli değerden biri olabilir', () => {
+  for (const color of ['sky', 'fall', 'yellow', 'green', 'unknown', '__proto__', null]) {
+    const data = JSON.parse(JSON.stringify({ v: 1, prefs: { ttsHighlightColor: color } }));
+    assert.equal(Backup.validate(data), '');
+    const expected = ['sky', 'fall', 'yellow', 'green'].includes(color) ? color : 'sky';
+    assert.equal(Settings.sanitizePrefs(data.prefs).ttsHighlightColor, expected);
+  }
 });
 
 test('TTS sırları tercihe yazılmaz, zararlı yedek geri yüklenmez ve silme bunları temizler', async () => {
@@ -266,6 +275,68 @@ test('WAV doğrudan kullanılır ve örnek okuma kısa Türkçe metin gönderir'
   assert.deepEqual(new Uint8Array(await result.audio.arrayBuffer()), wav);
 });
 
+test('dakikalık 429 ve gerçek kota farklı güvenli uyarılar gösterir', async () => {
+  const { createGeminiTtsClient } = await core;
+  for (const [apiError, code, message] of [
+    [{}, 'rate_limit', /dakikalık istek sınırı.*tekrar dene/],
+    [{ message: 'Check your plan and billing details', details: [{ quotaId: 'GenerateRequestsPerMinute', retryDelay: '12s' }] },
+      'rate_limit', /dakikalık istek sınırı/],
+    [{ details: [{ violations: [{ quotaId: 'GenerateRequestsPerDay' }] }, { retryDelay: '12s' }] },
+      'quota', /kotası veya harcama sınırı/],
+    [{ message: 'Spending cap exceeded' }, 'quota', /kotası veya harcama sınırı/],
+  ]) {
+    const client = createGeminiTtsClient({
+      getKeys: () => ({ key1: KEY1 }),
+      fetchImpl: () => jsonResponse(429, { error: { status: 'RESOURCE_EXHAUSTED', ...apiError } }),
+    });
+    await assert.rejects(client.synthesize({ text: 'Deneme' }), { code, message });
+  }
+});
+
+test('yedek anahtar bekleme süresince ilk denenir ve süre veya anahtar değişiminde birincile dönülür', async () => {
+  const { createGeminiTtsClient } = await core;
+  for (const [message, retryAfter, details, expectedMs] of [
+    ['Rate limit', undefined, [], 60000],
+    ['Daily limit', undefined, [], 600000],
+    ['Rate limit', '4', [], 4000],
+    ['Rate limit', new Date(7000).toUTCString(), [], 7000],
+    ['Rate limit', undefined, [{ retryDelay: '1.25s' }], 1250],
+    ['Rate limit', undefined, [{ retryDelay: { seconds: '2', nanos: 500000000 } }], 2500],
+  ]) {
+    let now = 0;
+    let key2 = KEY2;
+    let rejectPrimary = true;
+    const calls = [];
+    const client = createGeminiTtsClient({
+      getKeys: () => ({ key1: KEY1, key2 }),
+      now: () => now,
+      fetchImpl: (_, { headers }) => {
+        const key = headers['x-goog-api-key'];
+        calls.push(key);
+        if (key !== KEY1 || !rejectPrimary) return responseAudio();
+        const headersOut = retryAfter ? { 'Retry-After': retryAfter } : {};
+        return new Response(JSON.stringify({ error: { message, details } }), { status: 429, headers: headersOut });
+      },
+    });
+    const synth = () => client.synthesize({ text: 'Paragraf' });
+    assert.equal((await synth()).activeSlot, 2);
+    now = expectedMs - 1;
+    assert.equal((await synth()).activeSlot, 2);
+    assert.deepEqual(calls, [KEY1, KEY2, KEY2]);
+    now++;
+    rejectPrimary = false;
+    assert.equal((await synth()).activeSlot, 1);
+    rejectPrimary = true;
+    assert.equal((await synth()).activeSlot, 2);
+    key2 = 'sahte-yeni-yedek';
+    assert.equal((await synth()).activeSlot, 2);
+    assert.deepEqual(calls.slice(-2), [KEY1, key2]);
+    rejectPrimary = false;
+    client.resetCooldown();
+    assert.equal((await synth()).activeSlot, 1);
+  }
+});
+
 test('eksik, geçersiz, kapalı yedek ve ağ hataları anahtar veya uzak metin sızdırmaz', async () => {
   const { createGeminiTtsClient } = await core;
   let calls = 0;
@@ -324,7 +395,7 @@ test('ön tampon hızlı atlamada eski işi iptal eder, pencereyi doldurur ve ö
   const { createTtsPrefetcher, createTtsAudioCache } = await core;
   const calls = [];
   const cache = createTtsAudioCache({ indexedDB: null });
-  let started;
+  let started, finishAbort;
   const didStart = new Promise(resolve => { started = resolve; });
   const options = {
     chunks: ['sıfır', 'bir', 'iki', 'üç', 'dört'], prefetch: 1, cache, bookId: 'b', chapterId: 'c',
@@ -332,7 +403,7 @@ test('ön tampon hızlı atlamada eski işi iptal eder, pencereyi doldurur ve ö
       calls.push({ text, signal });
       if (text === 'sıfır') {
         started();
-        return new Promise(() => {});
+        return new Promise((_, reject) => { finishAbort = () => reject(signal.reason); });
       }
       return Promise.resolve({ audio: new Blob([text]), activeSlot: 1, fallbackUsed: false });
     },
@@ -343,6 +414,8 @@ test('ön tampon hızlı atlamada eski işi iptal eder, pencereyi doldurur ve ö
   const next = prefetcher.setActiveIndex(3);
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(calls[0].signal.aborted, true);
+  assert.equal(calls.length, 1);
+  finishAbort();
   assert.equal(await (await next).audio.text(), 'üç');
   assert.equal(await (await prefetcher.setActiveIndex(4)).audio.text(), 'dört');
   assert.deepEqual(calls.map(call => call.text), ['sıfır', 'üç', 'dört']);

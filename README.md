@@ -64,6 +64,7 @@ Varak şunlar için uygundur:
 
 ### Varak'a Sor
 - Okunan yere kadarki metinle yapay zekâya (Google Gemini ya da DeepSeek) soru sorma; kendi anahtarınız ya da kendi sunucunuz gerekir.
+- Sesli okumada Gökyüzü, Sonbahar, Sarı ve Yeşil seçenekleriyle yuvarlatılmış takip kutusu. Gemini sesi önbellekte saklanır ve birincil anahtar limite takıldığında otomatik yedek geçişi kullanılabilir.
 
 ### Bağlantılar (hepsi kullanıcı tanımlı)
 - **OPDS / BookOrbit:** sunucudaki kütüphaneden kitap arama ve indirme; kitabı tek dokunuşla BookOrbit'e gönderme.
@@ -180,7 +181,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.05** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.06** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

@@ -12,9 +12,9 @@ const BOOL_KEYS = [
   'ttsEnabled', 'ttsAutoFallback',
 ];
 
-test('all 74 settings are present with valid defaults', () => {
+test('all 75 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 74);
+  assert.equal(Object.keys(def).length, 75);
   assert.equal(def.paperTex, 'none');
   assert.equal(def.inkTex, 'none');
   assert.equal(def.inkStrength, 60);

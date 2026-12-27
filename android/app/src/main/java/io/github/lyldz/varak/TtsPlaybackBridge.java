@@ -61,14 +61,17 @@ final class TtsPlaybackBridge {
                 case "wav":
                     String encoded = data.optString("audio");
                     ok = track > 0 && validRate && encoded.length() >= 60 && encoded.length() <= MAX_BASE64
-                        && service.playWav(track, encoded, rate);
+                        && service.playWav(track, encoded, rate, data.optBoolean("wordProgress"));
                     break;
                 case "speak":
                     String text = data.optString("text");
                     ok = track > 0 && validRate && !text.trim().isEmpty() && text.length() <= TextToSpeech.getMaxSpeechInputLength()
                         && service.speak(track, text, rate);
                     break;
-                case "meta": ok = service.setMeta(data.optString("title"), data.optString("artist")); break;
+                case "meta":
+                    ok = service.setMeta(data.optString("title"), data.optString("artist"),
+                        data.has("cover") ? data.optString("cover") : null);
+                    break;
                 case "discard": service.discard(track); break;
                 case "pause": service.pause(false); break;
                 case "resume": service.resume(); break;
@@ -90,7 +93,7 @@ final class TtsPlaybackBridge {
             @Override public void onServiceConnected(ComponentName name, IBinder binder) {
                 if (connection != this || !token.equals(owner)) return;
                 service = ((TtsPlaybackService.LocalBinder) binder).service();
-                boolean ok = service.open((type, track, listenedMs, at, terminal) -> send(token, type, track, listenedMs, at, terminal));
+                boolean ok = service.open((type, track, first, second, terminal) -> send(token, type, track, first, second, terminal));
                 respond(reply, id, ok);
                 if (!ok) close();
             }
@@ -112,10 +115,12 @@ final class TtsPlaybackBridge {
         respond(reply, id, false);
     }
 
-    private void send(String token, String type, int track, long listenedMs, long at, boolean terminal) {
+    private void send(String token, String type, int track, long first, long second, boolean terminal) {
         try {
             JSONObject event = new JSONObject().put("session", token).put("type", type).put("track", track);
-            if ("listening".equals(type)) event.put("listenedMs", listenedMs).put("at", at).put("terminal", terminal);
+            if ("listening".equals(type)) event.put("listenedMs", first).put("at", second).put("terminal", terminal);
+            else if ("range".equals(type)) event.put("start", first).put("end", second);
+            else if ("progress".equals(type)) event.put("position", first).put("duration", second);
             // Service shutdown emits synchronously, so release the binding after its stack unwinds.
             if ("closed".equals(type) && token.equals(owner)) {
                 new android.os.Handler(context.getMainLooper()).post(() -> { if (token.equals(owner)) close(); });

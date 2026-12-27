@@ -11,6 +11,57 @@ const ABBREVIATIONS = new Set([
   'st', 'jr', 'sr', 'etc', 'e.g', 'i.e',
 ]);
 
+export function formatTtsMediaSubtitle(author, chapter) {
+  const name = String(author || '').trim();
+  const label = String(chapter || '').trim();
+  const section = label && !/^bölüm(?=$|[\s.:–—-])/u.test(label.toLocaleLowerCase('tr')) ? `Bölüm ${label}` : label;
+  return [name, section].filter(Boolean).join(' · ') || 'Varak';
+}
+
+export function ttsWords(text) {
+  const words = Array.from(text.matchAll(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[’'\-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*/gu),
+    ({ index, 0: word }) => ({ start: index, end: index + word.length }));
+  let total = 0;
+  for (const [index, word] of words.entries()) {
+    const gap = text.slice(word.end, words[index + 1]?.start);
+    const pause = /[.!?…]/u.test(gap) ? 6 : /[,;:]/.test(gap) ? 3 : 1;
+    total += word.end - word.start + pause;
+    word.until = total;
+  }
+  return words;
+}
+
+// Position and duration use the same media timebase. A faster rate advances the
+// position faster, so no playback-rate multiplier is needed here.
+export function ttsWordAtPosition(words, position, duration) {
+  if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0 || !words.length) return null;
+  const elapsed = Math.max(0, position) / duration * words.at(-1).until;
+  return words.find(word => word.until > elapsed) || null;
+}
+
+export function createTtsWordClock(schedule, cancel) {
+  let frame;
+  let generation = 0;
+  function stop() {
+    generation++;
+    if (frame != null) cancel(frame);
+    frame = undefined;
+  }
+  return {
+    stop,
+    start(tick) {
+      stop();
+      const current = generation;
+      const update = () => {
+        if (current !== generation) return;
+        tick();
+        if (current === generation) frame = schedule(update);
+      };
+      update();
+    },
+  };
+}
+
 function integerBetween(value, min, max, fallback) {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
 }

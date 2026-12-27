@@ -117,21 +117,21 @@ test('TTS varsayılanları, tercih sınırları ve izinli seçenekler', () => {
   const fields = prefs => Object.fromEntries(Object.entries(prefs).filter(([key]) => key.startsWith('tts')));
   assert.deepEqual(fields(Settings.createDefaults(false)), {
     ttsEnabled: false, ttsEngine: 'gemini', ttsModel: 'gemini-3.8-flash-tts',
-    ttsVoice: 'Kore', ttsRate: 1, ttsPrefetch: 2, ttsAutoFallback: true, ttsHighlightColor: 'sky',
+    ttsVoice: 'Kore', ttsRate: 1, ttsPrefetch: 2, ttsAutoFallback: true, ttsHighlightColor: 'sky', ttsWordHighlight: true,
   });
   assert.deepEqual(fields(Settings.sanitizePrefs({
     ttsEnabled: true, ttsEngine: 'device', ttsModel: 'gemini-3.8-flash-lite-tts',
     ttsVoice: ' Zephyr ', ttsRate: 5, ttsPrefetch: -2, ttsAutoFallback: false,
   })), {
     ttsEnabled: true, ttsEngine: 'device', ttsModel: 'gemini-3.8-flash-lite-tts',
-    ttsVoice: 'Zephyr', ttsRate: 2, ttsPrefetch: 0, ttsAutoFallback: false, ttsHighlightColor: 'sky',
+    ttsVoice: 'Zephyr', ttsRate: 2, ttsPrefetch: 0, ttsAutoFallback: false, ttsHighlightColor: 'sky', ttsWordHighlight: true,
   });
   assert.deepEqual(fields(Settings.sanitizePrefs({
     ttsEnabled: 'true', ttsEngine: 'unknown', ttsModel: 'unknown', ttsVoice: '  ',
     ttsRate: 0, ttsPrefetch: 9, ttsAutoFallback: 'false',
   })), {
     ttsEnabled: false, ttsEngine: 'gemini', ttsModel: 'gemini-3.8-flash-tts',
-    ttsVoice: 'Kore', ttsRate: 0.5, ttsPrefetch: 3, ttsAutoFallback: true, ttsHighlightColor: 'sky',
+    ttsVoice: 'Kore', ttsRate: 0.5, ttsPrefetch: 3, ttsAutoFallback: true, ttsHighlightColor: 'sky', ttsWordHighlight: true,
   });
   assert.equal(Settings.sanitizePrefs({ ttsVoice: 'Geçersiz', ttsPrefetch: 1.7 }).ttsVoice, 'Kore');
   assert.equal(Settings.sanitizePrefs({ ttsPrefetch: 1.7 }).ttsPrefetch, 2);
@@ -144,6 +144,59 @@ test('yedekten gelen takip rengi yalnızca dört geçerli değerden biri olabili
     const expected = ['sky', 'fall', 'yellow', 'green'].includes(color) ? color : 'sky';
     assert.equal(Settings.sanitizePrefs(data.prefs).ttsHighlightColor, expected);
   }
+});
+
+test('kelime vurgusu eski yedeklerde açık, geçerli boolean değerler yedekten geri yüklenir', () => {
+  for (const value of [undefined, false, true, 'false', 0, null]) {
+    const prefs = { ttsWordHighlight: value };
+    const data = JSON.parse(JSON.stringify({ v: 1, prefs }));
+    assert.equal(Backup.validate(data), '');
+    assert.equal(Settings.sanitizePrefs(data.prefs).ttsWordHighlight, value !== false);
+  }
+  assert.equal(Settings.createDefaults().ttsWordHighlight, true);
+});
+
+test('yaklaşık kelime konumu uzunluk, noktalama ve oynatma hızını izler', async () => {
+  const { ttsWords, ttsWordAtPosition } = await core;
+  const text = 'Bir! İki, Üçü uzundur';
+  const words = ttsWords(text);
+  assert.deepEqual(words.map(({ start, end }) => text.slice(start, end)), ['Bir', 'İki', 'Üçü', 'uzundur']);
+  assert.deepEqual(words.map(word => word.until), [9, 15, 19, 27]);
+  const at = (elapsed, rate) => ttsWordAtPosition(words, elapsed * rate, 27);
+  assert.equal(at(5, 0.5), words[0]);
+  assert.equal(at(5, 1), words[0]);
+  assert.equal(at(5, 2), words[1]);
+  assert.equal(at(15, 1), words[2]);
+  assert.equal(at(27, 1), null);
+  assert.equal(ttsWordAtPosition(words, 1, Infinity), null);
+});
+
+test('kelime saati durdurulan ve değiştirilen oynatmaların karelerini yoksayar', async () => {
+  const { createTtsWordClock } = await core;
+  const pending = [];
+  const cancelled = [];
+  const ticks = [];
+  const clock = createTtsWordClock(run => pending.push(run) - 1, id => cancelled.push(id));
+  clock.start(() => ticks.push('eski'));
+  clock.start(() => ticks.push('yeni'));
+  pending[0]();
+  pending[1]();
+  clock.stop();
+  pending[2]();
+  assert.deepEqual(ticks, ['eski', 'yeni', 'yeni']);
+  assert.deepEqual(cancelled, [0, 2]);
+  assert.equal(pending.length, 3);
+});
+
+test('medya alt başlığında yazar ve bölüm doğru biçimlenir', async () => {
+  const { formatTtsMediaSubtitle } = await core;
+  assert.equal(formatTtsMediaSubtitle(' Dan Brown ', '84'), 'Dan Brown · Bölüm 84');
+  assert.equal(formatTtsMediaSubtitle('Dan Brown', 'Bölüm 84'), 'Dan Brown · Bölüm 84');
+  assert.equal(formatTtsMediaSubtitle('Dan Brown', 'Başlangıç'), 'Dan Brown · Bölüm Başlangıç');
+  assert.equal(formatTtsMediaSubtitle('Dan Brown', 'BÖLÜM: Başlangıç'), 'Dan Brown · BÖLÜM: Başlangıç');
+  assert.equal(formatTtsMediaSubtitle('', ' 84 '), 'Bölüm 84');
+  assert.equal(formatTtsMediaSubtitle('Dan Brown'), 'Dan Brown');
+  assert.equal(formatTtsMediaSubtitle(), 'Varak');
 });
 
 test('TTS sırları tercihe yazılmaz, zararlı yedek geri yüklenmez ve silme bunları temizler', async () => {

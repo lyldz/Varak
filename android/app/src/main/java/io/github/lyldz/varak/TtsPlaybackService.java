@@ -10,6 +10,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -47,11 +51,14 @@ public final class TtsPlaybackService extends Service {
         TOGGLE = "varak.tts.TOGGLE", CLOSE = "varak.tts.CLOSE";
     private static final int NOTICE = 4401;
     static final int MAX_WAV = 8 * 1024 * 1024;
+    private static final int MAX_COVER_BASE64 = 256 * 1024;
+    // Keep both MediaMetadata artwork keys within the Binder transaction budget.
+    private static final int MAX_COVER_SIZE = 320;
     private static final long WAIT_MS = 45_000;
     private static final Object CACHE_LOCK = new Object();
     private static TtsPlaybackService live;
 
-    interface Events { void send(String type, int track, long listenedMs, long at, boolean terminal); }
+    interface Events { void send(String type, int track, long first, long second, boolean terminal); }
     final class LocalBinder extends Binder {
         TtsPlaybackService service() { return TtsPlaybackService.this; }
     }
@@ -68,6 +75,7 @@ public final class TtsPlaybackService extends Service {
     private static final class Track {
         final int id;
         final String text;
+        boolean wordProgress;
         volatile boolean cancelled;
         int offset;
         long listeningSince = -1;
@@ -83,8 +91,15 @@ public final class TtsPlaybackService extends Service {
         @Override public void run() {
             if (track == null || track.listeningSince < 0) return;
             reportListening(false);
-            publish();
+            publishPlaybackState();
             main.postDelayed(this, 1000);
+        }
+    };
+    private final Runnable wordTick = new Runnable() {
+        @Override public void run() {
+            if (track == null || !track.wordProgress || !playing || player == null || events == null) return;
+            events.send("progress", track.id, trackPositionMs(), trackDurationMs(), false);
+            main.postDelayed(this, 125);
         }
     };
     private final AudioAttributes speechAudio = new AudioAttributes.Builder()
@@ -110,11 +125,18 @@ public final class TtsPlaybackService extends Service {
     private long utteranceSequence;
     private float rate = 1f, volume = 1f;
     private String metaTitle = "", metaArtist = "";
+    private Bitmap metaCover, fallbackCover;
 
     @Override public void onCreate() {
         super.onCreate();
         live = this;
         clearCache(this);
+        Drawable logo = ContextCompat.getDrawable(this, R.drawable.ic_stat_varak);
+        if (logo != null) {
+            fallbackCover = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+            logo.setBounds(0, 0, 96, 96);
+            logo.draw(new Canvas(fallbackCover));
+        }
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
         PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
         if (power != null) {
@@ -174,12 +196,37 @@ public final class TtsPlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
-    boolean setMeta(String title, String artist) {
-        metaTitle = title == null ? "" : title.trim();
-        metaArtist = artist == null ? "" : artist.trim();
+    boolean setMeta(String title, String artist, String cover) {
+        metaTitle = boundedMetadata(title);
+        metaArtist = boundedMetadata(artist);
+        if (cover != null) metaCover = decodeCover(cover);
         publish();
         return true;
     }
+
+    private static String boundedMetadata(String value) {
+        String label = value == null ? "" : value.trim();
+        return label.substring(0, Math.min(label.length(), 512));
+    }
+
+    private static Bitmap decodeCover(String encoded) {
+        if (encoded.isEmpty() || encoded.length() > MAX_COVER_BASE64) return null;
+        try {
+            byte[] bytes = Base64.decode(encoded, Base64.NO_WRAP);
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+            int maxDimension = Math.max(options.outWidth, options.outHeight);
+            if (!"image/jpeg".equals(options.outMimeType) || options.outWidth < 1 || options.outHeight < 1
+                    || maxDimension > 4096) return null;
+            options.inSampleSize = 1;
+            while (maxDimension > options.inSampleSize * MAX_COVER_SIZE) options.inSampleSize *= 2;
+            options.inJustDecodeBounds = false;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        } catch (IllegalArgumentException ignored) { return null; }
+    }
+
+    private Bitmap artwork() { return metaCover != null ? metaCover : fallbackCover; }
 
     private long trackDurationMs() {
         if (track != null && track.text != null) {
@@ -209,9 +256,10 @@ public final class TtsPlaybackService extends Service {
         return duration > 0 ? Math.min(Math.max(0L, position), duration) : Math.max(0L, position);
     }
 
-    boolean playWav(int id, String encoded, float speed) {
+    boolean playWav(int id, String encoded, float speed, boolean wordProgress) {
         if (!foreground) return false;
         Track next = replaceTrack(id, null, speed);
+        next.wordProgress = wordProgress;
         if (paused) emit("paused", id);
         wavWriter.execute(() -> {
             File staged = null;
@@ -285,7 +333,13 @@ public final class TtsPlaybackService extends Service {
                         @Override public void onError(String id) { finishUtterance(id, false); }
                         @Override public void onStop(String id, boolean interrupted) { finishUtterance(id, false); }
                         @Override public void onRangeStart(String id, int start, int end, int frame) {
-                            main.post(() -> { if (id.equals(utterance) && track != null) track.offset = utteranceOffset + start; });
+                            main.post(() -> {
+                                if (!id.equals(utterance) || track == null) return;
+                                track.offset = utteranceOffset + start;
+                                if (playing && events != null) {
+                                    events.send("range", track.id, track.offset, utteranceOffset + end, false);
+                                }
+                            });
                         }
                     });
                 } else {
@@ -385,6 +439,10 @@ public final class TtsPlaybackService extends Service {
             main.postDelayed(listeningTick, 1000);
         }
         emit("playing", track.id);
+        if (track.wordProgress) {
+            main.removeCallbacks(wordTick);
+            wordTick.run();
+        }
         publish();
     }
 
@@ -393,6 +451,7 @@ public final class TtsPlaybackService extends Service {
         resumeOnFocus = transientLoss && (!paused || resumeOnFocus);
         paused = true;
         playing = false;
+        main.removeCallbacks(wordTick);
         stopListening(false);
         if (player != null && prepared) {
             try { player.pause(); }
@@ -449,6 +508,7 @@ public final class TtsPlaybackService extends Service {
     }
 
     private void clearTrack() {
+        main.removeCallbacks(wordTick);
         stopListening(true);
         if (track != null) track.cancelled = true;
         track = null;
@@ -517,7 +577,7 @@ public final class TtsPlaybackService extends Service {
         String text = metaArtist.isEmpty() ? stateText : metaArtist + " · " + stateText;
         return new NotificationCompat.Builder(this, VarakNotifications.CH_TTS_PLAYBACK)
             .setSmallIcon(R.drawable.ic_stat_varak).setColor(VarakNotifications.ACCENT_COLOR)
-            .setContentTitle(title).setContentText(text)
+            .setContentTitle(title).setContentText(text).setLargeIcon(artwork())
             .setContentIntent(app).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setSilent(true).setOngoing(true)
             .setStyle(new androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2))
             .addAction(R.drawable.ic_tts_prev, "Önceki", action(PREVIOUS, 1))
@@ -535,22 +595,31 @@ public final class TtsPlaybackService extends Service {
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, metaArtist)
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, metaArtist)
+            .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork())
+            .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, artwork())
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
             .build());
-        int state = paused ? PlaybackStateCompat.STATE_PAUSED : playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_BUFFERING;
-        session.setPlaybackState(new PlaybackStateCompat.Builder().setState(state, trackPositionMs(), playing ? rate : 0f)
-            .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_PLAY_PAUSE
-                | PlaybackStateCompat.ACTION_SKIP_TO_NEXT | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_STOP).build());
+        publishPlaybackState();
         NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (manager != null) {
             try { manager.notify(NOTICE, notification()); } catch (SecurityException ignored) {}
         }
     }
 
+    private void publishPlaybackState() {
+        int state = paused ? PlaybackStateCompat.STATE_PAUSED : playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_BUFFERING;
+        session.setPlaybackState(new PlaybackStateCompat.Builder().setState(state, trackPositionMs(), playing ? rate : 0f)
+            .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE | PlaybackStateCompat.ACTION_PLAY_PAUSE
+                | PlaybackStateCompat.ACTION_SKIP_TO_NEXT | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_STOP).build());
+    }
+
     void close(boolean notify) {
         clearTrack();
         if (notify) emit("closed", 0);
         events = null;
+        metaCover = null;
+        metaTitle = metaArtist = "";
+        session.setMetadata(null);
         main.removeCallbacks(timeout);
         releaseFocus();
         releaseWake();

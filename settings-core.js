@@ -85,6 +85,7 @@
       ttsPrefetch: 2,
       ttsAutoFallback: true,
       ttsHighlightColor: DEFAULT_TTS_HIGHLIGHT_COLOR,
+      ttsWordHighlight: true,
     };
   }
 
@@ -183,6 +184,7 @@
       ttsAutoFallback: typeof src.ttsAutoFallback === 'boolean' ? src.ttsAutoFallback : def.ttsAutoFallback,
       ttsHighlightColor: typeof src.ttsHighlightColor === 'string' && Object.hasOwn(TTS_HIGHLIGHT_COLORS, src.ttsHighlightColor)
         ? src.ttsHighlightColor : def.ttsHighlightColor,
+      ttsWordHighlight: typeof src.ttsWordHighlight === 'boolean' ? src.ttsWordHighlight : def.ttsWordHighlight,
     };
   }
 

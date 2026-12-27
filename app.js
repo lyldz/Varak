@@ -727,7 +727,10 @@ $('#jcBack').onclick = () => {
 
 function mountReader({ id, book: meta }) {
   cur = meta;
-  if (cur.prefs) cur.prefs.ttsHighlightColor = gp.ttsHighlightColor;
+  if (cur.prefs) {
+    cur.prefs.ttsHighlightColor = gp.ttsHighlightColor;
+    cur.prefs.ttsWordHighlight = gp.ttsWordHighlight;
+  }
   if (meta.prefs && !meta.prefs.sel101) { meta.prefs.sel101 = 1; meta.prefs.textSel = true; }
   if (meta.prefs) meta.prefs.volKeys = 'off';
   if (meta.prefs && !EINK_THEME_ENABLED && meta.prefs.theme === 'eink') meta.prefs.theme = 'cream';
@@ -6097,7 +6100,7 @@ const RELAYOUT = new Set(['size', 'weight', 'font', 'line', 'para', 'indent', 'w
 const RERENDER_AA = new Set(['view', 'theme', 'font', 'kerning', 'ligatures', 'align', 'hyphens', 'lang', 'dir', 'fx', 'pageDir', 'nightImg', 'bw', 'paperTex', 'inkTex', 'edgeTap', 'autoSync', 'hlColor', 'homeSort', 'homeSortDir', 'legibleText', 'showEta', 'footMode', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays']);
 let rebuildT;
 // Kitaba özel tercih açıkken bile her zaman genel (gp) olan ayarlar
-const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn', 'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor']);
+const GLOBAL_KEYS = new Set(['bw', 'bwAutoOnOpen', 'dailyGoalMin', 'homeView', 'homeSort', 'homeSortDir', 'statsFlushSec', 'jumpBannerMs', 'metaSaveDelayMs', 'longPressMs', 'readingReminderOn', 'readingReminderTime', 'readingReminderDays', 'backupReminderOn', 'ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor', 'ttsWordHighlight']);
 function syncReadingReminderPrefs() {
   const native = window.VarakNative;
   if (!native || typeof native.setReadingReminder !== 'function') return;
@@ -6167,6 +6170,7 @@ async function applyPrefsSnapshot(targetBookId, snapshot, prevHomeView, prevPdfS
   const wasView = P().view, wasDir = P().pageDir, wasTheme = P().theme;
   if (targetBookId) {
     clean.ttsHighlightColor = gp.ttsHighlightColor;
+    clean.ttsWordHighlight = gp.ttsWordHighlight;
     if (cur && cur.id === targetBookId && cur.prefs) {
       for (const k of Object.keys(cur.prefs)) delete cur.prefs[k];
       Object.assign(cur.prefs, clean);
@@ -7101,13 +7105,14 @@ $('#srvFilter').oninput = srvRender;
 $('#srvFilter').onkeydown = e => { if (e.key === 'Enter' && srvSearch && $('#srvFilter').value.trim()) srvOpen(srvSearch.replace('{searchTerms}', encodeURIComponent($('#srvFilter').value.trim()))); };
 
 /* ---------- Sesli Okuma (TTS) ayarları: Varak Atölye alt ekranı + #mTtsSet ortak formu ---------- */
-const TTS_PREF_KEYS = ['ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor'];
+const TTS_PREF_KEYS = ['ttsEnabled', 'ttsEngine', 'ttsModel', 'ttsVoice', 'ttsRate', 'ttsPrefetch', 'ttsAutoFallback', 'ttsHighlightColor', 'ttsWordHighlight'];
 const ttsPrefs = () => {
   const clean = window.VarakSettings.sanitizePrefs({ ...gp }, !!window.VarakNative);
   return {
     ttsEnabled: clean.ttsEnabled, ttsEngine: clean.ttsEngine, ttsModel: clean.ttsModel,
     ttsVoice: clean.ttsVoice, ttsRate: clean.ttsRate, ttsPrefetch: clean.ttsPrefetch,
     ttsAutoFallback: clean.ttsAutoFallback, ttsHighlightColor: clean.ttsHighlightColor,
+    ttsWordHighlight: clean.ttsWordHighlight,
   };
 };
 function setTtsPrefValueBatch(values) {
@@ -7203,6 +7208,10 @@ function ttsFormHtml(prefix, p) {
         ${Object.entries(window.VarakSettings.TTS_HIGHLIGHT_COLORS).map(([value, label]) =>
           `<button type="button" data-tts-highlight="${value}" aria-pressed="${p.ttsHighlightColor === value}"><span class="ttsColorPreview" aria-hidden="true"><i></i><i></i></span>${label}</button>`).join('')}
       </div>
+      <label class="aaSwitchRow">
+        <span class="aaSwitchTxt"><b>Okunan kelimeyi vurgula</b><small>Cihaz sesinde gerçek zamanlı, Gemini’de süreye göre yaklaşıktır.</small></span>
+        <span class="aaSwitchCtl"><input type="checkbox" data-tts-field="ttsWordHighlight" role="switch" aria-checked="${p.ttsWordHighlight}"${p.ttsWordHighlight ? ' checked' : ''}><span class="orbSw" aria-hidden="true"></span></span>
+      </label>
       <button type="button" class="ttsColorReset" data-tts-action="reset-highlight">Varsayılana dön</button>
     </div>
     <div class="orbGroupLabel">Gemini API anahtarları</div>
@@ -7239,15 +7248,22 @@ function bindTtsForm(container, prefix, opts = {}) {
   const segValue = attr => (qa(`[${attr}]`).find(b => b.classList.contains('on')) || qa(`[${attr}]`)[0])?.getAttribute(attr) || '';
   qa('[data-tts-engine]').forEach(b => (b.onclick = () => setSeg('data-tts-engine', b.getAttribute('data-tts-engine'))));
   qa('[data-tts-model]').forEach(b => (b.onclick = () => setSeg('data-tts-model', b.getAttribute('data-tts-model'))));
-  const pickHighlight = color => {
-    setTtsPrefValue('ttsHighlightColor', color);
+  const pickHighlight = values => {
+    setTtsPrefValueBatch(values);
     window.VarakTts?.refreshHighlight?.();
     for (const button of document.querySelectorAll('[data-tts-form] [data-tts-highlight]')) {
       button.setAttribute('aria-pressed', String(button.dataset.ttsHighlight === P().ttsHighlightColor));
     }
+    for (const input of document.querySelectorAll('[data-tts-form] [data-tts-field="ttsWordHighlight"]')) {
+      input.checked = gp.ttsWordHighlight;
+      input.setAttribute('aria-checked', String(input.checked));
+    }
   };
-  qa('[data-tts-highlight]').forEach(button => (button.onclick = () => pickHighlight(button.dataset.ttsHighlight)));
-  q('[data-tts-action="reset-highlight"]').onclick = () => pickHighlight(window.VarakSettings.DEFAULT_TTS_HIGHLIGHT_COLOR);
+  qa('[data-tts-highlight]').forEach(button => (button.onclick = () => pickHighlight({ ttsHighlightColor: button.dataset.ttsHighlight })));
+  q('[data-tts-action="reset-highlight"]').onclick = () => pickHighlight({
+    ttsHighlightColor: window.VarakSettings.DEFAULT_TTS_HIGHLIGHT_COLOR,
+    ttsWordHighlight: window.VarakSettings.createDefaults().ttsWordHighlight,
+  });
   const voice = q('[data-tts-field="ttsVoice"]');
   const rate = q('[data-tts-field="ttsRate"]');
   const pref = q('[data-tts-field="ttsPrefetch"]');
@@ -7255,6 +7271,8 @@ function bindTtsForm(container, prefix, opts = {}) {
   rate.oninput = () => { const out = q('[data-tts-out="ttsRate"]'); if (out) out.textContent = fmtRate(rate.value); };
   pref.oninput = () => { const out = q('[data-tts-out="ttsPrefetch"]'); if (out) out.textContent = pref.value + ' paragraf'; };
   qa('input[type=checkbox][role=switch]').forEach(cb => (cb.onchange = () => cb.setAttribute('aria-checked', String(!!cb.checked))));
+  const wordHighlight = q('[data-tts-field="ttsWordHighlight"]');
+  wordHighlight.onchange = () => pickHighlight({ ttsWordHighlight: wordHighlight.checked });
   qa('[data-tts-eye]').forEach(b => (b.onclick = () => {
     const inp = form.querySelector('#' + b.dataset.ttsEye);
     if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
@@ -8095,7 +8113,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '106.07';
+const APP_VERSION = '106.08';
 function installedAppVersion() {
   try {
     const version = window.VarakNative?.getVersionName?.()?.trim();

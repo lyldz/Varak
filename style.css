@@ -2211,9 +2211,12 @@ body.hasBook #btnTts[aria-pressed="true"]{background:var(--accentSoft);color:var
 #ttsBar{position:fixed;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px),var(--native-safe-right,0px));bottom:max(var(--sab),var(--native-safe-bottom,0px));z-index:21;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:2px;padding:1px 4px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow-md);will-change:transform,opacity;transition:transform var(--dur-2) var(--ease-out),opacity var(--dur-2) var(--ease-out),visibility 0s linear 0s}
 body:not(.ttsOn) #ttsBar,body:not(.hasBook) #ttsBar,body.focus #ttsBar,body.scrubbing #ttsBar{opacity:0;transform:translateY(18px);pointer-events:none;visibility:hidden;transition:transform var(--dur-2) var(--ease-out),opacity var(--dur-1) var(--ease-out),visibility 0s linear var(--dur-2)}
 body.hasBook.ttsOn:not(.focus):not(.scrubbing) #ttsBar{opacity:1;transform:none;pointer-events:auto;visibility:visible}
-/* chromeOff'ta kalıcı alt bilgi şeridinin yerini mini oynatıcı alır (okuma alanı yeniden boyutlanmaz) */
+/* chromeOff'ta kalıcı alt bilgi şeridinin yerini mini oynatıcı alır. */
 body.hasBook.ttsOn:not(.chromeOff):not(.focus):not(.scrubbing) #ttsBar{bottom:calc(max(var(--sab),var(--native-safe-bottom,0px)) + 60px)}
 body.hasBook.noBot.ttsOn:not(.focus):not(.scrubbing) #ttsBar{bottom:calc(max(var(--sab),var(--native-safe-bottom,0px)) + 12px)}
+/* Okuma alanı açık araç çubuğunun 60px konumu ve mini oynatıcının 48px yüksekliği için yer ayırır. */
+body.hasBook.ttsOn:not(.focus) #reader{padding-bottom:calc(max(var(--sab),var(--native-safe-bottom,0px)) - var(--sab) + 108px + max(8px,var(--pb)))}
+body.hasBook.noBot.ttsOn:not(.focus) #reader{padding-bottom:calc(max(var(--sab),var(--native-safe-bottom,0px)) - var(--sab) + 60px + max(8px,var(--pb)))}
 body.ttsOn.chromeOff #foot{opacity:0;pointer-events:none}
 body.ttsOn #readerDock{opacity:0;transform:translateY(18px);pointer-events:none;visibility:hidden;transition:transform var(--dur-2) var(--ease-out),opacity var(--dur-1) var(--ease-out),visibility 0s linear var(--dur-2)}
 #ttsBar button{position:relative;flex:1;min-width:44px;min-height:44px;padding:4px 2px;border:0;border-radius:15px;background:none;color:var(--fg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-weight:600;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:background-color .15s,color .15s}

@@ -296,28 +296,24 @@ function deferred() {
 }
 
 test('örtüşen TTS gezinmeleri birbiri ve yeni kitap için atlama korumasını erken kaldırmaz', async () => {
-  const timers = [];
   const navigation = app.slice(app.indexOf('let ttsNavigation = null;'), app.indexOf('function setTtsSessionActive'));
-  const mock = new Function('setTimeout', 'clearTimeout', 'deferred',
+  const mock = new Function('deferred',
     'const readerSession = {current: {}}; let fv, cur; const calls = [];\n' + navigation +
     '\nreturn { open() { clearTtsNavigation(); readerSession.current = {}; cur = {}; fv = { goTo() { const d = deferred(); calls.push(d); return d.promise; } }; }, calls, ttsNavigateTo, ttsNavigationActive };')(
-    fn => { timers.push(fn); return timers.length; }, id => { timers[id - 1] = null; }, deferred);
+    deferred);
   mock.open();
   const old = mock.ttsNavigateTo('a');
   const second = mock.ttsNavigateTo('b');
   mock.calls[0].resolve();
   await old;
-  timers[0]();
   assert.equal(mock.ttsNavigationActive(), true);
   mock.open();
   const current = mock.ttsNavigateTo('c');
   mock.calls[1].resolve();
   await second;
-  assert.equal(timers.length, 1);
   assert.equal(mock.ttsNavigationActive(), true);
   mock.calls[2].resolve();
   await current;
-  timers[1]();
   assert.equal(mock.ttsNavigationActive(), false);
 });
 
@@ -535,9 +531,13 @@ test('Android ses tuşları eski ayar ve TTS durumu ne olursa olsun sayfa çevir
   const session = app.slice(app.indexOf('function setTtsSessionActive(on)'), app.indexOf('window.VarakTtsHost'));
   const streams = [];
   const window = { VarakNative: { setTtsVolumeActive: on => streams.push(on) } };
-  const document = { body: { classList: { toggle() {} } } };
-  const setTtsSessionActive = new Function('window', 'document', 'syncReaderChrome',
-    session + '\nreturn setTtsSessionActive;')(window, document, () => {});
+  const classes = new Set();
+  const document = { body: { classList: {
+    contains: name => classes.has(name),
+    toggle: (name, on) => on ? classes.add(name) : classes.delete(name),
+  } } };
+  const setTtsSessionActive = new Function('window', 'document', 'syncReaderChrome', 'fv',
+    session + '\nreturn setTtsSessionActive;')(window, document, () => {}, null);
   setTtsSessionActive(true);
   setTtsSessionActive(false);
   assert.deepEqual(streams, [true, false]);

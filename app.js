@@ -7718,7 +7718,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '106.03';
+const APP_VERSION = '106.04';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -7972,8 +7972,6 @@ function ttsNavigationActive() {
     ttsNavigation.session === readerSession.current && ttsNavigation.ops.size);
 }
 function clearTtsNavigation() {
-  if (!ttsNavigation) return;
-  for (const op of ttsNavigation.ops) clearTimeout(op.timer);
   ttsNavigation = null;
 }
 async function ttsNavigateTo(cfi) {
@@ -7983,17 +7981,19 @@ async function ttsNavigateTo(cfi) {
     ttsNavigation = { reader: fv, session: readerSession.current, ops: new Set() };
   }
   const nav = ttsNavigation;
-  const op = { timer: 0 };
+  const op = {};
   nav.ops.add(op);
-  try { await nav.reader.goTo(cfi); } catch {}
-  if (ttsNavigation !== nav) return;
-  op.timer = setTimeout(() => nav.ops.delete(op), 180);
+  // Foliate emits navigation relocations before goTo resolves. Release the
+  // guard immediately so a following manual turn can restart at its own location.
+  try { await nav.reader.goTo(cfi, true); } finally { nav.ops.delete(op); }
 }
 function setTtsSessionActive(on) {
-  // Okuma alanı yeniden boyutlanmaz: ttsOn yalnız mini oynatıcı/alt şerit görünürlüğünü değiştirir.
+  const changed = document.body.classList.contains('ttsOn') !== !!on;
   document.body.classList.toggle('ttsOn', !!on);
   try { window.VarakNative?.setTtsVolumeActive?.(!!on); } catch {}
   syncReaderChrome();
+  // Measure TTS fragments against the layout with room for the mini player.
+  if (on && changed) fv?.ttsRender?.();
 }
 window.VarakTtsHost = {
   getBook: () => cur,

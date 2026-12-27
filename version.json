@@ -1,9 +1,8 @@
 {
-  "version": "107.00",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.00.apk",
+  "version": "107.01",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.01.apk",
   "notes": [
-    "Varak Dinle eklendi: Anlatıcı veya okuduğun yere kadar karşılaştığın kitap karakterleriyle (cinsiyete uyumlu Gemini sesleriyle) sesli ve yazılı sohbet edebilirsin.",
-    "Tek dokunuşla otomatik sessizlik algılayan konuşma tuşu, konuşmayla senkron canlı metin, tekrarsız sesli ara tepkiler, aktif sahneye özel hazır sorular ve ileri atlama onayı (Buradan devam et) geldi.",
-    "Kitabı baştan sona okuyan eski sesli okuma oynatıcısı ve arka plan servisi kaldırıldı; Varak'a Sor ve Atölye ses ayarları aynen korundu."
+    "Varak Dinle'de karakter seçerken oluşan \"Sorular yüklenemedi.\" hatası düzeltildi: daha esnek soru ayrıştırma, 5 aday soru ve JSON'a özel sistem talimatı eklendi.",
+    "Kişi değiştirirken oluşan çift soru isteği kaldırıldı ve cast yanıtındaki hazır sorular sıfır ek istekle yedek olarak kullanılıyor."
   ]
 }

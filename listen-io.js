@@ -274,7 +274,11 @@
         n: ctx.readLen || 0,
         pct: Number.isFinite(ctx.pct) ? ctx.pct : 0,
         chapter: ctx.chapter || '',
-        characters: characters.map(({ id, name, greet, gender, nick }) => ({ id, name, greet: greet || '', gender: gender || 'u', ...(nick ? { nick: true } : {}) })),
+        characters: characters.map(({ id, name, greet, gender, nick, qs }) => ({
+          id, name, greet: greet || '', gender: gender || 'u',
+          ...(Array.isArray(qs) && qs.length ? { qs: qs.slice(0, 3) } : {}),
+          ...(nick ? { nick: true } : {}),
+        })),
       }));
     } catch {}
   }

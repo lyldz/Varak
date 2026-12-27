@@ -1349,3 +1349,58 @@ test('ileri atlama onayı: 86. bölümde Buradan devam et kartı, 320/360/430 ta
   await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Maximilian Kohler'));
   assert.equal(await page.locator('#listenJumpCard').isHidden(), true);
 });
+
+test('v107.01 regresyon: selectWho tekil fetchQuestions çağırır, cast qs yedeği devreye girer ve güvenli Türkçe hata mesajı gösterilir', async t => {
+  const { page } = await setup(t);
+  await page.evaluate(() => {
+    window.__qCallsByWho = {};
+    window.__listenMock.cast = [
+      { id: 'c:vittoria-vetra', name: 'Vittoria Vetra', greet: 'Babamın anısını savunuyorum.', gender: 'f', qs: ['Antimadde silindiri ne kadar dayanır?', 'Langdon ile neden Roma yoluna çıktın?'] },
+      { id: 'c:carlo-ventresca', name: 'Carlo Ventresca', greet: 'Kilisenin zor anında görevimi yapıyorum.', gender: 'm', qs: [] },
+    ];
+    window.__listenMock.fetchQuestionsCustom = async q => {
+      const id = q && q.character ? q.character.id : 'narrator';
+      window.__qCallsByWho[id] = (window.__qCallsByWho[id] || 0) + 1;
+      if (id === 'c:vittoria-vetra') {
+        const err = new Error('Sorular hazırlanamadı. Tekrar dene.');
+        err.code = 'network';
+        throw err;
+      }
+      if (id === 'c:carlo-ventresca') {
+        if (window.__carloRawErr) {
+          const err = new Error('{"error":{"code":503}}\n  at fetch (/app.js:1:1)');
+          err.code = 'network';
+          throw err;
+        }
+        const err = new Error('Google şu an çok yoğun. Biraz sonra tekrar dene.');
+        err.code = 'network';
+        throw err;
+      }
+      return { questions: ['Vatikan arşivinde ne bulundu?', 'Kohler neden aradı?'] };
+    };
+  });
+
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+
+  // 1. Vittoria Vetra seçilince fetchQuestions TAM 1 kez çağrılır; hata verince cast qs yedeği 0 ek API ile görünür
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Vittoria Vetra' }).click();
+  await page.waitForFunction(() => document.querySelector('#listenQuestions').textContent.includes('Antimadde silindiri ne kadar dayanır?'));
+  assert.equal(await page.evaluate(() => window.__qCallsByWho['c:vittoria-vetra']), 1, 'selectWho sırasında fetchQuestions tam 1 kez çağrılmalı (çift istek olmamalı)');
+  assert.equal(await page.locator('.listenQNote').count(), 0, 'cast qs yedeği varken hata mesajı gösterilmemeli');
+
+  // 2. Carlo Ventresca (qs boş) seçilince fetchQuestions TAM 1 kez çağrılır ve güvenli Türkçe hata mesajı gösterilir
+  await page.locator('#listenPerson').click();
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Carlo Ventresca' }).click();
+  await page.waitForSelector('.listenQNote');
+  assert.equal(await page.evaluate(() => window.__qCallsByWho['c:carlo-ventresca']), 1, 'Carlo Ventresca için de fetchQuestions tam 1 kez çağrılmalı');
+  assert.match(await page.locator('.listenQNote').textContent(), /Google şu an çok yoğun/);
+
+  // 3. Ham JSON/stacktrace içeren hata mesajı asla ekrana sızmaz, güvenli "Sorular yüklenemedi." yedeğine düşer
+  await page.evaluate(() => { window.__carloRawErr = true; });
+  await page.locator('.listenQNote button').click();
+  await page.waitForFunction(() => document.querySelector('.listenQNote')?.textContent.includes('Sorular yüklenemedi.'));
+  assert.doesNotMatch(await page.locator('.listenQNote').textContent(), /\{|error|app\.js/);
+});

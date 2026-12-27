@@ -41,6 +41,20 @@
     return sec / n / 60;
   }
 
+  // Günlük okuma sürelerinden ardışık hedef-tutulmuş gün sayısı. Bugün henüz hedefe ulaşılmadıysa dünkü seri korunur.
+  function readingStreak(dailyMap, now, goalMin) {
+    const need = Number(goalMin) * 60;
+    if (!dailyMap || !(need > 0)) return 0;
+    const base = now instanceof Date ? now : new Date(now == null ? Date.now() : now);
+    if (isNaN(base)) return 0;
+    const secOf = rec => typeof rec === 'number' ? rec : (rec && Number(rec.sec)) || 0;
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+    if (!(secOf(dailyMap[dayKey(d)]) >= need)) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (secOf(dailyMap[dayKey(d)]) >= need) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+
   // Kalan kelime + hız + günlük ortalamadan tahmini bitiş. Veri yoksa null.
   function eta(o) {
     if (!(o.remainingWords > 0) || !(o.wpm > 0)) return null;
@@ -182,7 +196,7 @@
 
   return {
     DEFAULT_WPM,
-    accept, add, wpmOf, effectiveWpm, avgDailyMin, eta, fmtDate, fmtMinutes, dayKey,
+    accept, add, wpmOf, effectiveWpm, avgDailyMin, readingStreak, eta, fmtDate, fmtMinutes, dayKey,
     chapterRemainingWords, nextFootMode, formatFooterStat, formatMoreCard,
   };
 });

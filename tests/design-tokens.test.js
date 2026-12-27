@@ -217,3 +217,20 @@ test('docs/DESIGN.md mevcuttur ve 9 aktif tema, pasif E-Ink, istisnalar ile katk
   assert.match(doc, /www\//, 'www/ senkron kuralı belgelenmeli');
   assert.match(doc, /sw\.js/, 'sw.js önbellek revizyon kuralı belgelenmeli');
 });
+test('anti-slop: renkli nav/marka gradyanları ve mor tonlar kaldırıldı, tek vurgu yüzeyi kullanılır', () => {
+  assert.doesNotMatch(css, /--tile-violet-tint|--tile-blue-tint|--brand-orbit-2|--brand-sync-1|--brand-pdf-1|--brand-backup-1|--brand-ask-1/);
+  assert.doesNotMatch(css, /#6e4b9e|#b998eb/i);
+  assert.doesNotMatch(css, /\.orbIc(?:Orbit|Sync|Pdf|Backup|Ask|Tts)\{/);
+  assert.match(css, /\.orbHubIc\{[^}]*background:var\(--accent\);color:var\(--on-accent\)/);
+  for (const name of ['--nav-home', '--nav-lib', '--nav-orbit', '--nav-stats']) {
+    assert.match(css, new RegExp(name + ':var\\(--accent\\)'));
+  }
+  assert.match(css, /\.icTile\.blue\{background:var\(--accentSoft\);color:var\(--accent\)\}/);
+  assert.match(css, /\.icTile\.violet\{background:var\(--soft\);color:var\(--mute\)\}/);
+});
+
+test('sayaç, süre ve yüzde alanları tabular-nums taşır', () => {
+  for (const sel of ['#foot', '#footStat', '#footPct', '#footPage', '#homeMeta', '#libCount', '#homeStreak', '#statsStreak', '#shelfSelectCount']) {
+    assert.match(css, new RegExp(sel + '[^{}]*\\{[^}]*font-variant-numeric:tabular-nums'), sel);
+  }
+});

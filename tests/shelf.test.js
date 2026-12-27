@@ -243,3 +243,60 @@ test('spineInk: her zeminde okunur (4,5:1)', () => {
     }
   }
 });
+
+/* ---------- Kitaplıkta çoklu seçim ---------- */
+const { toggle, selectAll, clear, bulkStatusPlan } = require('../shelf-core.js');
+
+test('seçim yardımcıları toggle/selectAll/clear saftır ve girişi bozmaz', () => {
+  const a = ['1'];
+  assert.deepEqual(toggle(a, '2'), ['1', '2']);
+  assert.deepEqual(a, ['1']);
+  assert.deepEqual(toggle(['1', '2'], '1'), ['2']);
+  const s = toggle(new Set(['1']), '2');
+  assert.ok(s instanceof Set && s.has('1') && s.has('2'));
+  assert.deepEqual(selectAll(['1', '1', '2', null, '']), ['1', '2']);
+  assert.deepEqual(selectAll(['9'], ['1', '2']), ['1', '2']);
+  assert.deepEqual(clear(['1', '2']), []);
+  assert.equal(clear(new Set(['1'])).size, 0);
+});
+
+test('bulkStatusPlan üç durumu doğru planlar, seçilmeyenlere dokunmaz, silme içermez', () => {
+  const now = 5000;
+  const books = [
+    { id: '1', title: 'A', done: true, pct: 1, finishedAt: 100 },
+    { id: '2', title: 'B', done: false, pct: 0.4 },
+    { id: '3', title: 'C', done: false, pct: 0 },
+  ];
+  const done = bulkStatusPlan(books, ['2', '3'], 'done', now);
+  assert.equal(done.count, 2);
+  assert.deepEqual(done.changes, [
+    { id: '2', patch: { done: true, pct: 1, finishedAt: now } },
+    { id: '3', patch: { done: true, pct: 1, finishedAt: now } },
+  ]);
+  const reading = bulkStatusPlan(books, ['1', '3'], 'reading', now);
+  assert.deepEqual(reading.changes, [
+    { id: '1', patch: { done: false, finishedAt: null } },
+    { id: '3', patch: { done: false, finishedAt: null } },
+  ]);
+  const todo = bulkStatusPlan(books, ['1', '2'], 'unread', now);
+  assert.equal(todo.status, 'todo');
+  assert.deepEqual(todo.changes, [
+    { id: '1', patch: { done: false, pct: 0, finishedAt: null } },
+    { id: '2', patch: { done: false, pct: 0, finishedAt: null } },
+  ]);
+  // Argüman sırası esnek: (ids, books, status)
+  assert.equal(bulkStatusPlan(['2'], books, 'todo', now).count, 1);
+  assert.equal(bulkStatusPlan(books, ['2'], 'bilinmeyen', now).count, 0);
+  assert.ok(done.changes.every(c => !('delete' in c.patch)));
+});
+
+test('app.js shelf selection DOM kontratları, toplu durum ve undo bağlantısı', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  for (const id of ['shelfSelectBar', 'shelfSelectCount', 'shelfBulkTodo', 'shelfBulkReading', 'shelfBulkDone', 'shelfSelectCancel']) {
+    assert.ok(app.includes(id), id);
+  }
+  assert.ok(app.includes('VarakShelfCore.bulkStatusPlan'));
+  assert.ok(app.includes('book:shelf:bulk:'));
+  assert.ok(!/bulkDelete|toplu sil/i.test(app));
+});

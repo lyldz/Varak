@@ -760,7 +760,10 @@ function updateUi() {
     playBtn.title = label;
     if (playBtn.getAttribute('data-ic') !== icon || !playBtn.firstElementChild) {
       playBtn.setAttribute('data-ic', icon);
-      if (window.VarakIcons?.ic) playBtn.innerHTML = window.VarakIcons.ic(icon);
+      if (window.VarakIcons?.ic) {
+        const svg = new DOMParser().parseFromString(window.VarakIcons.ic(icon), 'image/svg+xml').documentElement;
+        if (svg && svg.nodeName === 'svg') playBtn.replaceChildren(document.importNode(svg, true));
+      }
     }
   }
   const speed = byId('ttsSpeed');
@@ -790,7 +793,7 @@ function updateUi() {
   if (settings) settings.hidden = status !== 'error';
   const bar = byId('ttsBar');
   if (bar) {
-    bar.classList.toggle('error', status === 'error' || !!currentState.fallbackNotice);
+    bar.classList.toggle('error', status === 'error');
     bar.setAttribute('aria-label', status === 'error' ? 'Sesli okuma denetimleri — hata' : 'Sesli okuma denetimleri');
   }
 }
@@ -961,6 +964,16 @@ async function prev() {
   if (!active || starting) return;
   if (activeIndex > 0) await playIndex(activeIndex - 1);
   else await moveSection(-1);
+}
+
+async function retryLast() {
+  if (starting) return false;
+  if (!active || !playlist.length) return startFromVisible({ silent: true });
+  const idx = activeIndex >= 0 && activeIndex < playlist.length ? activeIndex : 0;
+  currentState = { ...currentState, status: 'loading', error: '', fallbackNotice: '' };
+  updateUi();
+  await playIndex(idx, true);
+  return currentState.status !== 'error';
 }
 
 function onBookClose() {
@@ -1271,6 +1284,7 @@ function bindUi() {
   document.addEventListener?.('pointerdown', e => {
     if (!e.target.closest?.('#ttsSpeed,#ttsSpeedPanel')) closeSpeedPanel();
   }, { capture: true, passive: true });
+  on('ttsRetryBtn', 'click', () => { void retryLast(); });
   on('ttsSettings', 'click', () => HOST().openSettings?.());
   on('ttsClose', 'click', () => stopSession({ focusReturn: true, message: 'Sesli okuma kapatıldı' }));
   const bar = byId('ttsBar');
@@ -1289,6 +1303,7 @@ if (typeof window !== 'undefined') {
     startFromVisible,
     startFromSelection,
     toggle,
+    retry: retryLast,
     stop: () => stopSession({ focusReturn: true, message: 'Sesli okuma kapatıldı' }),
     next,
     prev,

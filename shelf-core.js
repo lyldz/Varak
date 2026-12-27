@@ -1,7 +1,7 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.VarakShelfCore = factory();
-})(typeof self !== 'undefined' ? self : globalThis, function () {
+})(typeof self === 'undefined' ? globalThis : self, function () {
   'use strict';
 
   const ASC_DEFAULT_SORTS = new Set(['title', 'author', 'series']);
@@ -200,6 +200,52 @@
     return grouped;
   }
 
+  /* ---------- Kitaplıkta çoklu seçim (saf yardımcılar) ---------- */
+  function selList(sel) {
+    if (sel instanceof Set) return [...sel];
+    return Array.isArray(sel) ? sel.slice() : [];
+  }
+  const sameKind = (src, list) => src instanceof Set ? new Set(list) : list;
+
+  function toggle(selected, id) {
+    if (id == null || id === '') return sameKind(selected, selList(selected));
+    const list = selList(selected);
+    const i = list.indexOf(id);
+    if (i >= 0) list.splice(i, 1); else list.push(id);
+    return sameKind(selected, list);
+  }
+
+  // selectAll(ids) veya selectAll(mevcut, ids): benzersiz kimlik listesi/Set'i döndürür.
+  function selectAll(a, b) {
+    const src = b === undefined ? a : b;
+    const list = [];
+    for (const id of selList(src)) if (id != null && id !== '' && !list.includes(id)) list.push(id);
+    return sameKind(src, list);
+  }
+
+  function clear(selected) {
+    return selected instanceof Set ? new Set() : [];
+  }
+
+  // Seçilen kitapları todo/reading/done durumuna taşıyacak değişiklik planı.
+  function bulkStatusPlan(a, b, status, now = Date.now()) {
+    let books = a, selectedIds = b;
+    if (Array.isArray(a) && a.length && a.every(x => typeof x === 'string' || typeof x === 'number')
+      && Array.isArray(b) && b.some(x => x && typeof x === 'object')) { selectedIds = a; books = b; }
+    const ids = new Set(selList(selectedIds));
+    const action = status === 'unread' ? 'todo' : status;
+    const changes = [];
+    for (const book of (Array.isArray(books) ? books : [])) {
+      if (!book || !ids.has(book.id)) continue;
+      let patch = null;
+      if (action === 'done') patch = { done: true, pct: 1, finishedAt: book.finishedAt || now };
+      else if (action === 'reading') patch = { done: false, finishedAt: null };
+      else if (action === 'todo') patch = { done: false, pct: 0, finishedAt: null };
+      if (patch) changes.push({ id: book.id, patch });
+    }
+    return { status: action, ids: changes.map(c => c.id), count: changes.length, changes };
+  }
+
   const lastTouch = b => b.last || b.added || 0;
 
   /**
@@ -288,5 +334,11 @@
     nextInSeries,
     weekStacks,
     spineLook,
+    toggle,
+    toggleSelection: toggle,
+    selectAll,
+    clear,
+    clearSelection: clear,
+    bulkStatusPlan,
   };
 });

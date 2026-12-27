@@ -173,9 +173,12 @@ test('Okuyucu üst çubuğu ve mini oynatıcı: #btnTts sırası, 44px hedefler,
   assert.ok(htmlBar.indexOf('id="btnAa"') < htmlBar.indexOf('id="btnTts"'));
   assert.ok(htmlBar.indexOf('id="btnTts"') < htmlBar.indexOf('id="btnMark"'));
   const bar = html.slice(html.indexOf('<nav id="ttsBar"'), html.indexOf('</nav>', html.indexOf('<nav id="ttsBar"')) + 6);
-  for (const id of ['ttsPrev', 'ttsPlay', 'ttsNext', 'ttsSpeed', 'ttsClose', 'ttsStatus']) {
+  for (const id of ['ttsPrev', 'ttsPlay', 'ttsNext', 'ttsSpeed', 'ttsRetryBtn', 'ttsClose', 'ttsStatus']) {
     assert.ok(bar.includes(`id="${id}"`), `#${id} mini oynatıcıda olmalı`);
   }
+  assert.match(bar, /id="ttsRetryBtn"[^>]*>Tekrar dene</);
+  assert.match(css, /#ttsBar #ttsRetryBtn\{display:none/);
+  assert.match(css, /#ttsBar\.error #ttsRetryBtn\{display:flex\}/);
   assert.match(bar, /id="ttsStatus"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(bar, /id="ttsSettings"[^>]*aria-label="Sesli okuma ayarları"/);
   assert.match(bar, /id="ttsSpeed"[^>]*aria-controls="ttsSpeedPanel" aria-expanded="false"/);
@@ -942,4 +945,35 @@ test('kilit ekranı medya oturumu kitap, bölüm, süre ve ilerleme bilgisini ta
   assert.match(ttsJs, /nativeCall\(owner, 'meta', \{ title: title \|\| '', artist: artist \|\| '' \}\)/);
   assert.match(app, /getChapterTitle: \(\) => \{/);
   assert.match(ttsJs, /artist: HOST\(\)\.getChapterTitle\?\.\(\) \|\| ''/);
+});
+
+test('TTS hata durumunda #ttsRetryBtn son parçadan yeniden dener; hız paneli ve renkli takip korunur', async () => {
+  assert.match(ttsJs, /on\('ttsRetryBtn', 'click'/);
+  assert.match(ttsJs, /async function retryLast\(\)/);
+  assert.match(ttsJs, /const idx = activeIndex >= 0 && activeIndex < playlist\.length \? activeIndex : 0/);
+  assert.match(ttsJs, /await playIndex\(idx, true\)/);
+  assert.match(ttsJs, /bar\.classList\.toggle\('error', status === 'error'\)/);
+  assert.match(ttsJs, /retry: retryLast/);
+  // PR #125 hız paneli ve PR #126 renkli takip kutusu/cache sözleşmeleri bozulmadı
+  assert.match(css, /#ttsSpeedPanel\{/);
+  assert.match(ttsJs, /ttsHighlightColor/);
+  assert.match(ttsJs, /audioCache/);
+
+  let attempts = 0;
+  const harness = await readerHarness({
+    fetch: () => {
+      attempts++;
+      if (attempts === 1) return new Response('hata', { status: 500 });
+      return ttsAudioResponse();
+    },
+  });
+  await harness.api.startFromVisible();
+  assert.equal(harness.api.getState().status, 'error');
+  assert.equal(harness.api.getState().status === 'error', true);
+  assert.equal(await harness.api.retry(), true);
+  assert.equal(harness.api.getState().status, 'playing');
+  assert.equal(attempts, 2);
+  assert.equal(harness.media.length, 1);
+  assert.equal(harness.media[0].playing, true);
+  harness.api.onBookClose();
 });

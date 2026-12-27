@@ -1,7 +1,7 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
 > **Son Güncelleme:** 2026-12-27 • **Sürüm:** `v106.06` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
-> **Son Birleştirmeler:** PR #109–#118 (v105.04 ile yayınlandı) • **Yedek:** `yedek-2026-12-26-v10504-oncesi`
+> **Son Birleştirmeler:** PR #119–#126 • **Yedek:** `yedek-2026-12-26-v10504-oncesi`
 
 ---
 
@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v106-06-pwa2'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Web PWA’da yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır. Android APK sürümü paket bilgisinden okunur ve eski WebView önbelleği ilk geçişte temizlenir.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v106-06-pwa3'`) kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Web PWA’da yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği, yanıt başlıkları gelene kadar en fazla 3 saniye bekler. Android APK sürümü paket bilgisinden okunur. Android WebView'da kabuk kurulunca worker hemen etkinleşir ve eski Varak önbelleği silindiyse açık sayfayı yeniler.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -49,7 +49,7 @@
 | `motion.js`, `confirm-undo-core.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu) ve uygulama içi onay sheet'i (`#mConfirm` / `askConfirm`) ile 5 sn "Geri al" kuyruğu (`VarakConfirmUndo`); test: `tests/motion.test.js`, `tests/confirm-undo.test.js`. |
 | `sample-book-core.js`, `assets/sample-tr.epub` | İlk açılışta boş kitaplıkta `"Örnek kitapla dene"` akışı, özgün telifsiz Türkçe örnek EPUB (`Kâğıdın Sessizliği`, `< 30 KB`), `"Örnek"` etiketi, kalıcı silmede `varak.sampleDismissed` kaydı ve KOSync/BookOrbit yalıtımı; test: `tests/sample-book.test.js`. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
-| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v106-06-pwa2`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
+| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v106-06-pwa3`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |
 | `fonts/` & `fonts/catalog/` | UI yazı tipleri ve 22 çevrimdışı okuma yazı tipi (`fonts/catalog.css`). |
 
@@ -57,10 +57,10 @@
 | Dosya / Klasör | Görev |
 |---|---|
 | `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `test:pwa`, `www`, `sync`) ve `www/` paketleyici. |
-| `android/app/build.gradle`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "106.06"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama. |
+| `android/app/build.gradle`, `android/app/proguard-rules.pro`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "106.06"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama, R8 ve kaynak küçültme. |
 | `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
-| `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity.java` (`VarakNative` köprüsü), `VarakNotifications.java` (bildirim kanalları ve canlı indirme bildirimi), `UpdateCheckWorker.java` (WorkManager arka plan sürüm kontrolü). |
-| `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan + `ic_launcher_foreground.png`), `drawable/ic_stat_varak.xml` (saf beyaz vektör bildirim & monochrome ikonu), yeni splash ekranları. |
+| `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity` (`VarakNative`, `VarakSecrets`, `VarakTtsNative` WebView giriş noktaları), `TtsPlaybackBridge` ve `TtsPlaybackService` (sesli okuma), `VarakNotifications` (bildirimler), `UpdateCheckWorker` ve `ReadingReminderWorker` (WorkManager işleri). |
+| `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan ve `ic_launcher_foreground.webp`), `drawable/ic_stat_varak.xml` (beyaz vektör bildirim ve monochrome ikonu), kayıpsız WebP açılış görselleri. |
 | `tests/*.test.js` | Node yerleşik test paketi; `npm test` ayarlar, raf, sayfa efektleri, konum koruma, kitapla soru-cevap, PDF işleri, dosya içe aktarma ve diğer saf modülleri çalıştırır. `npm run test:pwa` (`tests/pwa.browser.js`, Playwright Chromium) PWA geçişi ve çevrimdışı açılışı ayrıca sınar; `npm test` içinde değildir. |
 | `.github/workflows/pr-validation.yml` | `main` hedefli PR’larda `npm ci` → `npm test` → `npm run www` → `scripts/check-pwa.js` (kök/www varlık ve sürüm kontrolü) → `npm run test:pwa`. İmza anahtarı kullanmaz, APK üretmez. |
 | `.github/workflows/android.yml` | Kapsam içindeki `main` ve `deneme/**` push'larında `npm test` + `npm run sync`; `main`'de imzalı release APK (`android-latest` release), `deneme/**`'de `.deneme` debug artifact üretir. |
@@ -95,7 +95,7 @@
 - **Yeni Dosyayı 3 Yere Kaydet:** Kök dizine eklenen her yeni JS/CSS/varlık dosyası **mutlaka** `scripts/build-www.js` (`files`), `sw.js` (`SHELL`) ve `.github/workflows/android.yml` (`paths`) listelerine eklenmelidir (`www/` gitignore'ludur).
 - **Kişisel Sunucu URL'si Yasağı:** v101.37'de temizlendi; varsayılan OPDS/KOSync/BookOrbit/`pdf-epub` adresleri boş/kullanıcı tanımlı kalmalıdır.
 - **3D/Curl Uyumluluğu:** `play3d` kaldırılmıştır; `settings-core.js` içindeki `play3d -> book2` geçişi ve kıvrım hareketi sırasındaki Foliate yatay kaydırma kilidi korunmalıdır.
-- **Test & İmza:** Değişikliklerle ilgili `npm test` çalıştırılmalı; saf mantık modülleri Node'da test edilebilir kalmalıdır. 2026-12-26 itibarıyla depoda `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` secret'ları **tanımlı değildir**; release imzası Actions önbelleğindeki `varak-keystore-v1` anahtarından gelir. Bu önbellek silinirse (GitHub 7 gün erişilmeyen önbelleği siler) `android.yml` yeni bir anahtar üretir ve kurulu uygulamalar güncellenemez. Anahtar secret'lara taşınana kadar önbellek silinmemeli, anahtar adı değiştirilmemelidir. Cihazda doğrulama adımları: `docs/CIHAZ-TESTI.md`.
+- **Test ve imza.** `npm test`, R8 yapılandırmasını, imza akışını ve Service Worker yaşam döngüsünü de sınar. `android.yml` hem `ANDROID_KEYSTORE_B64` hem `ANDROID_KEYSTORE_PASSWORD` GitHub secret'ını gerektirir. `varak` alias'ından çıkarılan sertifikanın SHA-256 parmak izi doğrulanınca CI imza ayarlarını yazar. Eksik secret veya eşleşmeyen sertifika iş akışını durdurur. İmzalı release APK doğrulama adımları `docs/CIHAZ-TESTI.md` içindedir.
 
 ### KOSync arka plan kapsamı
 - Otomatik eşitleme açıkken konum değişiklikleri gecikmeli gönderilir; uygulama gizlenirken konum kaydı ve gönderim denenir, geri görünürken sunucu konumu sorgulanır. `pagehide` sırasında ayardan bağımsız gönderim de denenir. Service Worker varsa konum ve uygun KOSync isteği ona devredilir; yoksa `keepalive` isteği denenir.
@@ -105,6 +105,18 @@
 ---
 
 ## 6. Son Oturum Notları
+
+### v106.00–v106.06 sesli okuma ve Android güncellemeleri
+
+| Sürüm | Değişiklik |
+|---|---|
+| v106.00 (#120) | Gemini TTS, Varak Atölye ve Android arka plan oynatma eklendi. |
+| v106.01 (#121) | Oynat/duraklat simgesi, otomatik sayfa çevirme ve Türkçe ses iyileştirildi. |
+| v106.02 (#122) | Aktif sesli okuma süresi sayacı ve dinleme istatistikleri eklendi. |
+| v106.03 (#123) | Görünür sayfadan ve seçili metinden dinleme, otomatik sayfa çevirme ve kilit ekranı bilgisi eklendi. |
+| v106.04 (#124) | Sayfa sınırındaki otomatik çevirme ve sonraki sayfanın ilk paragrafına geçiş düzeltildi. |
+| v106.05 (#125) | Seçim menüsü ve elle hız paneli güncellendi. Android'de çift güncelleme uyarısı giderildi ve WebView kabuğu kurulumdan sonra yenilenir. |
+| v106.06 (#126) | Renkli takip kutusu, durdurma sonrası ses önbelleği, ayrı 429 ve kota durumları, geçici yedek anahtar kullanımı ve dinleme özetleri eklendi. |
 
 ### v105.04 ile gelen ayarlar ve saklanan anahtarlar
 - `backupReminderOn` (varsayılan açık, genel): yedek hatırlatması; son yedek zamanı `localStorage` `varak.lastBackupAt`.

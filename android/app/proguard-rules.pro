@@ -1,21 +1,25 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# JavaScript entry points called by WebView and Capacitor.
+-keepattributes RuntimeVisibleAnnotations,SourceFile,LineNumberTable
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.getcapacitor.** { *; }
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# VarakNative is MainActivity.Native. VarakSecrets and VarakTtsNative are
+# WebMessage listener names registered by MainActivity.
+-keep class io.github.lyldz.varak.MainActivity { *; }
+-keep class io.github.lyldz.varak.MainActivity$Native { *; }
+-keep class io.github.lyldz.varak.TtsPlaybackBridge { *; }
+-keep interface io.github.lyldz.varak.TtsPlaybackBridge$EventSink { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Manifest entry points, including TTS media buttons and the noisy-audio receiver.
+-keep class androidx.core.content.FileProvider { *; }
+-keep class io.github.lyldz.varak.TtsPlaybackService { *; }
+-keep class io.github.lyldz.varak.TtsPlaybackService$ButtonReceiver { *; }
+-keep class io.github.lyldz.varak.TtsPlaybackService$* extends android.content.BroadcastReceiver { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# WorkManager persists worker class names and instantiates them by reflection.
+-keep class io.github.lyldz.varak.VarakNotifications { *; }
+-keep class io.github.lyldz.varak.ReadingReminderWorker { *; }
+-keep class io.github.lyldz.varak.UpdateCheckWorker { *; }

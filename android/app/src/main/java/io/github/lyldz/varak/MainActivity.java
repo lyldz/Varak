@@ -350,9 +350,9 @@ public class MainActivity extends BridgeActivity {
         // WebViewCompat.addWebMessageListener ("VarakSecrets") kanalıyla erişilir.
         // Eski WebView yedek yolunda köken doğrulaması + tek seferlik okuma uygulanır.
         @JavascriptInterface public String getSecrets() {
-            if (webMessageSecretsActive) return "{}";
-            if (!isMainFrameTrusted()) return "{}";
-            if (!legacySecretsClaimed.compareAndSet(false, true)) return "{}";
+            if (webMessageSecretsActive) return null;
+            if (!isMainFrameTrusted()) return null;
+            if (!legacySecretsClaimed.compareAndSet(false, true)) return null;
             return readSecretsInternal();
         }
 
@@ -466,8 +466,9 @@ public class MainActivity extends BridgeActivity {
             JSONObject resp = new JSONObject();
             resp.put("id", id);
             if ("get".equals(op)) {
-                resp.put("ok", true);
-                resp.put("data", readSecretsInternal());
+                String secrets = readSecretsInternal();
+                resp.put("ok", secrets != null);
+                if (secrets != null) resp.put("data", secrets);
             } else if ("set".equals(op)) {
                 String payload = req.optString("data", "{}");
                 resp.put("ok", writeSecretsInternal(payload));
@@ -485,13 +486,13 @@ public class MainActivity extends BridgeActivity {
                 String raw = sp.getString("conn_secrets", null);
                 if (raw == null || raw.isEmpty()) return "{}";
                 byte[] blob = Base64.decode(raw, Base64.NO_WRAP);
-                if (blob.length <= 12) return "{}";
+                if (blob.length <= 12) return null;
                 Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
                 c.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), new GCMParameterSpec(128, blob, 0, 12));
                 byte[] plain = c.doFinal(blob, 12, blob.length - 12);
                 return new String(plain, StandardCharsets.UTF_8);
             } catch (Exception e) {
-                return "{}";
+                return null;
             }
         }
     }

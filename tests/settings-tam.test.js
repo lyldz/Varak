@@ -97,7 +97,7 @@ test('passwords are excluded from localStorage and android backup rules exist', 
   assert.match(b2, /varak_secrets\.xml/);
 });
 
-test('cihazda kalan eski adres/anahtar açılışta silinir, diğer şifreler kalır', () => {
+test('cihazda kalan eski adres/anahtar açılışta silinir, diğer şifreler kalır', async () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const block = src.slice(src.indexOf("const conn = loadJ('varak.conn'"), src.indexOf('let deviceId'));
   const mem = init => {
@@ -108,7 +108,7 @@ test('cihazda kalan eski adres/anahtar açılışta silinir, diğer şifreler ka
   let secrets = JSON.stringify({ opdsPass: 'p1', loreToken: 't', geminiKey: 'g' });
   const window = { VarakNative: { getSecrets: () => secrets, setSecrets: s => { secrets = s; return true; } } };
   const loadJ = (k, d) => ({ ...d, ...JSON.parse(localStorage.getItem(k) || '{}') });
-  new Function('loadJ', 'localStorage', 'sessionStorage', 'window', block)(loadJ, localStorage, mem({}), window);
+  await new Function('loadJ', 'localStorage', 'sessionStorage', 'window', block + '\nreturn _secretsReady;')(loadJ, localStorage, mem({}), window);
   const all = secrets + localStorage.getItem('varak.conn');
   assert.doesNotMatch(all, /lore/i);
   assert.equal(localStorage.getItem('varak.loreDepth'), null);
@@ -116,7 +116,7 @@ test('cihazda kalan eski adres/anahtar açılışta silinir, diğer şifreler ka
   assert.equal(JSON.parse(localStorage.getItem('varak.conn')).opds, 'https://o');
 });
 
-test('Android güvenli depo başarısızsa parolalar localStorage yerine sessionStorage tutulur', () => {
+test('Android güvenli depo başarısızsa parolalar localStorage yerine sessionStorage tutulur', async () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   const block = src.slice(src.indexOf("const conn = loadJ('varak.conn'"), src.indexOf('let deviceId'));
   const mem = init => {
@@ -127,7 +127,7 @@ test('Android güvenli depo başarısızsa parolalar localStorage yerine session
   const sessionStorage = mem({});
   const window = { VarakNative: { getSecrets: () => '{}', setSecrets: () => false } };
   const loadJ = (k, d) => ({ ...d, ...JSON.parse(localStorage.getItem(k) || '{}') });
-  new Function('loadJ', 'localStorage', 'sessionStorage', 'window', block)(loadJ, localStorage, sessionStorage, window);
+  await new Function('loadJ', 'localStorage', 'sessionStorage', 'window', block + '\nreturn _secretsReady;')(loadJ, localStorage, sessionStorage, window);
   assert.doesNotMatch(localStorage.getItem('varak.conn'), /secret1|gk1/);
   assert.equal(sessionStorage.getItem('varak.opdsPass'), 'secret1');
   assert.equal(sessionStorage.getItem('varak.geminiKey'), 'gk1');

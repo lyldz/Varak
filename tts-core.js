@@ -221,16 +221,15 @@ export function synthesizeSample({ client, model, voice, text = SAMPLE_TEXT, aut
 
 // The native adapters read and replace the full secrets object. Serialize writes and
 // preserve unrelated fields. A failed native read must never trigger a replacement.
-export function createTtsSecretStore({ sessionStorage, readSecrets, writeSecrets } = {}) {
+export function createTtsSecretStore({ sessionStorage, readSecrets, writeSecrets, patchSecrets } = {}) {
   if (!sessionStorage) {
     try { sessionStorage = globalThis.sessionStorage; } catch { /* Storage is unavailable. */ }
   }
-  const canUseNative = typeof readSecrets === 'function' && typeof writeSecrets === 'function';
   let pending = Promise.resolve();
   let current;
 
   async function readNative() {
-    if (!canUseNative) return null;
+    if (typeof readSecrets !== 'function') return null;
     try {
       const raw = await readSecrets();
       const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -256,13 +255,15 @@ export function createTtsSecretStore({ sessionStorage, readSecrets, writeSecrets
   function setKeys({ key1 = '', key2 = '' } = {}) {
     const values = [cleanKey(key1), cleanKey(key2)];
     const save = pending.then(async () => {
-      const native = await readNative();
       let stored = false;
-      if (native) {
-        try {
-          stored = await writeSecrets({ ...native, [SECRET_FIELDS[0]]: values[0], [SECRET_FIELDS[1]]: values[1] }) === true;
-        } catch { /* Use session storage if the native write fails. */ }
-      }
+      const patch = { [SECRET_FIELDS[0]]: values[0], [SECRET_FIELDS[1]]: values[1] };
+      try {
+        if (typeof patchSecrets === 'function') stored = await patchSecrets(patch) === true;
+        else if (typeof writeSecrets === 'function') {
+          const native = await readNative();
+          if (native) stored = await writeSecrets({ ...native, ...patch }) === true;
+        }
+      } catch { /* Use session storage if the native write fails. */ }
       let location = stored ? 'native' : 'memory';
       try {
         if (sessionStorage) {

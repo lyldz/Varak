@@ -13,6 +13,7 @@ const css = read('style.css').replace(/\/\*[\s\S]*?\*\//g, '');
 const app = read('app.js');
 const bridge = read('foliate-bridge.js');
 const ttsJs = read('tts.js');
+const ttsCore = import('../tts-core.js');
 
 function mem(init = {}) {
   const map = new Map(Object.entries(init));
@@ -163,7 +164,7 @@ test('TTS modülü Aşama 1 core ihraçlarını kullanır; foliate vurgu kancala
   assert.match(app, /if \(!scrubbing && loc\.reason !== 'anchor' && window\.VarakTts\?\.isActive\?\.\(\) && !window\.VarakTts\?\.isNavigating\?\.\(\)\)/);
   assert.match(app, /window\.VarakTts\?\.onScrubStart\?\.\(\)/);
   assert.match(app, /window\.VarakTts\?\.onScrubEnd\?\.\(\)/);
-  assert.match(app, /function ttsNavigateTo\(cfi\)[\s\S]*?trustNav = true/);
+  assert.match(app, /const trusted = trustNav \|\| ttsNavigationActive\(\)/);
 });
 
 test('Okuyucu üst çubuğu ve mini oynatıcı: #btnTts sırası, 44px hedefler, erişilebilirlik ve token uyumu', () => {
@@ -194,4 +195,231 @@ test('Paket ve PWA kabuğu tts.js/tts-core.js içerir; Varak’a Sor ve pasif E-
   assert.match(css, /body\[data-theme=eink\]\{--bg:#e8e7e2;/);
   assert.match(html, /id="footAsk" class="footAsk" aria-label="Varak'a Sor"/);
   assert.doesNotMatch(html, /id="footTts"|id="dockTts"/);
+});
+
+function runSecretBlock(window, local = mem()) {
+  const session = mem();
+  const block = app.slice(app.indexOf("const conn = loadJ('varak.conn'"), app.indexOf('let deviceId'));
+  const loadJ = (key, defaults) => ({ ...defaults, ...JSON.parse(local.getItem(key) || '{}') });
+  return new Function('loadJ', 'localStorage', 'sessionStorage', 'window',
+    block + '\nreturn { conn, saveConn, _secretsReady, _stripTtsSecrets, session: sessionStorage };')(loadJ, local, session, window);
+}
+
+test('bağlantı ve TTS sırları aynı sırada yazılır, başarısız GET mevcut sırları korur', async () => {
+  const { createTtsSecretStore } = await ttsCore;
+  let stored = { opdsPass: 'önceki', geminiKey: 'sor', geminiTtsKey1: 'eski-tts' };
+  let receive, failRead = false, writes = 0;
+  const window = { VarakSecrets: {
+    addEventListener: (_, fn) => { receive = fn; },
+    postMessage(raw) {
+      const req = JSON.parse(raw);
+      const reply = { id: req.id, ok: !failRead, data: JSON.stringify(stored) };
+      if (req.op === 'set') { writes++; stored = JSON.parse(req.data); }
+      queueMicrotask(() => receive({ data: JSON.stringify(reply) }));
+    },
+  } };
+  const state = runSecretBlock(window);
+  await state._secretsReady;
+  const store = createTtsSecretStore({
+    sessionStorage: state.session, readSecrets: window.VarakSecretBridge.read, patchSecrets: window.VarakSecretBridge.write,
+  });
+  state.conn.opdsPass = 'yeni-parola';
+  assert.deepEqual(await Promise.all([store.setKeys({ key1: 'yeni-tts', key2: 'yedek' }), state.saveConn()]), ['native', true]);
+  assert.equal(stored.opdsPass, 'yeni-parola');
+  assert.equal(stored.geminiKey, 'sor');
+  assert.equal(stored.geminiTtsKey1, 'yeni-tts');
+  assert.equal(stored.geminiTtsKey2, 'yedek');
+
+  failRead = true;
+  state.conn.opdsPass = 'oturum-parolası';
+  assert.deepEqual(await Promise.all([state.saveConn(), store.setKeys({ key1: 'oturum-tts' })]), [false, 'session']);
+  assert.equal(writes, 2);
+  assert.equal(stored.opdsPass, 'yeni-parola');
+  assert.equal(stored.geminiTtsKey1, 'yeni-tts');
+  assert.equal(state.session.getItem('varak.geminiTtsKey1'), 'oturum-tts');
+
+  let legacyReads = 0, legacyStored = { syncPass: 'eşitleme', geminiTtsKey2: 'eski-yedek' };
+  const legacyWindow = { VarakNative: {
+    getSecrets: () => ++legacyReads === 1 ? JSON.stringify(legacyStored) : null,
+    setSecrets: json => { legacyStored = JSON.parse(json); return true; },
+  } };
+  const legacy = runSecretBlock(legacyWindow);
+  await legacy._secretsReady;
+  legacy.conn.syncPass = 'yeni-eşitleme';
+  await Promise.all([legacy.saveConn(), legacyWindow.VarakSecretBridge.write({ geminiTtsKey1: 'yeni-birincil' })]);
+  assert.equal(legacyReads, 1);
+  assert.equal(legacyStored.syncPass, 'yeni-eşitleme');
+  assert.equal(legacyStored.geminiTtsKey1, 'yeni-birincil');
+  assert.equal(legacyStored.geminiTtsKey2, 'eski-yedek');
+});
+
+test('TTS alanları bağlantı açılışında, geri yüklemede ve yedek dışa aktarımında temizlenir', async () => {
+  const local = mem({ 'varak.conn': JSON.stringify({ opds: 'https://o', geminiTtsKey1: 'sır-a', geminiTtsKey2: 'sır-b' }) });
+  const state = runSecretBlock({}, local);
+  await state._secretsReady;
+  assert.equal(state.conn.geminiTtsKey1, undefined);
+  assert.equal(state.conn.geminiTtsKey2, undefined);
+  assert.deepEqual(JSON.parse(local.getItem('varak.conn')).opds, 'https://o');
+  assert.doesNotMatch(local.getItem('varak.conn'), /sır-a|sır-b|geminiTtsKey/);
+
+  Object.assign(state.conn, { geminiTtsKey1: 'sır-a', geminiTtsKey2: 'sır-b' });
+  let exported;
+  const handler = app.slice(app.indexOf("$('#btnBackup').onclick"), app.indexOf('/* ---------- Son yedek,'));
+  const buttons = {};
+  new Function('$', 'conn', '_stripTtsSecrets', 'allBooks', 'allSaved', 'gp', 'DB', 'window', 'localStorage',
+    'exportTextFile', 'dayKey', 'markBackup', handler)(
+    () => buttons, state.conn, state._stripTtsSecrets, async () => [], async () => [], {}, { all: async () => [] },
+    { VarakAskCore: { askBackup: () => ({}) } }, local, (_, __, body) => { exported = body; }, () => '2026-12-27', () => {},
+  );
+  await buttons.onclick();
+  assert.doesNotMatch(exported, /sır-a|sır-b|geminiTtsKey/);
+  let imported;
+  const restore = app.slice(app.indexOf("$('#backupFile').onchange"), app.indexOf('    const okSrvUrl'));
+  new Function('$', '_stripTtsSecrets', 'VarakBackup', 'toast', restore + '\n} catch {}};')(
+    () => buttons, state._stripTtsSecrets, { validate: data => { imported = data; return 'stop after validation'; } }, () => {},
+  );
+  await buttons.onchange({ target: { files: [new Blob([JSON.stringify({
+    conn: { opds: 'https://o', geminiTtsKey1: 'sır-a', geminiTtsKey2: 'sır-b' },
+  })])] } });
+  assert.deepEqual(imported.conn, { opds: 'https://o' });
+  await state.saveConn();
+  assert.doesNotMatch(local.getItem('varak.conn'), /sır-a|sır-b|geminiTtsKey/);
+});
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+test('örtüşen TTS gezinmeleri birbiri ve yeni kitap için atlama korumasını erken kaldırmaz', async () => {
+  const timers = [];
+  const navigation = app.slice(app.indexOf('let ttsNavigation = null;'), app.indexOf('function setTtsSessionActive'));
+  const mock = new Function('setTimeout', 'clearTimeout', 'deferred',
+    'const readerSession = {current: {}}; let fv, cur; const calls = [];\n' + navigation +
+    '\nreturn { open() { clearTtsNavigation(); readerSession.current = {}; cur = {}; fv = { goTo() { const d = deferred(); calls.push(d); return d.promise; } }; }, calls, ttsNavigateTo, ttsNavigationActive };')(
+    fn => { timers.push(fn); return timers.length; }, id => { timers[id - 1] = null; }, deferred);
+  mock.open();
+  const old = mock.ttsNavigateTo('a');
+  const second = mock.ttsNavigateTo('b');
+  mock.calls[0].resolve();
+  await old;
+  timers[0]();
+  assert.equal(mock.ttsNavigationActive(), true);
+  mock.open();
+  const current = mock.ttsNavigateTo('c');
+  mock.calls[1].resolve();
+  await second;
+  assert.equal(timers.length, 1);
+  assert.equal(mock.ttsNavigationActive(), true);
+  mock.calls[2].resolve();
+  await current;
+  timers[1]();
+  assert.equal(mock.ttsNavigationActive(), false);
+});
+
+async function readerHarness({ read, fetch } = {}) {
+  const core = await ttsCore;
+  const book = { id: 'kitap' };
+  const reader = {
+    ttsCurrentSection: () => ({ index: 0, doc: {} }),
+    ttsParagraphs: () => [{ text: 'İlk paragraf.' }, { text: 'İkinci paragraf.' }],
+  };
+  const revoked = [], media = [];
+  let audioId = 0;
+  const win = {
+    VarakTtsHost: { getBook: () => book, getReader: () => reader, getPrefs: () => ({ ttsEnabled: true, ttsPrefetch: 0 }), isReaderReady: () => true },
+    VarakSecretBridge: { read: read || (() => ({ geminiTtsKey1: 'sahte' })) },
+    fetch: fetch || (() => new Response(JSON.stringify({ candidates: [{ content: { parts: [{
+      inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' },
+    }] } }] }))),
+  };
+  class Audio {
+    constructor(url) { this.url = url; media.push(this); }
+    play() { this.playing = true; return Promise.resolve(); }
+    pause() { this.playing = false; }
+  }
+  new Function('Core', 'window', 'document', 'URL', 'Audio', ttsJs.replace(/^import[^\n]+\n/, ''))(
+    core, win, { getElementById: () => null }, {
+      createObjectURL: () => 'blob:test-' + ++audioId, revokeObjectURL: url => revoked.push(url),
+    }, Audio);
+  return { api: win.VarakTts, media, revoked };
+}
+
+test('kapanış bekleyen başlangıcı geçersiz kılar ve bölüm değişimi devam eden isteği iptal eder', async () => {
+  const reading = deferred();
+  let sent = 0;
+  const first = await readerHarness({ read: () => reading.promise, fetch: () => { sent++; } });
+  const start = first.api.startFromVisible();
+  first.api.onBookClose();
+  reading.resolve({ geminiTtsKey1: 'sahte' });
+  assert.equal(await start, false);
+  assert.equal(sent, 0);
+  assert.equal(first.api.isActive(), false);
+
+  const requested = deferred();
+  const second = await readerHarness({
+    fetch: (_, { signal }) => {
+      requested.resolve(signal);
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    },
+  });
+  const loading = second.api.startFromVisible();
+  const signal = await requested.promise;
+  second.api.onUserRelocate(1);
+  assert.equal(signal.aborted, true);
+  second.api.onBookClose();
+  assert.equal(await loading, false);
+});
+
+test('örnek ve okuyucu oynatması karşılıklı durur ve eski ObjectURL temizlenir', async () => {
+  const { api, media, revoked } = await readerHarness();
+  assert.equal(await api.startFromVisible(), true);
+  assert.equal(media[0].playing, true);
+  api.playSample();
+  assert.equal(media[0].playing, false);
+  assert.deepEqual(revoked, [media[0].url]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(media[1].playing, true);
+
+  assert.equal(await api.startFromVisible(), true);
+  assert.equal(media[1].playing, false);
+  assert.equal(media[2].playing, true);
+  assert.ok(revoked.includes(media[1].url));
+  api.onBookClose();
+  assert.ok(revoked.includes(media[2].url));
+
+  const requested = deferred();
+  let attempt = 0;
+  const pending = await readerHarness({
+    fetch: (_, { signal }) => {
+      if (++attempt > 1) return new Response(null, { status: 400 });
+      requested.resolve(signal);
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    },
+  });
+  pending.api.playSample();
+  const signal = await requested.promise;
+  const starting = pending.api.startFromVisible();
+  assert.equal(signal.aborted, true);
+  await starting;
+  pending.api.onBookClose();
+});
+
+test('aynı CFI üzerinde geçici TTS vurgusu kullanıcı notunu değiştirmez', () => {
+  const definitions = bridge.slice(bridge.indexOf('const ttsAnnotationKey'), bridge.indexOf('// Okuma hızı'));
+  const methods = bridge.slice(bridge.indexOf('    addAnnotation(cfi'), bridge.indexOf('    sectionCount()'));
+  const annotations = new Map(), drawn = new Map();
+  const view = { addAnnotation: ann => drawn.set(ann.value, ann), deleteAnnotation: ann => drawn.delete(ann.value) };
+  const api = new Function('annotations', 'view', definitions + '\nreturn ({' + methods + '});')(annotations, view);
+  const cfi = 'epubcfi(/6/2!/4/2)';
+  api.addAnnotation(cfi, 'black', { type: 'highlight' });
+  api.addAnnotation(cfi, 'red', { type: 'tts-para' });
+  api.addAnnotation(cfi, 'red', { type: 'tts-sent' });
+  assert.equal(drawn.size, 3);
+  for (const ann of drawn.values()) assert.equal(ann.cfi, cfi);
+  api.removeAnnotation(cfi, 'tts-sent');
+  api.removeAnnotation(cfi, 'tts-para');
+  assert.deepEqual([...drawn.keys()], [cfi]);
+  assert.equal(annotations.get(cfi).item.type, 'highlight');
 });

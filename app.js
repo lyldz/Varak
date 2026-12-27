@@ -152,22 +152,20 @@ const conn = loadJ('varak.conn', {
 });
 const _SECRET_KEYS = ['opdsPass', 'syncPass', 'pdfPass', 'geminiKey', 'deepseekKey', 'askCode'];
 const _TTS_SECRET_KEYS = ['geminiTtsKey1', 'geminiTtsKey2'];
-let _secretCache = null; // güvenli depodaki tam JSON nesnesi (TTS anahtarları dahil)
-const _secretsJson = (sec, preserved = {}) => {
-  const out = {
-    opdsPass: sec.opdsPass || '', syncPass: sec.syncPass || '', pdfPass: sec.pdfPass || '',
-    geminiKey: sec.geminiKey || '', askCode: sec.askCode || '',
-    ...(sec.deepseekKey ? { deepseekKey: sec.deepseekKey } : {}),
-  };
-  // TTS anahtarları conn/localStorage'a girmez; bağlantı kaydı mevcut TTS anahtarlarını korur.
-  for (const k of _TTS_SECRET_KEYS) if (preserved && preserved[k]) out[k] = preserved[k];
-  return JSON.stringify(out);
+const _stripTtsSecrets = data => {
+  for (const key of _TTS_SECRET_KEYS) delete data[key];
+  return data;
 };
+const _hadLocalTtsSecrets = _TTS_SECRET_KEYS.some(key => key in conn);
+_stripTtsSecrets(conn);
+let _legacySecretCache;
+let _secretWrites = Promise.resolve();
+let _connSecretsLoaded = false;
 const _parseSecretsObject = raw => {
   try {
-    const value = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw;
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  } catch { return {}; }
+    const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch { return null; }
 };
 const _hasSecretBridge = () => !!(window.VarakSecrets && typeof window.VarakSecrets.postMessage === 'function');
 let _secretBridgeSeq = 0;
@@ -204,63 +202,38 @@ const _callSecretBridge = (op, data) => new Promise(resolve => {
 });
 const _hasNativeSecretStore = () => _hasSecretBridge() || !!(window.VarakNative && window.VarakNative.setSecrets);
 const _loadConnSecrets = () => {
-  try {
-    if (window.VarakNative && window.VarakNative.getSecrets) {
-      const parsed = _parseSecretsObject(window.VarakNative.getSecrets());
-      _secretCache = parsed;
-      return parsed;
-    }
-  } catch {}
-  return {};
+  if (_legacySecretCache !== undefined) return _legacySecretCache;
+  try { _legacySecretCache = _parseSecretsObject(window.VarakNative?.getSecrets?.()); }
+  catch { _legacySecretCache = null; }
+  return _legacySecretCache;
 };
-const _saveConnSecrets = (sec, preserved) => {
-  const json = _secretsJson(sec, preserved);
-  try {
-    if (window.VarakNative && window.VarakNative.setSecrets) {
-      const ok = window.VarakNative.setSecrets(json) === true;
-      if (ok) _secretCache = _parseSecretsObject(json);
-      return ok;
-    }
-  } catch {}
-  return false;
-};
-// Android varsayılan güvenli deposu: tam JSON nesnesi okunur, yazarken mevcut diğer sırlar korunur.
 const _readSecretObject = async () => {
-  if (_hasSecretBridge()) {
-    const res = await _callSecretBridge('get');
-    if (res && res.ok && res.data) {
-      const sec = _parseSecretsObject(res.data);
-      _secretCache = sec;
-      return sec;
-    }
-    return _secretCache || {};
-  }
-  if (window.VarakNative && window.VarakNative.setSecrets) {
-    if (_secretCache) return _secretCache;
-    return _loadConnSecrets();
-  }
-  return null; // Web: güvenli native depo yok; tts-core sessionStorage kullanır.
+  if (!_hasSecretBridge()) return _hasNativeSecretStore() ? _loadConnSecrets() : null;
+  const res = await _callSecretBridge('get');
+  return res?.ok ? _parseSecretsObject(res.data) : null;
 };
-const _writeSecretObject = async data => {
-  const json = JSON.stringify(data && typeof data === 'object' ? data : {});
-  if (_hasSecretBridge()) {
-    const res = await _callSecretBridge('set', json);
-    if (res && res.ok) { _secretCache = _parseSecretsObject(json); return true; }
-    return false;
-  }
-  if (window.VarakNative && window.VarakNative.setSecrets) {
-    try {
-      const ok = window.VarakNative.setSecrets(json) === true;
-      if (ok) _secretCache = _parseSecretsObject(json);
-      return ok;
-    } catch { return false; }
-  }
-  return false;
+const _saveConnSecrets = (patch, removeLegacy = false) => {
+  const write = _secretWrites.then(async () => {
+    const saved = await _readSecretObject();
+    if (!saved) return false;
+    const merged = { ...saved, ...patch };
+    if (removeLegacy) {
+      delete merged.loreToken;
+      if (patch.deepseekKey === '') delete merged.deepseekKey;
+    }
+    const json = JSON.stringify(merged);
+    if (_hasSecretBridge()) return (await _callSecretBridge('set', json))?.ok === true;
+    if (window.VarakNative.setSecrets(json) !== true) return false;
+    _legacySecretCache = merged;
+    return true;
+  }).catch(() => false);
+  _secretWrites = write;
+  return write;
 };
 window.VarakSecretBridge = {
-  read: async () => _readSecretObject(),
-  write: async data => _writeSecretObject(data),
-  hasNative: () => _hasNativeSecretStore(),
+  read: async () => { await _secretWrites; return _readSecretObject(); },
+  write: patch => _saveConnSecrets(Object.fromEntries(_TTS_SECRET_KEYS
+    .filter(key => typeof patch?.[key] === 'string').map(key => [key, patch[key]]))),
 };
 const _syncSessionSecretFallback = (ai, serverSecs, hasNativeSecrets, stored) => {
   try {
@@ -276,56 +249,38 @@ const saveConn = () => {
   const rest = { ...conn }, ai = { geminiKey: conn.geminiKey || '', deepseekKey: conn.deepseekKey || '', askCode: conn.askCode || '' };
   const serverSecs = { opdsPass: opdsPass || '', syncPass: syncPass || '', pdfPass: pdfPass || '' };
   for (const k of Object.keys(ai)) { delete safeConn[k]; delete rest[k]; }
-  const hasBridge = _hasSecretBridge();
-  const hasNativeSecrets = hasBridge || _hasNativeSecretStore();
+  _stripTtsSecrets(conn);
+  _stripTtsSecrets(safeConn);
+  _stripTtsSecrets(rest);
+  const hasNativeSecrets = _hasNativeSecretStore();
+  localStorage.setItem('varak.conn', JSON.stringify(hasNativeSecrets ? safeConn : rest));
   const payload = { ...serverSecs, ...ai };
-  if (hasBridge) {
-    localStorage.setItem('varak.conn', JSON.stringify(safeConn));
-    // Mevcut TTS sırlarını koruyarak birleştir; yazmayı beklemeden localStorage güvenli kalır.
-    (async () => {
-      let preserved = {};
-      try {
-        const res = await _callSecretBridge('get');
-        if (res && res.ok && res.data) preserved = _parseSecretsObject(res.data);
-      } catch {}
-      const json = _secretsJson(payload, preserved);
-      const res = await _callSecretBridge('set', json);
-      if (res && res.ok) _secretCache = _parseSecretsObject(json);
-      _syncSessionSecretFallback(ai, serverSecs, true, !!(res && res.ok));
-    })();
-    return;
+  if (!_connSecretsLoaded) {
+    // Açılış okuması başarısızsa boş başlangıç değerleri bilinmeyen sırları silmesin.
+    for (const key of _SECRET_KEYS) if (!payload[key]) delete payload[key];
   }
-  const preserved = _secretCache || _loadConnSecrets();
-  const stored = _saveConnSecrets(payload, preserved);
-  localStorage.setItem('varak.conn', JSON.stringify((stored || hasNativeSecrets) ? safeConn : rest));
-  // Ücretli erişim: anahtar/kod localStorage'a hiç yazılmaz; güvenli depo yoksa yalnız bu oturumda (sessionStorage) kalır.
-  _syncSessionSecretFallback(ai, serverSecs, hasNativeSecrets, stored);
+  const write = hasNativeSecrets ? _saveConnSecrets(payload, true) : Promise.resolve(false);
+  return write.then(stored => {
+    _syncSessionSecretFallback(ai, serverSecs, hasNativeSecrets, stored);
+    return stored;
+  });
 };
-// Açılışta: güvenli depodaki şifreleri yükle; localStorage'da düz metin şifre/anahtar kaldıysa güvenli depoya taşı.
-let _secretsReady = Promise.resolve();
-(() => {
-  const applyLoadedSecrets = sec => {
-    if (sec && typeof sec === 'object') _secretCache = sec;
-    for (const k of _SECRET_KEYS) if (!conn[k] && sec[k]) conn[k] = sec[k];
-    try { for (const k of _SECRET_KEYS) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
-    const hasNative = _hasNativeSecretStore();
-    if (hasNative && (localStorage.getItem('varak.conn') || '').match(/"(opdsPass|syncPass|pdfPass|geminiKey|deepseekKey|askCode|geminiTtsKey1|geminiTtsKey2)":"[^"]/)) saveConn();
-    // Kaldırılan özellikten kalan adres ve anahtar cihazdan silinir (güvenli depo yeniden yazılır).
-    if ('lore' in conn || 'loreToken' in conn || sec.loreToken) { delete conn.lore; delete conn.loreToken; saveConn(); }
-    localStorage.removeItem('varak.loreDepth');
-  };
-  if (_hasSecretBridge()) {
-    try { for (const k of _SECRET_KEYS) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
-    _secretsReady = _callSecretBridge('get').then(res => {
-      let sec = {};
-      try { if (res && res.ok && res.data) sec = _parseSecretsObject(res.data); } catch {}
-      applyLoadedSecrets(sec);
-      try { if (typeof renderOrbitStatus === 'function') renderOrbitStatus(); } catch {}
-    }).catch(() => {});
-  } else {
-    applyLoadedSecrets(_loadConnSecrets());
+// Eski köprü yalnız bir kez okunur. Diğer tüm işlemler aynı anlık görüntüyü ve yazma kuyruğunu kullanır.
+function applyLoadedSecrets(sec) {
+  _connSecretsLoaded = !!sec;
+  for (const k of _SECRET_KEYS) if (!conn[k] && sec?.[k]) conn[k] = sec[k];
+  try { for (const k of _SECRET_KEYS) if (!conn[k]) conn[k] = sessionStorage.getItem('varak.' + k) || ''; } catch {}
+  const cleanLegacy = 'lore' in conn || 'loreToken' in conn || sec?.loreToken;
+  if (cleanLegacy) { delete conn.lore; delete conn.loreToken; }
+  localStorage.removeItem('varak.loreDepth');
+  if (_hadLocalTtsSecrets || cleanLegacy || (_hasNativeSecretStore() &&
+      (localStorage.getItem('varak.conn') || '').match(/"(opdsPass|syncPass|pdfPass|geminiKey|deepseekKey|askCode)":"[^"]/))) {
+    return saveConn();
   }
-})();
+}
+let _secretsReady = _hasSecretBridge() ? _readSecretObject().then(applyLoadedSecrets).then(() => {
+  try { if (typeof renderOrbitStatus === 'function') renderOrbitStatus(); } catch {}
+}).catch(() => {}) : Promise.resolve(applyLoadedSecrets(_loadConnSecrets()));
 let deviceId = localStorage.getItem('varak.deviceId');
 if (!deviceId) { deviceId = uid().replace(/-/g, '').toUpperCase(); localStorage.setItem('varak.deviceId', deviceId); }
 let wiping = VarakWipe.pending(localStorage); // "Tüm verimi sil" sürerken hiçbir şey gönderilmez
@@ -663,6 +618,7 @@ function resetReader(keepHome) {
   clearTimeout(b3IdleT);
   b3.drag = b3.img = null;
   if ($('#pageTurnFx')) $('#pageTurnFx').className = '';
+  clearTtsNavigation();
   fv = cur = null; view = jump = null; trustNav = false; locReady = false; bookDirty = false; tocFlat = []; lastW = 0; lastH = 0;
   $('#viewer').innerHTML = ''; $('#viewer').className = ''; $('#readerLoad').hidden = true;
   if ($('#jumpBack')) $('#jumpBack').hidden = true;
@@ -894,9 +850,10 @@ async function onRelocated(loc) {
   // 'anchor': yalnız yeniden dizilim (yazı tipi, boyut, döndürme); konum değişmiş ya da okunmuş sayılmaz
   if (locReady && loc.reason !== 'anchor') {
     const before = jump, saved = cur.pct || 0;
-    const r = trustNav ? { state: null, save: true } : VarakJump.step(jump, saved, p, Date.now(), pi ? pi.total : 0);
+    const trusted = trustNav || ttsNavigationActive();
+    const r = trusted ? { state: null, save: true } : VarakJump.step(jump, saved, p, Date.now(), pi ? pi.total : 0);
     jump = r.state;
-    jcUpdate(before, p, saved, trustNav);
+    jcUpdate(before, p, saved, trusted);
     if (r.save) savePlace();
   }
   const pct = Math.round(p * 100);
@@ -5010,7 +4967,7 @@ function exportTextFile(filename, mime, text, webToast, onSaved = () => {}) {
 $('#btnBackup').onclick = async () => {
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, geminiKey, deepseekKey, askCode, askUrl, ...safeConn } = conn;
-  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: safeConn, books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
+  const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: _stripTtsSecrets(safeConn), books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
     ask: window.VarakAskCore.askBackup(localStorage, await DB.all('askThreads')) };
   const jsonStr = JSON.stringify(data, null, 2);
   exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi', markBackup);
@@ -5073,6 +5030,7 @@ $('#backupFile').onchange = async e => {
   try {
     // Önce dosyanın tümü denetlenir; geçmezse hiçbir şey yazılmaz
     d = JSON.parse(await f.text());
+    if (d?.conn && typeof d.conn === 'object') _stripTtsSecrets(d.conn);
     const why = VarakBackup.validate(d);
     if (why) { toast(why, 5000); return; }
     const okSrvUrl = u => {
@@ -6906,14 +6864,13 @@ function bindTtsForm(container, prefix, opts = {}) {
   const runSample = async () => {
     if (!window.VarakTts || typeof window.VarakTts.playSample !== 'function') { setSampleMsg('Sesli okuma modülü yüklenemedi.', 'err'); return false; }
     const values = collect();
-    const keys = await resolveKeys();
     sampleBusy = true;
     sampleBtn.textContent = 'Durdur';
     sampleBtn.setAttribute('aria-busy', 'true');
     setSampleMsg('Örnek hazırlanıyor…', '');
     let sampleFallback = false;
     const started = await window.VarakTts.playSample({
-      ...values, getKeys: async () => keys,
+      ...values, getKeys: resolveKeys,
       onStatus: ev => {
         if (!ev) return;
         if (ev.fallbackUsed || (ev.activeSlot === 2 && ev.status !== 'error')) sampleFallback = true;
@@ -6953,15 +6910,18 @@ function bindTtsForm(container, prefix, opts = {}) {
     const values = collect();
     setTtsPrefValueBatch(values);
     const keys = await resolveKeys();
+    let location = 'memory';
     if (window.VarakTts && typeof window.VarakTts.setKeys === 'function') {
-      try { await window.VarakTts.setKeys(keys); } catch {}
+      try { location = await window.VarakTts.setKeys(keys); } catch {}
     }
     draft.stored = { ...keys };
     draft.deleted = { 1: false, 2: false };
     q('[data-tts-field="key1"]').value = '';
     q('[data-tts-field="key2"]').value = '';
     refreshStoredBadges();
-    setKeyState(keys.key1 || keys.key2 ? 'Anahtarlar güvenli depoya kaydedildi.' : 'Anahtar kayıtlı değil.', keys.key1 || keys.key2 ? 'ok' : 'warn');
+    const keyMessage = location === 'native' ? 'Anahtarlar güvenli depoya kaydedildi.'
+      : location === 'session' ? 'Anahtarlar bu oturumda saklanıyor.' : 'Anahtarlar kalıcı olarak kaydedilemedi.';
+    setKeyState(keys.key1 || keys.key2 ? keyMessage : 'Anahtar kayıtlı değil.', location === 'native' ? 'ok' : 'warn');
     updateTtsStatusPill();
     toast('Sesli okuma ayarları kaydedildi');
     if (opts.modal) closeModals();
@@ -7901,12 +7861,28 @@ window.VarakAskHost = {
 };
 
 /* ---------- Sesli okuma (tts.js modülü) için host köprüsü ---------- */
+let ttsNavigation = null;
+function ttsNavigationActive() {
+  return !!(ttsNavigation && ttsNavigation.reader === fv &&
+    ttsNavigation.session === readerSession.current && ttsNavigation.ops.size);
+}
+function clearTtsNavigation() {
+  if (!ttsNavigation) return;
+  for (const op of ttsNavigation.ops) clearTimeout(op.timer);
+  ttsNavigation = null;
+}
 async function ttsNavigateTo(cfi) {
   if (!fv || !cur || !cfi) return;
-  const prev = trustNav;
-  trustNav = true;
-  try { await fv.goTo(cfi); } catch {}
-  setTimeout(() => { if (cur && trustNav) trustNav = prev; }, 180);
+  if (!ttsNavigationActive()) {
+    clearTtsNavigation();
+    ttsNavigation = { reader: fv, session: readerSession.current, ops: new Set() };
+  }
+  const nav = ttsNavigation;
+  const op = { timer: 0 };
+  nav.ops.add(op);
+  try { await nav.reader.goTo(cfi); } catch {}
+  if (ttsNavigation !== nav) return;
+  op.timer = setTimeout(() => nav.ops.delete(op), 180);
 }
 function setTtsSessionActive(on) {
   // Okuma alanı yeniden boyutlanmaz: ttsOn yalnız mini oynatıcı/alt şerit görünürlüğünü değiştirir.
@@ -7921,6 +7897,7 @@ window.VarakTtsHost = {
   setTtsPref: (k, v) => setTtsPrefValue(k, v),
   setTtsOn: setTtsSessionActive,
   goToCfi: ttsNavigateTo,
+  isTtsNavigating: ttsNavigationActive,
   getVisibleRange: () => {
     try { const loc = fv && fv.currentLocation && fv.currentLocation(); return (loc && loc.range) || null; } catch { return null; }
   },

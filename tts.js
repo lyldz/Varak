@@ -12,11 +12,12 @@ const fmtRate = value => Number(clampRate(value)).toLocaleString('tr-TR', {
   minimumFractionDigits: 1, maximumFractionDigits: 1,
 }) + '×';
 const resetAbort = () => new DOMException('Sesli okuma isteği iptal edildi.', 'AbortError');
+const isPlaybackCurrent = request => !request.signal.aborted && request.isReaderCurrent();
 
 const secretStore = Core.createTtsSecretStore({
   sessionStorage: (() => { try { return window.sessionStorage; } catch { return undefined; } })(),
   readSecrets: () => window.VarakSecretBridge?.read?.(),
-  writeSecrets: data => window.VarakSecretBridge?.write?.(data),
+  patchSecrets: data => window.VarakSecretBridge?.write?.(data),
 });
 const audioCache = Core.createTtsAudioCache({
   indexedDB: (() => { try { return window.indexedDB; } catch { return null; } })(),
@@ -29,8 +30,8 @@ let controller = null;
 let active = false;
 let activeIndex = -1;
 let userStopped = false;
-let navigating = false;
-let navTimer = 0;
+let readerGeneration = 0;
+let starting = false;
 let relocTimer = 0;
 let resumeAfterScrub = false;
 let lastHighlight = { para: '', sent: '' };
@@ -99,9 +100,9 @@ function resolveTokenColor(token, fallback) {
 function clearHighlight(adapter) {
   const reader = adapter || HOST().getReader?.();
   if (reader) {
-    for (const cfi of [lastHighlight.para, lastHighlight.sent]) {
+    for (const [cfi, type] of [[lastHighlight.para, 'tts-para'], [lastHighlight.sent, 'tts-sent']]) {
       if (cfi) {
-        try { Promise.resolve(reader.removeAnnotation(cfi)).catch(() => {}); } catch {}
+        try { Promise.resolve(reader.removeAnnotation(cfi, type)).catch(() => {}); } catch {}
       }
     }
   }
@@ -270,10 +271,7 @@ async function navigateToChunk(chunk) {
       if (visible.intersectsNode(chunk.block) || chunk.block.contains(visible.startContainer)) return;
     } catch {}
   }
-  navigating = true;
-  clearTimeout(navTimer);
   try { await HOST().goToCfi?.(chunk.paraCfi); } catch {}
-  navTimer = setTimeout(() => { navigating = false; }, 280);
 }
 
 async function advanceAfterEnd(finishedIndex) {
@@ -293,17 +291,18 @@ const geminiAdapter = {
     activeIndex = idx;
     const chunk = playlist[idx];
     try {
+      const prepared = prefetcher.setActiveIndex(idx);
+      prepared.catch(() => {});
       await navigateToChunk(chunk);
-      if (request.signal.aborted) throw resetAbort();
+      if (!isPlaybackCurrent(request)) throw resetAbort();
       applyHighlight(chunk);
-      const result = await prefetcher.setActiveIndex(idx);
-      if (request.signal.aborted) throw resetAbort();
-      const url = URL.createObjectURL(result.audio);
-      const el = new Audio(url);
+      const result = await prepared;
+      if (!isPlaybackCurrent(request)) throw resetAbort();
+      audioUrl = URL.createObjectURL(result.audio);
+      const el = new Audio(audioUrl);
       el.preload = 'auto';
       el.playbackRate = clampRate(getPrefs().ttsRate);
       audioEl = el;
-      audioUrl = url;
       el.onended = () => {
         if (audioEl !== el) return;
         releaseAudio();
@@ -316,9 +315,10 @@ const geminiAdapter = {
         request.onError?.(new Error('Ses oynatılamadı.'));
       };
       await el.play();
+      if (!isPlaybackCurrent(request)) throw resetAbort();
       return result;
     } catch (error) {
-      if (error?.name === 'AbortError') throw error;
+      if (!isPlaybackCurrent(request) || error?.name === 'AbortError') throw resetAbort();
       setError(errorMessage(error));
       throw error;
     }
@@ -353,7 +353,7 @@ const deviceAdapter = {
     activeIndex = idx;
     const chunk = playlist[idx];
     await navigateToChunk(chunk);
-    if (request.signal.aborted) throw resetAbort();
+    if (!isPlaybackCurrent(request)) throw resetAbort();
     applyHighlight(chunk);
     try { synth.cancel(); } catch {}
     const utterance = new SpeechSynthesisUtterance(chunk.text);
@@ -454,8 +454,9 @@ function handleStateChange(state) {
 }
 
 async function playIndex(index) {
-  if (!active || !playlist.length) return;
+  if (!active || starting || !playlist.length) return;
   const p = getPrefs();
+  if (p.ttsEngine === 'gemini' && !prefetcher) return;
   const idx = Math.max(0, Math.min(playlist.length - 1, index));
   activeIndex = idx;
   userStopped = false;
@@ -463,24 +464,30 @@ async function playIndex(index) {
   const ctrl = ensureController(p.ttsEngine);
   updateUi();
   announce(`Paragraf ${idx + 1} / ${playlist.length}`);
-  await ctrl.play({ index: idx });
-  updateUi();
+  const generation = readerGeneration;
+  await ctrl.play({ index: idx, isReaderCurrent: () => generation === readerGeneration });
+  if (generation === readerGeneration) updateUi();
+}
+
+function cancelReaderPlayback() {
+  readerGeneration++;
+  starting = false;
+  clearTimeout(relocTimer);
+  prefetcher?.cancel();
+  prefetcher = null;
+  try { controller?.stop(); } catch {}
+  releaseAudio();
+  deviceStop();
+  clearHighlight();
 }
 
 function stopSession(options = {}) {
   userStopped = true;
   active = false;
   resumeAfterScrub = false;
-  clearTimeout(relocTimer);
-  try { controller?.stop(); } catch {}
-  releaseAudio();
-  deviceStop();
-  try { prefetcher?.cancel?.(); } catch {}
-  clearHighlight();
+  cancelReaderPlayback();
   playlist = [];
   activeIndex = -1;
-  navigating = false;
-  clearTimeout(navTimer);
   stopSample();
   HOST().setTtsOn?.(false);
   currentState = { ...currentState, status: 'idle', error: '', fallbackNotice: '' };
@@ -506,11 +513,22 @@ async function startFromVisible(options = {}) {
   }
   const prefs = getPrefs();
   if (!prefs.ttsEnabled) HOST().setTtsPref?.('ttsEnabled', true);
-  try {
-    const keys = await secretStore.getKeys();
-    cachedKeys = keys;
-  } catch {}
+  cancelReaderPlayback();
+  stopSample();
+  const generation = readerGeneration;
+  const isCurrent = () => generation === readerGeneration && book === HOST().getBook?.() && adapter === HOST().getReader?.();
+  starting = true;
+  if (prefs.ttsEngine === 'gemini') {
+    try {
+      const keys = await secretStore.getKeys();
+      if (!isCurrent()) return false;
+      cachedKeys = keys;
+    } catch {}
+  }
+  if (!isCurrent()) return false;
+  starting = false;
   if (prefs.ttsEngine === 'gemini' && !(cachedKeys && (cachedKeys.key1 || cachedKeys.key2))) {
+    if (active) stopSession();
     if (!options.silent) {
       HOST().toast?.('Sesli okuma için Gemini anahtarı gerekli ya da Cihaz motorunu seç.', 3400);
       HOST().openSettings?.();
@@ -519,25 +537,21 @@ async function startFromVisible(options = {}) {
   }
   const built = buildPlaylist(adapter);
   if (!built.chunks.length) {
+    if (active) stopSession();
     if (!options.silent) HOST().toast?.('Bu bölümde okunacak metin bulunamadı', 2800);
     return false;
   }
-  try { controller?.stop(); } catch {}
-  releaseAudio();
-  deviceStop();
-  stopSample();
   playlist = built.chunks;
   createReaderPrefetcher(book, built.sectionIndex, playlist);
   active = true;
   activeIndex = visibleStartIndex(adapter, playlist);
   userStopped = false;
-  navigating = false;
   HOST().setTtsOn?.(true);
   updateUi();
   try { HOST().updateOrbitStatus?.(); } catch {}
   if (!options.silent) announce(`Sesli okuma başladı. Paragraf ${activeIndex + 1} / ${playlist.length}`);
   await playIndex(activeIndex);
-  return true;
+  return isCurrent();
 }
 
 function createReaderPrefetcher(book, sectionIndex, chunks) {
@@ -545,6 +559,7 @@ function createReaderPrefetcher(book, sectionIndex, chunks) {
 }
 
 async function toggle() {
+  if (starting) return;
   if (!active) return startFromVisible();
   const status = currentState.status;
   if (status === 'playing') {
@@ -574,11 +589,13 @@ function onBookClose() {
 }
 
 function onUserRelocate() {
-  if (!active) return;
-  clearTimeout(relocTimer);
+  if (!active && !starting) return;
+  cancelReaderPlayback();
+  const generation = readerGeneration;
+  starting = true;
   relocTimer = setTimeout(() => {
-    if (!active || !HOST().isReaderReady?.()) return;
-    if (currentState.status !== 'playing' && currentState.status !== 'paused' && currentState.status !== 'loading') return;
+    if (generation !== readerGeneration) return;
+    if (!HOST().isReaderReady?.()) { stopSession(); return; }
     startFromVisible({ silent: true });
   }, 220);
 }
@@ -591,8 +608,7 @@ function onScrubStart() {
     try { controller?.pause(); } catch {}
   } else if (status === 'loading') {
     // Yükleme sırasında kaydırma başladıysa yeni konumdan yeniden başlatılacak.
-    try { controller?.stop(); } catch {}
-    releaseAudio();
+    cancelReaderPlayback();
     announce('Kaydırma sırasında duraklatıldı');
   }
 }
@@ -602,7 +618,7 @@ function onScrubCancel() {
   resumeAfterScrub = false;
   if (currentState.status === 'paused') {
     try { controller?.resume(); } catch {}
-  }
+  } else if (currentState.status === 'idle') startFromVisible({ silent: true });
 }
 
 function onScrubEnd() {
@@ -678,6 +694,7 @@ function stopSample() {
 }
 
 function playSample(options = {}) {
+  if (active || starting) stopSession();
   stopSample();
   const prefs = { ...getPrefs(), ...options };
   const status = event => { try { options.onStatus?.(event); } catch {} };
@@ -697,7 +714,9 @@ function playSample(options = {}) {
       if (voice) utterance.voice = voice;
       sample.utterance = utterance;
       sample.onStatus = status;
-      utterance.onstart = () => status({ status: 'playing', message: 'Örnek oynatılıyor… (Cihaz)', engine: 'device' });
+      utterance.onstart = () => {
+        if (sample.utterance === utterance) status({ status: 'playing', message: 'Örnek oynatılıyor… (Cihaz)', engine: 'device' });
+      };
       utterance.onend = () => {
         if (sample.utterance !== utterance) return;
         sample.utterance = null;
@@ -710,7 +729,7 @@ function playSample(options = {}) {
         status({ status: 'error', message: 'Örnek oynatılamadı.', engine: 'device' });
       };
       status({ status: 'loading', message: 'Örnek hazırlanıyor… (Cihaz)' });
-      synth.speak(utterance);
+      if (sample.utterance === utterance) synth.speak(utterance);
       return true;
     } catch {
       status({ status: 'error', message: 'Örnek oynatılamadı.', engine: 'device' });
@@ -759,11 +778,11 @@ function playSample(options = {}) {
           fallbackUsed: false,
         });
       }
-      const url = URL.createObjectURL(result.audio);
-      const el = new Audio(url);
+      if (abort.signal.aborted || sample.controller !== abort) return;
+      sample.url = URL.createObjectURL(result.audio);
+      const el = new Audio(sample.url);
       el.playbackRate = clampRate(prefs.ttsRate);
       sample.audio = el;
-      sample.url = url;
       el.onended = () => {
         if (sample.audio !== el) return;
         releaseSampleAudio();
@@ -777,13 +796,14 @@ function playSample(options = {}) {
       try {
         await el.play();
       } catch {
-        if (!abort.signal.aborted) {
+        if (!abort.signal.aborted && sample.controller === abort && sample.audio === el) {
           releaseSampleAudio();
           status({ status: 'error', message: 'Örnek sesi başlatılamadı.' });
         }
       }
     } catch (error) {
       if (abort.signal.aborted || error?.name === 'AbortError' || sample.controller !== abort) return;
+      releaseSampleAudio();
       const message = error?.code === 'keys' ? 'Gemini anahtarı gerekli: birincil veya yedek anahtar gir.'
         : error?.code === 'quota' ? 'Gemini kotası veya harcama sınırı aşıldı.'
           : error?.code === 'authentication' ? 'Gemini anahtarı kabul edilmedi.'
@@ -836,8 +856,8 @@ if (typeof window !== 'undefined') {
     stop: () => stopSession({ focusReturn: true, message: 'Sesli okuma kapatıldı' }),
     next,
     prev,
-    isActive: () => active,
-    isNavigating: () => navigating,
+    isActive: () => active || starting,
+    isNavigating: () => !!HOST().isTtsNavigating?.(),
     onBookClose,
     onUserRelocate,
     onScrubStart,

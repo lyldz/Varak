@@ -425,9 +425,10 @@ test('Android VarakNative daraltması: WebViewCompat WebMessageListener, köken 
   assert.match(java, /if \(!isMainFrame \|\| replyProxy == null\) return;/);
   assert.match(java, /trustedOrigins\.contains\(origin\)/);
   assert.match(java, /WebViewCompat\.addDocumentStartJavaScript\(wv, SUBFRAME_GUARD_JS, trustedOrigins\)/);
-  assert.match(java, /if \(webMessageSecretsActive\) return "\{\}";/);
+  assert.match(java, /if \(webMessageSecretsActive\) return null;/);
   assert.match(java, /if \(webMessageSecretsActive\) return false;/);
   assert.match(java, /legacySecretsClaimed\.compareAndSet\(false, true\)/);
+  assert.match(java, /resp\.put\("ok", secrets != null\)/);
   assert.match(java, /isMainFrameTrusted\(\)/);
 
   const gradle = read('android/app/build.gradle');

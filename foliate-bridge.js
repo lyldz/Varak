@@ -46,6 +46,8 @@ function searchDocTr(doc, qNorm, makeCfi) {
 
 const PACE_SKIP = new Set(['img', 'svg', 'video', 'audio', 'canvas', 'table', 'object', 'picture', 'iframe']);
 const PACE_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,article,pre,dd,dt,figcaption';
+const ttsAnnotationKey = (cfi, type) =>
+  type === 'tts-para' || type === 'tts-sent' ? 'varak:' + type + ':' + cfi : cfi;
 
 // Okuma hızı için bölüm düz metni: boşluklar tek boşluğa iner, blok sınırlarına '\n' konur, yumuşak tire atılır;
 // görsel/tablo/svg içeriği ve script/style sayılmaz. entries: metin düğümü + metindeki başlangıç sırası
@@ -164,7 +166,7 @@ async function createView(container, file, callbacks = {}, signal) {
   listen('draw-annotation', e => {
     const { draw, annotation } = e.detail || {};
     if (draw && annotation) {
-      draw(Overlayer.highlight, { color: annotation.color || '#e0b84a' });
+      draw(Overlayer.highlight, { color: annotation.color || '#e0b84a', interactive: !annotation.transient });
     }
   });
 
@@ -264,17 +266,19 @@ async function createView(container, file, callbacks = {}, signal) {
     },
     addAnnotation(cfi, color, item) {
       if (!cfi) return;
-      const ann = { value: cfi, color: color || '#e0b84a', item };
-      annotations.set(cfi, ann);
+      const value = ttsAnnotationKey(cfi, item?.type);
+      const ann = { value, cfi, transient: value !== cfi, color: color || '#e0b84a', item };
+      annotations.set(value, ann);
       try {
         const pending = view.addAnnotation(ann);
         if (pending && typeof pending.catch === 'function') pending.catch(() => {});
       } catch {}
     },
-    removeAnnotation(cfi) {
+    removeAnnotation(cfi, type) {
       if (!cfi) return;
-      const ann = annotations.get(cfi) || { value: cfi };
-      annotations.delete(cfi);
+      const value = ttsAnnotationKey(cfi, type);
+      const ann = annotations.get(value) || { value, cfi };
+      annotations.delete(value);
       try {
         const pending = view.deleteAnnotation(ann);
         if (pending && typeof pending.catch === 'function') pending.catch(() => {});
@@ -282,12 +286,13 @@ async function createView(container, file, callbacks = {}, signal) {
     },
     clearAnnotations() {
       for (const ann of annotations.values()) {
+        if (ann.transient) continue;
+        annotations.delete(ann.value);
         try {
           const pending = view.deleteAnnotation(ann);
           if (pending && typeof pending.catch === 'function') pending.catch(() => {});
         } catch {}
       }
-      annotations.clear();
     },
     sectionCount() {
       return (view.book && view.book.sections && view.book.sections.length) || 0;

@@ -92,6 +92,7 @@
     try { return JSON.parse(root.localStorage.getItem(key)); } catch { return null; }
   };
   const validMark = m => (m && m.s >= 0 && m.o >= 0 ? m : null);
+  const maxMark = (a, b) => (!a ? b : !b ? a : (a.s > b.s || (a.s === b.s && a.o >= b.o)) ? a : b);
 
   function isStory(cur) {
     let mode = '';
@@ -126,9 +127,20 @@
     const storyFrom = from || { sec: index, offset: 0, label: '' };
     const storyKey = !story ? '' : from ? from.sec + ':' + from.offset : 'sec:' + index;
     let clipped = false;
-    if (host.cfg().warn) { // okunan en ileri yerden belirgin ilerideyse oraya kadar kısaltılır
+    if (host.cfg().warn) {
+      // Okuyucunun kayıtlı/senkronlu yeri (cur.cfi) ve askRead2 izinden ileri olanı esas alınır;
+      // böylece KOSync/yedek/yeni kurulumda eski askRead2 yüzünden kitap kapak/künyeye kırpılmaz.
+      let savedMark = null;
+      if (saved) {
+        const savedIdx = fv.cfiSectionIndex(saved);
+        if (savedIdx >= 0 && fv.sectionLinear(savedIdx)) {
+          const savedSec = savedIdx === index ? live : await fv.askSection(savedIdx);
+          if (savedSec) savedMark = { s: savedIdx, o: savedSec.offsetOfCfi(saved, true) };
+        }
+      }
       const read = story ? validMark(stored('varak.askStoryRead.' + cur.id)?.[storyKey]) : validMark(stored('varak.askRead2.' + cur.id));
-      const mark = read || (story ? { s: storyFrom.sec, o: storyFrom.offset } : { s: 0, o: 0 });
+      const trustedSaved = story ? (savedMark && savedMark.s >= storyFrom.sec ? savedMark : null) : savedMark;
+      const mark = maxMark(read, trustedSaved) || (story ? { s: storyFrom.sec, o: storyFrom.offset } : { s: 0, o: 0 });
       const beyond = index > mark.s || (index === mark.s && end > mark.o);
       if (beyond && (index - mark.s > 12 || A.gapAhead(sections.slice(mark.s, index + 1), mark.o, start) > A.SLACK_AHEAD)) {
         clipped = true;
@@ -323,6 +335,8 @@
   let ttsCache = null;
   let splitChunks = null;
   let speaking = null;
+  const clipMem = new Map(); // 0 ms bellek katmanı (IndexedDB okuma gecikmesini ortadan kaldırır)
+  const clipKey = id => JSON.stringify([id.bookId, id.chapterId, id.model, id.voice, id.chunkHash, id.languageCode]);
 
   async function client() {
     if (!ttsClient) {
@@ -345,12 +359,35 @@
   }
 
   async function readCachedClip(identity) {
-    if (!ttsCache || !identity) return null;
-    try { return await ttsCache.get(identity); } catch { return null; }
+    if (!identity) return null;
+    const key = clipKey(identity);
+    if (clipMem.has(key)) return clipMem.get(key);
+    if (!ttsCache) return null;
+    try {
+      const hit = await ttsCache.get(identity);
+      if (hit) clipMem.set(key, hit);
+      return hit;
+    } catch { return null; }
   }
   async function writeCachedClip(identity, audio) {
-    if (!ttsCache || !identity || !audio) return;
+    if (!identity || !audio) return;
+    const key = clipKey(identity);
+    if (clipMem.size >= 48) clipMem.delete(clipMem.keys().next().value);
+    clipMem.set(key, audio);
+    if (!ttsCache) return;
     try { await ttsCache.put(identity, audio); } catch {}
+  }
+
+  // Uzun cevaplarda ilk cümleyi hızlı başlatıp kalanı paralel sentezle (düşük ilk-ses gecikmesi).
+  function splitForFastStart(clean, cacheKey) {
+    if (cacheKey || clean.length <= 200) return splitChunks(clean, { minChars: 120, maxChars: 600 });
+    const match = clean.slice(0, 190).match(/^(.{35,}?[.!?…]["”’')]*)\s+(.+)$/s);
+    if (match) {
+      const head = match[1].trim();
+      const tail = clean.slice(head.length).trim();
+      if (head && tail) return [head, ...splitChunks(tail, { minChars: 120, maxChars: 500 })];
+    }
+    return splitChunks(clean, { minChars: 120, maxChars: 500 });
   }
 
   async function speakText({ text, voice, speed, signal, cacheKey, keepPlayingUntilReady = false, onStart, onChunk } = {}) {
@@ -365,7 +402,7 @@
       const options = prefs();
       const targetVoice = voice || options.listenVoice;
       const rate = core().clampSpeed(speed ?? options.listenSpeed);
-      const chunks = splitChunks(clean, { minChars: 120, maxChars: 600 });
+      const chunks = splitForFastStart(clean, cacheKey);
       const cacheId = (cacheKey && chunks.length === 1) ? {
         bookId: String(cacheKey.bookId || '_listen'),
         chapterId: String(cacheKey.kind || 'clip') + ':' + String(cacheKey.characterId || ''),

@@ -66,6 +66,91 @@ test('okunan yerden belirgin ileriye atlanınca metin okuma izine kısaltılır'
   await assert.rejects(world({ texts, cfi: '2:0:500', warn: true }).net.collectReadContext(), { code: 'no-text' });
 });
 
+test('regresyon: 40+ bölümlü kitapta %67 (KIRK BİR) kayıtlı konumda eski/eksik askRead2 yüzünden kapak-künyeye kırpılmaz', async () => {
+  const titles = ['Kapak', 'Künye', 'İthaf', 'BİRİNCİ KISIM'];
+  const texts = [
+    'Kiracı — Freida McFadden kapak sayfası.',
+    'Yayınevi künye bilgileri ve ISBN.',
+    'Sevgili okurlara ithaf.',
+    'Birinci Kısım: Blake evin kapısını açtı. '.repeat(20),
+  ];
+  for (let ch = 1; ch <= 41; ch++) {
+    titles.push(ch === 41 ? 'KIRK BİR' : `Bölüm ${ch}`);
+    texts.push(
+      ch === 41
+        ? 'Whitney Cross pembe ojeli üç parmağını masaya vurdu ve Blake hakkında gerçeği fısıldadı. '.repeat(15)
+        : `Bölüm ${ch} olayları: Blake ve evdeki ipuçları ilerledi. `.repeat(20),
+    );
+  }
+  // 42. bölüm ileride (spoiler) — kesinlikle modele girmemeli!
+  titles.push('KIRK İKİ');
+  texts.push('GİZLİ FİNAL SPOILERI: katilin itirafı burada. '.repeat(20));
+
+  const idx41 = titles.indexOf('KIRK BİR'); // 44 (4 ön sayfa + 40 bölüm sonrası)
+  const cfi41 = `${idx41}:0:${texts[idx41].length}`;
+  // Gerçek cihaz durumu: KOSync/yeni kurulum sonrası cur.cfi Bölüm 41'de (%67),
+  // ancak localStorage'daki askRead2 hâlâ 3. spine'da (Birinci Kısım eşiğinde) kalmış!
+  const local = { 'varak.askRead2.kiraci': JSON.stringify({ s: 3, o: 250 }) };
+  let sentBody = '';
+  const { net } = world({
+    texts,
+    cfi: cfi41,
+    warn: true,
+    local,
+    fetch: async (_, options) => { sentBody = options.body; return answer('Whitney Cross sahnesinde Blake ile ilgili ipucu ortaya çıktı.'); },
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(texts),
+        getCur: () => ({ id: 'kiraci', title: 'Kiracı', cfi: cfi41, pct: 0.67 }),
+        getView: () => ({ cfi: cfi41, pct: 0.67 }),
+        getToc: () => titles.map((label, i) => ({ href: String(i), label })),
+        getLocation: () => ({ cfi: cfi41, pct: 0.67 }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+
+  const ctx = await net.collectReadContext();
+  assert.equal(ctx.clipped, false, 'kayıtlı cur.cfi (%67) esas alınmalı, kapak/künyeye kırpılmamalı');
+  assert.equal(ctx.chapter, 'KIRK BİR');
+  assert.match(ctx.text, /Whitney Cross pembe ojeli üç parmağını/);
+  assert.match(ctx.text, /Bölüm 20 olayları/);
+  assert.doesNotMatch(ctx.text, /GİZLİ FİNAL SPOILERI/, 'okunmayan 42. bölüm sızmamalı');
+
+  // Modele giden istekte de aktif bölüm "KIRK BİR" ve güncel sahne metni yer almalı
+  await net.askCharacter({ character: { id: 'narrator' }, question: 'leykin olayı ne?', context: ctx });
+  assert.match(sentBody, /KIRK BİR/);
+  assert.match(sentBody, /Whitney Cross pembe ojeli üç parmağını/);
+  assert.doesNotMatch(sentBody, /GİZLİ FİNAL SPOILERI/);
+
+  // Aynı kitapta kullanıcı gerçekten %67 (cur.cfi) konumundan %95'e (42. bölüme) atlayıp göz atarsa cur.cfi korur!
+  const cfi42 = `${idx41 + 1}:0:${texts[idx41 + 1].length}`;
+  const textsWithGap = [...texts.slice(0, idx41 + 1), 'A'.repeat(20000), texts[idx41 + 1]];
+  const cfiAhead = `${idx41 + 2}:0:${texts[idx41 + 1].length}`;
+  const peekWorld = world({
+    texts: textsWithGap,
+    cfi: cfiAhead,
+    warn: true,
+    local,
+    extra: {
+      VarakAskHost: {
+        getFv: () => reader(textsWithGap),
+        getCur: () => ({ id: 'kiraci', title: 'Kiracı', cfi: cfi41, pct: 0.67 }),
+        getView: () => ({ cfi: cfiAhead, pct: 0.95 }),
+        getToc: () => [...titles.slice(0, idx41 + 1), 'Ara', 'KIRK İKİ'].map((label, i) => ({ href: String(i), label })),
+        getLocation: () => ({ cfi: cfiAhead, pct: 0.95 }),
+        noteSection: () => -1,
+        cfg: () => ({ provider: 'gemini', key: KEY, base: '', model: '', warn: true }),
+      },
+    },
+  });
+  const peekCtx = await peekWorld.net.collectReadContext();
+  assert.equal(peekCtx.clipped, true, 'kayıtlı yerin belirgin ilerisine göz atarken cur.cfi sınırında korunmalı');
+  assert.equal(peekCtx.chapter, 'KIRK BİR', 'kayıtlı yer olan KIRK BİR korunmalı (kapak/künyeye düşmemeli)');
+  assert.doesNotMatch(peekCtx.text, /GİZLİ FİNAL SPOILERI/);
+});
+
 test('soru gerçek rota ile gider; ileri konumdaki geçmiş gönderilmez', async () => {
   let sent;
   const { net } = world({ fetch: async (url, options) => { sent = { url, ...options }; return answer('Ben de oradaydım.'); } });
@@ -197,6 +282,25 @@ test('keepPlayingUntilReady ana yanıt sentezlenirken ara tepkiyi kesmez, hazır
   assert.equal(audios[1].playing, true);
   audios[1].onended();
   await main;
+});
+
+test('uzun cevaplarda ilk cümle hızlı ilk-ses için ayrı parça olarak başlar ve ikinci parça paralel sentezlenir', async () => {
+  const sentTexts = [];
+  const { net, audios } = await speaking({
+    fetch: async (_, { body }) => {
+      sentTexts.push(JSON.parse(body).contents[0].parts[0].text);
+      return speech();
+    },
+  });
+  const longReply = 'Whitney Cross o akşam mutfakta bekliyordu ve kimseyi içeri almadı. Ardından üst kattaki odada garip bir ses duyuldu, Blake hızla merdivenlere koştu ve kapının aralık olduğunu fark etti, içerideki ışık hâlâ yanıyordu.';
+  const done = net.speakText({ text: longReply });
+  await tick();
+  assert.equal(sentTexts.length, 2, 'ilk cümle çalarken ikinci parça paralel başlatılmalı');
+  assert.equal(sentTexts[0], 'Whitney Cross o akşam mutfakta bekliyordu ve kimseyi içeri almadı.');
+  audios[0].onended();
+  await tick();
+  audios[1].onended();
+  await done;
 });
 
 test('seslendirme durdurulunca AbortError döner; yeni oturum eskisini keser; arka planda susar', async () => {

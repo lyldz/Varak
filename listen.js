@@ -49,7 +49,7 @@
     voice: 'Kore', speed: 1, orb: 'idle',
     listeningActive: false, stoppingMic: false, micPartial: '',
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null, hintText: '',
-    liveTurnIndex: -1, liveSync: null,
+    liveTurnIndex: -1, liveSync: null, fillerPlaying: false,
     castAbort: null, qAbort: null, askAbort: null, speakAbort: null, fillerAbort: null, greetAbort: null, micAbort: null,
   };
 
@@ -385,15 +385,15 @@
     let aria = 'Konuşmak için dokun';
     let pressed = false;
     if (state.listeningActive || state.orb === 'listening') {
-      label = state.micPartial || 'Dinliyorum…';
+      label = state.micPartial || 'Dinliyorum · Bitir';
       aria = 'Dinliyorum, durdurmak için dokun';
       pressed = true;
     } else if (state.orb === 'speaking') {
-      label = 'Konuşuyor · durdurmak için dokun';
+      label = 'Konuşuyor · Durdur';
       aria = 'Konuşuyor, durdurmak için dokun';
       pressed = true;
     } else if (state.orb === 'thinking') {
-      label = 'Düşünüyor…';
+      label = 'Düşünüyor · İptal';
       aria = 'Düşünüyor, iptal için dokun';
       pressed = false;
     }
@@ -899,6 +899,7 @@
     const N = net();
     if (!N || typeof N.speakText !== 'function' || !text) return;
     abortKey('fillerAbort');
+    state.fillerPlaying = false;
     const ctrl = new AbortController();
     state.fillerAbort = ctrl;
     Promise.resolve()
@@ -908,11 +909,16 @@
         speed: state.speed,
         signal: ctrl.signal,
         cacheKey: { kind: 'filler', bookId: '_shared', characterId: ch.id, text },
+        onStart: () => {
+          if (state.fillerAbort === ctrl && state.open && seq === state.seq) state.fillerPlaying = true;
+        },
       }))
       .catch(() => {})
       .finally(() => {
-        if (state.fillerAbort === ctrl) state.fillerAbort = null;
-        if (!state.open || seq !== state.seq) return;
+        if (state.fillerAbort === ctrl) {
+          state.fillerAbort = null;
+          state.fillerPlaying = false;
+        }
       });
   }
   async function sendMessage(text) {
@@ -997,7 +1003,10 @@
     state.liveTurnIndex = state.turns.length - 1;
     renderThread();
     persistThread();
-    speakReply(reply, { keepPlayingUntilReady: !!state.fillerAbort });
+    // Ara tepki henüz çalmaya başlamadıysa (ilk kez sentezleniyorsa) hemen iptal et ki ana yanıtla TTS yarışı yapmasın.
+    const fillerAudible = state.fillerPlaying && !!state.fillerAbort;
+    if (!fillerAudible) abortKey('fillerAbort');
+    speakReply(reply, { keepPlayingUntilReady: fillerAudible });
   }
   function speakReply(text, { keepPlayingUntilReady = false } = {}) {
     const N = net();
@@ -1480,6 +1489,7 @@
     cancelLiveSyncTimer();
     state.liveSync = null;
     state.liveTurnIndex = -1;
+    state.fillerPlaying = false;
     resetMicUi();
     state.turns = [];
     state.pendingQ = '';
@@ -1571,6 +1581,9 @@
         const ctx = await N.collectReadContext();
         if (!state.open || myOpen !== state.openSeq) return;
         cacheContext(ctx);
+        if (ctx && ctx.clipped) {
+          showHintNote(ctx.chapter ? `Kayıtlı okuma yerin (${ctx.chapter}) esas alındı.` : 'Kayıtlı okuma yerin esas alındı.');
+        }
       } catch (err) {
         if (!state.open || myOpen !== state.openSeq || isAbort(err)) return;
         const kind = classify(err);

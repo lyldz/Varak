@@ -49,6 +49,7 @@ test('sohbet isteği rol talimatını iki sağlayıcıda da değiştirir ve soru
   assert.match(system, /"Ayşe" kişisisin/);
   assert.match(system, /İlk sözcükten/);
   assert.match(system, /dışı sorulara da/);
+  assert.match(system, /telaffuz veya yazım farkları/);
   assert.match(system, /Sonrasını anlatma/);
   assert.match(gemini.body.contents[0].parts[0].text, /Okunan metin\./);
   assert.match(gemini.body.contents.at(-1).parts[0].text, /Ayşe[\s\S]*"İki"[\s\S]*Hava nasıl\?$/);

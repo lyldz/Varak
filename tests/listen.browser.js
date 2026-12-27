@@ -568,7 +568,7 @@ test('mikrofon: destek yok, izin reddi, tek dokunuş otomatik algılama, elle du
     label: document.querySelector('#listenMicHint').textContent,
   }));
   assert.equal(micSnap.pressed, 'true');
-  assert.equal(micSnap.label, 'Dinliyorum…');
+  assert.equal(micSnap.label, 'Dinliyorum · Bitir');
   await waitCalls(page, 'askCharacter');
   const autoAsk = await page.evaluate(() => window.__listenMock.calls.filter(c => c.name === 'askCharacter').slice(-1)[0].arg);
   assert.equal(autoAsk.question, 'Otomatik soru');
@@ -601,7 +601,21 @@ test('mikrofon: destek yok, izin reddi, tek dokunuş otomatik algılama, elle du
   await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'thinking');
   await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'speaking');
   await page.locator('#listenVoiceBack').click();
-  assert.equal(await page.locator('#listenMicHint').textContent(), 'Konuşuyor · durdurmak için dokun');
+  assert.equal(await page.locator('#listenMicHint').textContent(), 'Konuşuyor · Durdur');
+  // 320 px dar ekranda tüm kısa yatay düğme etiketleri kesilmeden sığmalı
+  await page.setViewportSize({ width: 320, height: 720 });
+  const noClip320 = await page.evaluate(() => {
+    const el = document.querySelector('#listenMicHint');
+    const orig = el.textContent;
+    const ok = ['Konuşmak için dokun', 'Dinliyorum · Bitir', 'Konuşuyor · Durdur'].every(txt => {
+      el.textContent = txt;
+      return el.scrollWidth <= el.clientWidth + 1;
+    });
+    el.textContent = orig;
+    return ok;
+  });
+  assert.equal(noClip320, true, '320 px ekranda yatay konuşma düğmesi etiketleri kesilmemeli');
+  await page.setViewportSize({ width: 360, height: 720 });
   await page.locator('#listenMic').click();
   await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
   assert.equal(await page.locator('#listenMicHint').textContent(), 'Konuşmak için dokun');

@@ -97,9 +97,14 @@ function initMocks() {
     buildQuestionsPrompt: () => '',
     parseQuestions: x => x,
     buildChatPrompt: () => '',
-    getCharacterStyle: (_bookId, id, { narratorVoice } = {}) => ({
+    getCharacterStyle: (_bookId, id, { narratorVoice, gender } = {}) => ({
       color: id === 'narrator' ? 0 : 1,
-      voice: id === 'narrator' ? (narratorVoice || 'Kore') : 'Puck',
+      voice: id === 'narrator' ? (narratorVoice || 'Kore') : (gender === 'f' ? 'Aoede' : 'Puck'),
+    }),
+    voiceMeta: name => ({
+      name,
+      gender: ['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr'].includes(name) ? 'f' : 'm',
+      label: (['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr'].includes(name) ? 'Kadın' : 'Erkek') + ' · Net',
     }),
     nextState: (cur, event) => {
       if (event === 'cancel' || event === 'stop') return 'idle';
@@ -161,6 +166,13 @@ function initMocks() {
       window.__listenMock.speakLog.push(req);
       window.__listenMock.log('speakText', req);
       const kind = req && req.cacheKey && req.cacheKey.kind;
+      if (!kind && window.__listenMock.speakSynthesizeDelay) {
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(resolve, window.__listenMock.speakSynthesizeDelay);
+          req?.signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('İptal', 'AbortError')); }, { once: true });
+        });
+      }
+      if (!kind && window.__listenMock.speakError) throw window.__listenMock.speakError;
       if (!kind && typeof req?.onStart === 'function') req.onStart({ fallbackUsed: false, cached: false, totalChunks: 1 });
       if (!kind && typeof req?.onChunk === 'function') req.onChunk({ index: 0, total: 1, text: req.text, durationMs: Math.max(120, window.__listenMock.speakDelay || 180) });
       if (window.__listenMock.speakDelay) {
@@ -171,6 +183,10 @@ function initMocks() {
       }
       if (window.__listenMock.speakError) throw window.__listenMock.speakError;
       return { fallbackUsed: false, cached: false };
+    },
+    preloadClip: async req => {
+      window.__listenMock.log('preloadClip', req);
+      return { cached: false, preloaded: true };
     },
     stopSpeaking: () => window.__listenMock.log('stopSpeaking'),
     startListening: ({ signal, onPartial } = {}) => {
@@ -262,7 +278,7 @@ async function resetMock(page, patch = {}) {
       castError: null, castDelay: 0, cast: u.cast !== undefined ? u.cast : ['Alice', 'Bob'],
       questions: u.questions !== undefined ? u.questions : ['Soru 1', 'Soru 2', 'Soru 3', 'Soru 4', 'Soru 5'], qError: null,
       askError: null, askDelay: 0, askReply: u.askReply !== undefined ? u.askReply : 'Cevap metni.',
-      speakError: null, speakDelay: 0, speakCalls: 0, speakLog: [],
+      speakError: null, speakDelay: 0, speakSynthesizeDelay: 0, speakCalls: 0, speakLog: [],
       micSupported: true, startError: null, autoSilenceDelay: 0, stopResult: u.stopResult !== undefined ? u.stopResult : { text: 'Merhaba' },
       stopCalls: 0, threads: u.threads !== undefined ? u.threads : [], cleared: 0, calls: [],
     }, u);
@@ -673,6 +689,64 @@ test('5 ince ayar: üst Sorular düğmesi, sesli ara tepki, sesli karşılama ve
   assert.equal(await page.locator('#listenQuestionsToggle').getAttribute('aria-expanded'), 'false');
 });
 
+test('regresyon: ses başlamadan 500 ms sonra canlı vurgu hâlâ 0, onStart ile monoton ilerler (başa sarmaz), TTS hatasında tam parlak', async t => {
+  const { page } = await setup(t);
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+
+  // 1. Ses sentezi 650 ms sürsün: 500 ms sonra vurgu kesinlikle 0'da beklemeli!
+  await page.evaluate(() => {
+    window.__listenMock.askReply = 'Birinci kelime ikinci kelime üçüncü kelime dördüncü kelime beşinci kelime.';
+    window.__listenMock.speakSynthesizeDelay = 650;
+    window.__listenMock.speakDelay = 350;
+    window.__spokenHistory = [];
+  });
+  await page.locator('#listenTextToggle').click();
+  await page.locator('#listenIn').fill('Senkron testi');
+  await page.locator('#listenSend').click();
+  await page.waitForSelector('.listenLive .listenWord');
+
+  // Gözlemci: tüm data-spoken değişimlerini kaydet (başa sarma tespiti için)
+  await page.evaluate(() => {
+    const box = document.querySelector('.listenLive');
+    const sample = () => window.__spokenHistory.push([...box.querySelectorAll('.listenWord')].filter(w => w.dataset.spoken === 'true').length);
+    sample();
+    new MutationObserver(sample).observe(box, { attributes: true, subtree: true, attributeFilter: ['data-spoken'] });
+  });
+
+  await page.waitForTimeout(500);
+  const beforeAudio = await page.evaluate(() => [...document.querySelectorAll('.listenLive .listenWord')].filter(w => w.dataset.spoken === 'true').length);
+  assert.equal(beforeAudio, 0, 'gerçek ses başlamadan 500 ms sonra canlı metin vurgusu hâlâ 0 olmalı');
+
+  // Gerçek ses başlayıp bittikten sonra tüm kelimeler parlak ve geçmiş kesinlikle monoton olmalı (hiç azalmamalı!)
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
+  const after = await page.evaluate(() => {
+    const words = [...document.querySelectorAll('.listenLive .listenWord')];
+    const h = window.__spokenHistory;
+    let rewound = false;
+    for (let i = 1; i < h.length; i++) if (h[i] < h[i - 1]) rewound = true;
+    return { total: words.length, spoken: words.filter(w => w.dataset.spoken === 'true').length, rewound, history: h };
+  });
+  assert.equal(after.rewound, false, `vurgu asla başa sarmamalı: ${JSON.stringify(after.history)}`);
+  assert.equal(after.spoken, after.total, 'ses bitince tüm kelimeler parlak olmalı');
+
+  // 2. TTS hatası (kota) durumunda tüm kelimeler anında parlak (--fg) gösterilmeli
+  await page.evaluate(() => {
+    window.__listenMock.speakSynthesizeDelay = 60;
+    window.__listenMock.speakDelay = 0;
+    window.__listenMock.speakError = { kind: 'tts-quota' };
+    window.__listenMock.askReply = 'Ses üretilemediğinde tüm metin anında parlak görünür.';
+  });
+  await page.locator('#listenIn').fill('Kota testi');
+  await page.locator('#listenSend').click();
+  await page.waitForFunction(() => !document.querySelector('#listenTtsNote').hidden);
+  const onErr = await page.evaluate(() => {
+    const words = [...document.querySelectorAll('.listenLive .listenWord')];
+    return { total: words.length, spoken: words.filter(w => w.dataset.spoken === 'true').length };
+  });
+  assert.ok(onErr.total >= 5 && onErr.spoken === onErr.total, `TTS hatasında tüm kelimeler parlak olmalı: ${JSON.stringify(onErr)}`);
+});
+
 test('hata durumları: bağlantı yok, AI kotası, TTS kotası ve çevrimdışı', async t => {
   const { page } = await setup(t);
   await page.evaluate(() => { window.__listenMock.cfgKey = ''; });
@@ -747,7 +821,13 @@ test('menü: Sohbeti temizle 2 adım, ses seçici 30 satır ve seçim, hız 0,5�
   assert.equal(await page.locator('#listenVoiceList .listenVoiceRow').count(), 30);
   const selectedBefore = await page.locator('#listenVoiceList .listenVoiceRow[aria-selected="true"]').textContent();
   assert.match(selectedBefore, /Kore/);
+  assert.match(selectedBefore, /Kadın/);
   assert.match(selectedBefore, /✓/);
+  const voiceGenderCount = await page.evaluate(() => {
+    const metas = [...document.querySelectorAll('#listenVoiceList .listenVoiceMeta')].map(el => el.textContent);
+    return { total: metas.length, female: metas.filter(t => t.startsWith('Kadın')).length, male: metas.filter(t => t.startsWith('Erkek')).length };
+  });
+  assert.deepEqual(voiceGenderCount, { total: 30, female: 14, male: 16 });
   const fifth = page.locator('#listenVoiceList .listenVoiceRow').nth(5);
   const fifthName = await fifth.locator('span').first().textContent();
   await fifth.click();
@@ -976,7 +1056,7 @@ test('uçtan uca entegrasyon: gerçek listen-core + listen-io + listen.js + sett
         return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: ['Bahçede kim vardı?', 'Neden çağırdın?', 'Sonra ne oldu?'] }) }] } }] }), { status: 200 });
       }
       if (body.generationConfig?.responseMimeType === 'application/json') {
-        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ list: [{ name: 'Ayşe', greet: 'Bahçeye hoş geldin.' }] }) }] } }] }), { status: 200 });
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ list: [{ name: 'Ayşe', greet: 'Bahçeye hoş geldin.', gender: 'f' }] }) }] } }] }), { status: 200 });
       }
       return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Bahçede eski bir anahtar gördüm.' }] } }] }), { status: 200 });
     };
@@ -1033,7 +1113,8 @@ test('uçtan uca entegrasyon: gerçek listen-core + listen-io + listen.js + sett
     const saved = window.__e2e.threads.get('book-e2e|c:ayşe');
     const ttsReqs = window.__e2e.fetchLog.filter(r => r.body.generationConfig?.speechConfig);
     const replyTts = ttsReqs.find(r => r.body.contents?.[0]?.parts?.[0]?.text?.includes('anahtar'));
-    const expectedStyle = window.VarakListenCore.getCharacterStyle('book-e2e', 'c:ayşe');
+    const expectedStyle = window.VarakListenCore.getCharacterStyle('book-e2e', 'c:ayşe', { gender: 'f' });
+    const isFemale = window.VarakListenCore.FEMALE_VOICES.includes(expectedStyle.voice);
     const words = [...document.querySelectorAll('.listenLive .listenWord')];
     return {
       saved,
@@ -1041,6 +1122,7 @@ test('uçtan uca entegrasyon: gerçek listen-core + listen-io + listen.js + sett
       lastRate: window.__e2e.playedAudios.at(-1)?.playbackRate,
       ttsVoice: replyTts?.body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,
       expectedVoice: expectedStyle.voice,
+      isFemale,
       wordCount: words.length,
       spokenCount: words.filter(w => w.dataset.spoken === 'true').length,
     };
@@ -1050,7 +1132,8 @@ test('uçtan uca entegrasyon: gerçek listen-core + listen-io + listen.js + sett
   assert.ok(check.saved.turns[0].n > 0, `turda spoiler koruması için readLen (n) saklanmalı: ${JSON.stringify(check.saved.turns[0])}`);
   assert.ok(check.audioCount >= 4, 'karşılamalar, ara tepki ve ana yanıt oynatılmalı');
   assert.equal(check.lastRate, 1.2, 'VarakListenHost.setPrefs hızı TTS oynatmaya geçmeli');
-  assert.equal(check.ttsVoice, check.expectedVoice, 'karakterin deterministik sesi kullanılmalı');
+  assert.equal(check.ttsVoice, check.expectedVoice, 'karakterin deterministik kadın sesi kullanılmalı');
+  assert.equal(check.isFemale, true, 'kadın karaktere kadın sesi atanmalı');
   assert.ok(check.wordCount >= 5 && check.spokenCount === check.wordCount, 'canlı metin kelimeleri konuşma sonunda tamamen parlak olmalı');
 
   // 5. Spoiler koruması: daha ileride (n=90000) kayıtlı tur geçmiş aramada gizlenir

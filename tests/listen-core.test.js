@@ -8,16 +8,22 @@ const Backup = require('../backup-core.js');
 // Altı kereden çok anılan ve konuşan yedi kişi; sekizincisi metinde yok.
 const NAMES = ['Ayşe', 'Mehmet', 'Zeynep', 'Kerem', 'Leyla', 'Orhan', 'Selin'];
 const BOOK = NAMES.map(n => `"Gel," dedi ${n}.\n`.repeat(8)).join('');
-const castJson = JSON.stringify({ list: [...NAMES, 'Hayalet'].map(name => ({ name, greet: 'Merhaba.' })) });
+const castJson = JSON.stringify({ list: [...NAMES, 'Hayalet'].map((name, i) => ({ name, greet: 'Merhaba.', gender: i % 2 === 0 ? 'f' : 'm' })) });
 
-test('kişi listesi üstte Anlatıcı, altında en çok altı ve yalnız okunan metinde geçen karakterdir', () => {
+test('kişi listesi üstte Anlatıcı, altında en çok altı, cinsiyetli ve yalnız okunan metinde geçen karakterdir', () => {
   const cast = L.pickCast(L.parseCast(castJson), BOOK);
-  assert.deepEqual(cast[0], { id: 'narrator', name: 'Anlatıcı', greet: '' });
+  assert.deepEqual(cast[0], { id: 'narrator', name: 'Anlatıcı', greet: '', gender: 'u' });
   assert.equal(L.NARRATOR_ID, 'narrator');
+  assert.equal(L.CAST_VERSION, 2);
   assert.deepEqual(cast.slice(1).map(c => c.name), NAMES.slice(0, 6));
   assert.equal(cast[1].id, 'c:ayşe');
+  assert.equal(cast[1].gender, 'f');
+  assert.equal(cast[2].gender, 'm');
   assert.equal(L.pickCast(L.parseCast(castJson), 'Boş metin.').length, 1);
-  assert.deepEqual(L.buildCastPrompt({ provider: 'gemini', bookText: BOOK }), A.buildCastRequest({ provider: 'gemini', bookText: BOOK }));
+  const promptGemini = L.buildCastPrompt({ provider: 'gemini', bookText: BOOK });
+  assert.match(promptGemini.body.contents.at(-1).parts.at(-1).text, /"gender": "f"/);
+  const promptDeepseek = L.buildCastPrompt({ provider: 'deepseek', bookText: BOOK });
+  assert.match(promptDeepseek.body.messages.at(-1).content, /"gender": "f"/);
 });
 
 test('hız 0.5-2.0 arasına alınır, geçersiz değer 1.0 olur', () => {
@@ -42,11 +48,33 @@ test('renk ve ses aynı kitap ve kişi için sabittir; Anlatıcı 0 rengini ve s
   assert.equal(L.getCharacterStyle('kitap', 'narrator', { narratorVoice: 'Puck' }).voice, 'Puck');
 });
 
+test('30 Gemini sesi Kadın (14) ve Erkek (16) olarak ayrık bölünür; kadın karaktere yalnız kadın, erkek karaktere yalnız erkek sesi atanır', () => {
+  assert.equal(L.FEMALE_VOICES.length, 14);
+  assert.equal(L.MALE_VOICES.length, 16);
+  const combined = [...L.FEMALE_VOICES, ...L.MALE_VOICES].sort();
+  assert.deepEqual(combined, [...S.TTS_VOICES].sort());
+  const femaleSet = new Set(L.FEMALE_VOICES);
+  const maleSet = new Set(L.MALE_VOICES);
+  for (const name of ['c:krista-mars', 'c:whitney-cross', 'c:ayşe', 'c:leyla', ...Array.from({ length: 40 }, (_, i) => 'c:kadin-' + i)]) {
+    const st = L.getCharacterStyle('kiraci', name, { gender: 'f' });
+    assert.ok(femaleSet.has(st.voice), `${name} kadın sesi almalı, gelen: ${st.voice}`);
+  }
+  for (const name of ['c:blake-porter', 'c:mehmet', 'c:kerem', ...Array.from({ length: 40 }, (_, i) => 'c:erkek-' + i)]) {
+    const st = L.getCharacterStyle('kiraci', name, { gender: 'm' });
+    assert.ok(maleSet.has(st.voice), `${name} erkek sesi almalı, gelen: ${st.voice}`);
+  }
+  for (const v of S.TTS_VOICES) {
+    const meta = L.voiceMeta(v);
+    assert.match(meta.label, /^(?:Kadın|Erkek) · .+/);
+  }
+});
+
 test('sohbet isteği rol talimatını iki sağlayıcıda da değiştirir ve soruyu metnin sonuna koyar', () => {
   const base = { bookText: 'Okunan metin.', question: 'Hava nasıl?', chapter: 'İki', history: [{ q: 'Önce', a: 'Sonra' }] };
   const gemini = L.buildChatPrompt({ ...base, provider: 'gemini', character: { id: 'c:ayşe', name: 'Ayşe' } });
   const system = gemini.body.systemInstruction.parts[0].text;
   assert.match(system, /"Ayşe" kişisisin/);
+  assert.match(system, /2–4 kısa cümle/);
   assert.match(system, /İlk sözcükten/);
   assert.match(system, /dışı sorulara da/);
   assert.match(system, /telaffuz veya yazım farkları/);
@@ -54,7 +82,10 @@ test('sohbet isteği rol talimatını iki sağlayıcıda da değiştirir ve soru
   assert.match(gemini.body.contents[0].parts[0].text, /Okunan metin\./);
   assert.match(gemini.body.contents.at(-1).parts[0].text, /Ayşe[\s\S]*"İki"[\s\S]*Hava nasıl\?$/);
   const deepseek = L.buildChatPrompt({ ...base, provider: 'deepseek', character: { id: 'narrator' } });
-  assert.match(deepseek.body.messages[0].content, /Anlatıcı'sısın/);
+  assert.match(deepseek.body.messages[0].content, /dışarıdan bakan Anlatıcı/);
+  assert.match(deepseek.body.messages[0].content, /3\. şahısla anlat/);
+  assert.match(deepseek.body.messages[0].content, /asla bir karakterin ağzından "ben"/);
+  assert.match(deepseek.body.messages.at(-1).content, /3\. şahısla cevap ver/);
   assert.match(L.buildChatPrompt({ ...base, character: { id: 'c:x', name: 'Gölge', nick: true } })
     .body.systemInstruction.parts[0].text, /asla söyleme/);
 });

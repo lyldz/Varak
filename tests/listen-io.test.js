@@ -165,15 +165,31 @@ test('soru gerçek rota ile gider; ileri konumdaki geçmiş gönderilmez', async
   assert.doesNotMatch(sent.body, /ileride/);
 });
 
-test('kişiler renk ve sesle, hazır sorular istenen sayıda döner', async () => {
-  const book = '"Gel," dedi Ayşe.\n'.repeat(8);
-  const { net } = world({ texts: [book], cfi: '0:0:999',
-    fetch: async (_, { body }) => answer(/soru yaz/.test(body)
-      ? JSON.stringify({ questions: ['Bir neden?', 'İki neden?', 'Üç neden?'] })
-      : JSON.stringify({ list: [{ name: 'Ayşe' }] })) });
+test('kişiler cinsiyet uyumlu ses/renk ile döner; eski v1 önbelleği geçersiz sayılır, v2 önbelleği 0 API ile kullanılır', async () => {
+  const book = '"Gel," dedi Krista Mars.\n"Olur," dedi Blake Porter.\n'.repeat(8);
+  let castCalls = 0;
+  const local = {
+    // Eski v1 önbelleği (cinsiyetsiz/hatalı erkek sesiyle Krista): v2 ile geçersiz sayılmalı!
+    'varak.listenCast.kitap': JSON.stringify({ v: 1, n: 999999, characters: [{ id: 'c:krista-mars', name: 'Krista Mars', voice: 'Charon' }] }),
+  };
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async (_, { body }) => {
+      if (/soru yaz/.test(body)) return answer(JSON.stringify({ questions: ['Bir neden?', 'İki neden?', 'Üç neden?'] }));
+      castCalls++;
+      return answer(JSON.stringify({ list: [{ name: 'Krista Mars', gender: 'f' }, { name: 'Blake Porter', gender: 'm' }] }));
+    },
+  });
   const { characters, context } = await net.fetchCast();
-  assert.deepEqual(characters.map(c => [c.id, c.color > 0]), [['narrator', false], ['c:ayşe', true]]);
-  assert.ok(characters.every(c => S.TTS_VOICES.includes(c.voice)));
+  assert.equal(castCalls, 1, 'eski v1 önbelleği geçersiz sayılmalı ve yeniden çekilmeli');
+  assert.deepEqual(characters.map(c => [c.id, c.color > 0]), [['narrator', false], ['c:krista-mars', true], ['c:blake-porter', true]]);
+  assert.ok(L.FEMALE_VOICES.includes(characters[1].voice), `Krista Mars kadın sesi almalı: ${characters[1].voice}`);
+  assert.ok(L.MALE_VOICES.includes(characters[2].voice), `Blake Porter erkek sesi almalı: ${characters[2].voice}`);
+
+  // İkinci çağrı aynı readLen ile v2 önbelleğinden 0 API ile döner
+  const again = await net.fetchCast({ context });
+  assert.equal(castCalls, 1, 'v2 cast önbelleği 0 ek API çağrısı yapmalı');
+  assert.equal(again.cached, true);
   assert.equal((await net.fetchQuestions({ character: characters[1], context })).questions.length, 3);
 });
 
@@ -301,6 +317,47 @@ test('uzun cevaplarda ilk cümle hızlı ilk-ses için ayrı parça olarak başl
   await tick();
   audios[1].onended();
   await done;
+});
+
+test('preloadClip ara tepkiyi arka planda önbelleğe alır; sonraki speakText 0 API ile anında çalar ve 3+ parça paralel ön-hazırlanır', async () => {
+  let apiCalls = 0;
+  const { net, audios } = await speaking({
+    fetch: async () => { apiCalls++; return speech(); },
+  });
+  const cacheKey = { kind: 'filler', bookId: '_shared', characterId: 'narrator', text: 'Bakıyorum hemen.' };
+  const pre = await net.preloadClip({ text: 'Bakıyorum hemen.', voice: 'Kore', cacheKey });
+  assert.equal(pre.preloaded, true);
+  assert.equal(apiCalls, 1);
+  assert.equal(audios.length, 0, 'preload ses çalmamalı');
+
+  // Aynı klip tekrar preload edilince 0 API
+  const pre2 = await net.preloadClip({ text: 'Bakıyorum hemen.', voice: 'Kore', cacheKey });
+  assert.equal(pre2.cached, true);
+  assert.equal(apiCalls, 1);
+
+  // Ardından speakText çağrıldığında 0 ek API ile hemen çalar
+  const play = net.speakText({ text: 'Bakıyorum hemen.', voice: 'Kore', cacheKey });
+  await tick();
+  audios[0].onended();
+  const res = await play;
+  assert.equal(res.cached, true);
+  assert.equal(apiCalls, 1);
+
+  // 3 parçalık uzun cevapta ilk parça çalarken 2. ve 3. parçalar paralel ön-hazırlanır
+  apiCalls = 0;
+  const threePart = 'Birinci kısa cümle hemen başlasın diye burada bitiyor. '
+    + 'İkinci parça oldukça uzun bir açıklama cümlesi içeriyor ve buradaki olayları adım adım anlatmaya devam ediyor, karakterlerin niyetleri bu sahnede giderek daha belirgin hâle geliyor. '.repeat(2)
+    + 'Üçüncü parça ise kitabın son sahnesindeki gerilimi ve karakterler arasındaki yeni çatışmayı sakin bir tonla toparlayarak anlatımı tamamlıyor. '.repeat(2);
+  const done3 = net.speakText({ text: threePart });
+  await tick();
+  assert.ok(apiCalls >= 3, `ilk parça çalarken kalan 2 parça paralel ön-hazırlanmalı (apiCalls=${apiCalls})`);
+  for (let i = 1; i < audios.length; i++) { audios[i].onended(); await tick(); }
+  while (audios.some(a => a.playing)) {
+    const active = audios.find(a => a.playing);
+    active.onended();
+    await tick();
+  }
+  await done3;
 });
 
 test('seslendirme durdurulunca AbortError döner; yeni oturum eskisini keser; arka planda susar', async () => {

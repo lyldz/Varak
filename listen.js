@@ -50,7 +50,7 @@
     listeningActive: false, stoppingMic: false, micPartial: '',
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null, hintText: '',
     liveTurnIndex: -1, liveSync: null, fillerPlaying: false,
-    castAbort: null, qAbort: null, askAbort: null, speakAbort: null, fillerAbort: null, greetAbort: null, micAbort: null,
+    castAbort: null, qAbort: null, askAbort: null, speakAbort: null, fillerAbort: null, greetAbort: null, preloadAbort: null, micAbort: null,
   };
 
   function abortKey(key) {
@@ -60,7 +60,7 @@
     }
   }
   function abortAllOps() {
-    for (const key of ['castAbort', 'qAbort', 'askAbort', 'speakAbort', 'fillerAbort', 'greetAbort', 'micAbort']) abortKey(key);
+    for (const key of ['castAbort', 'qAbort', 'askAbort', 'speakAbort', 'fillerAbort', 'greetAbort', 'preloadAbort', 'micAbort']) abortKey(key);
   }
   function clampSpeed(v) {
     const C = core();
@@ -119,11 +119,11 @@
   }
   function threadIdFor(bookId, who) { return `${String(bookId || '')}|${String(who || '')}`; }
 
-  function characterStyle(bookId, id) {
+  function characterStyle(bookId, id, gender) {
     const C = core();
     if (C && typeof C.getCharacterStyle === 'function') {
       try {
-        const s = C.getCharacterStyle(bookId || '', id || narratorId(), { narratorVoice: state.voice });
+        const s = C.getCharacterStyle(bookId || '', id || narratorId(), { narratorVoice: state.voice, gender });
         if (s && typeof s === 'object' && ('color' in s || 'voice' in s)) return s;
       } catch {}
     }
@@ -133,18 +133,20 @@
     if (typeof item === 'string') {
       const name = item.trim();
       if (!name) return null;
-      const style = characterStyle(bookId, name);
-      return { id: name, name, greet: '', nick: false, color: style.color, voice: style.voice };
+      const style = characterStyle(bookId, name, 'u');
+      return { id: name, name, greet: '', gender: 'u', nick: false, color: style.color, voice: style.voice };
     }
     if (!item || typeof item !== 'object') return null;
     const id = String(item.id || item.characterId || item.who || item.name || item.displayName || '').trim();
     const name = String(item.name || item.displayName || item.characterName || item.title || item.who || id).trim();
     if (!id || !name) return null;
-    const style = characterStyle(bookId, id);
+    const gender = typeof item.gender === 'string' ? item.gender : 'u';
+    const style = characterStyle(bookId, id, gender);
     return {
       id,
       name,
       greet: typeof item.greet === 'string' ? item.greet.trim() : '',
+      gender,
       nick: !!item.nick,
       color: Number.isInteger(item.color) ? item.color : style.color,
       voice: typeof item.voice === 'string' && item.voice ? item.voice : style.voice,
@@ -331,7 +333,8 @@
   function applySpokenWords(count) {
     const sync = state.liveSync;
     if (!sync || !sync.wordEls.length) return;
-    const target = Math.max(0, Math.min(sync.wordEls.length, count));
+    // Monoton ilerleme: konuşma vurgusu asla başa sarmaz.
+    const target = Math.max(sync.spokenCount || 0, Math.min(sync.wordEls.length, count));
     for (let i = 0; i < sync.wordEls.length; i++) {
       const spoken = i < target ? 'true' : 'false';
       if (sync.wordEls[i].dataset.spoken !== spoken) sync.wordEls[i].dataset.spoken = spoken;
@@ -844,6 +847,7 @@
     loadThreadForCurrent().then(() => renderThread());
     loadQuestionsFor(state.whoLabel, state.who);
     speakGreeting();
+    preloadActiveFiller();
   }
 
   /* ---------- Thread kaydı ---------- */
@@ -1018,13 +1022,10 @@
     const seq = state.seq;
     const ctrl = new AbortController();
     state.speakAbort = ctrl;
-    let sawChunk = false;
     const fallbackMs = Math.max(600, Math.round(text.length * 60 / (state.speed || 1)));
-    const fallbackTimer = setTimeout(() => {
-      if (!sawChunk && state.open && seq === state.seq && state.orb === 'speaking') {
-        startLiveSyncSegment(text, fallbackMs, 0);
-      }
-    }, 60);
+    let startedChunk = false;
+    // Canlı metin vurgusu YALNIZ gerçek ses oynatımı başladığında (onChunk / onStart) 0'dan başlar;
+    // ses gelmeden önce tüm kelimeler sabit --listen-mut tonunda bekler ve asla başa sarmaz.
     Promise.resolve()
       .then(() => N.speakText({
         text,
@@ -1032,18 +1033,21 @@
         speed: state.speed,
         signal: ctrl.signal,
         keepPlayingUntilReady,
-        onStart: () => {
-          if (state.open && seq === state.seq) abortKey('fillerAbort');
+        onStart: info => {
+          if (!state.open || seq !== state.seq) return;
+          abortKey('fillerAbort');
+          if (!startedChunk && info && info.durationMs) {
+            startedChunk = true;
+            startLiveSyncSegment(text, info.durationMs, 0);
+          }
         },
         onChunk: info => {
           if (!state.open || seq !== state.seq) return;
-          sawChunk = true;
-          clearTimeout(fallbackTimer);
+          startedChunk = true;
           startLiveSyncSegment(info && info.text ? info.text : text, info && info.durationMs ? info.durationMs : fallbackMs, info ? info.index : 0);
         },
       }))
       .then(() => {
-        clearTimeout(fallbackTimer);
         if (state.speakAbort === ctrl) state.speakAbort = null;
         abortKey('fillerAbort');
         if (!state.open || seq !== state.seq) return;
@@ -1051,7 +1055,6 @@
         if (state.orb === 'speaking') setOrb('idle', 'done');
       })
       .catch(err => {
-        clearTimeout(fallbackTimer);
         if (state.speakAbort === ctrl) state.speakAbort = null;
         abortKey('fillerAbort');
         if (!state.open || seq !== state.seq) return;
@@ -1065,6 +1068,28 @@
         if (kind === 'tts-quota') showTtsNote('Ses üretilemedi (kota). Cevap yazılı gösteriliyor.', text);
         else showTtsNote('Ses üretilemedi. Cevap yazılı gösteriliyor.', text);
       });
+  }
+  function preloadActiveFiller() {
+    const N = net();
+    const H = host();
+    if (!state.open || !N || typeof N.preloadClip !== 'function') return;
+    const cfg = H && typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
+    if (!cfg.key) return;
+    const ch = currentCharacter();
+    const text = fillerFor(ch, 0);
+    if (!text) return;
+    abortKey('preloadAbort');
+    const ctrl = new AbortController();
+    state.preloadAbort = ctrl;
+    Promise.resolve()
+      .then(() => N.preloadClip({
+        text,
+        voice: speakerVoice(),
+        signal: ctrl.signal,
+        cacheKey: { kind: 'filler', bookId: '_shared', characterId: ch.id, text },
+      }))
+      .catch(() => {})
+      .finally(() => { if (state.preloadAbort === ctrl) state.preloadAbort = null; });
   }
 
   /* ---------- Tek-dokunuş mikrofon (otomatik sessizlik algılama) ---------- */
@@ -1412,19 +1437,31 @@
     const box = $('listenVoiceList');
     if (!box) return;
     box.textContent = '';
+    const C = core();
     for (const name of voices()) {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'listenVoiceRow';
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(name === state.voice));
+      const info = document.createElement('div');
+      info.className = 'listenVoiceInfo';
       const label = document.createElement('span');
+      label.className = 'listenVoiceName';
       label.textContent = name;
+      info.appendChild(label);
+      const meta = C && typeof C.voiceMeta === 'function' ? C.voiceMeta(name) : null;
+      if (meta && meta.label) {
+        const sub = document.createElement('small');
+        sub.className = 'listenVoiceMeta';
+        sub.textContent = meta.label;
+        info.appendChild(sub);
+      }
       const check = document.createElement('span');
       check.className = 'listenVoiceCheck';
       check.setAttribute('aria-hidden', 'true');
       check.textContent = name === state.voice ? '✓' : '';
-      row.appendChild(label);
+      row.appendChild(info);
       row.appendChild(check);
       row.onclick = () => selectVoice(name);
       box.appendChild(row);
@@ -1435,6 +1472,7 @@
     state.voice = name;
     savePrefs({ listenVoice: name });
     renderVoiceList();
+    preloadActiveFiller();
   }
   function updateSpeedUi() {
     const val = $('listenSpeedVal');
@@ -1595,6 +1633,7 @@
     renderThread();
     loadQuestionsFor(state.whoLabel, state.who);
     speakGreeting();
+    preloadActiveFiller();
   }
   function stopAudioAndMic() {
     const N = net();

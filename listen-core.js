@@ -11,6 +11,7 @@
   const NARRATOR_GREETING = 'Merhaba. Okuduğun yer hakkında ne sormak istersin?';
   const NARRATOR_FILLERS = ['Bakıyorum hemen.', 'Bir saniye, göz atayım.'];
   const CHARACTER_FILLERS = ['Hmm, bir düşüneyim.', 'Bir an bekle.'];
+  const CAST_VERSION = 2;
   const DEFAULT_SPEED = 1;
   const DEFAULT_VOICE = 'Kore';
   const MAX_CHARACTERS = 6;
@@ -18,6 +19,44 @@
   const ENOUGH_CHARS = 4000; // bundan kısa metinde Anlatıcı için 5 yerine 3 soru
   const MAX_QUESTION = 110;
   const MAX_Q = 2000, MAX_A = 8000, MAX_TURNS = 100;
+
+  // Resmi Google Gemini TTS / Chirp 3: HD 30 ses cinsiyet ve ton eşleştirmesi (14 Kadın + 16 Erkek = 30)
+  const FEMALE_VOICES = Object.freeze([
+    'Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux',
+    'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr',
+  ]);
+  const MALE_VOICES = Object.freeze([
+    'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Charon', 'Enceladus', 'Fenrir', 'Iapetus',
+    'Orus', 'Puck', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Umbriel', 'Zubenelgenubi',
+  ]);
+  const VOICE_TONES = Object.freeze({
+    Achernar: 'Yumuşak', Achird: 'Samimi', Algenib: 'Tok, pürüzlü', Algieba: 'Akıcı',
+    Alnilam: 'Net, kararlı', Aoede: 'Ferah', Autonoe: 'Parlak', Callirrhoe: 'Rahat',
+    Charon: 'Bilgilendirici', Despina: 'Akıcı', Enceladus: 'Nefesli, yumuşak', Erinome: 'Berrak',
+    Fenrir: 'Heyecanlı', Gacrux: 'Olgun', Iapetus: 'Berrak', Kore: 'Net, kararlı',
+    Laomedeia: 'Neşeli', Leda: 'Genç', Orus: 'Net, kararlı', Puck: 'Neşeli',
+    Pulcherrima: 'Net, direkt', Rasalgethi: 'Bilgilendirici', Sadachbia: 'Canlı', Sadaltager: 'Bilgili',
+    Schedar: 'Dengeli', Sulafat: 'Sıcak', Umbriel: 'Rahat', Vindemiatrix: 'Nazik',
+    Zephyr: 'Parlak', Zubenelgenubi: 'Günlük, doğal',
+  });
+  const FEMALE_SET = new Set(FEMALE_VOICES);
+  const MALE_SET = new Set(MALE_VOICES);
+
+  function normalizeGender(value) {
+    const g = String(value ?? '').trim().toLocaleLowerCase('tr');
+    if (g === 'f' || g === 'female' || g === 'kadın' || g === 'kadin' || g === 'k') return 'f';
+    if (g === 'm' || g === 'male' || g === 'erkek' || g === 'e') return 'm';
+    return 'u';
+  }
+
+  function voiceMeta(name) {
+    const n = String(name || '').trim();
+    const gender = FEMALE_SET.has(n) ? 'f' : MALE_SET.has(n) ? 'm' : 'u';
+    const genderLabel = gender === 'f' ? 'Kadın' : gender === 'm' ? 'Erkek' : '';
+    const tone = VOICE_TONES[n] || '';
+    const label = [genderLabel, tone].filter(Boolean).join(' · ');
+    return { name: n, gender, genderLabel, tone, label };
+  }
 
   const line = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
   const lower = s => String(s || '').replace(/­/g, '').normalize('NFC').toLocaleLowerCase('tr');
@@ -36,35 +75,77 @@
     return h >>> 0;
   }
 
-  function getCharacterStyle(bookId, id, { narratorVoice } = {}) {
+  function getCharacterStyle(bookId, id, { narratorVoice, gender } = {}) {
     const voices = S.TTS_VOICES;
     if (id === NARRATOR_ID) return { color: 0, voice: voices.includes(narratorVoice) ? narratorVoice : DEFAULT_VOICE };
+    const g = normalizeGender(gender);
+    const pool = g === 'f' ? FEMALE_VOICES : g === 'm' ? MALE_VOICES : voices;
     const h = hash(String(bookId || '') + '|' + String(id || ''));
-    return { color: 1 + (h % (COLOR_COUNT - 1)), voice: voices[Math.floor(h / (COLOR_COUNT - 1)) % voices.length] };
+    return { color: 1 + (h % (COLOR_COUNT - 1)), voice: pool[Math.floor(h / (COLOR_COUNT - 1)) % pool.length] };
   }
 
   /* ---------- Kişiler ---------- */
-  const buildCastPrompt = opts => A.buildCastRequest(opts);
-  const parseCast = text => A.parseCast(text);
+  const GENDER_HINT = '\nHer kişi nesnesine metinden anlaşılan cinsiyet alanını ekle: "gender": "f" (kadın), "m" (erkek) veya "u" (belirsiz).';
+
+  function buildCastPrompt(opts) {
+    const req = A.buildCastRequest(opts);
+    if (req?.body?.messages?.length) {
+      const last = req.body.messages[req.body.messages.length - 1];
+      if (typeof last?.content === 'string') last.content += GENDER_HINT;
+    } else if (req?.body?.contents?.length) {
+      const last = req.body.contents[req.body.contents.length - 1];
+      const part = last?.parts?.[last.parts.length - 1];
+      if (typeof part?.text === 'string') part.text += GENDER_HINT;
+    }
+    return req;
+  }
+
+  function parseCast(text) {
+    const base = A.parseCast(text);
+    const genders = new Map();
+    try {
+      const raw = JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
+      const arr = Array.isArray(raw) ? raw : (Array.isArray(raw?.list) ? raw.list : []);
+      for (const item of arr) {
+        if (!item || typeof item !== 'object') continue;
+        const key = lower(item.name || '');
+        if (key && !genders.has(key)) genders.set(key, normalizeGender(item.gender));
+      }
+    } catch {}
+    return base.map(p => ({ ...p, gender: genders.get(lower(p.name)) || normalizeGender(p.gender) }));
+  }
 
   function pickCast(list, bookText) {
+    const genders = new Map();
+    for (const item of Array.isArray(list) ? list : []) {
+      if (item && typeof item === 'object' && item.name) {
+        const key = lower(item.name);
+        if (!genders.has(key)) genders.set(key, normalizeGender(item.gender));
+      }
+    }
     const people = A.pickCast(list, bookText).slice(0, MAX_CHARACTERS)
-      .map(p => ({ id: characterId(p.name), name: p.name, greet: p.greet || '', ...(p.nick ? { nick: true } : {}) }));
-    return [{ id: NARRATOR_ID, name: NARRATOR_NAME, greet: '' }, ...people];
+      .map(p => ({
+        id: characterId(p.name),
+        name: p.name,
+        greet: p.greet || '',
+        gender: genders.get(lower(p.name)) || normalizeGender(p.gender),
+        ...(p.nick ? { nick: true } : {}),
+      }));
+    return [{ id: NARRATOR_ID, name: NARRATOR_NAME, greet: '', gender: 'u' }, ...people];
   }
 
   /* ---------- Sistem talimatları ---------- */
-  const COMMON = `- Cevabın yüksek sesle okunacak: düz konuşma dili, Türkçe, en çok 5 cümle; başlık, liste, yıldız, emoji ve sahne yönergesi yok.
+  const COMMON = `- Cevabın yüksek sesle okunacak: düz konuşma dili, Türkçe; normalde 2–4 kısa cümleyle doğal ve özlü konuş (okur açıkça detay ya da özet isterse biraz daha uzun olabilir); başlık, liste, yıldız, emoji ve sahne yönergesi yok.
 - İlk sözcükten başlayarak kendi ağzından ve kendi üslubunla konuş; "bir yapay zeka olarak" deme, rolden hiç çıkma.
 - Kitapla ilgisi olmayan ya da kitap dışı sorulara da rolün ve üslubunla doğal yanıt ver; geri çevirme.
 - Kullanıcı sesli konuşuyor; özel adlarda küçük telaffuz veya yazım farkları olabilir (ör. Blake/leyk), okunan metindeki en yakın kişi ya da olayla bağdaştır (okunmayan sonrasını açmadan).
 - Okurun okuduğu yer, verilen metnin sonudur. Sonrasını anlatma, ima etme, tahmin ettirme; kitabı başka yerden bilsen de o bilgiyi kullanma. Sorulursa oraya henüz gelmediğinizi rolünde kalarak söyle.
 - Metinde olmayan bir kitap olayını uydurma.`;
-  const NARRATOR_SYSTEM = `Sen bu kitabın Anlatıcı'sısın. Kitabın kendi anlatım üslubuyla, sohbet eder gibi konuşursun.\n${COMMON}`;
+  const NARRATOR_SYSTEM = `Sen bu kitabın dışarıdan bakan Anlatıcı'sısın; kitaptaki bir karakter değilsin. Olayları ve kişileri her zaman 3. şahısla anlat, asla bir karakterin ağzından "ben" diye konuşma. Kitabın anlatım üslubuyla, sohbet eder gibi konuşursun.\n${COMMON}`;
   const characterSystem = (name, nick) => `Sen bu kitaptaki "${name}" kişisisin. Onun sesi, kişiliği ve konuşma biçimiyle, "ben" diye konuşursun; yalnız onun bilebileceklerini bilirsin.${nick ? ' Gerçek adın ve kimliğin henüz açıklanmadı; asla söyleme ve ima etme.' : ''}\n${COMMON}`;
 
   const isNarrator = c => !c || c.id === NARRATOR_ID;
-  const roleLine = c => isNarrator(c) ? '(Anlatıcı olarak cevap ver.)'
+  const roleLine = c => isNarrator(c) ? '(Dışarıdan bakan Anlatıcı olarak 3. şahısla cevap ver; hiçbir karakterin ağzından "ben" deme.)'
     : `(Sen ${line(c.name, 60)} kişisisin; "ben" diye konuş.)`;
   const chapterLine = chapter => chapter ? `\n(Okur şu an "${line(chapter, 80)}" bölümünde.)` : '';
 
@@ -241,7 +322,8 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
   }
 
   return {
-    NARRATOR_ID, DEFAULT_SPEED, clampSpeed, pickCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
+    NARRATOR_ID, CAST_VERSION, DEFAULT_SPEED, FEMALE_VOICES, MALE_VOICES, normalizeGender, voiceMeta,
+    clampSpeed, pickCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
     buildChatPrompt, getCharacterStyle, nextState, classifyError, sanitizeThread, searchThreads,
     greetingText, pickFiller, tokenizeSpeechWords, spokenWordCount,
   };

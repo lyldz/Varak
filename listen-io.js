@@ -186,15 +186,40 @@
 
   const styled = (bookId, character) => ({
     ...character,
-    ...core().getCharacterStyle(bookId, character.id, { narratorVoice: prefs().listenVoice }),
+    ...core().getCharacterStyle(bookId, character.id, { narratorVoice: prefs().listenVoice, gender: character.gender }),
   });
 
+  const CAST_CACHE_PREFIX = 'varak.listenCast.';
+
+  function readCastCache(bookId, readLen) {
+    const raw = stored(CAST_CACHE_PREFIX + bookId);
+    const ver = core().CAST_VERSION || 2;
+    if (!raw || raw.v !== ver || raw.n !== readLen || !Array.isArray(raw.characters) || !raw.characters.length) return null;
+    return raw.characters;
+  }
+
+  function writeCastCache(bookId, readLen, characters) {
+    try {
+      root.localStorage?.setItem(CAST_CACHE_PREFIX + bookId, JSON.stringify({
+        v: core().CAST_VERSION || 2,
+        n: readLen,
+        characters: characters.map(({ id, name, greet, gender, nick }) => ({ id, name, greet: greet || '', gender: gender || 'u', ...(nick ? { nick: true } : {}) })),
+      }));
+    } catch {}
+  }
+
   async function fetchCast({ context, signal } = {}) {
-    const result = await aiCall(signal, context, opts => core().buildCastPrompt(opts));
-    const { bookId, text } = result.context;
+    const ctx = context || await collectReadContext();
+    const cached = readCastCache(ctx.bookId, ctx.readLen);
+    if (cached) {
+      return { characters: cached.map(c => styled(ctx.bookId, c)), context: ctx, cached: true };
+    }
+    const result = await aiCall(signal, ctx, opts => core().buildCastPrompt(opts));
+    const { bookId, text, readLen } = result.context;
     let characters;
     try { characters = core().pickCast(core().parseCast(result.text), text); }
     catch { throw failure('network', 'Kişiler çıkarılamadı. Tekrar dene.'); }
+    writeCastCache(bookId, readLen, characters);
     return { characters: characters.map(c => styled(bookId, c)), context: result.context };
   }
 
@@ -319,8 +344,10 @@
         signal.addEventListener('abort', onAbort, { once: true });
         audio.onended = () => resolve();
         audio.onerror = () => reject(failure('tts-network', 'Ses oynatılamadı.'));
-        onPlay?.(Number.isFinite(audio.duration) && audio.duration > 0 ? Math.round(audio.duration * 1000 / speed) : durationMs);
-        Promise.resolve(audio.play()).catch(() => reject(failure('tts-network', 'Ses başlatılamadı.')));
+        Promise.resolve(audio.play()).then(
+          () => onPlay?.(Number.isFinite(audio.duration) && audio.duration > 0 ? Math.round(audio.duration * 1000 / speed) : durationMs),
+          () => reject(failure('tts-network', 'Ses başlatılamadı.')),
+        );
       });
     } finally {
       signal.removeEventListener('abort', onAbort);
@@ -336,6 +363,7 @@
   let splitChunks = null;
   let speaking = null;
   const clipMem = new Map(); // 0 ms bellek katmanı (IndexedDB okuma gecikmesini ortadan kaldırır)
+  const pendingClips = new Map(); // aynı klip için eşzamanlı mükerrer TTS isteğini önler
   const clipKey = id => JSON.stringify([id.bookId, id.chapterId, id.model, id.voice, id.chunkHash, id.languageCode]);
 
   async function client() {
@@ -385,9 +413,72 @@
     if (match) {
       const head = match[1].trim();
       const tail = clean.slice(head.length).trim();
-      if (head && tail) return [head, ...splitChunks(tail, { minChars: 120, maxChars: 500 })];
+      if (head && tail) return [head, ...splitChunks(tail, { minChars: 100, maxChars: 380 })];
     }
-    return splitChunks(clean, { minChars: 120, maxChars: 500 });
+    return splitChunks(clean, { minChars: 100, maxChars: 380 });
+  }
+
+  function buildClipCacheId(cacheKey, options, targetVoice, clean) {
+    if (!cacheKey) return null;
+    return {
+      bookId: String(cacheKey.bookId || '_listen'),
+      chapterId: String(cacheKey.kind || 'clip') + ':' + String(cacheKey.characterId || ''),
+      model: options.ttsModel,
+      voice: targetVoice,
+      chunkHash: clean,
+      languageCode: 'tr-TR',
+    };
+  }
+
+  async function synthesizeCached(gemini, chunk, cacheId, options, targetVoice, signal) {
+    if (cacheId) {
+      const hit = await readCachedClip(cacheId);
+      if (hit) return { audio: hit, fallbackUsed: false, cached: true };
+      const k = clipKey(cacheId);
+      if (pendingClips.has(k)) {
+        const shared = await pendingClips.get(k);
+        if (signal?.aborted) throw aborted();
+        return { audio: shared.audio, fallbackUsed: !!shared.fallbackUsed, cached: false };
+      }
+      const run = (async () => {
+        const res = await gemini.synthesize({
+          text: chunk, model: options.ttsModel, voice: targetVoice,
+          autoFallback: options.ttsAutoFallback, languageCode: 'tr-TR', signal,
+        });
+        if (res?.audio) await writeCachedClip(cacheId, res.audio);
+        return res;
+      })();
+      pendingClips.set(k, run);
+      run.finally(() => { if (pendingClips.get(k) === run) pendingClips.delete(k); }).catch(() => {});
+      const res = await run;
+      return { ...res, cached: false };
+    }
+    const res = await gemini.synthesize({
+      text: chunk, model: options.ttsModel, voice: targetVoice,
+      autoFallback: options.ttsAutoFallback, languageCode: 'tr-TR', signal,
+    });
+    return { ...res, cached: false };
+  }
+
+  async function preloadClip({ text, voice, signal, cacheKey } = {}) {
+    const clean = String(text || '').replace(/[*_#`>]+/g, ' ').replace(/[^\S\n]+/g, ' ').trim();
+    if (!clean || !cacheKey || offline()) return { cached: false };
+    const link = linked(signal);
+    try {
+      const gemini = await client();
+      if (link.signal.aborted) return { cached: false };
+      const options = prefs();
+      const targetVoice = voice || options.listenVoice;
+      const cacheId = buildClipCacheId(cacheKey, options, targetVoice, clean);
+      const hit = await readCachedClip(cacheId);
+      if (hit) return { cached: true };
+      await synthesizeCached(gemini, clean, cacheId, options, targetVoice, link.signal);
+      return { cached: false, preloaded: true };
+    } catch {
+      return { cached: false };
+    } finally {
+      link.done();
+    }
   }
 
   async function speakText({ text, voice, speed, signal, cacheKey, keepPlayingUntilReady = false, onStart, onChunk } = {}) {
@@ -403,36 +494,23 @@
       const targetVoice = voice || options.listenVoice;
       const rate = core().clampSpeed(speed ?? options.listenSpeed);
       const chunks = splitForFastStart(clean, cacheKey);
-      const cacheId = (cacheKey && chunks.length === 1) ? {
-        bookId: String(cacheKey.bookId || '_listen'),
-        chapterId: String(cacheKey.kind || 'clip') + ':' + String(cacheKey.characterId || ''),
-        model: options.ttsModel,
-        voice: targetVoice,
-        chunkHash: clean,
-        languageCode: 'tr-TR',
-      } : null;
-      const synthesize = async chunk => {
-        if (cacheId) {
-          const hit = await readCachedClip(cacheId);
-          if (hit) return { audio: hit, fallbackUsed: false, cached: true };
-        }
-        const res = await gemini.synthesize({
-          text: chunk, model: options.ttsModel, voice: targetVoice,
-          autoFallback: options.ttsAutoFallback, languageCode: 'tr-TR', signal: link.signal,
-        });
-        if (cacheId && res?.audio) await writeCachedClip(cacheId, res.audio);
-        return { ...res, cached: false };
-      };
+      const cacheId = chunks.length === 1 ? buildClipCacheId(cacheKey, options, targetVoice, clean) : null;
       const startSynth = chunk => {
-        const pending = synthesize(chunk);
+        const pending = synthesizeCached(gemini, chunk, cacheId, options, targetVoice, link.signal);
         pending.catch(() => {}); // önden istenen parça, beklenmeden iptal edilebilir
         return pending;
       };
+      // İlk parça başlarken sonraki en çok 2 parça paralel ön-hazırlanır (geçişte sıfır sessizlik).
+      const prefetched = new Map();
+      const ensurePrefetch = idx => {
+        if (idx < chunks.length && !prefetched.has(idx)) prefetched.set(idx, startSynth(chunks[idx]));
+      };
       let fallbackUsed = false;
       let cached = false;
-      let next = startSynth(chunks[0]);
+      ensurePrefetch(0);
       for (let i = 0; i < chunks.length; i++) {
-        const result = await next;
+        const result = await prefetched.get(i);
+        prefetched.delete(i);
         if (link.signal.aborted) throw aborted();
         if (i === 0 && keepPlayingUntilReady) {
           stopSpeaking();
@@ -440,7 +518,8 @@
         }
         fallbackUsed ||= !!result.fallbackUsed;
         cached ||= !!result.cached;
-        if (i + 1 < chunks.length) next = startSynth(chunks[i + 1]);
+        ensurePrefetch(i + 1);
+        ensurePrefetch(i + 2);
         if (i === 0) onStart?.({ fallbackUsed, cached, totalChunks: chunks.length });
         await (audioBridge() ? playNative : playWeb)(result.audio, rate, link.signal, {
           fallbackText: chunks[i],
@@ -579,7 +658,7 @@
   const clearBookThreads = bookId => root.VarakListenHost.clearBookThreads(bookId);
 
   return {
-    collectReadContext, fetchCast, fetchQuestions, askCharacter, speakText, stopSpeaking,
+    collectReadContext, fetchCast, fetchQuestions, askCharacter, speakText, preloadClip, stopSpeaking,
     startListening, stopListening, cancelListening, isMicSupported,
     listThreads, getThread, saveThread, deleteThread, clearBookThreads, onNativeEvent,
   };

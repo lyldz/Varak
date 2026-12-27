@@ -1,6 +1,7 @@
 package io.github.lyldz.varak;
 
 import android.Manifest;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -203,6 +204,7 @@ public class MainActivity extends BridgeActivity {
                 notifyUpdate(-1, "error", "Geçersiz güncelleme adresi");
                 return;
             }
+            VarakNotifications.cancelUpdateAvailable(MainActivity.this);
             new Thread(() -> {
                 HttpURLConnection conn = null;
                 File out = new File(new File(getCacheDir(), "updates"), "varak-update.apk");
@@ -270,7 +272,9 @@ public class MainActivity extends BridgeActivity {
                             Uri apkUri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", out);
                             Intent install = new Intent(Intent.ACTION_VIEW);
                             install.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                            install.setClipData(ClipData.newRawUri("Varak APK", apkUri));
                             install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            VarakNotifications.cancelUpdateAvailable(MainActivity.this);
                             startActivity(install);
                             notifyUpdate(100, "done", "");
                         } catch (Exception e) {
@@ -321,9 +325,24 @@ public class MainActivity extends BridgeActivity {
             ReadingReminderWorker.configure(MainActivity.this, enabled, time, days);
         }
 
+        @JavascriptInterface public String getVersionName() {
+            if (!isMainFrameTrusted()) return "";
+            return UpdateCheckWorker.getInstalledVersion(MainActivity.this);
+        }
+
+        @JavascriptInterface public void clearInstalledUpdateNotification() {
+            if (!isMainFrameTrusted()) return;
+            UpdateCheckWorker.clearInstalledUpdateNotification(MainActivity.this);
+        }
+
         @JavascriptInterface public void notifyUpdateAvailable(String version, String notesText) {
             if (!isMainFrameTrusted()) return;
             if (version == null || version.trim().isEmpty()) return;
+            String installed = UpdateCheckWorker.getInstalledVersion(MainActivity.this);
+            if (UpdateCheckWorker.cmpVer(version, installed) <= 0) {
+                UpdateCheckWorker.clearInstalledUpdateNotification(MainActivity.this);
+                return;
+            }
             SharedPreferences sp = getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE);
             if (!sp.getBoolean(UpdateCheckWorker.KEY_ENABLED, true)) return;
             String last = sp.getString(UpdateCheckWorker.KEY_LAST_NOTIFIED, "");
@@ -676,6 +695,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         installNativeBridge();
+        UpdateCheckWorker.clearInstalledUpdateNotification(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= 28) {
             getWindow().getAttributes().layoutInDisplayCutoutMode =

@@ -258,5 +258,5 @@ test('yazı boyutları, kart boyutu, mini sayfa önizlemesi ve su damlası toast
   // app.js 500ms duraksama + drop: true
   const app = read('app.js');
   assert.match(app, /SCRUB_PREVIEW_MS = 500/);
-  assert.match(app, /toast\(`Varak güncel \(v\$\{APP_VERSION\}\) ✓`, 2800, \{ drop: true \}\)/);
+  assert.match(app, /toast\(`Varak güncel \(v\$\{INSTALLED_VERSION\}\) ✓`, 2800, \{ drop: true \}\)/);
 });

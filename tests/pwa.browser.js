@@ -11,6 +11,82 @@ const { serveVarak } = require('./support/web-server');
 
 const www = path.resolve(__dirname, '../www');
 
+test('Android WebView eski worker’dan geçerken açık sayfa yalnızca bir kez yenilenir', { timeout: 45000 }, async t => {
+  const sw = await fs.readFile(path.join(www, 'sw.js'), 'utf8');
+  const oldCache = 'varak-v106-04-pwa1';
+  let release = 'old';
+  const server = await serveVarak(www, {
+    transform(name, data) {
+      if (release === 'old') {
+        if (name === 'index.html') return '<html data-release="old"><script src="app.js"></script></html>';
+        if (name === 'app.js') return "navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });";
+        if (name === 'sw.js') return sw.replace(/const CACHE = '[^']+'/, `const CACHE = '${oldCache}'`)
+          .replace(/^const ANDROID_WEBVIEW = .*;$/m, 'const ANDROID_WEBVIEW = false;');
+      }
+      if (name === 'index.html') return data.toString().replace('<html ', '<html data-release="new" ');
+    },
+  });
+  t.after(() => server.close());
+  const ua = 'Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.81 Mobile Safari/537.36';
+  const browser = await chromium.launch({ args: [`--user-agent=${ua}`] });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.addInitScript(() => { window.VarakNative = { getVersionName: () => '106.05' }; });
+  const page = await context.newPage();
+  await page.goto(server.url);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.reload();
+  assert.equal(await page.locator('html').getAttribute('data-release'), 'old');
+  assert.equal(await page.evaluate(() => !!navigator.serviceWorker.controller), true);
+  assert.equal(await page.evaluate(key => caches.has(key), oldCache), true);
+  await page.evaluate(() => caches.open('other-app-cache').then(() => true));
+  let navigations = 0;
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
+
+  release = 'new';
+  await Promise.all([
+    page.waitForEvent('framenavigated', { predicate: frame => frame === page.mainFrame() }),
+    page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().then(() => true)),
+  ]);
+  await page.waitForFunction(() => document.querySelector('#appVerTxt')?.textContent === 'v106.05');
+  assert.equal(await page.locator('html').getAttribute('data-release'), 'new');
+  await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistrations()).length === 0 &&
+    (await caches.keys()).every(key => !key.startsWith('varak-v')));
+  assert.equal(await page.evaluate(() => caches.has('other-app-cache')), true);
+  await delay(1200);
+  assert.equal(navigations, 1);
+});
+
+test('Android köprüsü yeni Service Worker kaydetmez ve eski Varak kayıtlarını temizler', { timeout: 30000 }, async t => {
+  const server = await serveVarak(www, {
+    intercept(name, req, res) {
+      if (name !== 'legacy-sw.js') return false;
+      res.writeHead(200, { 'Content-Type': 'text/javascript' }).end("self.addEventListener('install', () => {});");
+      return true;
+    },
+  });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.addInitScript(() => { window.VarakNative = { getVersionName: () => '106.06-deneme' }; });
+  const page = await context.newPage();
+  await page.goto(server.url);
+  assert.equal(await page.locator('#appVerTxt').textContent(), 'v106.06-deneme');
+  assert.deepEqual(await page.evaluate(async () => [(await navigator.serviceWorker.getRegistrations()).length, await caches.keys()]), [0, []]);
+
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register('legacy-sw.js');
+    await navigator.serviceWorker.ready;
+    await Promise.all(['varak-v106-03-pwa1', 'varak-v106-04-pwa1', 'other-app-cache'].map(key => caches.open(key)));
+  });
+  assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 1);
+  await page.reload();
+  await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistrations()).length === 0 &&
+    (await caches.keys()).every(key => !key.startsWith('varak-v')));
+  assert.deepEqual(await page.evaluate(() => caches.keys()), ['other-app-cache']);
+});
+
 test('kesilen kurulum ve iki sekmeli PWA geçişi çevrimdışı kitabı korur', { timeout: 90000 }, async t => {
   const fixtureDir = await fs.mkdtemp(path.join(os.tmpdir(), 'varak-pwa-'));
   t.after(() => fs.rm(fixtureDir, { recursive: true, force: true }));

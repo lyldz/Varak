@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v106-05-pwa1'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v106-05-pwa2'`): kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Web PWA’da yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği 3 saniye ile sınırlıdır. Android APK sürümü paket bilgisinden okunur ve eski WebView önbelleği ilk geçişte temizlenir.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v5):** 8 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez) ve `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -49,7 +49,7 @@
 | `motion.js`, `confirm-undo-core.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu) ve uygulama içi onay sheet'i (`#mConfirm` / `askConfirm`) ile 5 sn "Geri al" kuyruğu (`VarakConfirmUndo`); test: `tests/motion.test.js`, `tests/confirm-undo.test.js`. |
 | `sample-book-core.js`, `assets/sample-tr.epub` | İlk açılışta boş kitaplıkta `"Örnek kitapla dene"` akışı, özgün telifsiz Türkçe örnek EPUB (`Kâğıdın Sessizliği`, `< 30 KB`), `"Örnek"` etiketi, kalıcı silmede `varak.sampleDismissed` kaydı ve KOSync/BookOrbit yalıtımı; test: `tests/sample-book.test.js`. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
-| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v106-05-pwa1`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
+| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v106-05-pwa2`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |
 | `fonts/` & `fonts/catalog/` | UI yazı tipleri ve 22 çevrimdışı okuma yazı tipi (`fonts/catalog.css`). |
 

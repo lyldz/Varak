@@ -124,3 +124,27 @@ test('dinle sohbetleri yedeğe girmez', () => {
   assert.doesNotMatch(backup, /listenThreads/);
   assert.equal(Backup.validate({ v: 1, prefs: { listenSpeed: 1.5, listenVoice: 'Puck' } }), '');
 });
+
+test('karşılama metni, rol bazlı ara tepki ve konuşmayla senkron kelime zamanlaması', () => {
+  assert.match(L.greetingText({ id: 'narrator' }), /Merhaba/);
+  assert.equal(L.greetingText({ id: 'c:ayşe', name: 'Ayşe', greet: 'Bahçeye hoş geldin.' }), 'Bahçeye hoş geldin.');
+  assert.match(L.greetingText({ id: 'c:ayşe', name: 'Ayşe' }), /Ayşe ile konuşuyorsun/);
+
+  const nf0 = L.pickFiller({ id: 'narrator' }, 0);
+  const nf1 = L.pickFiller({ id: 'narrator' }, 1);
+  assert.notEqual(nf0, nf1);
+  assert.equal(L.pickFiller({ id: 'narrator' }, 2), nf0);
+  const cf0 = L.pickFiller({ id: 'c:ayşe', name: 'Ayşe' }, 0);
+  assert.notEqual(cf0, nf0);
+
+  const tokens = L.tokenizeSpeechWords('İlk cümle bitti. İkinci, uzun kelime!');
+  const words = tokens.filter(t => t.isWord);
+  assert.equal(words.length, 6);
+  // Noktalı kelime ("bitti.") noktasız eşit uzunluklu kelimeden daha fazla ağırlık taşır.
+  assert.ok(words[2].weight > words[1].weight);
+  assert.equal(L.spokenWordCount(tokens, 0, 2000), 1);
+  const mid = L.spokenWordCount(tokens, 1000, 2000);
+  assert.ok(mid >= 2 && mid < words.length, `orta noktada ilerleme: ${mid}`);
+  assert.equal(L.spokenWordCount(tokens, 2000, 2000), words.length);
+  assert.equal(L.spokenWordCount([], 500, 1000), 0);
+});

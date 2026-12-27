@@ -234,9 +234,31 @@
     if (event && playing && event.id === playing.id) playing.finish(event);
   }
 
-  async function playNative(blob, speed, signal) {
+  function wavDurationMs(bytes, speed, fallbackText = '') {
+    const rate = Math.max(0.5, Math.min(2, Number(speed) || 1));
+    if (bytes && bytes.length >= 44
+        && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+        && bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const byteRate = view.getUint32(28, true);
+      let dataBytes = bytes.length - 44;
+      for (let off = 12; off + 8 <= bytes.length;) {
+        const size = view.getUint32(off + 4, true);
+        if (bytes[off] === 0x64 && bytes[off + 1] === 0x61 && bytes[off + 2] === 0x74 && bytes[off + 3] === 0x61) {
+          dataBytes = Math.min(size, bytes.length - off - 8);
+          break;
+        }
+        off += 8 + size + (size % 2);
+      }
+      if (byteRate > 0 && dataBytes > 0) return Math.max(1, Math.round((dataBytes / byteRate) * 1000 / rate));
+    }
+    return Math.max(400, Math.round(String(fallbackText || '').length * 65 / rate));
+  }
+
+  async function playNative(blob, speed, signal, { onPlay, fallbackText } = {}) {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     if (signal.aborted) throw aborted();
+    const durationMs = wavDurationMs(bytes, speed, fallbackText);
     let binary = '';
     for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
     const id = ++nativeId;
@@ -257,6 +279,7 @@
         timer = setTimeout(() => reject(failure('tts-network', 'Ses oynatılamadı.')), bytes.length / 32000 / speed * 1000 + 15000);
         nativeCall('play', { rate: speed, audio: btoa(binary) }, id).then(ok => {
           if (!ok) reject(failure('tts-network', 'Ses oynatılamadı.'));
+          else onPlay?.(durationMs);
         });
       });
     } finally {
@@ -266,7 +289,14 @@
     }
   }
 
-  async function playWeb(blob, speed, signal) {
+  async function playWeb(blob, speed, signal, { onPlay, fallbackText } = {}) {
+    let durationMs = Math.max(400, Math.round(String(fallbackText || '').length * 65 / (speed || 1)));
+    try {
+      if (typeof blob?.arrayBuffer === 'function') {
+        durationMs = wavDurationMs(new Uint8Array(await blob.arrayBuffer()), speed, fallbackText);
+      }
+    } catch {}
+    if (signal.aborted) throw aborted();
     const url = root.URL.createObjectURL(blob);
     const audio = new root.Audio(url);
     let onAbort;
@@ -277,6 +307,7 @@
         signal.addEventListener('abort', onAbort, { once: true });
         audio.onended = () => resolve();
         audio.onerror = () => reject(failure('tts-network', 'Ses oynatılamadı.'));
+        onPlay?.(Number.isFinite(audio.duration) && audio.duration > 0 ? Math.round(audio.duration * 1000 / speed) : durationMs);
         Promise.resolve(audio.play()).catch(() => reject(failure('tts-network', 'Ses başlatılamadı.')));
       });
     } finally {
@@ -289,6 +320,7 @@
 
   /* ---------- Gemini TTS ---------- */
   let ttsClient = null;
+  let ttsCache = null;
   let splitChunks = null;
   let speaking = null;
 
@@ -299,6 +331,9 @@
         getKeys: () => root.VarakTts.getKeys(),
         fetchImpl: (...args) => root.fetch(...args),
       });
+      if (!ttsCache && typeof Tts.createTtsAudioCache === 'function') {
+        ttsCache = Tts.createTtsAudioCache({ indexedDB: root.indexedDB });
+      }
       splitChunks = Tts.splitTtsChunks;
     }
     return ttsClient;
@@ -309,37 +344,73 @@
     speaking = null;
   }
 
-  async function speakText({ text, voice, speed, signal, onStart } = {}) {
-    stopSpeaking();
+  async function readCachedClip(identity) {
+    if (!ttsCache || !identity) return null;
+    try { return await ttsCache.get(identity); } catch { return null; }
+  }
+  async function writeCachedClip(identity, audio) {
+    if (!ttsCache || !identity || !audio) return;
+    try { await ttsCache.put(identity, audio); } catch {}
+  }
+
+  async function speakText({ text, voice, speed, signal, cacheKey, keepPlayingUntilReady = false, onStart, onChunk } = {}) {
+    if (!keepPlayingUntilReady) stopSpeaking();
     const clean = String(text || '').replace(/[*_#`>]+/g, ' ').replace(/[^\S\n]+/g, ' ').trim();
     if (!clean) throw failure('no-text', 'Okunacak metin yok.');
     const link = linked(signal);
-    speaking = link.control;
+    if (!keepPlayingUntilReady) speaking = link.control;
     try {
       const gemini = await client();
       if (link.signal.aborted) throw aborted();
       const options = prefs();
+      const targetVoice = voice || options.listenVoice;
       const rate = core().clampSpeed(speed ?? options.listenSpeed);
       const chunks = splitChunks(clean, { minChars: 120, maxChars: 600 });
-      const synthesize = chunk => {
-        const pending = gemini.synthesize({
-          text: chunk, model: options.ttsModel, voice: voice || options.listenVoice,
+      const cacheId = (cacheKey && chunks.length === 1) ? {
+        bookId: String(cacheKey.bookId || '_listen'),
+        chapterId: String(cacheKey.kind || 'clip') + ':' + String(cacheKey.characterId || ''),
+        model: options.ttsModel,
+        voice: targetVoice,
+        chunkHash: clean,
+        languageCode: 'tr-TR',
+      } : null;
+      const synthesize = async chunk => {
+        if (cacheId) {
+          const hit = await readCachedClip(cacheId);
+          if (hit) return { audio: hit, fallbackUsed: false, cached: true };
+        }
+        const res = await gemini.synthesize({
+          text: chunk, model: options.ttsModel, voice: targetVoice,
           autoFallback: options.ttsAutoFallback, languageCode: 'tr-TR', signal: link.signal,
         });
+        if (cacheId && res?.audio) await writeCachedClip(cacheId, res.audio);
+        return { ...res, cached: false };
+      };
+      const startSynth = chunk => {
+        const pending = synthesize(chunk);
         pending.catch(() => {}); // önden istenen parça, beklenmeden iptal edilebilir
         return pending;
       };
       let fallbackUsed = false;
-      let next = synthesize(chunks[0]);
+      let cached = false;
+      let next = startSynth(chunks[0]);
       for (let i = 0; i < chunks.length; i++) {
         const result = await next;
         if (link.signal.aborted) throw aborted();
-        fallbackUsed ||= result.fallbackUsed;
-        if (i + 1 < chunks.length) next = synthesize(chunks[i + 1]);
-        if (i === 0) onStart?.({ fallbackUsed });
-        await (audioBridge() ? playNative : playWeb)(result.audio, rate, link.signal);
+        if (i === 0 && keepPlayingUntilReady) {
+          stopSpeaking();
+          speaking = link.control;
+        }
+        fallbackUsed ||= !!result.fallbackUsed;
+        cached ||= !!result.cached;
+        if (i + 1 < chunks.length) next = startSynth(chunks[i + 1]);
+        if (i === 0) onStart?.({ fallbackUsed, cached, totalChunks: chunks.length });
+        await (audioBridge() ? playNative : playWeb)(result.audio, rate, link.signal, {
+          fallbackText: chunks[i],
+          onPlay: durationMs => onChunk?.({ index: i, total: chunks.length, text: chunks[i], durationMs }),
+        });
       }
-      return { fallbackUsed };
+      return cacheKey ? { fallbackUsed, cached } : { fallbackUsed };
     } catch (error) {
       if (error?.name === 'AbortError' || link.signal.aborted) throw aborted();
       throw error?.code === 'tts-network' ? error : normalize(error, 'tts');

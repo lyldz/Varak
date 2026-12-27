@@ -149,6 +149,56 @@ test('web seslendirme hız, ses ve tr-TR ile yedek anahtara geçer ve bitince te
   assert.equal(sent.at(-1).key, 'iki');
 });
 
+test('önbellekli kısa klip (ara tepki / karşılama) ikinci çalmada 0 API isteği yapar ve onChunk süresi bildirir', async () => {
+  let apiCalls = 0;
+  const chunks = [];
+  const { net, audios } = await speaking({
+    fetch: async () => { apiCalls++; return speech(); },
+  });
+  const cacheKey = { kind: 'filler', bookId: '_shared', characterId: 'narrator', text: 'Bakıyorum hemen.' };
+  const first = net.speakText({ text: 'Bakıyorum hemen.', voice: 'Kore', speed: 1, cacheKey, onChunk: info => chunks.push(info) });
+  await tick();
+  audios[0].onended();
+  const r1 = await first;
+  assert.equal(apiCalls, 1);
+  assert.equal(r1.cached, false);
+  assert.equal(chunks.length, 1);
+  assert.ok(chunks[0].durationMs > 0);
+
+  const second = net.speakText({ text: 'Bakıyorum hemen.', voice: 'Kore', speed: 1, cacheKey });
+  await tick();
+  audios[1].onended();
+  const r2 = await second;
+  assert.equal(apiCalls, 1, 'aynı ses+metin önbellekten 0 API ile gelmeli');
+  assert.equal(r2.cached, true);
+});
+
+test('keepPlayingUntilReady ana yanıt sentezlenirken ara tepkiyi kesmez, hazır olunca temiz devralır', async () => {
+  let releaseMain;
+  let calls = 0;
+  const { net, audios } = await speaking({
+    fetch: () => {
+      calls++;
+      if (calls === 1) return Promise.resolve(speech());
+      return new Promise(resolve => { releaseMain = () => resolve(speech()); });
+    },
+  });
+  const filler = assert.rejects(net.speakText({ text: 'Bakıyorum hemen.' }), { name: 'AbortError' });
+  await tick();
+  assert.equal(audios[0].playing, true);
+  const main = net.speakText({ text: 'Asıl yanıt burada.', keepPlayingUntilReady: true });
+  await tick();
+  // Ana yanıt henüz sentezlenirken ara tepki çalmaya devam eder
+  assert.equal(audios[0].playing, true);
+  releaseMain();
+  await filler;
+  await tick();
+  assert.equal(audios[0].playing, false, 'ana yanıt hazır olunca ara tepki kesilmeli');
+  assert.equal(audios[1].playing, true);
+  audios[1].onended();
+  await main;
+});
+
 test('seslendirme durdurulunca AbortError döner; yeni oturum eskisini keser; arka planda susar', async () => {
   const { net, audios, listeners } = await speaking({ fetch: async () => speech() });
   const first = assert.rejects(net.speakText({ text: 'Bir.' }), { name: 'AbortError' });

@@ -8,6 +8,9 @@
 
   const NARRATOR_ID = 'narrator';
   const NARRATOR_NAME = 'Anlatıcı';
+  const NARRATOR_GREETING = 'Merhaba. Okuduğun yer hakkında ne sormak istersin?';
+  const NARRATOR_FILLERS = ['Bakıyorum hemen.', 'Bir saniye, göz atayım.'];
+  const CHARACTER_FILLERS = ['Hmm, bir düşüneyim.', 'Bir an bekle.'];
   const DEFAULT_SPEED = 1;
   const DEFAULT_VOICE = 'Kore';
   const MAX_CHARACTERS = 6;
@@ -63,6 +66,63 @@
   const roleLine = c => isNarrator(c) ? '(Anlatıcı olarak cevap ver.)'
     : `(Sen ${line(c.name, 60)} kişisisin; "ben" diye konuş.)`;
   const chapterLine = chapter => chapter ? `\n(Okur şu an "${line(chapter, 80)}" bölümünde.)` : '';
+
+  /* ---------- Karşılama, ara tepki ve konuşmayla senkron kelime zamanlaması ---------- */
+  function greetingText(character) {
+    if (isNarrator(character)) return NARRATOR_GREETING;
+    const greet = line(character.greet, 200);
+    if (greet) return greet;
+    const name = line(character.name, 60) || NARRATOR_NAME;
+    return `${name} ile konuşuyorsun. Ne sormak istersin?`;
+  }
+
+  function pickFiller(character, seed = 0) {
+    const pool = isNarrator(character) ? NARRATOR_FILLERS : CHARACTER_FILLERS;
+    const idx = Math.abs(Math.floor(Number(seed) || 0)) % pool.length;
+    return pool[idx];
+  }
+
+  function tokenizeSpeechWords(text) {
+    const parts = String(text || '').match(/\S+|\s+/g) || [];
+    const tokens = [];
+    let totalWeight = 0;
+    for (const part of parts) {
+      if (/^\s+$/.test(part)) {
+        tokens.push({ text: part, isWord: false, weight: 0, start: 0, end: 0 });
+        continue;
+      }
+      let weight = Math.max(2, part.replace(/[^\p{L}\p{N}]/gu, '').length || part.length);
+      if (/[.!?…]["”’')]*$/.test(part)) weight += 6;
+      else if (/[,;:—–-]["”’')]*$/.test(part)) weight += 3;
+      totalWeight += weight;
+      tokens.push({ text: part, isWord: true, weight, start: 0, end: 0 });
+    }
+    let acc = 0;
+    const denom = totalWeight || 1;
+    for (const tok of tokens) {
+      if (!tok.isWord) continue;
+      tok.start = acc / denom;
+      acc += tok.weight;
+      tok.end = acc / denom;
+    }
+    return tokens;
+  }
+
+  function spokenWordCount(tokens, elapsedMs, durationMs) {
+    const words = Array.isArray(tokens) ? tokens.filter(t => t.isWord) : [];
+    if (!words.length) return 0;
+    const dur = Number(durationMs);
+    const el = Number(elapsedMs);
+    if (!(dur > 0) || el >= dur) return words.length;
+    if (!(el > 0)) return 1;
+    const progress = Math.min(1, el / dur);
+    let spoken = 0;
+    for (const w of words) {
+      if (w.start <= progress) spoken++;
+      else break;
+    }
+    return Math.max(1, spoken);
+  }
 
   function buildChatPrompt({ character, question, chapter, history, ...rest }) {
     const req = A.buildRequest({
@@ -182,5 +242,6 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
   return {
     NARRATOR_ID, DEFAULT_SPEED, clampSpeed, pickCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
     buildChatPrompt, getCharacterStyle, nextState, classifyError, sanitizeThread, searchThreads,
+    greetingText, pickFiller, tokenizeSpeechWords, spokenWordCount,
   };
 });

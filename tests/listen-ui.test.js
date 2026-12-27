@@ -98,7 +98,7 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
   const modal = section(html, 'mListen');
   assert.match(modal, /<h2 id="listenTitle" class="srOnly">Varak Dinle<\/h2>/);
   for (const id of [
-    'listenTop', 'listenPerson', 'listenPersonName', 'listenMore', 'listenClose',
+    'listenTop', 'listenPerson', 'listenPersonName', 'listenQuestionsToggle', 'listenMore', 'listenClose',
     'listenCastSheet', 'listenCastList', 'listenCastRetry',
     'listenMain', 'listenWelcome', 'listenOrb', 'listenStateText', 'listenGreet', 'listenQuestions',
     'listenThread', 'listenTextPane', 'listenChatTab', 'listenHistTab', 'listenHistSearch', 'listenHistList', 'listenHistEmpty',
@@ -110,7 +110,8 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
   ]) {
     assert.ok(modal.includes(`id="${id}"`), `#mListen içinde #${id} bulunmalı`);
   }
-  assert.match(modal, /id="listenMic"[^>]*aria-label="Konuşmak için bas"[^>]*aria-pressed="false"/);
+  assert.match(modal, /id="listenQuestionsToggle"[^>]*aria-controls="listenQuestions"[^>]*aria-expanded="true"/);
+  assert.match(modal, /id="listenMic"[^>]*aria-label="Konuşmak için dokun"[^>]*aria-pressed="false"/);
   assert.match(modal, /id="listenTextToggle"[^>]*aria-label="Yazılı sohbet"/);
   assert.match(modal, /id="listenVoiceBack"[^>]*aria-label="Sesli sohbete dön"/);
   assert.match(modal, /id="listenSend"[^>]*aria-label="Gönder"/);
@@ -168,10 +169,17 @@ test("Varak'a Sor yüzeyleri (#footAsk, #mAsk, #mAskSet) temel sürümle birebir
 test('dokunma hedefleri: üst bar ≥44 px, ana alt düğmeler 48 px, liste/soru satırları ≥44 px', () => {
   const topBtns = block('#listenMore,#listenClose');
   assert.match(topBtns, /width:44px;height:44px;min-width:44px;min-height:44px/);
+  const qToggle = block('#listenQuestionsToggle');
+  assert.match(qToggle, /min-width:44px;min-height:44px;height:44px/);
   const person = block('#listenPerson');
   assert.match(person, /min-height:44px;min-width:44px/);
-  const mainBtns = block('#listenMic,#listenTextToggle,#listenVoiceBack,#listenSend,.listenMainBtn');
+  const mainBtns = block('#listenTextToggle,#listenVoiceBack,#listenSend,.listenMainBtn');
   assert.match(mainBtns, /width:48px;height:48px;min-width:48px;min-height:48px/);
+  const micBtn = block('#listenMic');
+  assert.match(micBtn, /flex:1 1 auto/);
+  assert.match(micBtn, /min-width:48px;min-height:48px;height:48px/);
+  assert.match(block('.listenWord'), /color:var\(--listen-mut\)/);
+  assert.match(block('.listenWord[data-spoken="true"]'), /color:var\(--fg\)/);
   const speedBtns = block('#listenSpeedMinus,#listenSpeedPlus,.listenSpeedBtn');
   assert.match(speedBtns, /width:48px;height:44px|width:48px;height:48px/);
   assert.match(speedBtns, /width:48px;height:48px;min-width:48px;min-height:48px/);

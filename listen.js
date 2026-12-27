@@ -5,16 +5,21 @@
   const FALLBACK_VOICES = ['Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi'];
   const DEFAULT_NARRATOR = 'narrator';
   const STATE_TEXT = { idle: 'Hazır', listening: 'Dinliyor…', thinking: 'Düşünüyor…', speaking: 'Konuşuyor', error: 'Hata' };
+  const STATE_EVENT = { idle: 'stop', listening: 'listen', thinking: 'ask', speaking: 'speak', error: 'fail' };
+  const NO_CONN_SPEC = { title: 'Bağlantı kurulu değil', text: 'Varak Dinle için bağlantı kurulu değil. Ayarlardan bağlantı kodunu gir.', primary: { label: 'Ayarları aç', act: 'settings' } };
+  const GENERIC_SPEC = { title: 'Bir şeyler ters gitti', text: 'Bir şeyler ters gitti. Tekrar dene.', primary: { label: 'Tekrar dene', act: 'retry' } };
   const ERR = {
     offline: { title: 'Çevrimdışı', text: 'İnternet bağlantısı yok. Bağlanınca tekrar dene.', primary: { label: 'Tekrar dene', act: 'retry' } },
-    'no-connection': { title: 'Bağlantı kurulu değil', text: 'Varak Dinle için bağlantı kurulu değil. Ayarlardan bağlantı kodunu gir.', primary: { label: 'Ayarları aç', act: 'settings' } },
+    'no-connection': NO_CONN_SPEC,
+    'no-config': NO_CONN_SPEC,
     auth: { title: 'Bağlantı reddedildi', text: 'Bağlantı reddedildi. Ayarlardaki bağlantı kodunu kontrol et.', primary: { label: 'Ayarları aç', act: 'settings' }, secondary: { label: 'Tekrar dene', act: 'retry' } },
     quota: { title: 'Yapay zeka kotası doldu', text: "Yapay zeka kotası doldu. Bir süre sonra tekrar dene; acilse Ayarlar'dan bağlantını kontrol et.", primary: { label: 'Tekrar dene', act: 'retry' }, secondary: { label: 'Ayarları aç', act: 'settings' } },
     'mic-denied': { title: 'Mikrofon izni kapalı', text: 'Mikrofon izni kapalı. Ayarlardan Varak için mikrofonu aç ya da yazarak sor.', primary: { label: 'Yazılı sohbet', act: 'text' }, secondary: { label: 'Tekrar dene', act: 'mic-retry' } },
     'mic-unsupported': { title: 'Ses tanıma yok', text: 'Bu cihazda ses tanıma yok. Yazarak sorabilirsin.', primary: { label: 'Yazılı sohbet', act: 'text' } },
     'mic-busy': { title: 'Mikrofon kullanılamıyor', text: 'Mikrofon kullanılamıyor. Biraz sonra tekrar dene.', primary: { label: 'Tekrar dene', act: 'mic-retry' }, secondary: { label: 'Yazılı sohbet', act: 'text' } },
     'no-text': { title: 'Okunacak yer yok', text: 'Bu kitapta henüz okunacak bir yer yok. Okumaya başlayınca Varak Dinle açılır.', primary: { label: 'Kitaba dön', act: 'close' } },
-    generic: { title: 'Bir şeyler ters gitti', text: 'Bir şeyler ters gitti. Tekrar dene.', primary: { label: 'Tekrar dene', act: 'retry' } },
+    network: GENERIC_SPEC,
+    generic: GENERIC_SPEC,
   };
   const SUB = { menu: 'listenMenu', voice: 'listenVoicePicker', speed: 'listenSpeedPicker' };
 
@@ -31,16 +36,27 @@
   const focusEl = el => { if (!el || typeof el.focus !== 'function') return; try { el.focus({ preventScroll: true }); } catch { try { el.focus(); } catch {} } };
 
   const state = {
-    open: false, seq: 0, castSeq: 0, qSeq: 0, openSeq: 0,
-    who: '', whoLabel: 'Anlatıcı', turns: [], threadId: '',
+    open: false, seq: 0, castSeq: 0, qSeq: 0, openSeq: 0, micSeq: 0,
+    who: '', whoLabel: 'Anlatıcı', turns: [], pendingQ: '', threadId: '', threadCreatedAt: 0,
+    context: null, readLen: null,
     cast: [], castLoaded: false, castOpen: false,
     subSheet: null, textMode: false, histTab: false, histSelected: null, history: [],
     voice: 'Kore', speed: 1, orb: 'idle',
-    recording: false, listeningActive: false, lockedListening: false, pressStart: 0,
+    recording: false, listeningActive: false, lockedListening: false, stoppingMic: false, pressStart: 0,
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null,
     questionsFor: '', hintText: '',
+    castAbort: null, qAbort: null, askAbort: null, speakAbort: null, micAbort: null,
   };
 
+  function abortKey(key) {
+    if (state[key]) {
+      try { state[key].abort(); } catch {}
+      state[key] = null;
+    }
+  }
+  function abortAllOps() {
+    for (const key of ['castAbort', 'qAbort', 'askAbort', 'speakAbort', 'micAbort']) abortKey(key);
+  }
   function clampSpeed(v) {
     const C = core();
     if (C && typeof C.clampSpeed === 'function') {
@@ -49,22 +65,45 @@
     const n = Number(v);
     return Number.isFinite(n) ? Math.round(Math.max(0.5, Math.min(2, n)) * 10) / 10 : 1;
   }
+  function voices() {
+    const s = typeof window !== 'undefined' && window.VarakSettings && Array.isArray(window.VarakSettings.TTS_VOICES) ? window.VarakSettings.TTS_VOICES : null;
+    return s && s.length ? s.slice() : FALLBACK_VOICES.slice();
+  }
+  function readHostPrefs() {
+    const H = host();
+    if (H && typeof H.getPrefs === 'function') {
+      try { const p = H.getPrefs(); if (p && typeof p === 'object') return p; } catch {}
+    }
+    try {
+      const raw = JSON.parse(safeLS.get('varak.prefs') || 'null');
+      if (raw && typeof raw === 'object') return raw;
+    } catch {}
+    return {};
+  }
   function readVoice() {
-    const saved = safeLS.get('varak.listenVoice');
     const list = voices();
+    const pref = readHostPrefs().listenVoice;
+    if (typeof pref === 'string' && list.includes(pref)) return pref;
+    const saved = safeLS.get('varak.listenVoice');
     if (saved && list.includes(saved)) return saved;
     return list.includes('Kore') ? 'Kore' : list[0];
   }
   function readSpeed() {
+    const pref = readHostPrefs().listenSpeed;
+    if (pref != null && Number.isFinite(Number(pref))) return clampSpeed(pref);
     const saved = safeLS.get('varak.listenSpeed');
     const n = saved == null ? NaN : Number(saved);
     const C = core();
     const def = C && Number.isFinite(Number(C.DEFAULT_SPEED)) ? Number(C.DEFAULT_SPEED) : 1;
     return clampSpeed(Number.isFinite(n) ? n : def);
   }
-  function voices() {
-    const s = typeof window !== 'undefined' && window.VarakSettings && Array.isArray(window.VarakSettings.TTS_VOICES) ? window.VarakSettings.TTS_VOICES : null;
-    return s && s.length ? s.slice() : FALLBACK_VOICES.slice();
+  function savePrefs(patch) {
+    const H = host();
+    if (H && typeof H.setPrefs === 'function') {
+      try { H.setPrefs(patch); return; } catch {}
+    }
+    if (patch.listenVoice != null) safeLS.set('varak.listenVoice', String(patch.listenVoice));
+    if (patch.listenSpeed != null) safeLS.set('varak.listenSpeed', String(patch.listenSpeed));
   }
   function formatSpeed(v) {
     try { return `${Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}×`; } catch { return `${String(v).replace('.', ',')}×`; }
@@ -74,17 +113,60 @@
     try { return new Date(ts).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
   }
   function threadIdFor(bookId, who) { return `${String(bookId || '')}|${String(who || '')}`; }
-  function normalizeCast(raw) {
+
+  function characterStyle(bookId, id) {
+    const C = core();
+    if (C && typeof C.getCharacterStyle === 'function') {
+      try {
+        const s = C.getCharacterStyle(bookId || '', id || narratorId(), { narratorVoice: state.voice });
+        if (s && typeof s === 'object' && ('color' in s || 'voice' in s)) return s;
+      } catch {}
+    }
+    return { color: id === narratorId() ? 0 : 1, voice: state.voice };
+  }
+  function normalizeCastItem(item, bookId) {
+    if (typeof item === 'string') {
+      const name = item.trim();
+      if (!name) return null;
+      const style = characterStyle(bookId, name);
+      return { id: name, name, greet: '', nick: false, color: style.color, voice: style.voice };
+    }
+    if (!item || typeof item !== 'object') return null;
+    const id = String(item.id || item.characterId || item.who || item.name || item.displayName || '').trim();
+    const name = String(item.name || item.displayName || item.characterName || item.title || item.who || id).trim();
+    if (!id || !name) return null;
+    const style = characterStyle(bookId, id);
+    return {
+      id,
+      name,
+      greet: typeof item.greet === 'string' ? item.greet.trim() : '',
+      nick: !!item.nick,
+      color: Number.isInteger(item.color) ? item.color : style.color,
+      voice: typeof item.voice === 'string' && item.voice ? item.voice : style.voice,
+    };
+  }
+  function extractCastArray(raw) {
     if (Array.isArray(raw)) return raw;
-    if (raw && Array.isArray(raw.cast)) return raw.cast;
     if (raw && Array.isArray(raw.characters)) return raw.characters;
+    if (raw && Array.isArray(raw.cast)) return raw.cast;
     if (raw && Array.isArray(raw.people)) return raw.people;
     return [];
   }
-  function castName(item) {
-    if (typeof item === 'string') return item.trim();
-    if (!item || typeof item !== 'object') return '';
-    return String(item.name || item.displayName || item.title || item.who || '').trim();
+  function currentCharacter() {
+    const nid = narratorId();
+    if (!state.who || state.who === nid) {
+      return { id: nid, name: 'Anlatıcı', greet: '', nick: false, color: 0, voice: state.voice };
+    }
+    const found = state.cast.find(c => c.id === state.who || c.name === state.who);
+    if (found) return found;
+    const cur = currentBook();
+    const style = characterStyle(cur && cur.id, state.who);
+    return { id: state.who, name: state.whoLabel || state.who, greet: '', nick: false, color: style.color, voice: style.voice };
+  }
+  function speakerVoice() {
+    const ch = currentCharacter();
+    if (ch.id === narratorId()) return state.voice;
+    return ch.voice || state.voice;
   }
   function normalizeQuestions(raw) {
     if (Array.isArray(raw)) return raw.map(q => typeof q === 'string' ? q : (q && (q.text || q.q || q.question)) || '').map(s => String(s).trim()).filter(Boolean);
@@ -96,7 +178,7 @@
     if (typeof res === 'string') return res.trim();
     if (!res) return '';
     if (typeof res === 'object') {
-      for (const k of ['text', 'transcript', 'reply', 'answer', 'result', 'value']) {
+      for (const k of ['text', 'transcript', 'answer', 'reply', 'result', 'value']) {
         if (typeof res[k] === 'string' && res[k].trim()) return res[k].trim();
       }
       if (Array.isArray(res.results) && res.results.length) return res.results.map(x => normalizeText(x)).filter(Boolean).join(' ').trim();
@@ -105,16 +187,22 @@
     }
     return '';
   }
+  function isAbort(err) {
+    return !!(err && (err.name === 'AbortError' || err.code === 'cancelled'));
+  }
   function classify(err) {
+    if (isAbort(err)) return '';
     const C = core();
     if (C && typeof C.classifyError === 'function') {
       try {
         const r = C.classifyError(err);
+        if (r === '') return '';
         if (typeof r === 'string' && r) return r;
         if (r && typeof r.kind === 'string' && r.kind) return r.kind;
       } catch {}
     }
     if (err && typeof err === 'object') {
+      if (typeof err.code === 'string' && err.code) return err.code;
       if (typeof err.kind === 'string' && err.kind) return err.kind;
       const st = err.status || err.statusCode;
       if (st === 401 || st === 403) return 'auth';
@@ -130,27 +218,71 @@
     return 'generic';
   }
   function sanitizeThread(raw) {
+    if (!raw || typeof raw !== 'object') return null;
     const C = core();
     if (C && typeof C.sanitizeThread === 'function') {
-      try { const s = C.sanitizeThread(raw); if (s && typeof s === 'object') return s; } catch {}
+      try {
+        const normalized = {
+          ...raw,
+          characterId: raw.characterId || raw.who,
+          characterName: raw.characterName || raw.displayName,
+          turns: normalizeTurns(raw.turns),
+        };
+        const s = C.sanitizeThread(normalized);
+        if (s && typeof s === 'object') return s;
+      } catch {}
     }
-    return raw && typeof raw === 'object' ? raw : null;
+    return raw;
+  }
+  function normalizeTurns(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    let pendingUser = null;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      if (typeof item.q === 'string' && typeof item.a === 'string') {
+        const q = item.q.trim(), a = item.a.trim();
+        if (q && a) out.push({ q, a, n: Number.isFinite(item.n) ? item.n : 0, at: Number.isFinite(item.at) ? item.at : 0 });
+        continue;
+      }
+      const role = item.role === 'user' || item.from === 'user' ? 'user' : 'character';
+      const txt = String(item.text || item.content || item.message || '').trim();
+      if (!txt) continue;
+      if (role === 'user') pendingUser = txt;
+      else if (pendingUser) {
+        out.push({ q: pendingUser, a: txt, n: Number.isFinite(item.n) ? item.n : 0, at: Number.isFinite(item.at) ? item.at : 0 });
+        pendingUser = null;
+      }
+    }
+    return out;
+  }
+  function spoilerSlack() {
+    const A = typeof window !== 'undefined' ? window.VarakAskCore : null;
+    return A && Number.isFinite(A.SPOILER_SLACK) ? A.SPOILER_SLACK : 400;
+  }
+  function filterSpoilerTurns(turns) {
+    if (!Number.isFinite(state.readLen)) return turns;
+    const limit = state.readLen + spoilerSlack();
+    return turns.filter(t => !Number.isFinite(t.n) || t.n <= limit);
   }
   function turnsOf(thread) {
     if (!thread || !Array.isArray(thread.turns)) return [];
-    return thread.turns.map(t => ({
-      role: t && (t.role === 'user' || t.from === 'user') ? 'user' : 'character',
-      text: String((t && (t.text || t.content || t.message)) || ''),
-    })).filter(t => t.text);
+    return filterSpoilerTurns(normalizeTurns(thread.turns));
+  }
+  function cacheContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    state.context = ctx;
+    if (Number.isFinite(ctx.readLen)) state.readLen = ctx.readLen;
   }
 
   /* ---------- Görünüm durumları ---------- */
-  function setOrb(next) {
+  function setOrb(next, event) {
     const valid = ['idle', 'listening', 'thinking', 'speaking', 'error'];
     let out = valid.includes(next) ? next : 'idle';
     const C = core();
     if (C && typeof C.nextState === 'function') {
-      try { const r = C.nextState(state.orb, out); if (typeof r === 'string' && valid.includes(r)) out = r; } catch {}
+      const ev = event || STATE_EVENT[out] || 'stop';
+      try { const r = C.nextState(state.orb, ev); if (typeof r === 'string' && valid.includes(r)) out = r; } catch {}
     }
     state.orb = out;
     const orb = $('listenOrb');
@@ -239,9 +371,15 @@
       }
     }
     if (box) box.hidden = false;
-    setOrb('error');
+    setOrb('error', 'fail');
   }
   function showError(kind, retry) {
+    if (!kind) return;
+    if (kind === 'no-speech') {
+      setOrb('idle');
+      showHintNote('Sesini anlayamadım. Tekrar basılı tutup söyle ya da yazarak sor.');
+      return;
+    }
     if (kind === 'tts-quota') { showTtsNote('Ses üretilemedi (kota). Cevap yazılı gösteriliyor.', state.lastReply); setOrb('idle'); return; }
     if (kind === 'tts-network') { showTtsNote('Ses üretilemedi. Cevap yazılı gösteriliyor.', state.lastReply); setOrb('idle'); return; }
     showErrorSpec(ERR[kind] || ERR.generic, retry);
@@ -260,12 +398,13 @@
   /* ---------- Kişi küresi ve başlık ---------- */
   function setSpIndex(idx) {
     const sheet = $('listenTitle') && $('listenTitle').closest ? $('listenTitle').closest('.listenSheet') : null;
-    if (sheet) sheet.dataset.sp = String(Math.max(0, idx) % 8);
+    if (sheet) sheet.dataset.sp = String(Math.max(0, Number(idx) || 0) % 8);
   }
   function updatePerson() {
     const name = $('listenPersonName');
     if (name) name.textContent = state.whoLabel || 'Anlatıcı';
-    setSpIndex(state.who === narratorId() ? 0 : (Math.max(0, state.cast.findIndex(c => castName(c) === state.who)) + 1 || 0));
+    const ch = currentCharacter();
+    setSpIndex(ch.id === narratorId() ? 0 : ch.color);
   }
 
   function renderThread() {
@@ -273,10 +412,20 @@
     if (!box) return;
     box.textContent = '';
     for (const t of state.turns) {
-      const div = document.createElement('div');
-      div.className = `listenMsg ${t.role === 'user' ? 'listenUser' : 'listenA'}`;
-      div.textContent = t.text;
-      box.appendChild(div);
+      const u = document.createElement('div');
+      u.className = 'listenMsg listenUser';
+      u.textContent = t.q;
+      box.appendChild(u);
+      const a = document.createElement('div');
+      a.className = 'listenMsg listenA';
+      a.textContent = t.a;
+      box.appendChild(a);
+    }
+    if (state.pendingQ) {
+      const p = document.createElement('div');
+      p.className = 'listenMsg listenUser';
+      p.textContent = state.pendingQ;
+      box.appendChild(p);
     }
     const main = $('listenMain');
     if (main) main.scrollTop = main.scrollHeight;
@@ -324,46 +473,43 @@
       box.appendChild(b);
     }
   }
-  function characterGreeting(name) {
-    const C = core();
-    if (C && typeof C.getCharacterStyle === 'function') {
-      try {
-        const r = C.getCharacterStyle(name);
-        if (typeof r === 'string' && r) return r;
-        if (r && typeof r === 'object') {
-          for (const k of ['greeting', 'hello', 'line', 'intro', 'text']) if (typeof r[k] === 'string' && r[k]) return r[k];
-        }
-      } catch {}
-    }
-    return `${name} ile konuşuyorsun. Ne sormak istersin?`;
+  function characterGreeting(ch) {
+    if (!ch || ch.id === narratorId()) return 'Merhaba. Okuduğun yer hakkında ne sormak istersin?';
+    if (ch.greet) return ch.greet;
+    return `${ch.name || state.whoLabel} ile konuşuyorsun. Ne sormak istersin?`;
   }
   async function loadQuestionsFor(label, who) {
     const seq = ++state.qSeq;
+    abortKey('qAbort');
     state.questionsFor = who;
+    const ch = currentCharacter();
     const greet = $('listenGreet');
-    if (greet) greet.textContent = who === narratorId() ? 'Merhaba. Okuduğun yer hakkında ne sormak istersin?' : characterGreeting(label);
+    if (greet) greet.textContent = characterGreeting(ch);
     renderQuestionsLoading();
     const N = net();
     const cur = currentBook();
-    const H = host();
     if (!N || !cur) { if (seq === state.qSeq) renderQNote('Sorular yüklenemedi.', true); return; }
+    const ctrl = new AbortController();
+    state.qAbort = ctrl;
     try {
-      let raw;
+      let raw = [];
       if (typeof N.fetchQuestions === 'function') {
-        raw = await N.fetchQuestions({ bookId: cur.id, who, label, host: H });
-      } else raw = [];
+        raw = await N.fetchQuestions({ character: ch, context: state.context, signal: ctrl.signal });
+      }
       if (seq !== state.qSeq || !state.open) return;
-      const C = core();
-      let list;
-      if (typeof raw === 'string' && C && typeof C.parseQuestions === 'function') {
-        try { list = normalizeQuestions(C.parseQuestions(raw)); } catch { list = normalizeQuestions(raw); }
-      } else list = normalizeQuestions(raw);
+      if (raw && typeof raw === 'object' && raw.context) cacheContext(raw.context);
+      const list = normalizeQuestions(raw);
       renderQuestions(list);
     } catch (err) {
-      if (seq !== state.qSeq || !state.open) return;
+      if (seq !== state.qSeq || !state.open || isAbort(err)) return;
       const kind = classify(err);
-      if (kind === 'no-connection' || kind === 'auth' || kind === 'quota' || kind === 'offline') showError(kind, () => loadQuestionsFor(label, who));
-      else renderQNote('Sorular yüklenemedi.', true);
+      if (['no-config', 'no-connection', 'auth', 'quota', 'offline', 'no-text'].includes(kind)) {
+        showError(kind, () => loadQuestionsFor(label, who));
+      } else {
+        renderQNote('Sorular yüklenemedi.', true);
+      }
+    } finally {
+      if (state.qAbort === ctrl) state.qAbort = null;
     }
   }
 
@@ -372,26 +518,26 @@
     const list = $('listenCastList');
     if (!list) return;
     list.textContent = '';
+    const nid = narratorId();
     const narratorRow = document.createElement('button');
     narratorRow.type = 'button';
     narratorRow.className = 'listenCastRow listenCastNarrator';
     narratorRow.setAttribute('role', 'option');
-    narratorRow.dataset.who = narratorId();
-    narratorRow.setAttribute('aria-selected', String(state.who === narratorId()));
+    narratorRow.dataset.who = nid;
+    narratorRow.setAttribute('aria-selected', String(state.who === nid));
     narratorRow.textContent = 'Anlatıcı';
-    narratorRow.onclick = () => selectWho(narratorId(), 'Anlatıcı');
+    narratorRow.onclick = () => selectWho(nid, 'Anlatıcı');
     list.appendChild(narratorRow);
     for (const item of state.cast) {
-      const name = castName(item);
-      if (!name || name === narratorId()) continue;
+      if (!item || !item.id || item.id === nid) continue;
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'listenCastRow';
       row.setAttribute('role', 'option');
-      row.dataset.who = name;
-      row.setAttribute('aria-selected', String(state.who === name));
-      row.textContent = name;
-      row.onclick = () => selectWho(name, name);
+      row.dataset.who = item.id;
+      row.setAttribute('aria-selected', String(state.who === item.id));
+      row.textContent = item.name;
+      row.onclick = () => selectWho(item.id, item.name);
       list.appendChild(row);
     }
   }
@@ -403,42 +549,38 @@
   }
   async function loadCast() {
     const seq = ++state.castSeq;
+    abortKey('castAbort');
     state.castLoaded = false;
     showCastState('loading');
     renderCastList();
     const N = net();
     const cur = currentBook();
-    const H = host();
     if (!N || !cur) {
-      if (seq === state.castSeq) { showCastState('error'); }
+      if (seq === state.castSeq) showCastState('error');
       return;
     }
+    const ctrl = new AbortController();
+    state.castAbort = ctrl;
     try {
-      let ctx = { bookId: cur.id, cur };
-      if (typeof N.collectReadContext === 'function') {
-        ctx = await N.collectReadContext({ host: H, book: cur, bookId: cur.id });
-      }
+      const raw = typeof N.fetchCast === 'function' ? await N.fetchCast({ context: state.context, signal: ctrl.signal }) : [];
       if (seq !== state.castSeq || !state.open) return;
-      const raw = typeof N.fetchCast === 'function' ? await N.fetchCast(ctx, { bookId: cur.id, host: H }) : [];
-      if (seq !== state.castSeq || !state.open) return;
-      let cast = normalizeCast(raw);
-      const C = core();
-      if (typeof raw === 'string' && C && typeof C.parseCast === 'function') {
-        try { const p = C.parseCast(raw); if (Array.isArray(p)) cast = p; } catch {}
-      }
-      if (C && typeof C.pickCast === 'function') {
-        try { const p = C.pickCast(cast, { location: H && typeof H.getLocation === 'function' ? H.getLocation() : null, cur }); if (Array.isArray(p)) cast = p; } catch {}
-      }
-      state.cast = cast;
+      if (raw && typeof raw === 'object' && raw.context) cacheContext(raw.context);
+      const nid = narratorId();
+      const normalized = extractCastArray(raw)
+        .map(item => normalizeCastItem(item, cur.id))
+        .filter(item => item && item.id !== nid);
+      state.cast = normalized;
       state.castLoaded = true;
       renderCastList();
-      showCastState(cast.length ? '' : 'empty');
-      if (state.who !== narratorId() && !cast.some(c => castName(c) === state.who)) selectWho(narratorId(), 'Anlatıcı');
-    } catch {
-      if (seq !== state.castSeq || !state.open) return;
+      showCastState(normalized.length ? '' : 'empty');
+      if (state.who !== nid && !normalized.some(c => c.id === state.who)) selectWho(nid, 'Anlatıcı');
+    } catch (err) {
+      if (seq !== state.castSeq || !state.open || isAbort(err)) return;
       state.cast = [];
       renderCastList();
       showCastState('error');
+    } finally {
+      if (state.castAbort === ctrl) state.castAbort = null;
     }
   }
   function openCast() {
@@ -469,9 +611,18 @@
   }
   function selectWho(who, label) {
     const cur = currentBook();
-    state.who = who;
-    state.whoLabel = label || (who === narratorId() ? 'Anlatıcı' : who);
-    state.threadId = threadIdFor(cur && cur.id, who);
+    const nid = narratorId();
+    state.seq++;
+    abortKey('askAbort');
+    abortKey('speakAbort');
+    abortKey('micAbort');
+    stopAudioAndMic();
+    resetMicUi();
+    state.who = who || nid;
+    state.whoLabel = label || (state.who === nid ? 'Anlatıcı' : state.who);
+    state.threadId = threadIdFor(cur && cur.id, state.who);
+    state.threadCreatedAt = 0;
+    state.pendingQ = '';
     state.histSelected = null;
     const cont = $('listenHistContinue');
     if (cont) cont.hidden = true;
@@ -482,31 +633,31 @@
     clearError();
     setOrb('idle');
     loadThreadForCurrent().then(() => renderThread());
-    loadQuestionsFor(state.whoLabel, who);
+    loadQuestionsFor(state.whoLabel, state.who);
   }
 
   /* ---------- Thread kaydı ---------- */
   async function loadThreadForCurrent() {
     const cur = currentBook();
-    if (!cur) { state.turns = []; return; }
+    if (!cur) { state.turns = []; state.threadCreatedAt = 0; return; }
     const id = state.threadId || threadIdFor(cur.id, state.who);
     state.threadId = id;
     const H = host();
     const N = net();
     let raw = null;
     try {
-      if (H && typeof H.getThread === 'function') raw = await H.getThread(id);
-      else if (N && typeof N.getThread === 'function') raw = await N.getThread(id);
+      if (N && typeof N.getThread === 'function') raw = await N.getThread(id);
+      else if (H && typeof H.getThread === 'function') raw = await H.getThread(id);
       else if (H && typeof H.listThreads === 'function') {
         const list = await H.listThreads(cur.id);
-        let arr = [];
-        if (Array.isArray(list)) arr = list;
-        else if (list && Array.isArray(list.threads)) arr = list.threads;
-        raw = arr.find(t => t && (t.id === id || (t.bookId === cur.id && t.who === state.who))) || null;
+        const arr = Array.isArray(list) ? list : (list && Array.isArray(list.threads) ? list.threads : []);
+        raw = arr.find(t => t && (t.id === id || (t.bookId === cur.id && (t.characterId === state.who || t.who === state.who)))) || null;
       }
     } catch { raw = null; }
     const clean = sanitizeThread(raw);
-    state.turns = turnsOf(clean && clean.turns ? clean : raw);
+    state.threadCreatedAt = (clean && clean.createdAt) || 0;
+    state.turns = turnsOf(clean || raw);
+    state.lastReply = state.turns.length ? state.turns[state.turns.length - 1].a : '';
   }
   async function persistThread() {
     const cur = currentBook();
@@ -514,21 +665,26 @@
     const H = host();
     const N = net();
     const id = state.threadId || threadIdFor(cur.id, state.who);
-    const rec = { id, bookId: cur.id, who: state.who, displayName: state.whoLabel, updatedAt: Date.now(), turns: state.turns.slice() };
+    const now = Date.now();
+    const rec = {
+      id,
+      bookId: cur.id,
+      characterId: state.who,
+      characterName: state.whoLabel,
+      turns: state.turns.slice(),
+      createdAt: state.threadCreatedAt || now,
+      updatedAt: now,
+    };
     try {
-      if (H && typeof H.saveThread === 'function') await H.saveThread(rec);
-      else if (N && typeof N.saveThread === 'function') await N.saveThread(rec);
+      let saved = null;
+      if (N && typeof N.saveThread === 'function') saved = await N.saveThread(rec);
+      else if (H && typeof H.saveThread === 'function') await H.saveThread(rec);
+      if (saved && typeof saved === 'object' && saved.createdAt) state.threadCreatedAt = saved.createdAt;
+      else if (!state.threadCreatedAt) state.threadCreatedAt = rec.createdAt;
     } catch {}
   }
 
   /* ---------- Soru sorma ve seslendirme ---------- */
-  function retrySend(text) {
-    if (state.turns.length && state.turns[state.turns.length - 1].role === 'user') {
-      state.turns.pop();
-      renderThread();
-    }
-    sendMessage(text);
-  }
   async function sendMessage(text) {
     const clean = String(text == null ? '' : text).trim();
     if (!clean || !state.open) return;
@@ -537,62 +693,93 @@
     const cur = currentBook();
     if (!H || !cur) return;
     const cfg = typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key) { showError('no-connection'); return; }
+    if (!cfg.key) { showError('no-config'); return; }
     if (!N) { showServiceError(); return; }
+    abortKey('askAbort');
+    abortKey('speakAbort');
+    try { if (typeof N.stopSpeaking === 'function') N.stopSpeaking(); } catch {}
     hideHintNote();
     hideTtsNote();
     clearError();
     state.lastUserText = clean;
-    state.turns.push({ role: 'user', text: clean });
+    state.pendingQ = clean;
     renderThread();
-    setOrb('thinking');
-    const seq = state.seq;
-    const history = state.turns.slice(0, -1);
+    setOrb('thinking', 'ask');
+    const seq = ++state.seq;
+    const ctrl = new AbortController();
+    state.askAbort = ctrl;
+    const history = state.turns.slice();
     let res;
     try {
       if (typeof N.askCharacter !== 'function') throw Object.assign(new Error('Servis hazır değil'), { kind: 'generic' });
       res = await N.askCharacter({
-        bookId: cur.id, book: cur, who: state.who, label: state.whoLabel,
-        text: clean, history, voice: state.voice, speed: state.speed, host: H,
+        character: currentCharacter(),
+        question: clean,
+        history,
+        context: state.context,
+        signal: ctrl.signal,
       });
       if (res && typeof res === 'object' && res.ok === false) throw res;
     } catch (err) {
+      if (state.askAbort === ctrl) state.askAbort = null;
       if (!state.open || seq !== state.seq) return;
+      state.pendingQ = '';
+      renderThread();
+      if (isAbort(err)) return;
       const kind = classify(err);
       if (kind === 'tts-quota' || kind === 'tts-network') { setOrb('idle'); showError(kind); return; }
-      showError(kind, () => retrySend(clean));
+      showError(kind, () => sendMessage(clean));
       return;
     }
+    if (state.askAbort === ctrl) state.askAbort = null;
     if (!state.open || seq !== state.seq) return;
     const reply = normalizeText(res);
     if (!reply) {
-      showError('generic', () => retrySend(clean));
+      state.pendingQ = '';
+      renderThread();
+      showError('generic', () => sendMessage(clean));
       return;
     }
+    if (res && typeof res === 'object' && res.context) cacheContext(res.context);
+    const readLen = res && typeof res === 'object' && Number.isFinite(res.readLen)
+      ? res.readLen
+      : (Number.isFinite(state.readLen) ? state.readLen : 0);
+    if (Number.isFinite(readLen) && readLen > 0) state.readLen = readLen;
+    state.pendingQ = '';
     state.lastReply = reply;
-    state.turns.push({ role: 'character', text: reply });
+    state.turns.push({ q: clean, a: reply, n: readLen, at: Date.now() });
     renderThread();
     persistThread();
     speakReply(reply);
   }
   function speakReply(text) {
     const N = net();
-    const cur = currentBook();
     if (!N || typeof N.speakText !== 'function' || !text) { setOrb('idle'); return; }
+    abortKey('speakAbort');
     hideTtsNote();
-    setOrb('speaking');
+    setOrb('speaking', 'speak');
     const seq = state.seq;
+    const ctrl = new AbortController();
+    state.speakAbort = ctrl;
     Promise.resolve()
       .then(() => N.speakText({
-        text, voice: state.voice, speed: state.speed,
-        bookId: cur && cur.id, who: state.who, host: host(),
+        text,
+        voice: speakerVoice(),
+        speed: state.speed,
+        signal: ctrl.signal,
       }))
       .then(() => {
+        if (state.speakAbort === ctrl) state.speakAbort = null;
         if (!state.open || seq !== state.seq) return;
-        if (state.orb === 'speaking') setOrb('idle');
+        if (state.orb === 'speaking') setOrb('idle', 'done');
       })
       .catch(err => {
+        if (state.speakAbort === ctrl) state.speakAbort = null;
         if (!state.open || seq !== state.seq) return;
+        if (isAbort(err)) {
+          if (state.orb === 'speaking') setOrb('idle');
+          return;
+        }
         setOrb('idle');
         const kind = classify(err);
         if (kind === 'tts-quota') showTtsNote('Ses üretilemedi (kota). Cevap yazılı gösteriliyor.', text);
@@ -600,7 +787,7 @@
       });
   }
 
-  /* ---------- Mikrofon (Android native köprü) ---------- */
+  /* ---------- Mikrofon (Android native köprü / Web Speech yedeği listen-io'da) ---------- */
   function micSupported() {
     const N = net();
     if (!N || typeof N.isMicSupported !== 'function') return false;
@@ -610,6 +797,7 @@
     state.recording = false;
     state.listeningActive = false;
     state.lockedListening = false;
+    state.stoppingMic = false;
     state.pressStart = 0;
     const mic = $('listenMic');
     if (mic) mic.setAttribute('aria-pressed', 'false');
@@ -618,27 +806,70 @@
   }
   function handleMicError(err) {
     resetMicUi();
+    if (isAbort(err)) {
+      if (state.orb === 'listening') setOrb('idle');
+      return;
+    }
     if (state.orb === 'listening') setOrb('idle');
     let kind = classify(err);
-    if (!['mic-denied', 'mic-unsupported', 'mic-busy'].includes(kind)) {
+    if (!['mic-denied', 'mic-unsupported', 'mic-busy', 'no-speech'].includes(kind)) {
       const msg = String((err && err.message) || err || '').toLowerCase();
       if (/denied|permission|izin/.test(msg)) kind = 'mic-denied';
       else if (/busy|meşgul/.test(msg)) kind = 'mic-busy';
       else if (/unsupported|destek/.test(msg)) kind = 'mic-unsupported';
     }
+    if (kind === 'no-speech') {
+      showHintNote('Sesini anlayamadım. Tekrar basılı tutup söyle ya da yazarak sor.');
+      return;
+    }
     if (['mic-denied', 'mic-unsupported', 'mic-busy'].includes(kind)) showError(kind);
     else showError(kind === 'no-text' ? 'generic' : kind, beginMicRetry);
   }
+  function finishMicResult(res) {
+    resetMicUi();
+    if (!state.open) return;
+    if (res && typeof res === 'object' && res.ok === false) { handleMicError(res); return; }
+    if (res && typeof res === 'object' && res.kind && ['denied', 'mic-denied', 'busy', 'mic-busy', 'unsupported', 'mic-unsupported'].includes(res.kind)) { handleMicError(res); return; }
+    const text = normalizeText(res);
+    if (!text) {
+      setOrb('idle');
+      showHintNote('Sesini anlayamadım. Tekrar basılı tutup söyle ya da yazarak sor.');
+      return;
+    }
+    sendMessage(text);
+  }
   function startRecognition() {
     const N = net();
-    if (!N || typeof N.startListening !== 'function') { handleMicError({ kind: 'mic-unsupported' }); return; }
-    let result;
-    try { result = N.startListening(); } catch (err) { handleMicError(err); return; }
-    Promise.resolve(result).then(res => {
-      if (res && res.ok === false) handleMicError(res);
-      else if (res && typeof res === 'object' && res.kind && ['denied', 'mic-denied', 'busy', 'mic-busy', 'unsupported', 'mic-unsupported'].includes(res.kind)) handleMicError(res);
+    if (!N || typeof N.startListening !== 'function') { handleMicError({ code: 'mic-unsupported' }); return; }
+    abortKey('micAbort');
+    abortKey('speakAbort');
+    const myMic = ++state.micSeq;
+    const ctrl = new AbortController();
+    state.micAbort = ctrl;
+    let pending;
+    try {
+      pending = N.startListening({
+        signal: ctrl.signal,
+        onPartial: partial => {
+          if (!state.open || myMic !== state.micSeq || !state.listeningActive) return;
+          const clean = String(partial || '').trim();
+          const hint = $('listenMicHint');
+          if (hint && clean) hint.textContent = clean.slice(-80);
+        },
+      });
+    } catch (err) {
+      if (state.micAbort === ctrl) state.micAbort = null;
+      handleMicError(err);
+      return;
+    }
+    Promise.resolve(pending).then(res => {
+      if (state.micAbort === ctrl) state.micAbort = null;
+      if (!state.open || myMic !== state.micSeq) return;
+      finishMicResult(res);
     }).catch(err => {
-      if (state.orb === 'listening' || state.listeningActive || state.recording) handleMicError(err);
+      if (state.micAbort === ctrl) state.micAbort = null;
+      if (!state.open || myMic !== state.micSeq) return;
+      if (state.orb === 'listening' || state.listeningActive || state.recording || state.stoppingMic) handleMicError(err);
     });
   }
   function beginListeningPress() {
@@ -647,14 +878,15 @@
     state.recording = true;
     state.listeningActive = true;
     state.lockedListening = false;
-    state.pressStart = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+    state.stoppingMic = false;
+    state.pressStart = nowMs();
     const mic = $('listenMic');
     if (mic) mic.setAttribute('aria-pressed', 'true');
     const hint = $('listenMicHint');
     if (hint) hint.textContent = 'Bırakınca gönderilir';
     hideHintNote();
     clearError();
-    setOrb('listening');
+    setOrb('listening', 'listen');
     startRecognition();
   }
   function beginMicRetry() {
@@ -663,17 +895,19 @@
     state.recording = false;
     state.listeningActive = true;
     state.lockedListening = true;
+    state.stoppingMic = false;
     const mic = $('listenMic');
     if (mic) mic.setAttribute('aria-pressed', 'true');
     const hint = $('listenMicHint');
     if (hint) hint.textContent = 'Durdurmak için dokun';
-    setOrb('listening');
+    setOrb('listening', 'listen');
     startRecognition();
   }
   function onMicPointerDown(e) {
     if (e && e.preventDefault) e.preventDefault();
     if (!state.open) return;
     if (!net()) { showServiceError(); return; }
+    if (state.stoppingMic) return;
     if (state.lockedListening || state.listeningActive) {
       stopListeningAndSend();
       return;
@@ -689,13 +923,15 @@
     if (dur < 250) {
       state.lockedListening = true;
       const hint = $('listenMicHint');
-      if (hint) hint.textContent = 'Durdurmak için dokun';
+      if (hint && hint.textContent === 'Bırakınca gönderilir') hint.textContent = 'Durdurmak için dokun';
       return;
     }
     stopListeningAndSend();
   }
   function onMicPointerCancel() {
-    if (!state.open) return;
+    if (!state.open || !state.listeningActive) return;
+    state.micSeq++;
+    abortKey('micAbort');
     const N = net();
     if (N && typeof N.cancelListening === 'function') { try { N.cancelListening(); } catch {} }
     resetMicUi();
@@ -704,24 +940,21 @@
   async function stopListeningAndSend() {
     const N = net();
     if (!N || typeof N.stopListening !== 'function') { resetMicUi(); setOrb('idle'); showServiceError(); return; }
-    const seq = state.seq;
+    if (state.stoppingMic) return;
+    state.stoppingMic = true;
+    state.recording = false;
+    const myMic = state.micSeq;
     let res;
     try { res = await N.stopListening(); } catch (err) {
-      if (!state.open || seq !== state.seq) return;
+      if (!state.open || myMic !== state.micSeq) return;
       handleMicError(err);
       return;
     }
-    resetMicUi();
-    if (!state.open || seq !== state.seq) return;
-    if (res && typeof res === 'object' && res.ok === false) { handleMicError(res); return; }
-    if (res && typeof res === 'object' && res.kind && ['denied', 'mic-denied', 'busy', 'mic-busy', 'unsupported', 'mic-unsupported'].includes(res.kind)) { handleMicError(res); return; }
-    const text = normalizeText(res);
-    if (!text) {
-      setOrb('idle');
-      showHintNote('Sesini anlayamadım. Tekrar basılı tutup söyle ya da yazarak sor.');
-      return;
+    // listen-io.js stopListening() void döner ve startListening() sözünü sonuçla çözer.
+    if (res !== undefined && state.open && myMic === state.micSeq) {
+      state.micSeq++;
+      finishMicResult(res);
     }
-    sendMessage(text);
   }
 
   /* ---------- Yazılı görünüm ve geçmiş ---------- */
@@ -766,13 +999,14 @@
     const N = net();
     let raw = [];
     try {
-      if (H && typeof H.listThreads === 'function') raw = await H.listThreads(cur && cur.id);
-      else if (N && typeof N.listThreads === 'function') raw = await N.listThreads(cur && cur.id);
+      if (N && typeof N.listThreads === 'function') {
+        raw = await N.listThreads(cur && cur.id, Number.isFinite(state.readLen) ? { readLen: state.readLen } : {});
+      } else if (H && typeof H.listThreads === 'function') {
+        raw = await H.listThreads(cur && cur.id);
+      }
     } catch { raw = []; }
     if (!state.open) return;
-    let list = [];
-    if (Array.isArray(raw)) list = raw;
-    else if (raw && Array.isArray(raw.threads)) list = raw.threads;
+    const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.threads) ? raw.threads : []);
     state.history = list.filter(t => t && typeof t === 'object');
     renderHistList(($('listenHistSearch') && $('listenHistSearch').value) || '');
   }
@@ -781,10 +1015,16 @@
     const empty = $('listenHistEmpty');
     if (!listBox) return;
     const q = String(query || '').trim();
+    const cur = currentBook();
     let items = state.history.slice();
     const C = core();
     if (C && typeof C.searchThreads === 'function') {
-      try { const r = C.searchThreads(items, q); if (Array.isArray(r)) items = r; } catch {}
+      try {
+        const opts = { bookId: cur && cur.id };
+        if (Number.isFinite(state.readLen)) opts.readLen = state.readLen;
+        const r = C.searchThreads(items, q, opts);
+        if (Array.isArray(r)) items = r;
+      } catch {}
     } else if (q) {
       const low = q.toLowerCase();
       items = items.filter(t => JSON.stringify(t).toLowerCase().includes(low));
@@ -802,9 +1042,9 @@
     for (const t of items) {
       const clean = sanitizeThread(t) || t;
       const turns = turnsOf(clean);
-      const who = clean.who || '';
-      const title = clean.displayName || (who === narratorId() ? 'Anlatıcı' : who) || 'Sohbet';
-      const last = turns.length ? turns[turns.length - 1].text : '';
+      const who = clean.characterId || clean.who || '';
+      const title = clean.characterName || clean.displayName || (who === narratorId() ? 'Anlatıcı' : who) || 'Sohbet';
+      const last = t.snippet || (turns.length ? turns[turns.length - 1].a : '');
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'listenHistRow';
@@ -829,11 +1069,14 @@
     const clean = sanitizeThread(thread) || thread;
     state.histSelected = clean;
     const cur = currentBook();
-    state.who = clean.who || narratorId();
-    state.whoLabel = clean.displayName || (state.who === narratorId() ? 'Anlatıcı' : state.who);
+    const nid = narratorId();
+    state.who = clean.characterId || clean.who || nid;
+    state.whoLabel = clean.characterName || clean.displayName || (state.who === nid ? 'Anlatıcı' : state.who);
     state.threadId = clean.id || threadIdFor(cur && cur.id, state.who);
+    state.threadCreatedAt = clean.createdAt || 0;
+    state.pendingQ = '';
     state.turns = turnsOf(clean);
-    state.lastReply = state.turns.filter(t => t.role === 'character').slice(-1)[0]?.text || '';
+    state.lastReply = state.turns.length ? state.turns[state.turns.length - 1].a : '';
     renderThread();
     updatePerson();
     closeCast(false);
@@ -867,11 +1110,13 @@
     const H = host();
     const N = net();
     try {
-      if (H && typeof H.clearBookThreads === 'function') await H.clearBookThreads(cur && cur.id);
+      if (N && typeof N.clearBookThreads === 'function') await N.clearBookThreads(cur && cur.id);
+      else if (H && typeof H.clearBookThreads === 'function') await H.clearBookThreads(cur && cur.id);
       else if (H && typeof H.deleteThread === 'function' && state.threadId) await H.deleteThread(state.threadId);
-      else if (N && typeof N.clearBookThreads === 'function') await N.clearBookThreads(cur && cur.id);
     } catch {}
     state.turns = [];
+    state.pendingQ = '';
+    state.threadCreatedAt = 0;
     state.lastReply = '';
     state.lastUserText = '';
     state.histSelected = null;
@@ -914,8 +1159,9 @@
     }
   }
   function selectVoice(name) {
+    if (!voices().includes(name)) return;
     state.voice = name;
-    safeLS.set('varak.listenVoice', name);
+    savePrefs({ listenVoice: name });
     renderVoiceList();
   }
   function updateSpeedUi() {
@@ -926,7 +1172,7 @@
   }
   function setSpeed(v) {
     state.speed = clampSpeed(v);
-    safeLS.set('varak.listenSpeed', String(state.speed));
+    savePrefs({ listenSpeed: state.speed });
     updateSpeedUi();
   }
   function hideSubEls() {
@@ -938,13 +1184,9 @@
     state.subSheet = name;
     const more = $('listenMore');
     if (more) more.setAttribute('aria-expanded', 'false');
-    if (name === 'menu') {
-      resetClearConfirm();
-    } else if (name === 'voice') {
-      renderVoiceList();
-    } else if (name === 'speed') {
-      updateSpeedUi();
-    }
+    if (name === 'menu') resetClearConfirm();
+    else if (name === 'voice') renderVoiceList();
+    else if (name === 'speed') updateSpeedUi();
     const box = $(SUB[name]);
     if (!box) return;
     box.hidden = false;
@@ -970,8 +1212,14 @@
     state.seq++;
     state.qSeq++;
     state.castSeq++;
+    state.micSeq++;
+    abortAllOps();
     resetMicUi();
     state.turns = [];
+    state.pendingQ = '';
+    state.threadCreatedAt = 0;
+    state.context = null;
+    state.readLen = null;
     state.cast = [];
     state.castLoaded = false;
     state.castOpen = false;
@@ -1014,7 +1262,7 @@
     if (!state.open) return;
     const H = host();
     const cfg = H && typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key) { showError('no-connection'); return; }
+    if (!cfg.key) { showError('no-config'); return; }
     const N = net();
     if (!N) { showServiceError(); return; }
     clearError();
@@ -1045,9 +1293,20 @@
     focusEl($('listenPerson'));
     if (myOpen !== state.openSeq) return;
     const cfg = typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key) { showError('no-connection'); return; }
+    if (!cfg.key) { showError('no-config'); return; }
     const N = net();
     if (!N) { showServiceError(); return; }
+    if (typeof N.collectReadContext === 'function') {
+      try {
+        const ctx = await N.collectReadContext();
+        if (!state.open || myOpen !== state.openSeq) return;
+        cacheContext(ctx);
+      } catch (err) {
+        if (!state.open || myOpen !== state.openSeq || isAbort(err)) return;
+        const kind = classify(err);
+        if (kind === 'no-text') { showError('no-text'); return; }
+      }
+    }
     await loadThreadForCurrent();
     if (!state.open || myOpen !== state.openSeq) return;
     renderThread();
@@ -1098,12 +1357,9 @@
   }
   function onLocationChange() {
     if (!state.open) return;
-    if (state.castLoaded || state.castOpen) {
-      loadCast();
-    }
-    if (state.who === narratorId() || state.questionsFor === state.who) {
-      loadQuestionsFor(state.whoLabel, state.who);
-    }
+    state.context = null;
+    if (state.castLoaded || state.castOpen) loadCast();
+    if (state.who === narratorId() || state.questionsFor === state.who) loadQuestionsFor(state.whoLabel, state.who);
   }
 
   /* ---------- Olay bağlama ---------- */
@@ -1114,9 +1370,9 @@
       open();
     };
     foot.addEventListener('click', openFromButton);
-    foot.addEventListener('pointerdown', openFromButton);
-    foot.addEventListener('touchstart', openFromButton, { passive: false });
-    foot.addEventListener('touchend', openFromButton, { passive: false });
+    foot.addEventListener('pointerdown', e => { if (e && e.stopPropagation) e.stopPropagation(); });
+    foot.addEventListener('touchstart', e => { if (e && e.stopPropagation) e.stopPropagation(); }, { passive: true });
+    foot.addEventListener('touchend', e => { if (e && e.stopPropagation) e.stopPropagation(); }, { passive: true });
   }
   const on = (id, ev, fn, o) => { const n = $(id); if (n) n.addEventListener(ev, fn, o); };
   on('listenClose', 'click', close);

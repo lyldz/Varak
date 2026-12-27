@@ -39,6 +39,8 @@ function initMocks() {
     log(name, arg) { this.calls.push({ name, arg }); },
   };
   const delay = ms => new Promise(r => setTimeout(r, ms));
+  let pendingMic = null;
+  window.__listenMock.prefs = { listenVoice: 'Kore', listenSpeed: 1 };
   window.VarakListenHost = {
     getCur: () => window.__listenMock.book,
     getFv: () => ({}),
@@ -46,6 +48,11 @@ function initMocks() {
     getToc: () => [],
     getLocation: () => ({ cfi: 'cfi', pct: 0.2, spine: 0 }),
     cfg: () => ({ provider: 'gemini', key: window.__listenMock.cfgKey, base: '' }),
+    getPrefs: () => ({ ...window.__listenMock.prefs }),
+    setPrefs: patch => {
+      window.__listenMock.prefs = { ...window.__listenMock.prefs, ...patch };
+      window.__listenMock.log('setPrefs', patch);
+    },
     openModal: sel => {
       window.__listenMock.openModalCalls++;
       window.__listenMock.log('openModal', sel);
@@ -72,27 +79,42 @@ function initMocks() {
     deleteThread: async id => { window.__listenMock.threads = window.__listenMock.threads.filter(t => t.id !== id); return true; },
     clearBookThreads: async () => { window.__listenMock.cleared++; window.__listenMock.threads = []; window.__listenMock.log('clearBookThreads'); return true; },
   };
+  const EVENTS = {
+    listen: { idle: 'listening', speaking: 'listening', error: 'listening' },
+    ask: { idle: 'thinking', listening: 'thinking', speaking: 'thinking', error: 'thinking' },
+    speak: { idle: 'speaking', thinking: 'speaking' },
+    done: { listening: 'idle', thinking: 'idle', speaking: 'idle' },
+  };
   window.VarakListenCore = {
     NARRATOR_ID: 'narrator',
     DEFAULT_SPEED: 1,
     clampSpeed: v => Math.max(0.5, Math.min(2, Math.round(Number(v) * 10) / 10)),
-    pickCast: raw => Array.isArray(raw) ? raw : (raw && Array.isArray(raw.cast) ? raw.cast : []),
+    pickCast: raw => Array.isArray(raw) ? raw : (raw && Array.isArray(raw.characters) ? raw.characters : []),
     buildCastPrompt: () => '',
     parseCast: x => x,
     buildQuestionsPrompt: () => '',
     parseQuestions: x => x,
     buildChatPrompt: () => '',
-    getCharacterStyle: name => ({ greeting: `${name} seninle konuşuyor.` }),
-    nextState: (cur, target) => target || cur,
+    getCharacterStyle: (_bookId, id, { narratorVoice } = {}) => ({
+      color: id === 'narrator' ? 0 : 1,
+      voice: id === 'narrator' ? (narratorVoice || 'Kore') : 'Puck',
+    }),
+    nextState: (cur, event) => {
+      if (event === 'cancel' || event === 'stop') return 'idle';
+      if (event === 'fail') return 'error';
+      return (EVENTS[event] && EVENTS[event][cur]) || cur;
+    },
     classifyError: err => {
-      if (!err) return 'generic';
+      if (!err) return 'network';
+      if (err.name === 'AbortError') return '';
       if (typeof err === 'string') return err;
+      if (err.code) return err.code;
       if (err.kind) return err.kind;
       if (err.status === 401 || err.status === 403) return 'auth';
       if (err.status === 429) return 'quota';
       const msg = String(err.message || '').toLowerCase();
       if (/offline|internet/.test(msg)) return 'offline';
-      return 'generic';
+      return 'network';
     },
     sanitizeThread: t => t,
     searchThreads: (threads, q) => {
@@ -105,50 +127,72 @@ function initMocks() {
     const arr = window.__listenMock.threads;
     const i = arr.findIndex(t => t.id === rec.id);
     if (i >= 0) arr[i] = rec; else arr.push(rec);
-    return Promise.resolve(true);
+    window.__listenMock.log('saveThread', rec);
+    return Promise.resolve(rec);
   }
   window.VarakListenNet = {
-    collectReadContext: async () => { window.__listenMock.log('collectReadContext'); return { bookId: window.__listenMock.book.id }; },
+    collectReadContext: async () => { window.__listenMock.log('collectReadContext'); return { bookId: window.__listenMock.book.id, readLen: 500, text: 'Okunan metin.', chapter: 'Bölüm 1' }; },
     fetchCast: async ctx => {
       window.__listenMock.castCalls++;
       window.__listenMock.log('fetchCast', ctx);
       if (window.__listenMock.castDelay) await delay(window.__listenMock.castDelay);
       if (window.__listenMock.castError) throw window.__listenMock.castError;
-      return window.__listenMock.cast.slice();
+      const people = window.__listenMock.cast.map((name, i) => typeof name === 'string'
+        ? { id: `c:${name.toLowerCase()}`, name, greet: '', color: (i % 7) + 1, voice: 'Puck' }
+        : name);
+      return { characters: [{ id: 'narrator', name: 'Anlatıcı', greet: '', color: 0, voice: window.__listenMock.prefs.listenVoice }, ...people], context: { bookId: window.__listenMock.book.id, readLen: 500 } };
     },
     fetchQuestions: async q => {
       window.__listenMock.log('fetchQuestions', q);
       if (window.__listenMock.qDelay) await delay(window.__listenMock.qDelay);
       if (window.__listenMock.qError) throw window.__listenMock.qError;
-      return window.__listenMock.questions.slice();
+      return { questions: window.__listenMock.questions.slice(), context: { bookId: window.__listenMock.book.id, readLen: 500 } };
     },
     askCharacter: async req => {
       window.__listenMock.log('askCharacter', req);
       if (window.__listenMock.askDelay) await delay(window.__listenMock.askDelay);
       if (window.__listenMock.askError) throw window.__listenMock.askError;
-      return window.__listenMock.askReply;
+      return { answer: window.__listenMock.askReply, readLen: 500, chapter: 'Bölüm 1', context: { bookId: window.__listenMock.book.id, readLen: 500 } };
     },
     speakText: async req => {
       window.__listenMock.speakCalls++;
       window.__listenMock.log('speakText', req);
       if (window.__listenMock.speakDelay) await delay(window.__listenMock.speakDelay);
       if (window.__listenMock.speakError) throw window.__listenMock.speakError;
-      return true;
+      return { fallbackUsed: false };
     },
     stopSpeaking: () => window.__listenMock.log('stopSpeaking'),
-    startListening: async () => {
+    startListening: ({ signal } = {}) => {
       window.__listenMock.log('startListening');
-      if (window.__listenMock.startDelay) await delay(window.__listenMock.startDelay);
-      if (window.__listenMock.startError) throw window.__listenMock.startError;
-      return { ok: true };
+      return new Promise((resolve, reject) => {
+        if (window.__listenMock.startError) {
+          Promise.resolve(window.__listenMock.startDelay ? delay(window.__listenMock.startDelay) : null)
+            .then(() => reject(window.__listenMock.startError));
+          return;
+        }
+        const entry = { resolve, reject };
+        pendingMic = entry;
+        signal?.addEventListener('abort', () => {
+          if (pendingMic === entry) pendingMic = null;
+          reject(new DOMException('İptal', 'AbortError'));
+        }, { once: true });
+      });
     },
-    stopListening: async () => {
+    stopListening: () => {
       window.__listenMock.stopCalls++;
       window.__listenMock.log('stopListening');
-      if (window.__listenMock.stopDelay) await delay(window.__listenMock.stopDelay);
-      return window.__listenMock.stopResult;
+      const cur = pendingMic;
+      pendingMic = null;
+      if (!cur) return;
+      Promise.resolve(window.__listenMock.stopDelay ? delay(window.__listenMock.stopDelay) : null)
+        .then(() => cur.resolve(window.__listenMock.stopResult));
     },
-    cancelListening: () => window.__listenMock.log('cancelListening'),
+    cancelListening: () => {
+      window.__listenMock.log('cancelListening');
+      const cur = pendingMic;
+      pendingMic = null;
+      if (cur) cur.reject(new DOMException('İptal', 'AbortError'));
+    },
     isMicSupported: () => !!window.__listenMock.micSupported,
     listThreads: async () => window.__listenMock.threads.slice(),
     getThread: async id => window.__listenMock.threads.find(t => t.id === id) || null,
@@ -502,7 +546,7 @@ test('mikrofon: destek yok, izin reddi, kısa dokunuş kilitli dinleme, basılı
   await page.locator('#listenMic').click();
   await waitCalls(page, 'askCharacter');
   const lockedAsk = await page.evaluate(() => window.__listenMock.calls.filter(c => c.name === 'askCharacter').slice(-1)[0].arg);
-  assert.equal(lockedAsk.text, 'Kilitli soru');
+  assert.equal(lockedAsk.question, 'Kilitli soru');
 
   await closeListen(page);
   await resetMock(page, { stopResult: { text: 'Tutuldu' }, askReply: 'Tutma cevabı' });
@@ -512,7 +556,7 @@ test('mikrofon: destek yok, izin reddi, kısa dokunuş kilitli dinleme, basılı
   await pointerUp(page);
   await waitCalls(page, 'askCharacter');
   const holdAsk = await page.evaluate(() => window.__listenMock.calls.filter(c => c.name === 'askCharacter').slice(-1)[0].arg);
-  assert.equal(holdAsk.text, 'Tutuldu');
+  assert.equal(holdAsk.question, 'Tutuldu');
   assert.equal(await page.evaluate(() => window.__listenMock.stopCalls >= 1), true);
 
   await closeListen(page);
@@ -615,7 +659,7 @@ test('menü: Sohbeti temizle 2 adım, ses seçici 30 satır ve seçim, hız 0,5�
   const fifth = page.locator('#listenVoiceList .listenVoiceRow').nth(5);
   const fifthName = await fifth.locator('span').first().textContent();
   await fifth.click();
-  assert.equal(await page.evaluate(() => localStorage.getItem('varak.listenVoice')), fifthName);
+  assert.equal(await page.evaluate(() => window.VarakListenHost.getPrefs().listenVoice), fifthName);
   assert.equal(await fifth.getAttribute('aria-selected'), 'true');
   assert.match(await fifth.textContent(), /✓/);
   await page.locator('#listenVoiceClose').click();
@@ -631,7 +675,7 @@ test('menü: Sohbeti temizle 2 adım, ses seçici 30 satır ve seçim, hız 0,5�
   assert.equal(await page.locator('#listenSpeedVal').textContent(), '0,5×');
   for (let i = 0; i < 20; i++) await page.locator('#listenSpeedPlus').click();
   assert.equal(await page.locator('#listenSpeedVal').textContent(), '2,0×');
-  assert.equal(await page.evaluate(() => localStorage.getItem('varak.listenSpeed')), '2');
+  assert.equal(await page.evaluate(() => window.VarakListenHost.getPrefs().listenSpeed), 2);
   assert.equal(await page.locator('#listenSpeedRange').inputValue(), '2');
 });
 
@@ -650,8 +694,8 @@ test('yazılı sohbet ve geçmiş: geçiş, boş durum, satıra dokunup açma ve
   assert.ok((await page.locator('#listenHistSearch').boundingBox()).height >= 44);
 
   const thread = {
-    id: 'book-1|narrator', bookId: 'book-1', who: 'narrator', displayName: 'Anlatıcı', updatedAt: Date.now(),
-    turns: [{ role: 'user', text: 'Eski soru' }, { role: 'character', text: 'Eski cevap' }],
+    id: 'book-1|narrator', bookId: 'book-1', characterId: 'narrator', characterName: 'Anlatıcı', createdAt: Date.now() - 1000, updatedAt: Date.now(),
+    turns: [{ q: 'Eski soru', a: 'Eski cevap', n: 100, at: Date.now() }],
   };
   await page.evaluate(t => { window.__listenMock.threads = [t]; }, thread);
   await page.locator('#listenHistSearch').fill('');
@@ -742,4 +786,180 @@ test("Varak'a Sor dokunulmamıştır: #footAsk çalışır kuralı korunur, Dinl
   assert.equal(during.mAskHidden, true);
   assert.equal(during.listenSheetOpen, true);
   assert.equal(during.askSheetOpen, false);
+});
+
+test('uçtan uca entegrasyon: gerçek listen-core + listen-io + listen.js + settings-core + ask-core birlikte hatasız çalışır', async t => {
+  const server = await serveVarak(ROOT, {
+    transform(name, data) {
+      if (name !== 'index.html') return data;
+      // Gerçek settings-core, ask-registry, ask-core, listen-core, listen-io ve listen.js birlikte yüklensin.
+      const keep = new Set(['settings-core.js', 'ask-registry.js', 'ask-core.js', 'listen-core.js', 'listen-io.js', 'listen.js']);
+      return data.toString().replace(/<script\b[^>]*src="([^"?]+)(?:\?[^"]*)?"[^>]*><\/script>\s*/g, (m, src) => keep.has(src) ? m : '');
+    },
+  });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 360, height: 720 } });
+  await context.addInitScript(() => {
+    const bookText = '"Gel," dedi Ayşe bahçeden.\n'.repeat(12);
+    const threads = new Map();
+    let prefs = { listenVoice: 'Kore', listenSpeed: 1 };
+    let currentCfi = '0:0:' + bookText.length;
+    const micListeners = [];
+    const fetchLog = [];
+    const playedAudios = [];
+    window.__e2e = { threads, fetchLog, playedAudios, setCfi: c => { currentCfi = c; }, getPrefs: () => prefs };
+
+    const reader = {
+      sectionLinear: i => i === 0,
+      cfiSectionIndex: cfi => Number(String(cfi).split(':')[0]),
+      resolveHref: href => ({ index: Number(href), anchor: null }),
+      async askSection() {
+        return {
+          text: bookText,
+          offsetOfCfi: (cfi, atEnd) => Number(String(cfi).split(':')[atEnd ? 2 : 1]),
+          offsetOfAnchor: () => 0,
+        };
+      },
+    };
+    window.VarakAskHost = {
+      getFv: () => reader,
+      getCur: () => ({ id: 'book-e2e', title: 'Bahçe Romanı' }),
+      getView: () => ({ cfi: currentCfi }),
+      getToc: () => [{ href: '0', label: 'Bölüm 1' }],
+      getLocation: () => ({ cfi: currentCfi, pct: 0.4 }),
+      noteSection: () => -1,
+      cfg: () => ({ provider: 'gemini', key: 'e2e-key', base: '', model: '', warn: false }),
+    };
+    window.VarakListenHost = {
+      ...window.VarakAskHost,
+      openModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = false; },
+      hideModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = true; },
+      toast: () => {},
+      openSettings: () => {},
+      getPrefs: () => ({ ...prefs }),
+      setPrefs: patch => {
+        prefs = { ...prefs, ...patch };
+        localStorage.setItem('varak.prefs', JSON.stringify(prefs));
+      },
+      listThreads: async bookId => [...threads.values()].filter(r => r.bookId === bookId),
+      getThread: async id => threads.get(id) || null,
+      saveThread: async rec => { threads.set(rec.id, rec); return true; },
+      deleteThread: async id => threads.delete(id),
+      clearBookThreads: async () => { threads.clear(); return true; },
+    };
+    window.VarakTts = { getKeys: async () => ({ key1: 'tts-key-1', key2: '' }) };
+    window.VarakListenMic = {
+      addEventListener: (_, fn) => micListeners.push(fn),
+      postMessage(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.op === 'start') {
+          setTimeout(() => micListeners.forEach(fn => fn({ data: JSON.stringify({ id: msg.id, type: 'partial', text: 'Ayşe bahçede' }) })), 20);
+        } else if (msg.op === 'stop') {
+          setTimeout(() => micListeners.forEach(fn => fn({ data: JSON.stringify({ id: msg.id, type: 'result', text: 'Ayşe bahçede ne gördü?' }) })), 20);
+        }
+      },
+    };
+    class FakeAudio {
+      constructor(url) { this.url = url; this.playbackRate = 1; playedAudios.push(this); }
+      async play() {
+        setTimeout(() => { if (this.onended) this.onended(); }, 40);
+      }
+      pause() {}
+    }
+    window.Audio = FakeAudio;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (url, options = {}) => {
+      const u = String(url);
+      if (!u.includes('generativelanguage.googleapis.com')) return origFetch(url, options);
+      const body = JSON.parse(options.body || '{}');
+      fetchLog.push({ url: u, body });
+      if (body.generationConfig?.speechConfig) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] }), { status: 200 });
+      }
+      const prompt = JSON.stringify(body);
+      if (/soru yaz/.test(prompt)) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: ['Bahçede kim vardı?', 'Neden çağırdın?', 'Sonra ne oldu?'] }) }] } }] }), { status: 200 });
+      }
+      if (body.generationConfig?.responseMimeType === 'application/json') {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ list: [{ name: 'Ayşe', greet: 'Bahçeye hoş geldin.' }] }) }] } }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Bahçede eski bir anahtar gördüm.' }] } }] }), { status: 200 });
+    };
+  });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  page.setDefaultTimeout(6000);
+  await page.goto(server.url);
+  await page.evaluate(() => document.body.classList.add('hasBook'));
+
+  // 1. Açılış ve gerçek hazır sorular
+  await page.locator('#footListen').click();
+  await page.waitForSelector('.listenQ');
+  assert.equal(await page.locator('#listenStateText').textContent(), 'Hazır');
+
+  // 2. Gerçek hız ve ses tercihi (VarakListenHost.setPrefs -> varak.prefs)
+  await page.locator('#listenMore').click();
+  await page.locator('#listenSpeedRow').click();
+  await page.locator('#listenSpeedPlus').click();
+  await page.locator('#listenSpeedPlus').click();
+  assert.equal(await page.evaluate(() => window.__e2e.getPrefs().listenSpeed), 1.2);
+  await page.locator('#listenSpeedClose').click();
+
+  // 3. Gerçek kişi listesi (parseCast + pickCast + getCharacterStyle) ve karakter seçimi
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  const ayseRow = page.locator('#listenCastList .listenCastRow', { hasText: 'Ayşe' });
+  await ayseRow.click();
+  await page.waitForSelector('.listenQ');
+  assert.equal(await page.locator('#listenPersonName').textContent(), 'Ayşe');
+  assert.equal(await page.locator('#listenGreet').textContent(), 'Bahçeye hoş geldin.');
+  const spIdx = await page.locator('.listenSheet').getAttribute('data-sp');
+  assert.ok(Number(spIdx) >= 1 && Number(spIdx) <= 7, `karakter küre rengi 1..7 olmalı: ${spIdx}`);
+
+  // 4. Gerçek mikrofon (VarakListenMic partial -> stop -> result) -> askCharacter -> saveThread(n=readLen) -> speakText
+  await pointerDown(page, '#listenMic');
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'listening');
+  await page.waitForTimeout(300);
+  await pointerUp(page);
+  await page.waitForFunction(() => document.querySelector('#listenThread').textContent.includes('Bahçede eski bir anahtar gördüm.'));
+  await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
+
+  const check = await page.evaluate(() => {
+    const saved = window.__e2e.threads.get('book-e2e|c:ayşe');
+    const ttsReq = window.__e2e.fetchLog.find(r => r.body.generationConfig?.speechConfig);
+    const expectedStyle = window.VarakListenCore.getCharacterStyle('book-e2e', 'c:ayşe');
+    return {
+      saved,
+      audioCount: window.__e2e.playedAudios.length,
+      rate: window.__e2e.playedAudios[0]?.playbackRate,
+      ttsVoice: ttsReq?.body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,
+      expectedVoice: expectedStyle.voice,
+    };
+  });
+  assert.ok(check.saved && check.saved.characterId === 'c:ayşe', 'sohbet canonical characterId ile kaydedilmeli');
+  assert.equal(check.saved.turns.length, 1);
+  assert.ok(check.saved.turns[0].n > 0, `turda spoiler koruması için readLen (n) saklanmalı: ${JSON.stringify(check.saved.turns[0])}`);
+  assert.equal(check.audioCount, 1, 'gerçek Gemini TTS WAV oynatılmalı');
+  assert.equal(check.rate, 1.2, 'VarakListenHost.setPrefs hızı TTS oynatmaya geçmeli');
+  assert.equal(check.ttsVoice, check.expectedVoice, 'karakterin deterministik sesi kullanılmalı');
+
+  // 5. Spoiler koruması: daha ileride (n=90000) kayıtlı tur geçmiş aramada gizlenir
+  await page.evaluate(() => {
+    const rec = window.__e2e.threads.get('book-e2e|c:ayşe');
+    rec.turns.push({ q: 'Finalde ne oldu?', a: 'Gizli final sırrı.', n: 90000, at: Date.now() });
+  });
+  await page.locator('#listenTextToggle').click();
+  await page.locator('#listenHistTab').click();
+  await page.locator('#listenHistSearch').fill('Gizli final');
+  await page.waitForFunction(() => !document.querySelector('#listenHistEmpty').hidden);
+  assert.equal(await page.locator('#listenHistList .listenHistRow').count(), 0, 'okunan yerin ilerisindeki tur geçmiş aramada çıkmamalı');
+
+  // 6. Kapatma ve sıfır çalışma zamanı hatası
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('#mListen').hidden);
+  assert.deepEqual(pageErrors, [], `Entegrasyonda çalışma zamanı hatası olmamalı: ${pageErrors.join('; ')}`);
 });

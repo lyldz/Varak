@@ -46,6 +46,7 @@
 | `legibility.js` | Kitap bölümlerinde çok ince veya ana metnin %80'inden küçük yazıları düzeltir; dipnot işaretlerini, üst/alt simgeleri ve görselleri korur. Okuyucu ayarları değişince düzeltmeler yeniden hesaplanabilir veya kapatılabilir. |
 | `foliate-bridge.js`, `lib/foliate/*` | Gömülü `foliate-js` EPUB motoru ve Türkçe arama/hız köprüsü. |
 | `ask-core.js`, `ask.js` | "Varak'a sor": okunan yere kadarki metinle Gemini'ye soru; saf mantık `ask-core.js` (testli), arayüz `ask.js`. Tasarım: `docs/superpowers/specs/2026-12-12-kitaba-sor-design.md`. |
+| `listen-core.js`, `listen-io.js`, `listen.js`, `listen.css` | "Varak Dinle": kitap Anlatıcısı veya okunan yere kadar görünen en çok 6 kişiyle sesli/yazılı sohbet; Android `ListenMicBridge` (`tr-TR`) + `TtsSamplePlayer` (geçici ses odağı) + `listenThreads` (IndexedDB v6) kalıcı sohbet geçmişi. |
 | `motion.js`, `confirm-undo-core.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu) ve uygulama içi onay sheet'i (`#mConfirm` / `askConfirm`) ile 5 sn "Geri al" kuyruğu (`VarakConfirmUndo`); test: `tests/motion.test.js`, `tests/confirm-undo.test.js`. |
 | `sample-book-core.js`, `assets/sample-tr.epub` | İlk açılışta boş kitaplıkta `"Örnek kitapla dene"` akışı, özgün telifsiz Türkçe örnek EPUB (`Kâğıdın Sessizliği`, `< 30 KB`), `"Örnek"` etiketi, kalıcı silmede `varak.sampleDismissed` kaydı ve KOSync/BookOrbit yalıtımı; test: `tests/sample-book.test.js`. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
@@ -59,7 +60,7 @@
 | `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `test:pwa`, `www`, `sync`) ve `www/` paketleyici. |
 | `android/app/build.gradle`, `android/app/proguard-rules.pro`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "106.09"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama, R8 ve kaynak küçültme. |
 | `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
-| `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity` (`VarakNative`, `VarakSecrets`, `VarakTtsNative` WebView giriş noktaları), `TtsSamplePlayer` (Gemini örnek sesi), `VarakNotifications` (bildirimler), `UpdateCheckWorker` ve `ReadingReminderWorker` (WorkManager işleri). |
+| `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity` (`VarakNative`, `VarakSecrets`, `VarakTtsNative`, `VarakListenMic` WebView giriş noktaları), `TtsSamplePlayer` (geçici ses odaklı Gemini WAV oynatıcı), `ListenMicBridge` (`tr-TR` Android konuşma tanıma köprüsü), `VarakNotifications` (bildirimler), `UpdateCheckWorker` ve `ReadingReminderWorker` (WorkManager işleri). |
 | `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan ve `ic_launcher_foreground.webp`), `drawable/ic_stat_varak.xml` (beyaz vektör bildirim ve monochrome ikonu), kayıpsız WebP açılış görselleri. |
 | `tests/*.test.js` | Node yerleşik test paketi; `npm test` ayarlar, raf, sayfa efektleri, konum koruma, kitapla soru-cevap, PDF işleri, dosya içe aktarma ve diğer saf modülleri çalıştırır. `npm run test:pwa` (`tests/pwa.browser.js`, Playwright Chromium) PWA geçişi ve çevrimdışı açılışı ayrıca sınar; `npm test` içinde değildir. |
 | `.github/workflows/pr-validation.yml` | `main` hedefli PR’larda `npm ci` → `npm test` → `npm run www` → `scripts/check-pwa.js` (kök/www varlık ve sürüm kontrolü) → `npm run test:pwa`. İmza anahtarı kullanmaz, APK üretmez. |
@@ -106,9 +107,10 @@
 
 ## 6. Son Oturum Notları
 
-### Yayımlanmamış: Varak Dinle Aşama 1
+### Yayımlanmamış: Varak Dinle (Aşama 1 + Aşama 2)
 
-- Kitabı baştan sona okuyan oynatıcı, takip vurguları, "Dinle" seçim düğmesi, dinleme istatistikleri, cihaz sesi ve arka plan oynatma servisi kaldırıldı. Atölye'deki Gemini anahtar/ses ayarları ve "Örnek Dinle" duruyor. Aşağıdaki v106 sesli okuma notları geçmişi anlatır.
+- **Aşama 1:** Kitabı baştan sona okuyan oynatıcı, takip vurguları, "Dinle" seçim düğmesi, dinleme istatistikleri, cihaz sesi ve arka plan oynatma servisi kaldırıldı. Atölye'deki Gemini anahtar/ses ayarları ve "Örnek Dinle" duruyor. Aşağıdaki v106 sesli okuma notları geçmişi anlatır.
+- **Aşama 2:** Okuyucu alt çubuğuna `#footListen` kulaklık düğmesi ve tam ekran `#mListen` Varak Dinle yüzeyi (`listen-core.js`, `listen-io.js`, `listen.js`, `listen.css`) eklendi. Anlatıcı ve okunan metinde geçen en çok 6 kişiyle spoiler korumalı (`n = readLen`) sesli/yazılı sohbet, IndexedDB v6 `listenThreads` deposu (yedeğe girmez), `settings-core.js` `listenSpeed`/`listenVoice` tercihleri, Android `ListenMicBridge` (`RECORD_AUDIO`, `tr-TR`, Android 11+ `<queries>`) ve `TtsSamplePlayer` geçici ses odağı (`AUDIOFOCUS_GAIN_TRANSIENT`) bağlandı; `Varak'a Sor` ve pasif E-Ink korundu.
 
 ### v106.09 sesli okuma
 

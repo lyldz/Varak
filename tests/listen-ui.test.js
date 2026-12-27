@@ -279,13 +279,20 @@ test('listen.css: pastel hex’ler yalnız #mListen token bloğunda; koyu temada
 
   assert.ok(!listenJs.includes('console.'), 'listen.js konsola yazmamalı');
   assert.ok(!/webkitSpeechRecognition|SpeechRecognition/.test(listenJs), 'listen.js Web Speech API kullanmamalı');
-  for (const fn of ['isMicSupported', 'startListening', 'stopListening', 'cancelListening', 'stopSpeaking', 'askCharacter', 'speakText', 'fetchCast', 'fetchQuestions']) {
+  for (const fn of ['isMicSupported', 'startListening', 'stopListening', 'cancelListening', 'stopSpeaking', 'askCharacter', 'speakText', 'fetchCast', 'fetchQuestions', 'getPrefs', 'setPrefs']) {
     assert.ok(listenJs.includes(fn), `listen.js ${fn} sözleşmesini kullanmalı`);
   }
   assert.match(listenJs, /window\.VarakListen\s*=\s*\{\s*open,\s*close,\s*onSheetClose,\s*onBookClose,\s*onLocationChange\s*\}/);
   assert.match(listenJs, /function open\(\)[\s\S]*openModal\('#mListen'\)/);
   assert.match(listenJs, /classList\.add\('listenSheetOpen'\)/);
   assert.match(listenJs, /textContent/g);
+
+  const androidYml = read('.github/workflows/android.yml');
+  for (const f of ['listen.css', 'listen-core.js', 'listen-io.js', 'listen.js']) {
+    assert.ok(androidYml.includes(`'${f}'`), `.github/workflows/android.yml paths içinde ${f} olmalı`);
+  }
+  const designDoc = read('docs/DESIGN.md');
+  assert.match(designDoc, /listen\.css/, 'docs/DESIGN.md §3 içinde listen.css istisnası belgelenmeli');
 });
 
 test('kontrast: 9 aktif temada --listen-mut ve metin yüzeyleri WCAG AA ≥4.5:1', () => {

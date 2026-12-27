@@ -1,9 +1,9 @@
 {
-  "version": "106.05",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.05.apk",
+  "version": "106.06",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.06.apk",
   "notes": [
-    "Metin seçimi menüsü yenilendi. Vurgu renkleri her temada görünür.",
-    "Mini oynatıcıda hızı elle ayarlayabilir ve tek dokunuşla 1,0× hıza dönebilirsiniz.",
-    "Android'de uygulama içi güncellemeden sonra aynı güncelleme penceresinin tekrar görünmesi düzeltildi."
+    "Sesli okumaya yuvarlatılmış takip kutusu ve dört renk kartı eklendi: Gökyüzü, Sonbahar, Sarı ve Yeşil.",
+    "Sesli okuma durdurulduğunda ses önbelleği korunur. Aynı parçayı tekrar dinlemek için Gemini isteği gerekmez.",
+    "Dakikalık istek sınırı (429) ve kota uyarıları ayrıldı. Birincil anahtar limite takıldığında geçici olarak yedek anahtar kullanılır."
   ]
 }

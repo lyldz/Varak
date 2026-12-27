@@ -152,10 +152,10 @@ test('TTS modülü Aşama 1 core ihraçlarını kullanır; foliate vurgu kancala
     assert.match(ttsJs, new RegExp(name), `tts.js ${name} kullanmalı`);
   }
   assert.match(ttsJs, /import \* as Core from '\.\/tts-core\.js'/);
-  assert.match(ttsJs, /--tts-hl-para/);
-  assert.match(ttsJs, /--tts-hl-sent/);
-  assert.match(css, /--tts-hl-para:/);
-  assert.match(css, /--tts-hl-sent:/);
+  assert.match(ttsJs, /ttsHighlightColor/);
+  assert.match(bridge, /draw\(drawTtsBox,/);
+  assert.match(css, /--tts-para-alpha:/);
+  assert.match(css, /--tts-sent-alpha:/);
   assert.match(bridge, /ttsCurrentSection\(expectedIndex\)/);
   assert.match(bridge, /ttsParagraphs\(index, doc\)/);
   assert.match(bridge, /ttsCfiForRange\(index, range\)/);
@@ -411,6 +411,25 @@ async function readerHarness({ read, fetch, prefs, sections, goto, native, langu
     setVisibleRange: value => { currentVisibleRange = value || null; },
   };
 }
+
+test('oynatıcı kapatılıp aynı paragraf açıldığında Gemini sesi önbellekten gelir', async () => {
+  let requests = 0;
+  const { api, media } = await readerHarness({ fetch: async () => {
+    requests++;
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [
+      { inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } },
+    ] } }] }));
+  } });
+  await api.startFromVisible();
+  assert.equal(api.getState().status, 'playing');
+  api.stop();
+  assert.equal(api.getState().status, 'idle');
+  await api.startFromVisible();
+  assert.equal(api.getState().status, 'playing');
+  assert.equal(media.length, 2);
+  assert.equal(requests, 1);
+  api.stop();
+});
 
 test('gecikmiş Android dinleme raporu eski kitaba yazılır ve aynı toplam iki kez sayılmaz', async () => {
   const calls = [], credits = [];

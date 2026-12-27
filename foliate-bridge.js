@@ -49,6 +49,63 @@ const PACE_BLOCK = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,tr,section,artic
 const ttsAnnotationKey = (cfi, type) =>
   type === 'tts-para' || type === 'tts-sent' ? 'varak:' + type + ':' + cfi : cfi;
 
+function drawTtsBox(rects, { doc, renderer, color, type }) {
+  const svg = tag => document.createElementNS('http://www.w3.org/2000/svg', tag);
+  const group = svg('g');
+  group.classList.add('ttsBox', type === 'tts-para' ? 'ttsBoxPara' : 'ttsBoxSent');
+  group.dataset.ttsHighlight = Object.hasOwn(window.VarakSettings.TTS_HIGHLIGHT_COLORS, color)
+    ? color : window.VarakSettings.DEFAULT_TTS_HIGHLIGHT_COLOR;
+  const tone = `var(--tts-color-${group.dataset.ttsHighlight})`;
+  group.style.fill = tone;
+  group.style.fillOpacity = type === 'tts-para' ? 'var(--tts-para-alpha)' : 'var(--tts-sent-alpha)';
+  group.style.stroke = tone;
+  group.style.strokeOpacity = 'var(--tts-border-alpha)';
+  if (!doc?.defaultView) return group;
+
+  const root = doc.documentElement;
+  const style = doc.defaultView.getComputedStyle(root);
+  const vertical = style.writingMode.startsWith('vertical');
+  const width = root.clientWidth;
+  const height = root.clientHeight;
+  const gap = parseFloat(style.columnGap) || 0;
+  const columnWidth = parseFloat(style.columnWidth);
+  const columns = Math.max(1, Math.round(renderer.size / (columnWidth + gap)));
+  const pitch = renderer.size / columns;
+  const paged = renderer.getAttribute('flow') !== 'scrolled' && pitch > 0;
+  const rtl = !vertical && style.direction === 'rtl';
+  const bounds = new Map();
+
+  for (const { left, right, top, bottom } of rects) {
+    if (left >= right || top >= bottom) continue;
+    const inline = vertical ? (top + bottom) / 2 : (left + right) / 2;
+    const column = paged ? Math.floor((rtl ? width - inline : inline) / pitch) : 0;
+    const box = bounds.get(column);
+    bounds.set(column, box ? {
+      left: Math.min(left, box.left), top: Math.min(top, box.top),
+      right: Math.max(right, box.right), bottom: Math.max(bottom, box.bottom),
+    } : { left, top, right, bottom });
+  }
+
+  // A paragraph crossing a page or spread gets a box within each occupied column.
+  for (const [column, box] of bounds) {
+    const start = paged ? column * pitch : 0;
+    const end = paged ? start + pitch : vertical ? height : width;
+    const left = Math.max(0, box.left - 5, vertical ? 0 : rtl ? width - end : start);
+    const right = Math.min(width, box.right + 5, vertical ? width : rtl ? width - start : end);
+    const top = Math.max(0, box.top - 4, vertical ? start : 0);
+    const bottom = Math.min(height, box.bottom + 4, vertical ? end : height);
+    if (left >= right || top >= bottom) continue;
+    const rect = svg('rect');
+    rect.setAttribute('x', left);
+    rect.setAttribute('y', top);
+    rect.setAttribute('width', right - left);
+    rect.setAttribute('height', bottom - top);
+    rect.setAttribute('rx', 9);
+    group.append(rect);
+  }
+  return group;
+}
+
 // Okuma hızı için bölüm düz metni: boşluklar tek boşluğa iner, blok sınırlarına '\n' konur, yumuşak tire atılır;
 // görsel/tablo/svg içeriği ve script/style sayılmaz. entries: metin düğümü + metindeki başlangıç sırası
 // (karakter başına harita tutulmaz: tek dosyalık büyük kitaplarda bellek/süre yememesi için).
@@ -164,9 +221,13 @@ async function createView(container, file, callbacks = {}, signal) {
   });
 
   listen('draw-annotation', e => {
-    const { draw, annotation } = e.detail || {};
+    const { draw, annotation, doc } = e.detail || {};
     if (draw && annotation) {
-      draw(Overlayer.highlight, { color: annotation.color || '#e0b84a', interactive: !annotation.transient });
+      if (annotation.transient) {
+        draw(drawTtsBox, { doc, renderer: view.renderer, color: annotation.color, type: annotation.item.type, interactive: false });
+      } else {
+        draw(Overlayer.highlight, { color: annotation.color || '#e0b84a', interactive: true });
+      }
     }
   });
 

@@ -59,8 +59,9 @@
   --sel-hover:color-mix(in srgb,var(--fg) 8%,transparent); --sel-sep:var(--line); --sel-dot-ring:color-mix(in srgb,var(--fg) 25%,transparent);
   --shelf-wall-1:color-mix(in srgb,var(--bg) var(--shelf-wall-mix-1),var(--shelf-wall-tint-1));
   --shelf-wall-2:color-mix(in srgb,var(--bg) var(--shelf-wall-mix-2),var(--shelf-wall-tint-2));
-  --tts-hl-para:color-mix(in srgb,var(--accent) 12%,transparent);
-  --tts-hl-sent:color-mix(in srgb,var(--accent) 30%,transparent);
+  --tts-color-sky:#3d8ac1; --tts-color-fall:#be6537;
+  --tts-color-yellow:#b38410; --tts-color-green:#458f57;
+  --tts-para-alpha:.10; --tts-sent-alpha:.16; --tts-border-alpha:.50;
 }
 body[data-theme=eink]{--bg:#e8e7e2;--chrome:#dfded8;--fg:#1a1a18;--mute:#5b5a55;--line:#cfcec7;--card:#f0efe9;--soft:#dad9d2;--accent:#2c2c2a;--accentSoft:#dcdbd4}
 body.hasBook[data-theme=eink]:not([data-paper-tex])::after,body.hasBook[data-theme=eink][data-paper-tex=none]::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:12;opacity:.06;mix-blend-mode:multiply;box-shadow:inset 0 0 46px rgba(40,38,32,.14);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.75'/%3E%3C/svg%3E")}
@@ -76,6 +77,9 @@ body[data-theme=sage]{--bg:#e6eee4;--chrome:#dde7da;--fg:#223026;--mute:#5d6e60;
 body[data-theme=sky]{--bg:#e8eff6;--chrome:#dde7f0;--fg:#1e2a38;--mute:#5d6d82;--line:#cbd8e6;--card:#f2f6fa;--soft:#d5e1ee;--accent:#35669a;--accentSoft:#d3e2f2}
 /* Koyu temalar ortak anlamsal durum, gezinme, raf ve kontrast token'ları */
 body:is([data-theme=dark],[data-theme=black],[data-theme=navy],[data-theme=forest]){
+  --tts-color-sky:#78bcf0; --tts-color-fall:#f1a174;
+  --tts-color-yellow:#e7c461; --tts-color-green:#8bcf9b;
+  --tts-para-alpha:.06; --tts-sent-alpha:.10; --tts-border-alpha:.42;
   --on-accent-fill:#16110d; --on-lib-accent:#11231a;
   --ok-text:#56d364; --warn-text:#e6b45c;
   --err:#eb7a77; --err-text:#f08a70; --err-border:#f08a70;
@@ -2271,6 +2275,17 @@ body[data-theme=eink] #ttsSpeedPanel{box-shadow:none}
 .ttsSeg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .ttsSeg button{min-height:44px;padding:7px 4px;border-radius:9px;border:1px solid var(--line);background:color-mix(in srgb,var(--accent) 4%,var(--card));color:var(--fg);font-size:11.5px;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
 .ttsSeg button.on,.ttsSeg button[aria-pressed="true"]{border-color:var(--accent);background:var(--accentSoft);font-weight:700;box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 28%,transparent)}
+.ttsColors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ttsColors button{display:grid;justify-items:center;gap:5px;min-width:0;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font-size:12px;overflow-wrap:anywhere}
+.ttsColors button[aria-pressed="true"]{border-color:var(--accent);background:var(--accentSoft);font-weight:700;box-shadow:inset 0 0 0 1px var(--accent)}
+[data-tts-highlight=sky]{--tts-preview:var(--tts-color-sky)}
+[data-tts-highlight=fall]{--tts-preview:var(--tts-color-fall)}
+[data-tts-highlight=yellow]{--tts-preview:var(--tts-color-yellow)}
+[data-tts-highlight=green]{--tts-preview:var(--tts-color-green)}
+.ttsColorPreview{display:grid;gap:3px;width:min(100%,60px);padding:5px 6px;border-radius:6px;border:1px solid color-mix(in srgb,var(--tts-preview) 55%,transparent);background:color-mix(in srgb,var(--tts-preview) 20%,var(--card))}
+.ttsColorPreview i{height:3px;border-radius:3px;background:var(--tts-preview)}
+.ttsColorPreview i:last-child{width:65%}
+.ttsColorReset{min-height:44px;margin-top:4px;padding:0 4px;background:transparent;color:var(--accent);font-size:12px;text-decoration:underline}
 .ttsForm .connField{margin-bottom:8px}
 .ttsForm .connField label{display:block;font-size:12px;font-weight:700;color:var(--fg);margin-bottom:4px}
 .ttsForm .connField input,.ttsForm .connField select{margin:0;background:var(--bg);min-height:44px}

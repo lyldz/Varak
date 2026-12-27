@@ -48,7 +48,43 @@ let nativeTrack = null;
 let nativeSequence = 0;
 let nativeReady = false;
 const nativeReplies = new Map();
+const nativeListening = new Map();
+let listeningSession = null;
+let listeningTimer = 0;
+const webListening = Core.createTtsListeningMeter({ onDelta: addListeningTime });
 const nativeBridge = () => typeof window.VarakTtsNative?.postMessage === 'function' ? window.VarakTtsNative : null;
+
+function paintListeningTime() {
+  const elapsed = Math.floor((listeningSession?.ms || 0) / 1000);
+  const minutes = Math.floor(elapsed / 60);
+  const seconds = String(elapsed % 60).padStart(2, '0');
+  const display = minutes < 60 ? String(minutes).padStart(2, '0')
+    : Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0');
+  const timer = byId('ttsListenTimer');
+  if (timer && timer.textContent !== display + ':' + seconds) timer.textContent = display + ':' + seconds;
+}
+
+function addListeningTime(target, ms, at = Date.now()) {
+  HOST().recordListening?.(target.bookId, ms, at);
+  if (target === listeningSession) {
+    target.ms += ms;
+    paintListeningTime();
+  }
+}
+
+function startWebListening(id, media) {
+  if (!listeningSession || (!media && document.visibilityState === 'hidden')) return;
+  webListening.start(listeningSession, {
+    id, position: media && (() => media.currentTime), rate: media && (() => media.playbackRate),
+  });
+  if (!listeningTimer) listeningTimer = window.setInterval?.(() => webListening.tick(), 1000) || 0;
+}
+
+function stopWebListening() {
+  webListening.stop();
+  if (listeningTimer) window.clearInterval?.(listeningTimer);
+  listeningTimer = 0;
+}
 
 function nativeCall(owner, op, fields = {}) {
   const bridge = nativeBridge();
@@ -116,6 +152,11 @@ async function nativePlay(kind, { audio, text, rate, signal, ended, error, state
     fields = { rate, audio: btoa(binary) };
   }
   const id = ++nativeSequence;
+  const reportKey = owner.id + ':' + id;
+  if (kind === 'reader' && listeningSession) {
+    nativeListening.set(reportKey, Core.createNativeListeningReport(listeningSession, addListeningTime));
+    if (nativeListening.size > 32) nativeListening.delete(nativeListening.keys().next().value);
+  }
   const track = { id, owner, signal, ended, error, state, started: false };
   const playing = new Promise(resolve => { track.resolve = resolve; });
   track.abort = () => { if (nativeTrack === track) discardNative(kind); };
@@ -124,6 +165,7 @@ async function nativePlay(kind, { audio, text, rate, signal, ended, error, state
   const accepted = await nativeCall(owner, audio ? 'wav' : 'speak', { ...fields, track: id });
   if (!current()) throw resetAbort();
   if (!accepted) {
+    nativeListening.delete(reportKey);
     if (nativeTrack === track) discardNative(kind);
     throw new Error('Android ses parçasını kabul etmedi.');
   }
@@ -135,6 +177,12 @@ async function nativePlay(kind, { audio, text, rate, signal, ended, error, state
 }
 
 function onNativeEvent(event) {
+  if (event?.type === 'listening') {
+    const key = event.session + ':' + event.track;
+    nativeListening.get(key)?.(event.listenedMs, event.at);
+    if (event.terminal && nativeListening.delete(key)) HOST().flushListening?.();
+    return;
+  }
   const owner = nativeOwner;
   if (!owner || event?.session !== owner.id) return;
   if (event.type === 'closed') {
@@ -392,9 +440,11 @@ function createPrefetcher(book, sectionIndex, chunks, languageCode) {
 
 function releaseAudio() {
   if (audioEl) {
+    stopWebListening();
     try { audioEl.pause(); } catch {}
     audioEl.onended = null;
     audioEl.onerror = null;
+    audioEl.onplaying = audioEl.onwaiting = audioEl.onpause = audioEl.onseeking = null;
     audioEl = null;
   }
   if (audioUrl) {
@@ -503,6 +553,10 @@ const geminiAdapter = {
       el.preload = 'auto';
       el.playbackRate = clampRate(getPrefs().ttsRate);
       audioEl = el;
+      el.onplaying = () => {
+        if (audioEl === el && isPlaybackCurrent(request)) startWebListening(el, el);
+      };
+      el.onwaiting = el.onpause = el.onseeking = () => { if (audioEl === el) stopWebListening(); };
       el.onended = () => {
         if (audioEl !== el) return;
         releaseAudio();
@@ -516,6 +570,7 @@ const geminiAdapter = {
       };
       await el.play();
       if (!isPlaybackCurrent(request)) throw resetAbort();
+      if (!el.paused && el.readyState >= 3) startWebListening(el, el);
       return result;
     } catch (error) {
       if (!isPlaybackCurrent(request) || error?.name === 'AbortError') throw resetAbort();
@@ -529,6 +584,7 @@ const geminiAdapter = {
 };
 
 function deviceStop() {
+  if (deviceUtterance) stopWebListening();
   deviceUtterance = null;
   try { window.speechSynthesis?.cancel(); } catch {}
 }
@@ -574,12 +630,14 @@ const deviceAdapter = {
     deviceUtterance = utterance;
     utterance.onend = () => {
       if (deviceUtterance !== utterance) return;
+      stopWebListening();
       deviceUtterance = null;
       request.onEnded?.();
       advanceAfterEnd(idx);
     };
     utterance.onerror = event => {
       if (deviceUtterance !== utterance) return;
+      stopWebListening();
       if (event?.error === 'interrupted' || event?.error === 'canceled') return;
       deviceUtterance = null;
       setError('Cihaz seslendirmesi kesildi.');
@@ -594,7 +652,14 @@ const deviceAdapter = {
       };
       const onError = utterance.onerror;
       const onEnd = utterance.onend;
-      utterance.onstart = () => finish();
+      utterance.onstart = () => {
+        if (deviceUtterance === utterance && isPlaybackCurrent(request)) startWebListening(utterance);
+        finish();
+      };
+      utterance.onpause = () => { if (deviceUtterance === utterance) stopWebListening(); };
+      utterance.onresume = () => {
+        if (deviceUtterance === utterance && isPlaybackCurrent(request)) startWebListening(utterance);
+      };
       utterance.onerror = event => {
         finish(new Error('Cihaz seslendirmesi kesildi.'));
         onError(event);
@@ -607,7 +672,7 @@ const deviceAdapter = {
       try { synth.speak(utterance); } catch (error) { finish(error); }
     });
   },
-  pause() { if (nativeBridge()) return readerNativeCommand('pause'); try { window.speechSynthesis?.pause(); } catch {} },
+  pause() { if (nativeBridge()) return readerNativeCommand('pause'); stopWebListening(); try { window.speechSynthesis?.pause(); } catch {} },
   resume() { if (nativeBridge()) return readerNativeCommand('resume'); try { window.speechSynthesis?.resume(); } catch {} },
   stop() { discardNative('reader'); deviceStop(); },
 };
@@ -721,6 +786,9 @@ function stopSession(options = {}) {
   closeNative('reader');
   playlist = [];
   playlistSection = null;
+  listeningSession = null;
+  paintListeningTime();
+  HOST().flushListening?.();
   activeIndex = -1;
   stopSample();
   HOST().setTtsOn?.(false);
@@ -780,6 +848,8 @@ async function startFromVisible(options = {}) {
   }
   playlist = built.chunks;
   playlistSection = built.sectionIndex;
+  if (!listeningSession || listeningSession.bookId !== book.id) listeningSession = { bookId: book.id, ms: 0 };
+  paintListeningTime();
   createPrefetcher(book, built.sectionIndex, playlist, built.languageCode);
   active = true;
   activeIndex = visibleStartIndex(playlist);
@@ -869,7 +939,7 @@ function onScrubEnd() {
 
 function onSettingsChanged() {
   const prefs = getPrefs();
-  if (audioEl) audioEl.playbackRate = clampRate(prefs.ttsRate);
+  if (audioEl) { webListening.tick(); audioEl.playbackRate = clampRate(prefs.ttsRate); }
   if (nativeOwner?.kind === 'reader') void nativeCall(nativeOwner, 'rate', { rate: clampRate(prefs.ttsRate) });
   if (active && currentState.engine && currentState.engine !== prefs.ttsEngine) {
     stopSession();
@@ -1094,7 +1164,7 @@ function cycleSpeed() {
   const idx = SPEED_STEPS.findIndex(step => Math.abs(step - current) < 0.05);
   const nextRate = SPEED_STEPS[(idx + 1 + SPEED_STEPS.length) % SPEED_STEPS.length];
   HOST().setTtsPref?.('ttsRate', nextRate);
-  if (audioEl) audioEl.playbackRate = clampRate(nextRate);
+  if (audioEl) { webListening.tick(); audioEl.playbackRate = clampRate(nextRate); }
   updateUi();
   announce(`Okuma hızı ${fmtRate(nextRate)}`);
 }
@@ -1147,8 +1217,18 @@ if (typeof window !== 'undefined') {
     stopSample,
     onNativeEvent,
   };
-  window.addEventListener?.('pagehide', () => { closeNative('reader'); closeNative('sample'); });
+  window.addEventListener?.('pagehide', () => {
+    webListening.tick();
+    HOST().flushListening?.();
+    closeNative('reader'); closeNative('sample');
+  });
   document.addEventListener?.('visibilitychange', async () => {
+    // Web Speech has no position clock for suspended background tabs.
+    if (deviceUtterance && document.visibilityState === 'hidden') stopWebListening();
+    if (deviceUtterance && document.visibilityState === 'visible' && currentState.status === 'playing'
+        && window.speechSynthesis?.speaking && !window.speechSynthesis.paused) startWebListening(deviceUtterance);
+    webListening.tick();
+    if (document.visibilityState === 'hidden') HOST().flushListening?.();
     if (document.visibilityState !== 'visible' || !active || starting || HOST().isTtsNavigating?.() ||
         HOST().isScrubbing?.() || !['playing', 'paused'].includes(currentState.status)) return;
     const generation = readerGeneration;

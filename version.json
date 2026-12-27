@@ -1,11 +1,8 @@
 {
-  "version": "106.01",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.01.apk",
+  "version": "106.02",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v106.02.apk",
   "notes": [
-    "Sesli okuma oynatıcısı, okuma sürerken Duraklat, duraklatıldığında Oynat simgesini gösterir.",
-    "Sesli okuma, metin ilerledikçe sayfayı otomatik çevirir veya kaydırır. Uzun paragraflarda da okunan parçayı takip eder.",
-    "Kısa bölüm numaraları ve başlıklar, dil bağlamını korumak için sonraki metinle birlikte okunur.",
-    "Ses seçicisinde seslerin tonunu anlatan Türkçe etiketler gösterilir.",
-    "Ses tuşlarıyla sayfa çevirme ayarı kaldırıldı; yan tuşlar her zaman ses seviyesini ayarlar."
+    "Mini oynatıcı, bu oturumda sesli okumayı ne kadar dinlediğinizi gösterir.",
+    "Sesli Okuma ayarlarında kitap başına dinleme süresini, İstatistikler ekranında ise bugünkü ve toplam dinleme süresini görebilirsiniz. Sayaç duraklatıldığında ilerlemez."
   ]
 }

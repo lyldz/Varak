@@ -89,7 +89,7 @@ final class TtsPlaybackBridge {
             @Override public void onServiceConnected(ComponentName name, IBinder binder) {
                 if (connection != this || !token.equals(owner)) return;
                 service = ((TtsPlaybackService.LocalBinder) binder).service();
-                boolean ok = service.open((type, track) -> send(token, type, track));
+                boolean ok = service.open((type, track, listenedMs, at, terminal) -> send(token, type, track, listenedMs, at, terminal));
                 respond(reply, id, ok);
                 if (!ok) close();
             }
@@ -97,7 +97,7 @@ final class TtsPlaybackBridge {
             @Override public void onServiceDisconnected(ComponentName name) {
                 if (connection != this) return;
                 close();
-                send(token, "closed", 0);
+                send(token, "closed", 0, 0L, 0L, false);
             }
         };
         try {
@@ -111,9 +111,10 @@ final class TtsPlaybackBridge {
         respond(reply, id, false);
     }
 
-    private void send(String token, String type, int track) {
+    private void send(String token, String type, int track, long listenedMs, long at, boolean terminal) {
         try {
             JSONObject event = new JSONObject().put("session", token).put("type", type).put("track", track);
+            if ("listening".equals(type)) event.put("listenedMs", listenedMs).put("at", at).put("terminal", terminal);
             // Service shutdown emits synchronously, so release the binding after its stack unwinds.
             if ("closed".equals(type) && token.equals(owner)) {
                 new android.os.Handler(context.getMainLooper()).post(() -> { if (token.equals(owner)) close(); });

@@ -60,6 +60,21 @@ test('D2: aynı yedek iki kez yüklenince sonuç aynıdır', async () => {
   assert.equal(rep.written, 0);
 });
 
+test('günlük kitap dinleme süreleri doğrulanır ve eski veya yinelenen yedeklerle katlanmaz', async () => {
+  const data = full();
+  for (const bad of [-1, '2', null, NaN, Infinity]) {
+    data.stats[0].listenBooks = { h1: bad };
+    assert.match(B.validate(data), /istatistikler/);
+  }
+  data.stats[0].listenBooks = { h1: 61.5, h2: 12 };
+  const db = fakeDb({ stats: [{ day: data.stats[0].day, listenBooks: { h1: 70, h3: 4 } }] });
+  await restore(db, clone(data));
+  await restore(db, clone(data));
+  await restore(db, full());
+  assert.deepEqual(db.data.stats[0].listenBooks, { h1: 70, h2: 12, h3: 4 });
+  assert.equal(db.data.stats[0].sec, 100);
+});
+
 test('D2: eski yedek yeni konumu, istatistiği, oturumu ve notu ezmez', async () => {
   const db = fakeDb({
     books: [{ id: 'h1', title: 'A', cfi: 'epubcfi(/6/10)', pct: 0.9, posAt: 500, last: 1, readSec: 999 }],

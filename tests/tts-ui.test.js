@@ -267,12 +267,14 @@ test('TTS alanları bağlantı açılışında, geri yüklemede ve yedek dışa 
   const handler = app.slice(app.indexOf("$('#btnBackup').onclick"), app.indexOf('/* ---------- Son yedek,'));
   const buttons = {};
   new Function('$', 'conn', '_stripTtsSecrets', 'allBooks', 'allSaved', 'gp', 'DB', 'window', 'localStorage',
-    'exportTextFile', 'dayKey', 'markBackup', handler)(
-    () => buttons, state.conn, state._stripTtsSecrets, async () => [], async () => [], {}, { all: async () => [] },
-    { VarakAskCore: { askBackup: () => ({}) } }, local, (_, __, body) => { exported = body; }, () => '2026-12-27', () => {},
+    'exportTextFile', 'dayKey', 'markBackup', 'flushListening', handler)(
+    () => buttons, state.conn, state._stripTtsSecrets, async () => [], async () => [], {},
+    { all: async store => store === 'stats' ? [{ day: '2026-12-27', listenBooks: { kitap: 12.5 } }] : [] },
+    { VarakAskCore: { askBackup: () => ({}) } }, local, (_, __, body) => { exported = body; }, () => '2026-12-27', () => {}, async () => {},
   );
   await buttons.onclick();
   assert.doesNotMatch(exported, /sır-a|sır-b|geminiTtsKey/);
+  assert.deepEqual(JSON.parse(exported).stats[0].listenBooks, { kitap: 12.5 });
   let imported;
   const restore = app.slice(app.indexOf("$('#backupFile').onchange"), app.indexOf('    const okSrvUrl'));
   new Function('$', '_stripTtsSecrets', 'VarakBackup', 'toast', restore + '\n} catch {}};')(
@@ -318,9 +320,9 @@ test('örtüşen TTS gezinmeleri birbiri ve yeni kitap için atlama korumasını
   assert.equal(mock.ttsNavigationActive(), false);
 });
 
-async function readerHarness({ read, fetch, prefs, sections, goto, native, language, documentLanguage } = {}) {
+async function readerHarness({ read, fetch, prefs, sections, goto, native, language, documentLanguage, recordListening } = {}) {
   const core = await ttsCore;
-  const book = { id: 'kitap' };
+  let book = { id: 'kitap' };
   let sectionIndex = 0;
   const reader = {
     ttsCurrentSection: index => index == null || index === sectionIndex ? {
@@ -336,6 +338,7 @@ async function readerHarness({ read, fetch, prefs, sections, goto, native, langu
   const win = {
     VarakTtsHost: {
       getBook: () => book, getReader: () => reader, getPrefs: () => ({ ttsEnabled: true, ttsPrefetch: 0, ...prefs }), isReaderReady: () => true,
+      recordListening,
       async goToCfi(index) { await goto?.(index); sectionIndex = index; },
     },
     VarakTtsNative: native,
@@ -353,8 +356,77 @@ async function readerHarness({ read, fetch, prefs, sections, goto, native, langu
     core, win, { getElementById: () => null }, {
       createObjectURL: () => 'blob:test-' + ++audioId, revokeObjectURL: url => revoked.push(url),
     }, Audio);
-  return { api: win.VarakTts, media, revoked };
+  return { api: win.VarakTts, media, revoked, changeBook: id => { win.VarakTts.onBookClose(); book = { id }; } };
 }
+
+test('gecikmiş Android dinleme raporu eski kitaba yazılır ve aynı toplam iki kez sayılmaz', async () => {
+  const calls = [], credits = [];
+  let reply, api;
+  const native = {
+    addEventListener: (_, fn) => { reply = fn; },
+    postMessage(raw) {
+      const request = JSON.parse(raw);
+      calls.push(request);
+      queueMicrotask(() => {
+        reply({ data: JSON.stringify({ id: request.id, ok: true }) });
+        if (request.op === 'speak') api.onNativeEvent({ type: 'playing', session: request.session, track: request.track });
+      });
+    },
+  };
+  const harness = await readerHarness({ native, prefs: { ttsEngine: 'device' }, recordListening: (id, ms) => credits.push([id, ms]) });
+  api = harness.api;
+  const report = (track, listenedMs, terminal = false) => api.onNativeEvent({
+    type: 'listening', session: track.session, track: track.track, listenedMs, at: Date.now(), terminal,
+  });
+  await api.startFromVisible();
+  const old = calls.find(c => c.op === 'speak');
+  report(old, 1000);
+  report(old, 1000);
+  harness.changeBook('ikinci');
+  await api.startFromVisible();
+  const next = calls.findLast(c => c.op === 'speak');
+  report(old, 2100, true);
+  report(old, 2200, true);
+  report(next, 700);
+  assert.deepEqual(credits, [['kitap', 1000], ['kitap', 1100], ['ikinci', 700]]);
+  api.onBookClose();
+});
+
+test('günlük dinleme birikimi gece yarısını ve kitapları ayırır, okuma kaydı ve tam silmeyle uyumlu kalır', async () => {
+  const rows = new Map();
+  const begin = new Date(2026, 11, 27, 23, 59, 59, 0);
+  const end = new Date(begin.getTime() + 3000);
+  const dayNumber = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  const original = { day: dayNumber(begin), sec: 30, pages: 2, listenBooks: { 'kitap-a': 40 } };
+  rows.set(original.day, original);
+  const stats = app.slice(app.indexOf('async function flushStats()'), app.indexOf("document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') statsRows = null; });"));
+  const runtime = new Function('DB', 'dayKey', 'setTimeout', 'clearTimeout',
+    'let stat = null, statDirty = false, statsRows = null, wiping = false;\n' + stats +
+    '\nreturn { recordListening, flushListening, flushStats, setReading(value) { stat = value; statDirty = true; }, startWipe() { wiping = true; } };')(
+    { updateStats: async (days, merge) => { for (const day of days) rows.set(day, merge(day, rows.get(day))); } },
+    dayNumber, () => 1, () => {},
+  );
+  runtime.recordListening('kitap-a', 3000, +end);
+  runtime.recordListening('kitap-b', 1000, +end);
+  runtime.setReading({ ...original, sec: 35, listenBooks: {} }); // stale reading snapshot
+  await runtime.flushListening();
+  await runtime.flushStats();
+  assert.deepEqual(rows.get(dayNumber(begin)), { ...original, sec: 35, listenBooks: { 'kitap-a': 41 } });
+  assert.deepEqual(rows.get(dayNumber(end)).listenBooks, { 'kitap-a': 2, 'kitap-b': 1 });
+
+  runtime.recordListening('kitap-b', 500, +end);
+  runtime.startWipe();
+  const Wipe = require('../data-wipe-core.js');
+  const local = mem(), session = mem();
+  Wipe.begin(local);
+  const result = await Wipe.run({
+    local, session, stopNative: () => true, clearSecrets: () => true,
+    deleteDb: name => { if (name === 'varak') rows.clear(); },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(await runtime.flushListening(), false);
+  assert.equal(rows.size, 0);
+});
 
 test('kısa bölüm numarası sonraki metinle sentezlenir ve yalnız Türkçe kitapta dil kodu gönderilir', async () => {
   for (const [language, paragraph, expected] of [

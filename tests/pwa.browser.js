@@ -616,10 +616,10 @@ test('dinleme sayacı, hız paneli, seçim menüsü ve istatistikler dar ekranda
     const bookTotal = page.locator('#mTtsBody').getByText(/^Bu kitapta dinlenen: [1-9]/);
     await bookTotal.waitFor();
     await page.evaluate(() => { hideModal(document.querySelector('#mTtsSet')); return showStats(); });
-    for (const label of ['Toplam dinleme', 'Bugün dinlenen']) {
-      const tile = page.locator('#statsBody .tile').filter({ hasText: label });
-      assert.match(await tile.textContent(), /[1-9]\d* sn/);
-      await tile.waitFor();
+    const listeningTiles = page.locator('#statsBody .listenStats .tile');
+    assert.deepEqual(await listeningTiles.locator('span').allTextContents(), ['Bugün', 'Son 7 gün', 'Son 30 gün', 'Toplam']);
+    for (const seconds of await listeningTiles.locator('b').allTextContents()) {
+      assert.match(seconds, /[1-9]\d* sn/);
     }
     await page.keyboard.press('Escape');
     await speed.click();
@@ -633,6 +633,66 @@ test('dinleme sayacı, hız paneli, seçim menüsü ve istatistikler dar ekranda
     assert.equal(await panel.isVisible(), false);
     assert.equal(await speed.getAttribute('aria-expanded'), 'false');
   } finally { await context.close(); }
+});
+
+test('dinleme istatistikleri süreleri, grafiği ve kitapları iki görünümde dar ekrana sığdırır', { timeout: 60000 }, async t => {
+  const server = await serveVarak(www);
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 700 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(10000);
+  await page.goto(server.url);
+  await page.evaluate(() => showStats());
+  const empty = page.locator('#mStats .listenStats');
+  await empty.getByText('Henüz dinleme kaydı yok.').waitFor();
+  assert.deepEqual(await empty.locator('.tile b').allTextContents(), ['0 sn', '0 sn', '0 sn', '0 sn']);
+  await page.keyboard.press('Escape');
+
+  const longTitle = 'ÇokUzunVeBoşluksuzBirKitapBaşlığınınDarEkrandaTaşmamasıGerekiyor';
+  await page.evaluate(async title => {
+    await DB.put('books', { id: 'alpha', title });
+    await DB.put('books', { id: 'beta', title: 'İkinci kitap' });
+    for (const [offset, listenBooks] of [
+      [0, { alpha: 61, beta: 120 }], [6, { alpha: 240 }], [7, { deleted: 360 }],
+      [29, { alpha: 600 }], [30, { beta: 1200 }],
+    ]) {
+      const d = new Date();
+      d.setDate(d.getDate() - offset);
+      await DB.put('stats', { day: dayKey(d), sec: 0, pages: 0, listenBooks });
+    }
+    statsRows = null;
+    await showStats();
+  }, longTitle);
+
+  for (const selector of ['#mStats', '#paneStats']) {
+    const section = page.locator(selector + ' .listenStats');
+    assert.deepEqual(await section.locator('.tile span').allTextContents(), ['Bugün', 'Son 7 gün', 'Son 30 gün', 'Toplam']);
+    assert.deepEqual(await section.locator('.tile b').allTextContents(), ['3 dk 1 sn', '7 dk 1 sn', '23 dk 1 sn', '43 dk 1 sn']);
+    assert.deepEqual(await section.locator('.listenBooks b').allTextContents(), ['İkinci kitap', longTitle, 'Kitap bulunamadı']);
+    assert.deepEqual(await section.locator('.listenBooks span').allTextContents(), ['22 dk', '15 dk 1 sn', '6 dk']);
+    const chart = section.getByRole('img');
+    assert.equal(await chart.locator('.bar').count(), 7);
+    assert.equal(await chart.locator('.col.today').getAttribute('title'), '3 dk 1 sn');
+    assert.deepEqual(await chart.locator('.val').allTextContents(), ['4', '', '', '', '', '', '3']);
+    for (const width of [320, 360, 430]) {
+      await page.setViewportSize({ width, height: 700 });
+      await section.scrollIntoViewIfNeeded();
+      assert.equal(await section.evaluate(el => {
+        const frame = el.getBoundingClientRect();
+        return frame.left >= 0 && frame.right <= innerWidth && el.scrollWidth === el.clientWidth
+          && [...el.querySelectorAll('.tile,.col,.listenBooks li')].every(item => {
+            const { left, right, width } = item.getBoundingClientRect();
+            return width > 0 && left >= frame.left - 1 && right <= frame.right + 1 && item.scrollWidth <= item.clientWidth + 1;
+          });
+      }), true, `${selector}: ${width}px`);
+    }
+    if (selector === '#mStats') {
+      await page.keyboard.press('Escape');
+      await page.locator('button[data-p="stats"]').click();
+      await page.locator('#paneStats .listenStats').waitFor();
+    }
+  }
 });
 
 test('TTS renk kartları, takip kutusu ve IndexedDB ses önbelleği çalışır', { timeout: 60000 }, async t => {

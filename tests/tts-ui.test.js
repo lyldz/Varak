@@ -464,6 +464,39 @@ test('gecikmiş Android dinleme raporu eski kitaba yazılır ve aynı toplam iki
   api.onBookClose();
 });
 
+test('dinleme özeti yerel günlere göre bugün, 7 gün, 30 gün ve kitap toplamlarını hesaplar', () => {
+  const source = name => app.split('\n').find(line => line.startsWith('const ' + name + ' ='));
+  const summarize = new Function(source('dayKey') + '\n' + source('safeListenSec') + '\n'
+    + app.slice(app.indexOf('function summarizeListening('), app.indexOf('async function statSummary()'))
+    + '\nreturn summarizeListening;')();
+  const summary = summarize({
+    '2026-03-02': { listenBooks: { alpha: 10.5, beta: 20, corrupt: -1, invalid: '99' }, sec: 999 },
+    '2026-03-01': { listenBooks: { beta: 30 } },
+    '2026-02-27': { sec: 800 },
+    '2026-02-24': { listenBooks: { alpha: 40 } },
+    '2026-02-23': { listenBooks: { beta: 50 } },
+    '2026-02-01': { listenBooks: { deleted: 60 } },
+    '2026-01-31': { listenBooks: { alpha: 70 } },
+  }, new Date(2026, 2, 2, 0, 1));
+  assert.equal(summary.listenToday, 30.5);
+  assert.equal(summary.listenWeek, 100.5);
+  assert.equal(summary.listenMonth, 210.5);
+  assert.equal(summary.listenTotal, 280.5);
+  assert.deepEqual(summary.listenByBook, new Map([['alpha', 120.5], ['beta', 100], ['deleted', 60]]));
+  assert.deepEqual(summary.listenDays.map(({ k, sec, today }) => [k, sec, today]), [
+    ['2026-02-24', 40, false], ['2026-02-25', 0, false], ['2026-02-26', 0, false],
+    ['2026-02-27', 0, false], ['2026-02-28', 0, false], ['2026-03-01', 30, false], ['2026-03-02', 30.5, true],
+  ]);
+  assert.ok(summary.listenDays.every(({ wd }) => wd.length > 0));
+  const empty = summarize({}, new Date(2026, 2, 2, 23, 59));
+  assert.equal(empty.listenTotal, 0);
+  assert.equal(empty.listenWeek, 0);
+  assert.equal(empty.listenMonth, 0);
+  assert.equal(empty.listenToday, 0);
+  assert.equal(empty.listenByBook.size, 0);
+  assert.ok(empty.listenDays.every(({ sec }) => sec === 0));
+});
+
 test('günlük dinleme birikimi gece yarısını ve kitapları ayırır, okuma kaydı ve tam silmeyle uyumlu kalır', async () => {
   const rows = new Map();
   const begin = new Date(2026, 11, 27, 23, 59, 59, 0);

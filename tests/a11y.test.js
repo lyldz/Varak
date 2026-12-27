@@ -196,3 +196,41 @@ test('dinamik toast/durum bölgeleri aria-live="polite" ve switch kontrolleri ro
   assert.match(app, /restoreDialogFocus/);
   assert.match(app, /focusDialog/);
 });
+test('Paket A durum yuvaları varsayılan hidden, erişilebilir ad ve 44px eylemlerle hazırdır', () => {
+  const tag = id => html.match(new RegExp(`<[^>]*\\bid="${id}"[^>]*>`))?.[0] || '';
+
+  for (const [id, role] of [['readerErr', 'alert'], ['homeLoad', 'status'], ['homeErr', 'alert'], ['libLoad', 'status'], ['libErr', 'alert']]) {
+    assert.match(tag(id), /\bhidden\b/, `#${id} varsayılan hidden olmalı`);
+    assert.match(tag(id), new RegExp(`\\brole="${role}"`), `#${id} role="${role}" taşımalı`);
+  }
+  assert.match(html, /id="readerErrText"/);
+  assert.match(html, /id="readerErrRetry"[^>]*>Tekrar dene</);
+  assert.match(html, /id="readerErrClose"[^>]*>Kapat</);
+  assert.match(html, /id="homeErrRetry"[^>]*>Tekrar dene</);
+  assert.match(html, /id="libErrRetry"[^>]*>Tekrar dene</);
+
+  assert.match(tag('shelfSelectBar'), /\bhidden\b/);
+  assert.match(tag('shelfSelectBar'), /role="toolbar"/);
+  for (const id of ['shelfSelectCount', 'shelfBulkTodo', 'shelfBulkReading', 'shelfBulkDone', 'shelfSelectCancel']) assert.ok(tag(id), `#${id} bulunmalı`);
+  assert.match(html, /id="shelfBulkTodo"[^>]*>Okunacak</);
+  assert.match(html, /id="shelfBulkReading"[^>]*>Okunuyor</);
+  assert.match(html, /id="shelfBulkDone"[^>]*>Bitirildi</);
+  assert.match(html, /id="shelfSelectCancel"[^>]*>Vazgeç</);
+  assert.doesNotMatch(html, /id="shelfBulkDelete"|id="shelfSelectDelete"/, 'toplu silme düğmesi eklenmemeli');
+
+  for (const id of ['homeStreak', 'statsStreak']) assert.ok(tag(id), `#${id} bulunmalı`);
+  assert.match(html, /id="statsEmptyGuide"[^>]*hidden/);
+  assert.match(html, /id="timeEmptyGuide"[^>]*hidden/);
+  assert.match(html, /id="ttsRetryBtn"[^>]*>Tekrar dene</);
+
+  assert.match(css, /\.stateActs button\{[^}]*min-height:44px;min-width:44px/);
+  assert.match(css, /\.shelfSelectActs button\{[^}]*min-height:44px;min-width:44px/);
+  assert.match(css, /#ttsBar button\{[^}]*min-width:44px;min-height:44px/);
+});
+
+test('index.html içinde ham UI emojisi kalmaz; korunan Sor işaretleri yerinde durur', () => {
+  assert.doesNotMatch(html, /🌐|🔖|↩/);
+  assert.match(html, /id="btnAskSel"[^>]*>✦ Sor</);
+  const askSheet = html.slice(html.indexOf('<section id="mAsk"'), html.indexOf('<div id="dropZone"'));
+  assert.match(askSheet, /✦/);
+});

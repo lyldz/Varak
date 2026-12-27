@@ -116,7 +116,7 @@ function renderUndoBar() {
   Mo.show(bar);
 }
 const pendingDel = window.VarakConfirmUndo
-  ? window.VarakConfirmUndo.createUndoQueue({ delay: 5000, onChange: () => queueMicrotask(renderUndoBar), onError: err => console.error(err) })
+  ? window.VarakConfirmUndo.createUndoQueue({ delay: 5000, onChange: () => queueMicrotask(renderUndoBar), onError: () => toast('İşlem kaydedilemedi; tekrar dene') })
   : Mo.createPending({ delay: 5000, onChange: () => queueMicrotask(renderUndoBar) });
 // Silinmeyi bekleyen kayıtlar hiçbir ekranda görünmez
 const pendingSampleDeletes = new Set();
@@ -602,12 +602,28 @@ function resetHeader() {
   $('#scrubMarks')?.replaceChildren();
   setPageMarked(false);
 }
+let lastReaderFailId = null;
+function hideReaderError() {
+  const box = $('#readerErr');
+  if (!box) return;
+  box.hidden = true;
+  if ($('#readerErrText')) $('#readerErrText').textContent = '';
+}
+function showReaderError(error) {
+  const msg = error && error.name === 'ZipLimitError' && error.message ? error.message : 'Kitap açılamadı. Dosya bozuk olabilir ya da bu cihazda eksik olabilir.';
+  if ($('#readerLoad')) $('#readerLoad').hidden = true;
+  const box = $('#readerErr');
+  if (!box) { toast(msg); return; }
+  if ($('#readerErrText')) $('#readerErrText').textContent = msg;
+  box.hidden = false;
+}
 function resetReader(keepHome) {
   relocSeq++;
   lastRelocLoc = null;
   searchTok++;
+  hideReaderError();
   for (const close of [() => window.Pace?.onBookClose(), () => window.VarakAsk?.onBookClose(), () => window.VarakTts?.onBookClose()]) {
-    try { close(); } catch (error) { console.error(error); }
+    try { close(); } catch {}
   }
   for (const timer of [syncT, metaT, reflowT, rebuildT, jumpT, b3IdleT, b3.drag?.wd]) clearTimeout(timer);
   prevPage = null; pendingSel = null; $('#selBar').hidden = true; $('#syncBanner').hidden = true;
@@ -718,6 +734,7 @@ function mountReader({ id, book: meta }) {
   try { localStorage.setItem('varak.last', id); } catch {}
   document.body.classList.add('hasBook', 'chromeOff'); // tam ekran başla: üst/alt menüler yalnızca ortaya dokununca gelsin
   syncReaderChrome();
+  hideReaderError();
   $('#readerLoad').hidden = false;
   $('#barTitle').textContent = meta.title; $('#barAuthor').textContent = meta.author;
   $('#footTitle').textContent = meta.title; $('#footAuthor').textContent = meta.author;
@@ -781,16 +798,15 @@ const readerSession = VarakReaderSession.create({
       $('#readerLoad').hidden = true;
       book.last = Date.now(); queueMeta();
       for (const open of [() => window.Pace?.onBookOpen(), () => window.VarakAsk?.onBookOpen?.(book.id)]) {
-        try { open(); } catch (error) { console.error(error); }
+        try { open(); } catch {}
       }
     },
     failed(error) {
-      console.error(error);
-      toast(error && error.name === 'ZipLimitError' ? error.message : 'Kitap açılamadı');
+      showReaderError(error);
     },
   },
 });
-function openBook(id) { return readerSession.open(id); }
+function openBook(id) { lastReaderFailId = id; hideReaderError(); return readerSession.open(id); }
 function closeBook(keepHome) { readerSession.close(keepHome); }
 
 const pageInfo = loc => {
@@ -877,7 +893,7 @@ async function onRelocated(loc) {
   $('#barProgTxt').textContent = [(pi ? `Sayfa ${pi.x} / ${pi.total}` : ''), pc, spentStr].filter(Boolean).join(' · ');
   $('#syncDot').hidden = !syncOn();
   queueMeta();
-  window.VarakAsk && VarakAsk.onRelocate();
+  if (window.VarakAsk) VarakAsk.onRelocate();
   if (!scrubbing && loc.reason !== 'anchor' && window.VarakTts?.isActive?.() && !window.VarakTts?.isNavigating?.()) {
     try { window.VarakTts.onUserRelocate?.(); } catch {}
   }
@@ -1505,7 +1521,7 @@ async function turn(dir) {
   const p = P(), v = $('#viewer');
   const beforeLoc = dir === 'n' ? fv.currentLocation() : null;
   const beforeCfi = beforeLoc && beforeLoc.start ? (beforeLoc.start.cfi || '') : '';
-  const step = async () => { dir === 'n' ? await reader.next() : await reader.prev(); };
+  const step = async () => { if (dir === 'n') await reader.next(); else await reader.prev(); };
   const checkEnd = () => {
     if (!session.active) return;
     if (dir !== 'n' || !cur || !fv || !beforeCfi) return;
@@ -1536,7 +1552,7 @@ async function turn(dir) {
     return;
   }
   const ov = $('#pageTurnFx');
-  const dur = fx === 'curl' ? Math.max(180, Math.min(800, p.curlDurationMs || 360)) : fx === 'flip' ? 320 : 280;
+  const dur = fx === 'curl' ? Math.max(180, Math.min(800, p.curlDurationMs || 300)) : fx === 'flip' ? 280 : 280;
   if (ov) {
     ov.style.setProperty('--pt-dur', dur + 'ms');
     ov.className = ''; void ov.offsetWidth;
@@ -1801,8 +1817,7 @@ async function openSampleBook(triggerBtn) {
     await renderBooks();
     await renderHome();
     await openBook(r.id);
-  } catch (err) {
-    console.error(err);
+  } catch {
     toast('Örnek kitap yüklenemedi', 3500);
   } finally {
     sampleImporting = false;
@@ -1824,7 +1839,7 @@ async function importFiles(files) {
       const r = await importBlob(f, f.name);
       if (r.dup) epubResults.push(`${f.name}: zaten kitaplıkta`);
       else { n++; last = r.id; epubResults.push(`${f.name}: eklendi`); }
-    } catch (e) { console.error(e); epubResults.push(`${f.name}: ${e && e.name === 'ZipLimitError' ? e.message : 'okunamadı'}`); }
+    } catch (e) { epubResults.push(`${f.name}: ${e && e.name === 'ZipLimitError' ? e.message : 'okunamadı'}`); }
   }
   if (epubs.length) { await renderBooks(); if (!cur) await renderHome(); }
   if (n === 1 && !cur && last && gp.autoOpenImport) openBook(last);
@@ -1896,7 +1911,18 @@ function coverEl(m, mini) {
   return cv;
 }
 async function renderBooks() {
-  const list = (await allBooks()).sort((a, b) => (b.last || b.added) - (a.last || a.added));
+  const libLoad = $('#libLoad'), libErr = $('#libErr');
+  if (libLoad) libLoad.hidden = false;
+  if (libErr) libErr.hidden = true;
+  let raw;
+  try { raw = await allBooks(); }
+  catch {
+    if (libLoad) libLoad.hidden = true;
+    if (libErr) libErr.hidden = false;
+    return;
+  }
+  if (libLoad) libLoad.hidden = true;
+  const list = raw.sort((a, b) => (b.last || b.added) - (a.last || a.added));
   $('#bookCount').textContent = String(list.length).padStart(2, '0');
   const box = $('#bookList');
   const specs = list.map(m => {
@@ -2100,15 +2126,27 @@ async function statSummary() {
   const days = listening.listenDays.map(({ k, wd, today }) => ({ k, wd, today, sec: map[k]?.sec || 0, pages: map[k]?.pages || 0 }));
   let streak = 0;
   const minStreak = P().streakMinSec || 60;
-  if (!((map[dayKey(d)] || {}).sec >= minStreak)) d.setDate(d.getDate() - 1);
-  while (((map[dayKey(d)] || {}).sec || 0) >= minStreak) { streak++; d.setDate(d.getDate() - 1); }
+  const streakDate = new Date(d);
+  if (!((map[dayKey(streakDate)] || {}).sec >= minStreak)) streakDate.setDate(streakDate.getDate() - 1);
+  while (((map[dayKey(streakDate)] || {}).sec || 0) >= minStreak) { streak++; streakDate.setDate(streakDate.getDate() - 1); }
+  const goalStreak = window.VarakPace && typeof VarakPace.readingStreak === 'function'
+    ? VarakPace.readingStreak(map, d, getDailyGoalMin())
+    : streak;
   const total = Object.values(map).reduce((a, x) => a + (x.sec || 0), 0), pages = Object.values(map).reduce((a, x) => a + (x.pages || 0), 0);
   const weekPages = days.reduce((a, x) => a + x.pages, 0);
-  return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, total, pages,
+  return { map, days, today: days[6].sec, todayPages: days[6].pages, week: days.reduce((a, x) => a + x.sec, 0), weekPages, streak, goalStreak, total, pages,
     ...listening };
 }
 const getDailyGoalMin = () => gp.dailyGoalMin;
 const setDailyGoalMin = m => { gp.dailyGoalMin = Math.max(5, Math.min(240, m)); try { localStorage.setItem('varak.prefs', JSON.stringify(gp)); } catch {} };
+const streakLabel = n => (Number.isFinite(n) && n > 0) ? `Seri: ${n} gün` : 'Bugün başlayın';
+function paintStreakElements(n) {
+  const txt = streakLabel(n);
+  for (const sel of ['#homeStreak', '#statsStreak']) {
+    const el = $(sel);
+    if (el) { el.textContent = txt; el.hidden = false; }
+  }
+}
 let calViewY = null, calViewM = null, calSelDay = null;
 function buildStatsCalendar(S, books, goalMin) {
   const now = new Date(), todayKey = dayKey(now);
@@ -2252,7 +2290,7 @@ function buildStatsCalendar(S, books, goalMin) {
 }
 let statsTab = 'sum';
 let tlBookFilter = '';
-function buildStatsTimeline(S, books) {
+function buildStatsTimeline(S, books, emptyGuide) {
   const TL = window.VarakTimeline;
   const wrap = document.createElement('div');
   wrap.className = 'tlWrap';
@@ -2397,7 +2435,9 @@ function buildStatsTimeline(S, books) {
       wrap.append(sumCard);
     }
 
+    if (emptyGuide && wrap.isConnected) emptyGuide.hidden = !!(tl.days.length || tlBookFilter);
     if (!tl.days.length) {
+      if (emptyGuide && !tlBookFilter) return;
       const emp = document.createElement('div');
       emp.className = 'calDetEmpty';
       emp.textContent = tlBookFilter
@@ -2583,6 +2623,10 @@ async function showStats(targetBox) {
   const isEl = targetBox instanceof Element;
   const S = await statSummary(), books = (await allBooks()).sort((a, b) => (b.readSec || 0) - (a.readSec || 0));
   const box = isEl ? targetBox : $('#statsBody'); box.innerHTML = '';
+  const statsEmptyGuide = isEl ? $('#statsEmptyGuide') : null;
+  const timeEmptyGuide = isEl ? $('#timeEmptyGuide') : null;
+  if (statsEmptyGuide) statsEmptyGuide.hidden = statsTab !== 'sum' || !!(S.total || S.pages);
+  if (timeEmptyGuide) timeEmptyGuide.hidden = true;
   const goalMin = getDailyGoalMin();
   const row = (a, b) => { const r = document.createElement('div'); r.className = 'srow'; r.innerHTML = '<span></span><span></span>'; r.children[0].textContent = a; r.children[1].textContent = b; return r; };
 
@@ -2608,7 +2652,7 @@ async function showStats(targetBox) {
   if (statsTab === 'cal') {
     box.append(buildStatsCalendar(S, books, goalMin));
   } else if (statsTab === 'time') {
-    box.append(buildStatsTimeline(S, books));
+    box.append(buildStatsTimeline(S, books, timeEmptyGuide));
   } else if (statsTab === 'books') {
     const readBooks = books.filter(b => b.readSec || b.readPages || S.listenByBook.get(b.id));
     const bCard = document.createElement('div'); bCard.className = 'statCard';
@@ -2659,9 +2703,30 @@ async function showStats(targetBox) {
   } else {
     // Özet sekmesi
     const goalPct = Math.min(100, Math.round(((S.today || 0) / (goalMin * 60)) * 100));
+    const goalStreakN = Number.isFinite(S.goalStreak) ? S.goalStreak : S.streak;
     const gc = document.createElement('div'); gc.className = 'goalCard';
-    gc.innerHTML = `<div class="goalTop"><div><b>Günlük hedef</b><div class="note" style="margin:2px 0 0;justify-content:flex-start">Bugün ${fmtDur(S.today)} / ${goalMin} dk (%${goalPct})</div></div><div class="goalCtrls"><button type="button" data-g="-5" aria-label="Azalt">−</button><span>${goalMin} dk</span><button type="button" data-g="5" aria-label="Artır">+</button></div></div><div class="pbar"><i></i></div>`;
-    Mo.bar(gc.querySelector('.pbar i'), goalPct, 'goal');
+    const goalTop = document.createElement('div'); goalTop.className = 'goalTop';
+    const goalInfo = document.createElement('div');
+    const goalTitle = document.createElement('b'); goalTitle.textContent = 'Günlük hedef';
+    const goalNote = document.createElement('div'); goalNote.className = 'note'; goalNote.style.cssText = 'margin:2px 0 0;justify-content:flex-start';
+    goalNote.textContent = `Bugün ${fmtDur(S.today)} / ${goalMin} dk (%${goalPct})`;
+    const gs = document.createElement('span');
+    gs.className = 'goalStreak';
+    gs.style.fontVariantNumeric = 'tabular-nums';
+    gs.textContent = ' · ' + streakLabel(goalStreakN);
+    goalNote.append(gs);
+    goalInfo.append(goalTitle, goalNote);
+    const goalCtrls = document.createElement('div'); goalCtrls.className = 'goalCtrls';
+    for (const [delta, txt, label] of [['-5', '−', 'Azalt'], ['5', '+', 'Artır']]) {
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.g = delta; b.textContent = txt; b.setAttribute('aria-label', label); goalCtrls.append(b);
+    }
+    const goalVal = document.createElement('span'); goalVal.textContent = `${goalMin} dk`;
+    goalCtrls.insertBefore(goalVal, goalCtrls.lastChild);
+    goalTop.append(goalInfo, goalCtrls);
+    const pbar = document.createElement('div'); pbar.className = 'pbar'; pbar.append(document.createElement('i'));
+    gc.append(goalTop, pbar);
+    Mo.bar(pbar.firstChild, goalPct, 'goal');
+    paintStreakElements(goalStreakN);
     gc.querySelectorAll('button[data-g]').forEach(btn => {
       btn.onclick = () => {
         setDailyGoalMin(getDailyGoalMin() + parseInt(btn.dataset.g, 10));
@@ -2922,10 +2987,13 @@ function drawHomeWeek(S) {
         return col;
       }));
       const goal = getDailyGoalMin(), [t, w, r] = c.querySelectorAll('.hNums b');
+      const streakN = Number.isFinite(S.goalStreak) ? S.goalStreak : S.streak;
       Mo.count(t, `${Math.floor((S.today || 0) / 60)} / ${goal} dk`, 'home:goal');
       Mo.count(w, fmtDurShort(S.week), 'home:week');
-      Mo.count(r, S.streak + ' gün', 'home:streak');
-      c.setAttribute('aria-label', `İstatistikler. Bugün ${t.textContent}, son 7 gün ${fmtDurShort(S.week)}, seri ${S.streak} gün. Her küçük kitap ${st.unit} dakika.`);
+      Mo.count(r, streakLabel(streakN), 'home:streak');
+      paintStreakElements(streakN);
+      const streakA11y = streakN > 0 ? `seri ${streakN} gün` : 'bugün seri başlıyor';
+      c.setAttribute('aria-label', `İstatistikler. Bugün ${t.textContent}, son 7 gün ${fmtDurShort(S.week)}, ${streakA11y}. Her küçük kitap ${st.unit} dakika.`);
     },
   }] : []);
 }
@@ -2999,11 +3067,27 @@ function buildEmptyLibraryCard({ withIds = false, offerSample = false } = {}) {
 }
 async function renderHome() {
   syncBrandText();
-  homeBooks = await allBooks();
+  const homeLoad = $('#homeLoad'), homeErr = $('#homeErr');
+  const libLoad = $('#libLoad'), libErr = $('#libErr');
+  if (homeLoad) homeLoad.hidden = false;
+  if (homeErr) homeErr.hidden = true;
+  if (libLoad) libLoad.hidden = false;
+  if (libErr) libErr.hidden = true;
+  try { homeBooks = await allBooks(); }
+  catch {
+    if (homeLoad) homeLoad.hidden = true;
+    if (homeErr) homeErr.hidden = false;
+    if (libLoad) libLoad.hidden = true;
+    if (libErr) libErr.hidden = false;
+    return;
+  }
+  if (homeLoad) homeLoad.hidden = true;
+  if (libLoad) libLoad.hidden = true;
   renderBackupStatus();
   let S = null;
   try { S = await statSummary(); } catch {}
   updateHomeMeta(S ? S.today : 0);
+  paintStreakElements(S ? (Number.isFinite(S.goalStreak) ? S.goalStreak : S.streak) : 0);
   const cont = $('#hCont');
   if (!homeBooks.length) {
     const offerSample = shouldOfferSampleBook();
@@ -3038,7 +3122,7 @@ function openBookAct(b) {
   const subTag = $('#baSubTag');
   if (subTag) {
     if (b.originTitle) {
-      subTag.textContent = `🌐 ${b.originTitle}` + (b.originLang ? ` (${String(b.originLang).toUpperCase()})` : '');
+      subTag.textContent = `Çeviri: ${b.originTitle}` + (b.originLang ? ` (${String(b.originLang).toUpperCase()})` : '');
       subTag.hidden = false;
     } else if (b.series) {
       subTag.textContent = `${b.series}${b.seriesIndex ? ' #' + b.seriesIndex : ''}`;
@@ -3059,8 +3143,8 @@ function openBookAct(b) {
   const covUrl = coverCache.get(b.id) || (b.cover ? (() => { const u = URL.createObjectURL(b.cover); coverCache.set(b.id, u); return u; })() : '');
   $('#baCov').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
   $('#baCov').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--line)');
-  $('#baBlur').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
-  $('#baBlur').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--soft)');
+  $('#baHeroCover').style.backgroundImage = covUrl ? `url(${covUrl})` : '';
+  $('#baHeroCover').style.backgroundColor = covUrl ? '' : (b.spineColor || 'var(--soft)');
 
   // Tahmini bitiş & okuma metrikleri
   const paceLab = $('#baPaceLab'), paceVal = $('#baPaceVal'), paceSub = $('#baPaceSub');
@@ -3150,7 +3234,7 @@ function openBookAct(b) {
   const addC = (t, cls = '') => { if (!t) return; const s = document.createElement('span'); s.className = 'metaChip' + (cls ? ' ' + cls : ''); s.textContent = t; chips.append(s); };
   const sample = isSampleBook(b);
   if (sample) addC('Örnek kitap');
-  if (isBookTranslated(b)) addC(b.originLang ? `🌐 ${String(b.originLang).toUpperCase()}→TR` : '🌐 Çeviri');
+  if (isBookTranslated(b)) addC(b.originLang ? `${String(b.originLang).toUpperCase()}→TR` : 'Çeviri');
   if (b.series) addC(`Seri: ${b.series}${b.seriesIndex ? ' #' + b.seriesIndex : ''}`);
   if (b.isbn) addC('ISBN: ' + b.isbn);
   if (b.publisher) addC(b.publisher);
@@ -3323,8 +3407,18 @@ $$('#hViewSeg button').forEach(btn => {
 });
 function spineHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0; return Math.abs(h); }
 const bookSig = b => JSON.stringify([b.title, b.author, b.series, b.seriesIndex, Math.round((b.pct || 0) * 100), isBookDone(b), isBookTranslated(b), isSampleBook(b), b.originLang, b.originTitle, b.readSec ? fmtDur(b.readSec) : '', b.pages, b.spineColor, b.cover ? b.cover.size : 0]);
+let shelfSelectMode = false;
+let shelfSelected = new Set();
+const isShelfSelected = id => shelfSelectMode && shelfSelected.has(id);
+const shelfBookSig = b => bookSig(b) + '|' + (shelfSelectMode ? (shelfSelected.has(b.id) ? 's' : 'n') : '0');
+function paintShelfSelection(el, id) {
+  const on = isShelfSelected(id);
+  el.classList.toggle('selected', on);
+  el.dataset.selected = on ? '1' : '0';
+  el.setAttribute('aria-pressed', shelfSelectMode ? String(on) : 'false');
+}
 // Düğüm yeniden kullanılır; olaylar her zaman güncel kitabı el._book'tan okur
-const spineSpec = b => ({ key: 's:' + b.id, sig: bookSig(b), make: () => buildSpine(b), update: el => { el._book = b; } });
+const spineSpec = b => ({ key: 's:' + b.id, sig: shelfBookSig(b), make: () => buildSpine(b), update: el => { el._book = b; paintShelfSelection(el, b.id); } });
 const rackSpec = (prefix, i, chunk) => ({
   key: `${prefix}:rack${i}`, sig: 'rack',
   make: () => {
@@ -3350,6 +3444,7 @@ function buildSpine(b) {
   const done = isBookDone(b);
   const sp = document.createElement('div');
   sp.className = 'spine' + (done ? ' done' : '');
+  paintShelfSelection(sp, b.id);
   sp.style.cssText = `width:${bw}px;height:${bh}px;background:${bgc};color:${fgc}`;
   if (!b.spineColor && b.cover) {
     extractCoverColor(b.cover).then(col => {
@@ -3381,11 +3476,15 @@ function buildSpine(b) {
     sp.append(pb);
   }
   let lpT = null, lpFired = false;
-  sp.addEventListener('touchstart', () => { lpFired = false; lpT = setTimeout(() => { lpFired = true; openBookAct(sp._book); }, gp.longPressMs); }, { passive: true });
+  const longAct = () => {
+    if (shelfSelectMode) toggleShelfSelect(sp._book.id);
+    else openBookAct(sp._book);
+  };
+  sp.addEventListener('touchstart', () => { lpFired = false; lpT = setTimeout(() => { lpFired = true; longAct(); }, gp.longPressMs); }, { passive: true });
   sp.addEventListener('touchmove', () => clearTimeout(lpT), { passive: true });
   sp.addEventListener('touchend', () => clearTimeout(lpT), { passive: true });
-  sp.oncontextmenu = e => { e.preventDefault(); openBookAct(sp._book); };
-  sp.onclick = () => { if (lpFired) { lpFired = false; return; } openBook(b.id); };
+  sp.oncontextmenu = e => { e.preventDefault(); longAct(); };
+  sp.onclick = () => { if (lpFired) { lpFired = false; return; } if (shelfSelectMode) toggleShelfSelect(b.id); else openBook(b.id); };
   sp.dataset.fk = b.id;
   sp._book = b;
   return sp;
@@ -3394,6 +3493,7 @@ let doneArchOpen = false;
 function buildCoverCard(b) {
   const el = document.createElement('div'); el.className = 'shelf-b';
   el.dataset.fk = b.id; el._book = b;
+  paintShelfSelection(el, b.id);
   const sample = isSampleBook(b);
   const cv = coverEl(b);
   const orb = document.createElement('button'); orb.className = 'cv-act orb'; orb.setAttribute('aria-label', "BookOrbit'e gönder"); orb.title = "BookOrbit'e gönder"; orb.innerHTML = ic('upload');
@@ -3413,7 +3513,7 @@ function buildCoverCard(b) {
   if (isBookTranslated(b)) {
     const trb = document.createElement('span'); trb.className = 'cv-tr';
     const ol = (b.originLang || '').trim().toUpperCase();
-    trb.textContent = ol ? `🌐 ${ol}→TR` : '🌐 Çeviri';
+    trb.textContent = ol ? `${ol}→TR` : 'Çeviri';
     trb.title = b.originTitle ? `Çeviri · Orijinal: ${b.originTitle}` : 'Çeviri kitap';
     cv.append(trb);
   }
@@ -3427,20 +3527,24 @@ function buildCoverCard(b) {
   const a = document.createElement('div'); a.className = 'sa'; a.textContent = [b.readSec ? fmtDur(b.readSec) : '', b.author || (b.pct ? '%' + Math.round(b.pct * 100) : '')].filter(Boolean).join(' · ');
   el.append(t, a);
   let lpT = null, lpFired = false;
+  const longAct = () => {
+    if (shelfSelectMode) toggleShelfSelect(el._book.id);
+    else openBookAct(el._book);
+  };
   el.addEventListener('touchstart', e => {
     if (e.target && e.target.closest && e.target.closest('.cv-act')) return;
     lpFired = false;
-    lpT = setTimeout(() => { lpFired = true; openBookAct(el._book); }, gp.longPressMs);
+    lpT = setTimeout(() => { lpFired = true; longAct(); }, gp.longPressMs);
   }, { passive: true });
   el.addEventListener('touchmove', () => clearTimeout(lpT), { passive: true });
   el.addEventListener('touchend', () => clearTimeout(lpT), { passive: true });
-  el.oncontextmenu = e => { e.preventDefault(); openBookAct(el._book); };
-  el.onclick = () => { if (lpFired) { lpFired = false; return; } openBook(b.id); };
+  el.oncontextmenu = e => { e.preventDefault(); longAct(); };
+  el.onclick = () => { if (lpFired) { lpFired = false; return; } if (shelfSelectMode) toggleShelfSelect(b.id); else openBook(b.id); };
   return el;
 }
 const divSpec = (key, sig, cls, extra) => ({ key, sig, make: () => { const d = document.createElement('div'); d.className = cls; return d; }, ...extra });
 const noteSpec = (key, cls, text) => ({ key, sig: text, make: () => { const p = document.createElement('p'); p.className = cls; p.textContent = text; return p; } });
-const coverSpec = b => ({ key: 'c:' + b.id, sig: bookSig(b), make: () => buildCoverCard(b), update: el => { el._book = b; } });
+const coverSpec = b => ({ key: 'c:' + b.id, sig: shelfBookSig(b), make: () => buildCoverCard(b), update: el => { el._book = b; paintShelfSelection(el, b.id); } });
 // Kitap listesini anahtarlı güncelle; kitap eklendi/silindiyse kartlar FLIP ile kayar
 function drawBooks(box, specs) {
   const all = homeBooks.map(b => b.id).sort().join();
@@ -3545,7 +3649,7 @@ function renderActiveFilterChips(isCol) {
   if (isCol || !homeBooks.length) { bar.hidden = true; return; }
   const q = ($('#hFilter')?.value || '').trim();
   const chips = [];
-  const statusLabels = { reading: 'Okunuyor', unread: 'Okunacak', done: 'Bitirildi', translated: '🌐 Çeviri' };
+  const statusLabels = { reading: 'Okunuyor', unread: 'Okunacak', done: 'Bitirildi', translated: 'Çeviri' };
   if (homeStatus !== 'all') {
     chips.push({
       label: statusLabels[homeStatus] || homeStatus,
@@ -3594,9 +3698,128 @@ function renderActiveFilterChips(isCol) {
   bar.append(clr);
   bar.hidden = false;
 }
+function ensureShelfSelectUi() {
+  const pane = $('#paneLib');
+  const acts = $('#hShelfHead .libTopActs');
+  if (acts && !$('#btnShelfSelect')) {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.id = 'btnShelfSelect'; btn.className = 'libGhostBtn';
+    btn.textContent = 'Seç'; btn.setAttribute('aria-pressed', 'false');
+    btn.onclick = () => { if (shelfSelectMode) exitShelfSelect(); else enterShelfSelect(); };
+    acts.insertBefore(btn, acts.firstChild);
+  }
+  if (pane && !$('#shelfSelectBar')) {
+    const bar = document.createElement('div');
+    bar.id = 'shelfSelectBar'; bar.className = 'libBar'; bar.hidden = true;
+    const count = document.createElement('span');
+    count.id = 'shelfSelectCount'; count.setAttribute('role', 'status'); count.style.fontVariantNumeric = 'tabular-nums';
+    bar.append(count);
+    for (const [id, label] of [['shelfBulkTodo', 'Okunacak'], ['shelfBulkReading', 'Okunuyor'], ['shelfBulkDone', 'Bitirildi'], ['shelfSelectCancel', 'Vazgeç']]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.id = id; b.className = 'libGhostBtn'; b.textContent = label;
+      bar.append(b);
+    }
+    const shelf = $('#hShelf');
+    if (shelf) pane.insertBefore(bar, shelf); else pane.append(bar);
+  }
+  for (const [id, run] of [
+    ['#shelfBulkTodo', () => applyBulkShelfStatus('todo')],
+    ['#shelfBulkReading', () => applyBulkShelfStatus('reading')],
+    ['#shelfBulkDone', () => applyBulkShelfStatus('done')],
+    ['#shelfSelectCancel', exitShelfSelect],
+  ]) {
+    const el = $(id);
+    if (el && !el.dataset.shelfBound) { el.dataset.shelfBound = '1'; el.onclick = run; }
+  }
+}
+function updateShelfSelectUi() {
+  const bar = $('#shelfSelectBar');
+  if (bar) bar.hidden = !shelfSelectMode;
+  const trigger = $('#btnShelfSelect');
+  if (trigger) {
+    trigger.textContent = shelfSelectMode ? 'Bitti' : 'Seç';
+    trigger.setAttribute('aria-pressed', String(shelfSelectMode));
+    trigger.classList.toggle('on', shelfSelectMode);
+  }
+  const count = $('#shelfSelectCount');
+  if (count) count.textContent = shelfSelectMode ? `${shelfSelected.size} seçili` : '';
+  for (const id of ['#shelfBulkTodo', '#shelfBulkReading', '#shelfBulkDone']) {
+    const b = $(id);
+    if (b) { b.disabled = !shelfSelected.size; b.setAttribute('aria-disabled', String(!shelfSelected.size)); }
+  }
+}
+function enterShelfSelect(ids) {
+  shelfSelectMode = true;
+  shelfSelected = new Set(window.VarakShelfCore && VarakShelfCore.selectAll ? VarakShelfCore.selectAll(ids || []) : (ids || []));
+  renderShelf();
+}
+function exitShelfSelect() {
+  shelfSelectMode = false;
+  shelfSelected = new Set();
+  renderShelf();
+}
+function toggleShelfSelect(id) {
+  if (!shelfSelectMode) return;
+  const next = window.VarakShelfCore && VarakShelfCore.toggle
+    ? VarakShelfCore.toggle([...shelfSelected], id)
+    : (shelfSelected.has(id) ? [...shelfSelected].filter(x => x !== id) : [...shelfSelected, id]);
+  shelfSelected = new Set(next);
+  updateShelfSelectUi();
+  renderShelf();
+}
+async function applyBulkShelfStatus(status) {
+  if (!shelfSelected.size) return;
+  const plan = window.VarakShelfCore && window.VarakShelfCore.bulkStatusPlan
+    ? window.VarakShelfCore.bulkStatusPlan(homeBooks, [...shelfSelected], status)
+    : null;
+  if (!plan || !plan.changes.length) return;
+  const now = Date.now(), snaps = new Map();
+  for (const change of plan.changes) {
+    const book = homeBooks.find(b => b.id === change.id);
+    if (!book) continue;
+    const snap = window.VarakConfirmUndo ? window.VarakConfirmUndo.snapshotBookShelf(book) : null;
+    if (snap) snaps.set(book.id, snap);
+    Object.assign(book, change.patch);
+    if (book.done) { VarakSync.stampPosition(book, { pct: 1 }, now); book.pct = 1; }
+    await DB.put('books', book);
+    if (cur && cur.id === book.id) Object.assign(cur, { done: book.done, finishedAt: book.finishedAt, pct: book.pct, posAt: book.posAt });
+  }
+  const labels = { todo: 'Okunacak', reading: 'Okunuyor', done: 'Bitirildi' };
+  shelfSelectMode = false;
+  shelfSelected = new Set();
+  if (snaps.size && pendingDel) {
+    pendingDel.add('book:shelf:bulk:' + now, {
+      label: `${snaps.size} kitap güncellendi`,
+      undoLabel: 'Toplu durum değişikliğini geri al',
+      hideKey: false,
+      commit: () => {},
+      undo: async () => {
+        for (const [id, snap] of snaps) {
+          const fresh = await DB.get('books', id);
+          if (!fresh) continue;
+          window.VarakConfirmUndo.restoreBookShelf(fresh, snap);
+          await DB.put('books', fresh);
+          if (cur && cur.id === id) window.VarakConfirmUndo.restoreBookShelf(cur, snap);
+        }
+        await refreshBooks();
+        toast('Önceki raf durumları geri yüklendi');
+      },
+    });
+  }
+  if (cur) paintFootStat();
+  await refreshBooks();
+  toast(`Seçilen kitaplar: ${labels[plan.status] || labels.todo}`);
+}
+
 function renderShelf() {
   const shelf = $('#hShelf');
   const isCol = homeView === 'collections';
+  if (shelfSelected.size) {
+    const valid = new Set(homeBooks.map(b => b.id));
+    for (const id of [...shelfSelected]) if (!valid.has(id)) shelfSelected.delete(id);
+  } else if (shelfSelectMode) shelfSelectMode = false;
+  ensureShelfSelectUi();
+  updateShelfSelectUi();
   if ($('#libCount')) $('#libCount').textContent = homeBooks.length ? String(homeBooks.length) : '';
   if ($('#colWrap')) $('#colWrap').hidden = !isCol;
   $('#hShelf').hidden = isCol;
@@ -3617,7 +3840,7 @@ function renderShelf() {
   if (doneTabBtn) doneTabBtn.textContent = doneTotal ? `Bitirildi (${doneTotal})` : 'Bitirildi';
   const trTotal = homeBooks.filter(isBookTranslated).length;
   const trTabBtn = $('#hTabs button[data-st="translated"]');
-  if (trTabBtn) trTabBtn.textContent = trTotal ? `🌐 Çeviri (${trTotal})` : '🌐 Çeviri';
+  if (trTabBtn) trTabBtn.textContent = trTotal ? `Çeviri (${trTotal})` : 'Çeviri';
   syncSortControls();
   populateShelfFilterSelects();
   renderActiveFilterChips(isCol);
@@ -3785,7 +4008,7 @@ async function loadTranslateQuota() {
     if (!r.ok || !q.ok) throw new Error('kota');
     const ms = Array.isArray(q.models) ? q.models : [];
     const parts = ms.map(m => `${m.model}: ${m.remaining}/${m.limit}`);
-    el.textContent = 'Günlük kota — ' + (parts.join(' · ') || 'bilgi yok') + (q.billing_warning ? ' ⚠ ' + q.billing_warning : '');
+    el.textContent = 'Günlük kota — ' + (parts.join(' · ') || 'bilgi yok') + (q.billing_warning ? ' · Uyarı: ' + q.billing_warning : '');
   } catch { el.textContent = 'Kota bilgisi alınamadı'; }
 }
 let trQuotaAt = 0;
@@ -3898,7 +4121,7 @@ async function convertPdf(file, force = false) {
     if (a.bookorbit_exists && !force && target === 'generic') {
       Mo.bar(fill, 100);
       const matchTxt = a.bookorbit_match || [a.author, a.title].filter(Boolean).join(' — ') || fname;
-      msg.textContent = `📚 Bu kitap BookOrbit kütüphanesinde zaten mevcut (${matchTxt}). İkinci kez çevrilmedi.`;
+      msg.textContent = `Bu kitap BookOrbit kütüphanesinde zaten mevcut (${matchTxt}). İkinci kez çevrilmedi.`;
       modes.innerHTML = '';
       const bOrb = document.createElement('button');
       bOrb.type = 'button'; bOrb.className = 'primary'; bOrb.style.cssText = 'padding:8px 14px;font-size:13px;border-radius:10px';
@@ -3949,7 +4172,6 @@ async function convertPdf(file, force = false) {
     return await pollPdfJob(job);
   } catch (e) {
     if (pdfAbort) return { status: 'cancelled' };
-    console.error(e);
     msg.textContent = e instanceof TypeError ? 'Dönüştürücüye ulaşılamadı. Sunucuda CORS izni gerekli.' : 'Hata: ' + e.message;
     $('#pdfPick').disabled = false; if ($('#pdfRunSource')) $('#pdfRunSource').disabled = false;
     $('#pdfCancel').hidden = true; $('#pdfBg').hidden = true; $('#pdfFloat').hidden = true;
@@ -4033,7 +4255,6 @@ async function pollPdfJob(job) {
     return { status: 'done' };
   } catch (e) {
     if (stopped()) return { status: 'cancelled' };
-    console.error(e);
     // İş kaydı kalır: uygulama yeniden açılınca ya da karttan tekrar denenir.
     idle('Çeviri hazır ama telefona alınamadı. Atölye > PDF Çevirici kartından "Kitaplığa ekle" de.');
     return { status: 'needs-action', reason: e.message || 'çıktı indirilemedi; iş kaydı korundu' };
@@ -4116,7 +4337,7 @@ function renderPdfJobs() {
       b.onclick = async () => {
         b.disabled = true; b.textContent = busyLabel;
         try { await run(); refreshPdfJobs(false); }
-        catch (e) { console.error(e); toast(label + ': olmadı, tekrar dene'); b.disabled = false; b.textContent = label; }
+        catch { toast(label + ': olmadı, tekrar dene'); b.disabled = false; b.textContent = label; }
       };
       row.append(b);
     };
@@ -4149,13 +4370,13 @@ async function deleteBookNow(id, opts = {}) {
   const wasSample = opts.wasSample !== undefined ? Boolean(opts.wasSample) : isSampleBook(existing);
   if (coverCache.has(id)) { URL.revokeObjectURL(coverCache.get(id)); coverCache.delete(id); }
   await DB.del('books', id); await DB.del('files', id);
-  window.Pace && Pace.onBookDeleted(id);
+  if (window.Pace) Pace.onBookDeleted(id);
   for (const s of await DB.all('saved')) if (s.bookId === id) await DB.del('saved', s.id);
   try {
     for (const t of await DB.byIndex('askThreads', 'bookId', id)) await DB.del('askThreads', t.id);
     for (const c of await DB.byIndex('askCatalog', 'bookId', id)) await DB.del('askCatalog', c.id);
   } catch {}
-  window.VarakAsk && VarakAsk.onBookDeleted && VarakAsk.onBookDeleted(id);
+  if (window.VarakAsk && VarakAsk.onBookDeleted) VarakAsk.onBookDeleted(id);
   if (wasSample) {
     if (window.VarakSampleBook) window.VarakSampleBook.markDismissed(localStorage);
     else { try { localStorage.setItem('varak.sampleDismissed', '1'); } catch {} }
@@ -4217,17 +4438,50 @@ $('#btnLib').onclick = () => openDrawer(cur ? 'toc' : 'books');
 $$('#tabs button').forEach(b => (b.onclick = () => openDrawer(b.dataset.tab)));
 $('#file').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
 
+function tocActiveInfo(loc) {
+  if (!window.VarakTocCore || typeof VarakTocCore.chapterProgress !== 'function') {
+    const curHref = loc && loc.start && loc.start.href ? loc.start.href.split('#')[0] : '';
+    const index = curHref ? tocFlat.findIndex(t => t.href.split('#')[0] === curHref) : -1;
+    return { index, pct: 0 };
+  }
+  let sectionIndex = loc && loc.start && Number.isInteger(loc.start.index) ? loc.start.index : null;
+  try {
+    if (fv && fv.cfiSectionIndex && loc && loc.start && loc.start.cfi) {
+      const ci = fv.cfiSectionIndex(loc.start.cfi);
+      if (Number.isInteger(ci) && ci >= 0) sectionIndex = ci;
+    }
+  } catch {}
+  let sectionFractions = null;
+  try { if (fv && typeof fv.sectionFractions === 'function') sectionFractions = fv.sectionFractions(); } catch {}
+  const target = loc ? { ...loc, start: loc.start, index: sectionIndex, tocHref: (loc.tocItem && loc.tocItem.href) || (loc.start && loc.start.href) || '' } : null;
+  return VarakTocCore.chapterProgress(tocFlat, target, { sectionIndex, sectionFractions });
+}
+function appendTocContent(el, label, info, isAct) {
+  const txt = document.createElement('span');
+  txt.textContent = label;
+  el.append(txt);
+  if (isAct) {
+    const pct = document.createElement('small');
+    pct.className = 'tocPct';
+    pct.style.fontVariantNumeric = 'tabular-nums';
+    pct.textContent = '%' + info.pct;
+    el.append(pct);
+  }
+}
 function renderToc() {
   const box = $('#tocList'); box.innerHTML = '';
   if (!cur) { box.innerHTML = '<p class="note">Önce bir kitap aç.</p>'; return; }
   if (!tocFlat.length) { box.innerHTML = '<p class="note">İçindekiler yok.</p>'; return; }
   const loc = fv && fv.currentLocation();
-  const curHref = loc && loc.start && loc.start.href ? loc.start.href.split('#')[0] : '';
-  for (const t of tocFlat) {
+  const info = tocActiveInfo(loc);
+  for (let i = 0; i < tocFlat.length; i++) {
+    const t = tocFlat[i];
     const el = document.createElement('div');
-    const isAct = curHref && t.href.split('#')[0] === curHref;
-    el.className = 'item' + (isAct ? ' act' : '');
-    el.textContent = t.label; el.style.paddingLeft = 8 + t.d * 18 + 'px';
+    const isAct = i === info.index;
+    el.className = 'item' + (isAct ? ' act active' : '');
+    if (isAct) el.setAttribute('aria-current', 'location');
+    appendTocContent(el, t.label, info, isAct);
+    el.style.paddingLeft = 8 + t.d * 18 + 'px';
     el.onclick = () => { closeDrawer(); pushJumpBack(); if (fv) fv.goTo(t.href); };
     box.append(el);
   }
@@ -4297,14 +4551,15 @@ async function openQuickNav(tab = 'toc') {
       tocBox.innerHTML = '<p class="note">İçindekiler yok.</p>';
     } else {
       const loc = fv && fv.currentLocation();
-      const curHref = loc && loc.start && loc.start.href ? loc.start.href.split('#')[0] : '';
-      for (const t of tocFlat) {
+      const info = tocActiveInfo(loc);
+      for (let i = 0; i < tocFlat.length; i++) {
+        const t = tocFlat[i];
         const el = document.createElement('button');
         el.type = 'button';
-        const isAct = curHref && t.href.split('#')[0] === curHref;
-        el.className = 'item' + (isAct ? ' act' : '');
+        const isAct = i === info.index;
+        el.className = 'item' + (isAct ? ' act active' : '');
         if (isAct) el.setAttribute('aria-current', 'location');
-        el.textContent = t.label;
+        appendTocContent(el, t.label, info, isAct);
         el.style.paddingLeft = 8 + t.d * 18 + 'px';
         el.onclick = () => { closeModals(); pushJumpBack(); if (fv) fv.goTo(t.href); };
         tocBox.append(el);
@@ -4322,7 +4577,7 @@ async function openQuickNav(tab = 'toc') {
         el.type = 'button';
         el.className = 'item mark';
         const q = document.createElement('q');
-        q.textContent = '🔖 ' + (s.text || 'Yer işareti');
+        q.textContent = s.text || 'Yer işareti';
         const sm = document.createElement('small');
         sm.textContent = '%' + Math.round((s.pct || 0) * 100) + (s.date ? ' · ' + new Date(s.date).toLocaleDateString('tr-TR') : '');
         el.append(q, sm);
@@ -4557,7 +4812,7 @@ async function saveSelection(color, askNote) {
     syncClippingPush(item, false, book);
     if (!session.active) return;
     paint(cfiRange, col, item);
-    try { win && win.getSelection().removeAllRanges(); } catch {}
+    try { if (win) win.getSelection().removeAllRanges(); } catch {}
     pendingSel = null; $('#selBar').hidden = true; toast(note ? 'Not ile kaydedildi' : 'Vurgulandı');
   };
   if (askNote) openNoteModal({ text, color: color || '#e0b84a', note: '' }, commit);
@@ -4570,7 +4825,7 @@ function listenFromSelection() {
   if (!sel) return false;
   pendingSel = null;
   $('#selBar').hidden = true;
-  try { sel.win && sel.win.getSelection().removeAllRanges(); } catch {}
+  try { if (sel.win) sel.win.getSelection().removeAllRanges(); } catch {}
   try {
     window.VarakTts?.startFromSelection?.({ cfi: sel.cfiRange, text: sel.text, range: sel.range });
     return true;
@@ -4599,7 +4854,7 @@ function drawSaved(box, all, titles) {
       tag.textContent = s.who ? `Varak'a sor · ${s.who}` : "Varak'a sor";
       el.append(tag);
     }
-    const q = document.createElement('q'); q.textContent = (isMark ? '🔖 ' : '') + (s.text || (isAsk ? "Varak'a sor notu" : 'Yer işareti'));
+    const q = document.createElement('q'); q.textContent = s.text || (isAsk ? "Varak'a sor notu" : 'Yer işareti');
     if (!isMark && !isAsk && s.color) q.style.borderLeftColor = s.color;
     el.append(q);
     if (s.note) { const nt = document.createElement('div'); nt.className = 'hlNote'; nt.textContent = s.note; el.append(nt); }
@@ -4973,7 +5228,8 @@ if ($('#homeMeta')) $('#homeMeta').onclick = () => {
   calViewY = now.getFullYear(); calViewM = now.getMonth(); calSelDay = dayKey(now);
   statsTab = 'cal';
   switchHomePane('stats');
-  if ($('#home')) $('#home').scrollTo({ top: 0, behavior: 'smooth' });
+  const motionOn = window.VarakMotion && typeof window.VarakMotion.on === 'function' ? window.VarakMotion.on() : !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if ($('#home')) $('#home').scrollTo({ top: 0, behavior: motionOn ? 'smooth' : 'auto' });
 };
 $('#barMid').onclick = () => { if (cur) openDrawer('toc'); };
 function fmtEtaFullDate(date, now = new Date()) {
@@ -5255,12 +5511,11 @@ $('#backupFile').onchange = async e => {
     }
     if (d.ask) { // eski yedeklerde yok
       window.VarakAskCore.restoreAskFavs(localStorage, d.ask);
-      window.VarakAsk && VarakAsk.onRestore && VarakAsk.onRestore();
+      if (window.VarakAsk && VarakAsk.onRestore) VarakAsk.onRestore();
     }
     applyLayout(); restyleAll(); renderHome(); closeModals();
     toast(VarakBackup.restoreMessage(report), report.noFile || report.conflicts ? 9000 : 3500);
-  } catch (err) {
-    console.error(err);
+  } catch {
     renderHome();
     toast(report ? 'Kitap, not ve istatistikler yüklendi; ayarların bir kısmı uygulanamadı' : 'Geri yüklenemedi: hiçbir kayıt değiştirilmedi', 7000);
   }
@@ -5384,7 +5639,7 @@ const THEME_SWATCHES = [
   ['forest', 'Orman', '#16221c', '#d7e3d8'],
   ['black', 'Siyah', '#000000', '#cbc7bc'],
 ].filter(([val]) => EINK_THEME_ENABLED || val !== 'eink');
-const VIEW_OPTS = [['paged', 'Sayfalı', '▯'], ['spread', 'Çift sayfa', '◫'], ['scroll', 'Kaydırmalı', '↕']];
+const VIEW_OPTS = [['paged', 'Sayfalı', '▯'], ['spread', 'Çift sayfa', '◫'], ['scroll', 'Kaydırmalı', '≡']];
 const SCHEMA = {
   font: p => [
     { t: 'preview' },
@@ -5993,7 +6248,7 @@ const docHash = m => (conn.docId === 'filename' ? m.hashName : m.hashContent);
 function ks(path, opts = {}) {
   return fetch(conn.sync.replace(/\/$/, '') + path, {
     ...opts,
-    headers: { Accept: 'application/vnd.koreader.v1+json', 'Content-Type': 'application/json', 'x-auth-user': conn.syncUser, 'x-auth-key': md5(conn.syncPass), ...(opts.headers || {}) },
+    headers: { Accept: 'application/vnd.koreader.v1+json', 'Content-Type': 'application/json', 'x-auth-user': conn.syncUser, 'x-auth-key': md5(conn.syncPass), ...opts.headers },
   });
 }
 function scheduleSync() { if (!syncOn() || !P().autoSync || isSampleBook(cur)) return; clearTimeout(syncT); syncT = setTimeout(() => syncPush(false), P().syncDebounceMs || 4000); }
@@ -6605,27 +6860,42 @@ $('#sAskSave').onclick = () => {
   if (was !== !!conn.askOff) { applyLayout(); if (cur) reflow(0, true); }
 };
 $('#sTestSync').onclick = async () => {
+  const btn = $('#sTestSync');
   readFields(); const m = $('#sSyncMsg');
   if (!conn.sync || !conn.syncUser) { m.textContent = 'Adres ve kullanıcı adı gir'; return; }
+  if (btn) btn.setAttribute('aria-busy', 'true');
   m.textContent = 'Deneniyor…';
-  try { const r = await ks('/users/auth'); m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Hata: ' + r.status; }
-  catch { m.textContent = 'Ulaşılamadı (CORS?)'; }
+  try {
+    const r = await ks('/users/auth');
+    m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Bağlantı kurulamadı (HTTP ' + r.status + ')';
+  } catch { m.textContent = 'Ulaşılamadı; adresi ve bağlantını kontrol et'; }
+  finally { if (btn) btn.setAttribute('aria-busy', 'false'); }
   refreshConnStatus();
 };
 $('#sTestOpds').onclick = async () => {
+  const btn = $('#sTestOpds');
   readFields(); const m = $('#sOpdsMsg');
   if (!conn.opds) { m.textContent = 'Adres gir'; return; }
+  if (btn) btn.setAttribute('aria-busy', 'true');
   m.textContent = 'Deneniyor…';
-  try { const r = await fetch(new URL(conn.opds, location.href).href, { headers: opdsAuth(conn.opds) }); m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Hata: ' + r.status; }
-  catch { m.textContent = 'Ulaşılamadı (CORS?)'; }
+  try {
+    const r = await fetch(new URL(conn.opds, location.href).href, { headers: opdsAuth(conn.opds) });
+    m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Bağlantı kurulamadı (HTTP ' + r.status + ')';
+  } catch { m.textContent = 'Ulaşılamadı; adresi ve bağlantını kontrol et'; }
+  finally { if (btn) btn.setAttribute('aria-busy', 'false'); }
   refreshConnStatus();
 };
 $('#sTestPdf').onclick = async () => {
+  const btn = $('#sTestPdf');
   readFields(); const m = $('#sPdfMsg');
   if (!conn.pdfSvc) { m.textContent = 'Adres gir'; return; }
+  if (btn) btn.setAttribute('aria-busy', 'true');
   m.textContent = 'Deneniyor…';
-  try { const r = await fetch(conn.pdfSvc.replace(/\/$/, '') + '/', { headers: pdfAuth() }); m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Hata: ' + r.status; }
-  catch { m.textContent = 'Ulaşılamadı (CORS?)'; }
+  try {
+    const r = await fetch(conn.pdfSvc.replace(/\/$/, '') + '/', { headers: pdfAuth() });
+    m.textContent = r.ok ? 'Bağlantı tamam ✓' : 'Bağlantı kurulamadı (HTTP ' + r.status + ')';
+  } catch { m.textContent = 'Ulaşılamadı; adresi ve bağlantını kontrol et'; }
+  finally { if (btn) btn.setAttribute('aria-busy', 'false'); }
   refreshConnStatus();
 };
 
@@ -6683,7 +6953,6 @@ async function srvOpen(url, push = true) {
     return true;
   } catch (e) {
     if (mySeq !== srvSeq) return false;
-    console.error(e);
     const box = srvBox();
     if (e.message.includes('401')) {
       box.innerHTML = `<p class="note" style="margin-bottom:10px">BookOrbit OPDS girişi gerekli:</p>
@@ -6781,7 +7050,7 @@ function srvRender() {
     }
     const meta = document.createElement('div'); meta.className = 'meta';
     meta.innerHTML = '<div class="t"></div><div class="a"></div>';
-    meta.children[0].textContent = (e.epub || !e.nav ? '' : '📁 ') + e.title;
+    meta.children[0].textContent = (e.epub || !e.nav ? '' : 'Klasör · ') + e.title;
     meta.children[1].textContent = e.author || (e.hasAcq && !e.epub ? 'epub değil' : '');
     if (e.desc) { const d = document.createElement('div'); d.className = 'desc'; d.textContent = e.desc; meta.append(d); }
     el.append(meta);
@@ -7353,15 +7622,19 @@ function renderOrbitSubBackup(testNote = '') {
   $('#orbBkTest').onclick = testOrbitServices;
 }
 async function testOrbitServices() {
+  const btn = $('#orbBkTest');
+  if (btn) btn.setAttribute('aria-busy', 'true');
   toast('Servisler kontrol ediliyor…', 1500);
   const res = [];
-  if (conn.opds) {
-    try { const r = await fetch(conn.opds, { headers: opdsAuth(conn.opds) }); res.push('BookOrbit ' + (r.ok ? '✓' : '✕')); } catch { res.push('BookOrbit ✕'); }
-  } else res.push('BookOrbit —');
-  res.push('Sync ' + (syncOn() ? '✓' : '—'));
-  res.push('PDF ' + (conn.pdfSvc ? '✓' : '—'));
-  renderOrbitSubBackup(res.join(' · '));
-  toast('Bağlantı testi tamamlandı');
+  try {
+    if (conn.opds) {
+      try { const r = await fetch(conn.opds, { headers: opdsAuth(conn.opds) }); res.push('BookOrbit ' + (r.ok ? '✓' : '✕')); } catch { res.push('BookOrbit ✕'); }
+    } else res.push('BookOrbit —');
+    res.push('Sync ' + (syncOn() ? '✓' : '—'));
+    res.push('PDF ' + (conn.pdfSvc ? '✓' : '—'));
+    renderOrbitSubBackup(res.join(' · '));
+    toast('Bağlantı testi tamamlandı');
+  } finally { if (btn) btn.setAttribute('aria-busy', 'false'); }
 }
 function openOrbitSub(id) {
   orbitSub = id;
@@ -7512,7 +7785,6 @@ async function sendBlobToOrbit(blob, filename, title, author = '') {
     toast("BookOrbit'e gönderildi: " + label, 3500);
     return { ok: true, data: d };
   } catch (e) {
-    console.error(e);
     toast('BookOrbit hatası: ' + (e.message || 'Gönderilemedi'), 4000);
     throw e;
   }
@@ -7529,10 +7801,10 @@ async function sendBookToOrbit(id) {
 let curBright = null, brightHudT = null;
 function setAppBrightness(v) {
   curBright = v;
-  try { window.VarakNative && window.VarakNative.setBrightness(v); } catch {}
+  try { if (window.VarakNative && window.VarakNative.setBrightness) window.VarakNative.setBrightness(v); } catch {}
   const hud = $('#brightHud');
   if (hud) {
-    hud.textContent = `☀ %${Math.round(v * 100)}`;
+    hud.textContent = `%${Math.round(v * 100)}`;
     hud.hidden = false;
     clearTimeout(brightHudT);
     brightHudT = setTimeout(() => { hud.hidden = true; }, 900);
@@ -7823,7 +8095,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '106.06';
+const APP_VERSION = '106.07';
 function installedAppVersion() {
   try {
     const version = window.VarakNative?.getVersionName?.()?.trim();
@@ -8021,7 +8293,7 @@ window.varakCheckIncoming = async () => {
       const file = new File([blob], name, { type: isPdf ? 'application/pdf' : 'application/epub+zip' });
       if (isPdf) { openModal('#mPdf'); await convertPdf(file); }
       else await importFiles([file]);
-    } catch (e) { console.error(e); toast('Dosya açılamadı'); }
+    } catch { toast('Dosya açılamadı'); }
   }
 };
 
@@ -8084,7 +8356,7 @@ window.VarakAskHost = {
   takeSelection: () => {
     const sel = pendingSel;
     if (!sel) return '';
-    try { sel.win && sel.win.getSelection().removeAllRanges(); } catch {}
+    try { if (sel.win) sel.win.getSelection().removeAllRanges(); } catch {}
     pendingSel = null; $('#selBar').hidden = true;
     return sel.text || '';
   },
@@ -8164,20 +8436,20 @@ window.VarakTtsHost = {
 window.addEventListener('error', e => {
   if (window.VarakSwGuard && window.VarakSwGuard.isHarmlessFoliateRace(e)) {
     if (typeof e.preventDefault === 'function') e.preventDefault();
-    console.debug('[Varak] Harmless foliate paginator race suppressed:', e.message || (e.error && e.error.message));
     return;
   }
-  console.error(e.error || e.message);
 });
 window.addEventListener('unhandledrejection', e => {
   if (window.VarakSwGuard && window.VarakSwGuard.isHarmlessFoliateRace(e)) {
     if (typeof e.preventDefault === 'function') e.preventDefault();
-    console.debug('[Varak] Harmless foliate paginator rejection suppressed:', e.reason && e.reason.message);
     return;
   }
-  console.error(e.reason);
   try { toast('Beklenmeyen bir hata oluştu'); } catch (_) {}
 });
+if ($('#readerErrRetry')) $('#readerErrRetry').onclick = () => { const id = lastReaderFailId; hideReaderError(); if (id) openBook(id); };
+if ($('#readerErrClose')) $('#readerErrClose').onclick = () => { hideReaderError(); if (!cur) renderHome(); };
+if ($('#homeErrRetry')) $('#homeErrRetry').onclick = () => { renderHome(); };
+if ($('#libErrRetry')) $('#libErrRetry').onclick = () => { if ($('#drawer') && $('#drawer').classList.contains('on')) renderBooks(); renderHome(); };
 applyLayout();
 if (window.VarakNative) {
   (async () => {

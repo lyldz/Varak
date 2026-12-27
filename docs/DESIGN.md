@@ -89,19 +89,21 @@ Açık temalar (`cream`, `white`, `sepia`, `sage`, `sky`) ortak anlamsal token'l
 
 | Token Grubu | Rolü |
 |---|---|
-| `--nav-home`, `--nav-lib`, `--nav-orbit`, `--nav-stats`, `--nav-pill-alpha` | Alt gezinme çubuğundaki 4 sekmenin kimlik renkleri ve aktif sekme opaklığı (`#paneLib`, `#paneStats` ve `.icTile` ile paylaşılır) |
-| `--tile-blue-tint`, `--tile-violet-tint` | Orbit alt ekran ikon karelerinin zemin karışım tonları |
+| `--nav-home`, `--nav-lib`, `--nav-orbit`, `--nav-stats`, `--nav-pill-alpha` | Dört sekmenin ortak vurgu kimliği: Paket B'de tek vurgu token'ına (`var(--accent)`) sadeleştirildi; token adları geriye dönük uyumluluk için korunur |
 | `--shelf-wall-1/2`, `--shelf-wood-1/2/3`, `--shelf-ribbon` | Ana sayfa iki raflı kitaplık duvarı, ahşap raf ve ayraç kurdelesi |
 | `--rack-wood-1/2/3`, `--rack-wood-mid`, `--rack-shadow` | Kitaplık sırt görünümü ahşap raf tahtası |
 | `--badge-new-bg`, `--badge-new-fg` | Yeni eklenen kitap rozeti (`.hNew`) |
 | `--menu-primary-a/b`, `--menu-primary-fg`, `--menu-primary-mix-1/2` | Okuyucu kitap menüsü (`#mMore`) "Notlar ve Kaydedilenler" vurgulu düğme gradyanı |
-| `--brand-orbit-1/2`, `--brand-sync-1/2`, `--brand-pdf-1/2`, `--brand-backup-1/2`, `--brand-ask-1/2` | Orbit Merkezi servis kartı ikon zemin gradyanları |
+| `.orbHubIc` | Orbit servis kartı ikon zemini: Paket B'de 5 marka gradyanı kaldırıldı, tüm servis ikonları tek vurgu yüzeyini (`var(--accent)` / `var(--on-accent)`) paylaşır; `--tile-blue-tint`, `--tile-violet-tint` ve `--brand-*` token'ları kaldırıldı |
 
 ### F. Tipografi, Yerleşim ve Hareket
 
-- **Tipografi:** `--ui` (`DM Sans`), `--disp` (`Fraunces`).
+- **Tipografi:** `--ui` (`DM Sans`), `--disp` (`Fraunces`). Tüm sayaç/süre/yüzde alanları `font-variant-numeric: tabular-nums` taşır: `#foot`, `#footStat`, `#footPct`, `#footPage`, `#homeMeta`, `#libCount`, `#homeStreak`, `#statsStreak`, `#shelfSelectCount` ve yeni seri/bölüm yüzdesi alanları.
 - **Okuma Alanı ve Güvenli Alanlar:** `--sat`, `--sab`, `--pt`, `--pb`, `--pl`, `--pr`, `--mw`.
-- **Hareket (`motion.js` ile ortak):** `--dur-1` (`180ms`), `--dur-2` (`280ms`), `--dur-3` (`380ms`), `--dur-count` (`600ms`), `--ease-out`, `--ease-spring`.
+- **Hareket (`motion.js` ile ortak):** `--dur-1` (`180ms`), `--dur-2` (`280ms`), `--dur-3` (`280ms`), `--dur-count` (`280ms`), `--ease-out: cubic-bezier(.2,.8,.2,1)`, `--ease-spring: cubic-bezier(.2,.8,.2,1)`. Paket B'de `--dur-3` 380→280 ms, `--dur-count` 600→280 ms yapıldı ve `--ease-spring` aşırı yaylanması (overshoot) kaldırıldı; tüm UI geçişleri ≤300 ms'dir.
+- **UI sabit süreleri:** `#toast.drop` 280 ms, `.toastTxt` 180 ms + 80 ms gecikme (toplam 260 ms), `#home` rise `.28s`, `ptCurlN/ptCurlP` ve `ptFlipN/ptFlipP` CSS varsayılanları 280 ms. Gerçek sayfa çevirme süresi kullanıcı tercihi (`curlDurationMs`, 180–800 ms; varsayılanlar Package A tarafından yönetilir) ve 3B `curl-gl.js` bu kuralın dışındadır.
+- **GPU dostu animasyon kuralları:** Geçişler yalnız `transform`, `translate`, `scale`, `opacity` ve renk/kenarlık üzerinden yürür. `box-shadow` geçişi yoktur; `.advBody` `grid-template-rows` geçişi anlık açılıp yalnız `opacity` geçişiyle sadeleştirilmiştir; `blurOn` keyframe'i ve canlı `backdrop-filter` yoktur. Modallar/karartmalar düz `--overlay-dim` / `--overlay-scrim` / `--overlay-drop` token'ları, `#homeMeta` ve `.baClose` opak `--card` yüzeyi kullanır; kitap detayındaki `.baHeroCover` kapak görselini ve kapaksız kitaplar için düz renkli yüzeyi gösterir.
+- **Durum desenleri (Paket A sözleşmesi):** Ekran durumları tek yüzey, tek net başlık, tek cümle açıklama ve en fazla iki 44×44 px eylemle gösterilir; iç içe kart yoktur ve 8 px boşluk ritmi korunur. Varsayılan `hidden` yuvalar: `#readerErr` (`#readerErrText`, `#readerErrRetry` "Tekrar dene", `#readerErrClose` "Kapat"), `#homeLoad`, `#homeErr` (`#homeErrRetry`), `#libLoad`, `#libErr` (`#libErrRetry`), `#shelfSelectBar` (`#shelfSelectCount`, `#shelfBulkTodo`, `#shelfBulkReading`, `#shelfBulkDone`, `#shelfSelectCancel`; toplu silme yoktur). Seri etiket yuvaları `#homeStreak` / `#statsStreak` boşken görünmez; istatistik/zaman boş durum yönlendirmeleri `#statsEmptyGuide` / `#timeEmptyGuide` ile verilir. Sesli okuma hatasında `#ttsBar.error` içinde `#ttsRetryBtn` ("Tekrar dene") yalnız son parçayı yeniden dener.
 
 ---
 
@@ -115,7 +117,8 @@ Aşağıdaki renk kullanımları tasarım sisteminin dışındaki veri, doku, g�
 4. **Logo ve SVG İllüstrasyonları (`index.html` `<svg>`, `icon.svg`, `select` data-URI oku):** Orbit servis kartlarındaki çok renkli `<svg>` çizimleri, marka logosu ve `select` oku görsel varlık kapsamındadır.
 5. **Belge `<meta name="theme-color">` (`index.html`):** İlk boyama öncesi tarayıcı çubuğu varsayılan rengi (`#f7f4ed`); çalışma zamanında `app.js` aktif temaya göre günceller.
 6. **Pasif `eink` Bloğu (`style.css`):** `body[data-theme=eink]` tema ve bileşen kuralları (`EINK_THEME_ENABLED = false`) bozulmadan korunur (`tests/a11y.test.js` tarafından denetlenir).
-7. **Korunan "Varak'a Sor" Yüzeyi (`#mAsk`, `.footAsk`, `.askQ`):** Sahip kararı gereği "Varak'a Sor" akışı, tutamacı (`.footAsk` açık temada `#000000`, koyu temada `#ffffff`) ve `#mAsk` içi stil blokları bu temizliğin kapsamı dışındadır (`tests/ask-redesign.test.js` tarafından denetlenir).
+7. **Korunan "Varak'a Sor" Yüzeyi (`#mAsk`, `.footAsk`, `.askQ`):** Sahip kararı gereği "Varak'a Sor" akışı, tutamacı (`.footAsk` açık temada `#000000`, koyu temada `#ffffff`) ve `#mAsk` içi stil blokları (7 gradyan satırı, `askWait`/`askSkelLine` animasyonları, `✦`/`★` işaretleri) bu temizliğin kapsamı dışındadır (`tests/ask-redesign.test.js` tarafından denetlenir).
+8. **Korunan Hareket İstisnaları:** `.spin` sürekli yükleme göstergesi (`linear infinite`, 0.8 s) bir ilerleme göstergesidir; korunan `#mAsk` animasyonları (`askWait`, `askSkelLine`), kullanıcının seçtiği sayfa çevirme süresi (`curlDurationMs`, 180–800 ms), 3B `curl-gl.js` motoru ve pasif E-Ink (`body[data-theme=eink]` sıfırlama blokları) ≤300 ms UI kuralının dışındadır. `prefers-reduced-motion: reduce` global `animation/transition:none` kuralı ve `motion.js` `on()` kapısı tüm yeni geçişleri de kapsar.
 
 ---
 

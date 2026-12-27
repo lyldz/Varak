@@ -317,3 +317,38 @@ test('app.js wires onRelocated order, Varyant A footer button, and More card cle
   assert.ok(app.includes("if ($('#footStat'))") && app.includes('VarakPace.nextFootMode'));
   assert.ok(app.includes("window.addEventListener('varak-pace-update'"));
 });
+
+test('readingStreak counts consecutive goal-met days and preserves streak when today is unfinished', () => {
+  const now = new Date(2026, 10, 29, 20, 0, 0);
+  const map = {
+    '2026-11-29': { sec: 1800 }, // bugün hedef tamam (30 dk)
+    '2026-11-28': { sec: 2000 },
+    '2026-11-27': { sec: 1800 },
+    '2026-11-26': { sec: 900 },  // eksik: seri burada biter
+    '2026-11-25': { sec: 1800 },
+  };
+  assert.equal(P.readingStreak(map, now, 30), 3);
+  // Bugün henüz hedefe ulaşmadı: dünkü seri bozulmaz
+  assert.equal(P.readingStreak({ ...map, '2026-11-29': { sec: 600 } }, now, 30), 2);
+  // Hiç hedef yok, bugün de eksik
+  assert.equal(P.readingStreak({ '2026-11-28': { sec: 600 } }, now, 30), 0);
+  assert.equal(P.readingStreak({}, now, 30), 0);
+  assert.equal(P.readingStreak(null, now, 30), 0);
+  assert.equal(P.readingStreak(map, now, 0), 0);
+  // Ay ve yıl sınırı boyunca ardışık günler
+  const nye = new Date(2027, 0, 1, 12, 0, 0);
+  assert.equal(P.readingStreak({
+    '2027-01-01': { sec: 1800 }, '2026-12-31': { sec: 1800 },
+    '2026-12-30': { sec: 1800 }, '2026-12-29': { sec: 60 },
+  }, nye, 30), 3);
+});
+
+test('app.js wires readingStreak, streak labels, cleanup and motion-safe scrolling', () => {
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  assert.ok(app.includes('VarakPace.readingStreak('));
+  assert.ok(app.includes('#homeStreak') && app.includes('#statsStreak'));
+  assert.ok(app.includes('Seri: ${n} gün') && app.includes('Bugün başlayın'));
+  assert.ok(!/console\.(log|debug|error|warn)/.test(app), 'app.js log çağrıları temizlenmeli');
+  assert.ok(app.includes('behavior: motionOn ? \'smooth\' : \'auto\''));
+  assert.ok(app.includes('p.curlDurationMs || 300') && app.includes("fx === 'flip' ? 280"));
+});

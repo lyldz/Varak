@@ -77,6 +77,12 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
+### Sesli okuma (v106.00–v106.06)
+
+- **v106.00–v106.02** ile Gemini TTS, Varak Atölye, Android'de arka planda oynatma, Türkçe ses iyileştirmeleri ve aktif dinleme süresi geldi.
+- **v106.03–v106.05** ile görünür sayfadan veya seçili metinden dinleme, sayfa sınırında otomatik geçiş, kilit ekranında kitap bilgisi, yeni seçim menüsü ve elle hız ayarı eklendi. Android'de aynı APK güncellemesinin tekrar gösterilmesi düzeltildi.
+- **v106.06** ile dört renkli takip kutusu, durdurma sonrası ses önbelleği, dakika sınırı ile kota için ayrı uyarılar ve günlük, 7 günlük, 30 günlük dinleme özetleri eklendi.
+
 ## Teknoloji yığını ve mimari
 
 | Katman | Teknoloji |
@@ -181,7 +187,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.06** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **106.07** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 
@@ -192,7 +198,7 @@ cd android
 ./gradlew assembleDebug       # Varak Deneme (.deneme) APK
 ```
 
-Release derlemesi `android/app/keystore.properties` içindeki imza bilgisini bekler; bu dosya ve anahtar deposu repoda tutulmaz (`.gitignore`). CI, `ANDROID_KEYSTORE_B64` ve `ANDROID_KEYSTORE_PASSWORD` secret'ları tanımlıysa onları, değilse Actions önbelleğindeki anahtarı kullanır; önbellek de boşsa yeni anahtar üretir (bu durumda eski kurulumlar güncellenemez).
+Release derlemesi imza bilgisini `android/app/keystore.properties` dosyasından okur. İmza dosyaları `.gitignore` kapsamındadır. GitHub Actions, `ANDROID_KEYSTORE_B64` ve `ANDROID_KEYSTORE_PASSWORD` secret'larının ikisini de zorunlu tutar. CI, `varak` alias'ının sertifikasını çıkarır ve SHA-256 parmak izi iş akışındaki beklenen değerle eşleştiğinde derlemeye geçer. Eksik secret, geçersiz anahtar deposu veya farklı sertifika derlemeyi durdurur.
 
 ### Ortam değişkenleri
 
@@ -201,8 +207,8 @@ Uygulama `.env` kullanmaz; sunucu adresleri ve anahtarlar uygulamada **Bağlant�
 | Değişken | Zorunlu mu? | Açıklama | Örnek Değer |
 |---|---|---|---|
 | `GITHUB_RUN_NUMBER` | Hayır | Android `versionCode` değeri; verilmezse `1` olur. | `123` |
-| `ANDROID_KEYSTORE_B64` | Hayır (yoksa önbellekteki anahtar) | Base64 kodlu imza anahtarı deposu (GitHub Secret). | `your-base64-keystore` |
-| `ANDROID_KEYSTORE_PASSWORD` | `ANDROID_KEYSTORE_B64` varsa evet | Anahtar deposu parolası (GitHub Secret). | `your-keystore-password` |
+| `ANDROID_KEYSTORE_B64` | Evet (Android CI) | Base64 kodlu yayın anahtar deposu (GitHub Secret). | — |
+| `ANDROID_KEYSTORE_PASSWORD` | Evet (Android CI) | Yayın anahtar deposu parolası (GitHub Secret). | — |
 
 Docker veya `docker-compose` yapılandırması bulunmamaktadır.
 

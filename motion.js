@@ -17,8 +17,8 @@
       const v = n => cs.getPropertyValue(n).trim();
       const ms = (n, d) => { const x = v(n); return x ? parseFloat(x) * (/ms$/.test(x) ? 1 : 1000) : d; };
       tokens = {
-        d1: ms('--dur-1', 180), d2: ms('--dur-2', 280), d3: ms('--dur-3', 380), count: ms('--dur-count', 600),
-        out: v('--ease-out') || 'ease-out', spring: v('--ease-spring') || 'ease-out',
+        d1: ms('--dur-1', 180), d2: ms('--dur-2', 280), d3: ms('--dur-3', 280), count: ms('--dur-count', 280),
+        out: v('--ease-out') || 'ease-out', spring: v('--ease-spring') || 'cubic-bezier(.2,.8,.2,1)',
       };
     }
     return tokens;
@@ -228,7 +228,7 @@
       const opening = !det.classList.contains('show');
       if (opening) {
         det.open = true;
-        if (on()) det.getBoundingClientRect(); // 0fr durumu çizilsin ki geçiş başlasın
+        if (on()) det.getBoundingClientRect(); // Açık durum anında çizilsin, yalnız opaklık geçişi oynasın
         det.classList.add('show');
       } else {
         det.classList.remove('show');

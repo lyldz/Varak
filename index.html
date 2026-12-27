@@ -43,6 +43,14 @@
   <div id="pageTurnFx" aria-hidden="true"></div>
   <div id="pageDogEar" aria-hidden="true" hidden></div>
   <div id="readerLoad" role="status" aria-live="polite" hidden><div class="spin"></div><span>Kitap açılıyor…</span></div>
+  <div id="readerErr" class="statePanel" role="alert" hidden>
+    <b class="stateTitle">Kitap açılamadı</b>
+    <p id="readerErrText" class="stateText">Dosya okunamadı. Yeniden denemek için tekrar dene ya da kitaplığa dön.</p>
+    <div class="stateActs">
+      <button type="button" id="readerErrRetry" class="primary">Tekrar dene</button>
+      <button type="button" id="readerErrClose" class="outline">Kapat</button>
+    </div>
+  </div>
   <button id="navNext" class="navEdge next" aria-label="Sonraki sayfa" data-ic="chev"></button>
 </main>
 <div id="paperTexLayer" aria-hidden="true" hidden></div>
@@ -56,8 +64,18 @@
         <button type="button" id="hBackupGo" class="outline">Yedek al</button>
         <button type="button" id="hBackupLater" class="outline">Sonra</button>
       </div>
+      <div id="homeLoad" class="statePanel" role="status" aria-live="polite" hidden>
+        <div class="stateSkel" aria-hidden="true"><i></i><i></i><i></i></div>
+        <p class="stateText">Kitaplığın hazırlanıyor…</p>
+      </div>
+      <div id="homeErr" class="statePanel" role="alert" hidden>
+        <b class="stateTitle">Kitaplık yüklenemedi</b>
+        <p class="stateText">Kitapların okunamadı. Bağlantıyı kontrol edip yeniden dene.</p>
+        <div class="stateActs"><button type="button" id="homeErrRetry" class="primary">Tekrar dene</button></div>
+      </div>
       <div id="hCont"></div>
       <div id="hStats"></div>
+      <div id="homeStreak" class="streakSlot homeStreak" role="status" aria-live="polite"></div>
       <div id="hRows"></div>
     </div>
 
@@ -76,6 +94,15 @@
           <button type="button" id="btnLibAdd" class="libAddPill"><span data-ic="plus"></span>Ekle</button>
         </div>
       </div>
+      <div id="libLoad" class="statePanel" role="status" aria-live="polite" hidden>
+        <div class="stateSkel" aria-hidden="true"><i></i><i></i><i></i></div>
+        <p class="stateText">Kitaplık hazırlanıyor…</p>
+      </div>
+      <div id="libErr" class="statePanel" role="alert" hidden>
+        <b class="stateTitle">Kitaplık yüklenemedi</b>
+        <p class="stateText">Kitapların listelenemedi. Yeniden denemek için tekrar dene.</p>
+        <div class="stateActs"><button type="button" id="libErrRetry" class="primary">Tekrar dene</button></div>
+      </div>
       <div class="hViewSeg full" id="hViewSeg" role="group" aria-label="Kitaplık görünümü">
         <button type="button" data-v="spine" class="on" aria-pressed="true">Raflar</button>
         <button type="button" data-v="cover" aria-pressed="false">Kapaklar</button>
@@ -87,7 +114,7 @@
           <button type="button" data-st="reading" aria-pressed="false">Okunuyor</button>
           <button type="button" data-st="unread" aria-pressed="false">Okunacak</button>
           <button type="button" data-st="done" aria-pressed="false">Bitirildi</button>
-          <button type="button" data-st="translated" aria-pressed="false">🌐 Çeviri</button>
+          <button type="button" data-st="translated" aria-pressed="false">Çeviri</button>
         </div>
         <div class="libSortRow">
           <select id="hSort" class="libSortSel" aria-label="Sırala">
@@ -104,6 +131,15 @@
         </div>
       </div>
       <div id="libActiveFilters" class="libActiveFilters" hidden></div>
+      <div id="shelfSelectBar" class="shelfSelectBar" role="toolbar" aria-label="Toplu kitap işlemleri" hidden>
+        <span id="shelfSelectCount" role="status" aria-live="polite">0 seçili</span>
+        <div class="shelfSelectActs">
+          <button type="button" id="shelfBulkTodo">Okunacak</button>
+          <button type="button" id="shelfBulkReading">Okunuyor</button>
+          <button type="button" id="shelfBulkDone">Bitirildi</button>
+          <button type="button" id="shelfSelectCancel">Vazgeç</button>
+        </div>
+      </div>
       <div id="libToolsDrawer" class="libDrawer" hidden>
         <div class="libDrawerTop">
           <input id="hFilter" class="hFilter" style="margin:0;flex:1" placeholder="Başlık, yazar, seri, orijinal ad…">
@@ -241,7 +277,10 @@
     <!-- Sekme 4: İstatistikler -->
     <div id="paneStats" class="hPane" hidden>
       <div class="hHead"><h1>İstatistikler</h1><p>Okuma alışkanlığın, kitap ve seri sürelerin.</p></div>
+      <div id="statsStreak" class="streakSlot statsStreak" role="status" aria-live="polite"></div>
       <div id="paneStatsBody"></div>
+      <p id="statsEmptyGuide" class="stateGuide" hidden>İlk okuma kaydın için kitaplığından bir kitabı açıp birkaç sayfa oku.</p>
+      <p id="timeEmptyGuide" class="stateGuide" hidden>Zaman çizelgen için bir okuma oturumu başlat; oturumlar burada listelenir.</p>
     </div>
   </div>
 </section>
@@ -288,6 +327,7 @@
       <button type="button" data-rate="1.75" aria-pressed="false">1,75×</button>
     </div>
   </div>
+  <button type="button" id="ttsRetryBtn" aria-label="Son parçadan tekrar dene" hidden>Tekrar dene</button>
   <button type="button" id="ttsSettings" aria-label="Sesli okuma ayarları" data-ic="gear" hidden></button>
   <button type="button" id="ttsClose" aria-label="Sesli okumayı kapat" data-ic="close"></button>
   <span id="ttsListenTimer" role="timer" aria-label="Bu oturumda dinlenen süre">00:00</span>
@@ -297,7 +337,7 @@
 <footer id="foot">
   <div id="scrubWrap">
     <div id="scrubTip" class="scrubPage" hidden>
-      <div class="spHead"><span id="scrubTipTitle"></span><span id="scrubTipMark" class="spMark" hidden>🔖 Yer imi</span></div>
+      <div class="spHead"><span id="scrubTipTitle"></span><span id="scrubTipMark" class="spMark" hidden>Yer imi</span></div>
       <div class="spBody">
         <div id="scrubTipSkel" class="spSkel" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i class="short"></i></div>
         <div id="scrubTipText" class="spText" hidden></div>
@@ -664,7 +704,7 @@
         <button type="button" data-t="xtch" role="radio" aria-checked="false"><b>Xteink (.xtch)</b><small>4-ton gri · X4/X3 yerel</small></button>
         <button type="button" data-t="xtc" role="radio" aria-checked="false"><b>Xteink (.xtc)</b><small>1-bit S/B · Küçük boyut</small></button>
         <button type="button" data-t="xteink" role="radio" aria-checked="false"><b>Xteink EPUB</b><small>480×800 Gri JPEG</small></button>
-        <button type="button" data-t="translate" role="radio" aria-checked="false"><b>🌐 EN→TR Kitap Çevirisi</b><small>Yabancı kitap → Türkçe EPUB · Çeviri kitaplığı</small></button>
+        <button type="button" data-t="translate" role="radio" aria-checked="false"><b>EN→TR Kitap Çevirisi</b><small>Yabancı kitap → Türkçe EPUB · Çeviri kitaplığı</small></button>
       </div>
       <div id="pdfTrOpts" class="metaGrid" style="margin:8px 0" hidden>
         <label class="fld">Çeviri modeli
@@ -808,7 +848,7 @@
   <button type="button" id="jcClose" aria-label="Kapat" data-ic="close"></button>
   <i class="jcRib" aria-hidden="true"></i>
   <div class="jcHead" role="status" aria-live="polite"><span id="jcLab"></span> <b id="jcPct"></b></div>
-  <button type="button" id="jcBack">↩ Geri dön</button>
+  <button type="button" id="jcBack">← Geri dön</button>
   <div class="jcDots" aria-hidden="true"><s></s><s></s><s></s></div>
   <small id="jcHint"></small>
 </div>
@@ -878,7 +918,7 @@
 <section id="mBookAct" class="modal" role="dialog" aria-modal="true" aria-labelledby="baTitle" hidden>
   <div class="card tall detailCard">
     <div id="baHero" class="baHero">
-      <div id="baBlur" class="baBlur"></div>
+      <div id="baHeroCover" class="baHeroCover"></div>
       <button class="ib mClose baClose" aria-label="Kapat" data-ic="close"></button>
       <div class="baHeroRow">
         <div id="baCov" class="baCov"></div>

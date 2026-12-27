@@ -1,7 +1,7 @@
 importScripts('sw-guard-core.js');
 
 // Aynı uygulama sürümünde kabuk değişirse pwa revizyonunu artır.
-const CACHE = 'varak-v106-06-pwa2';
+const CACHE = 'varak-v106-07-pwa1';
 // Eski tek parçalı sürümler ile v103 döneminin iki -sor adı da Varak'a ait.
 const VARAK_CACHE = /^varak-v(?:\d+(?:-\d+(?:-pwa[1-9]\d*)?)?|103-(?:12|13)-sor)$/;
 const INSTALL_TIMEOUT_MS = 60000;
@@ -95,9 +95,18 @@ self.addEventListener('fetch', e => {
     if (hit) return hit;
     // Önbellek girdisi kaybolmuşsa sınırlandırılmış ağ denemesi yap.
     const controller = new AbortController();
-    // Başlıklar geldikten sonra yanıt gövdesi de ağda takılabilir.
-    setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    return fetch(req, { signal: controller.signal }).catch(() => Response.error());
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const response = await fetch(req, { signal: controller.signal });
+      // Başlıklardan sonra takılan gövdeyi de zaman aşımına dahil et.
+      // Özgün yanıtı döndürerek URL ve diğer yanıt bilgilerini koru.
+      if (response.body) await response.clone().arrayBuffer();
+      return response;
+    } catch {
+      return Response.error();
+    } finally {
+      clearTimeout(timer);
+    }
   })());
 });
 

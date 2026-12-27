@@ -1,6 +1,6 @@
 # Varak — Android Telefon Cihaz Testi
 
-Elle yapılan doğrulama listesi. Kaynak: `versionName` 105.03 ve sonrasında `main`e giren değişiklikler. Her maddeyi işaretleyin; beklenen sonuç görülmezse sürümü, telefonu ve adımı not edin.
+Bu liste `versionName` 105.03 ve sonrasında `main`e giren değişiklikleri kapsar. Her maddeyi işaretleyin. Beklenen sonuç görülmezse sürümü, telefonu ve adımı not edin.
 
 **Başlamadan önce**
 
@@ -78,3 +78,28 @@ Test bilgisi: Tarih ______ · Telefon / Android ______ · Uygulama sürümü ___
 - [ ] Sor ana ekranına bakın (bağlantı tanımlı değilse yerinde bağlantı yönlendirmesi çıkar). → "✦ Bu bölümde ne oldu?", soru grupları, Kişiler ve Olaylar; üstte "← Kitaba dön".
 - [ ] Bağlantı tanımlıysa bir soru sorun. → Yanıt yalnız okuduğunuz yere kadarki metne dayanır.
 - [ ] Alt ekrandan geri tuşuna iki kez basın. → Önce Sor ana ekranı, sonra kitabın aynı yeri.
+
+## 9. R8 ve kaynak küçültme açıkken imzalı release APK
+
+Bu bölümü CI'ın `assembleRelease` ile ürettiği imzalı **Varak** APK'sıyla, test verisi kullanarak uygulayın. APK'nın derleme numarasını ve cihazın WebView sürümünü test kaydına ekleyin.
+
+- [ ] Bağlantı → KOSync'e test hesabı girip kaydedin. Uygulamayı tamamen kapatıp açın, "Bağlantıyı dene"ye dokunun. → Kayıtlı gizli bilgi yeniden girilmeden okunur ve bağlantı başarılı olur. Varak Atölye'de Gemini test anahtarıyla kaydetme ve yeniden açmayı da deneyin.
+- [ ] Bir kitapta sesli okumayı başlatın, uygulamayı arka plana alın ve ekranı kilitleyin. → Oynatma sürer, kilit ekranında kitap bilgisi görünür. Kilit ekranından ve medya bildiriminden duraklatın, sürdürün ve durdurun. → Ses ve okuyucudaki durum eşleşir.
+- [ ] Okuyucuda seçili metni paylaşın ve JSON yedeğini dosyaya kaydedin. → Android paylaşım/dosya seçicileri açılır, paylaşım hedefi metni alır ve kaydedilen dosya yeniden açılabilir.
+- [ ] Sistem bildirim iznini verin ve güncelleme bildirimlerini açın. Daha yeni sürüm erişilebilirken cihazı internete bağlı bırakıp arka plan kontrolünü bekleyin. → Bildirime dokunmak güncelleme ekranını açar. Güncel APK kurulduktan sonra aynı sürüm için bildirim ve pencere tekrar görünmez.
+- [ ] Sistem ayarlarında okuma hatırlatıcısını açıp bugüne yakın bir saat seçin, uygulamayı arka plana alın. → Bildirim seçilen gün ve saat için gelir. Hatırlatıcıyı kapatıp sonraki planlanan saatte bildirim gelmediğini doğrulayın.
+- [ ] Ana ekranda Varak simgesine ve soğuk açılış ekranına bakın. Farklı ekran yoğunluklarında, dikey ve yatay açılışta şekil, saydam kenarlar ve arka planı kontrol edin. Destekleyen cihazda yuvarlak ve temalı launcher ikonunu da deneyin. → WebP görseller eksiksiz ve doğru ölçekle görünür.
+
+## 10. Sesli okuma ve dinleme durumları
+
+- [ ] Görünür sayfadan oynatın, ardından metin seçip "Dinle"ye dokunun. → Oynatma beklenen konumdan başlar. Bir sonraki sayfaya geçerken ilk paragraf okunur ve takip kutusu güncel parçayı izler.
+- [ ] Takip kutusu için Gökyüzü, Sonbahar, Sarı ve Yeşil kartlarını seçin. → Seçilen renk okunmakta olan parçaya uygulanır. Bir parçayı durdurup aynı parçayı yeniden dinleyin. → Önbellekteki ses tekrar kullanılır.
+- [ ] Gemini anahtarı olmadan Gemini motorunu açın, ardından test hesabında 429 dakika sınırı ve kota hatası durumlarını ayrı ayrı doğrulayın. → Anahtar eksikliği, geçici dakika sınırı ve kota ayrı mesajlar gösterir. Otomatik yedek geçişi etkinse birincil anahtar sınırına ulaşıldığında yedek anahtarla oynatma ve durum mesajı görünür.
+- [ ] Sesli okumayı başlatın, bekleyin ve duraklatın. İstatistikler'deki günlük, 7 günlük ve 30 günlük dinleme özetlerini, 7 günlük grafiği ve en çok dinlenen kitaplar listesini kontrol edin. → Aktif dinleme ilgili özetlerde ve kitap kaydında görünür.
+
+## 11. Okuma serisi, kitaplık seçimi ve bölüm ilerlemesi
+
+- [ ] Boş profilde İstatistikler'in Özet ve Zaman sekmelerini açın. → Her sekme kendi yönlendirmesini gösterir. Bir okuma oturumu kaydedip günlük hedefi tamamlayın. → Boş durum metinleri kaybolur ve seri Ana Sayfa ile İstatistikler'de aynı görünür.
+- [ ] Kitaplıkta iki kitap seçin ve toplu olarak Bitirildi durumuna alın. → İki kitabın durumu güncellenir. Geri al'a dokunun. → Önceki durumlar geri gelir. Seçim çubuğunda üç raf durumu ve Vazgeç bulunur.
+- [ ] Çok bölümlü bir EPUB'da İçindekiler'i açın. Birkaç sayfa okuyup listeyi tekrar açın, sonra başka bir bölüme geçin. → Yüzde güncellenir ve etkin bölüm vurgusu yeni bölüme taşınır.
+- [ ] Test profilinde okunamayan EPUB'u açın. → Okuyucu hata mesajı Tekrar dene ve Kapat eylemlerini sunar. Kapat'a dokunun. → Okuyucu hatası kapanır ve kitaplığa dönülebilir.

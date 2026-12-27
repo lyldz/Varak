@@ -40,5 +40,13 @@ for number in range(1, int(sys.argv[2]) + 1):
                 sentence = 'Deneme metninde uzun yollar, geniş tarlalar ve küçük evler birbirini izler. '
                 body = '<p>' + sentence * 80 + '</p>'
                 heading = '86'
+            elif len(sys.argv) > 3 and sys.argv[3] == 'tts-div':
+                # Bölüm yalnız div paragraflarından oluşur; başlık/p yoktur (gövde yedeği).
+                heading = ''
+                body = ''.join(
+                    f'<div class="para">Paragraf {j}. Bu bölümde anlatılan olaylar {j} numaralı '
+                    'kısımda farklı ayrıntılarla devam eder ve okurun dikkatini canlı tutar.</div>'
+                    for j in range(1, 45))
+            head = f'<h1>{heading}</h1>' if heading else ''
             write(f'ch{i}.xhtml', f"""<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Bölüm {i}</title>
-                </head><body><h1>{heading}</h1>{body}</body></html>""")
+                </head><body>{head}{body}</body></html>""")

@@ -537,8 +537,8 @@ details.adv.show .advBody{grid-template-rows:1fr;opacity:1}
 details.adv .advInner{min-height:0;overflow:hidden;padding:0 2px 8px}
 
 /* Seçim çubuğu & Sürükle-bırak */
-#selBar{position:fixed;z-index:35;left:50%;bottom:calc(var(--sab) + 74px);transform:translateX(-50%);display:flex;align-items:center;gap:6px;
-  background:var(--surface-toast);color:var(--on-inverse);padding:6px 8px;border-radius:999px;box-shadow:0 8px 24px var(--shadow-4);animation:popIn var(--dur-1) var(--ease-out)}
+#selBar{position:fixed;z-index:35;left:50%;bottom:calc(var(--sab) + 74px);transform:translateX(-50%);display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;max-width:calc(100vw - 16px);
+  background:var(--surface-toast);color:var(--on-inverse);padding:6px 8px;border-radius:22px;box-shadow:0 8px 24px var(--shadow-4);animation:popIn var(--dur-1) var(--ease-out)}
 #selBar button{background:transparent;color:var(--on-inverse);border:0;border-radius:999px;padding:7px 12px;font-weight:600;font-size:14px}
 #selBar button:hover{background:var(--sel-hover)}
 .hlColors{display:flex;gap:10px;padding:0 8px 0 6px;border-right:1px solid var(--sel-sep)}

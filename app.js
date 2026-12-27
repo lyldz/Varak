@@ -1629,7 +1629,7 @@ function hookFoliateDoc(doc, index, session) {
     const range = sel.getRangeAt(0);
     const cfiRange = fv.getCFI(index, range);
     if (cfiRange) {
-      pendingSel = { cfiRange, text: txt, win };
+      pendingSel = { cfiRange, text: txt, win, range: range.cloneRange() };
       $('#selBar').hidden = false;
     }
   };
@@ -4479,6 +4479,18 @@ async function saveSelection(color, askNote) {
 }
 $$('#selBar .hlDot').forEach(b => (b.onclick = () => saveSelection(b.dataset.c, false)));
 $('#btnNoteSel').onclick = () => saveSelection(P().hlColor || '#e0b84a', true);
+function listenFromSelection() {
+  const sel = pendingSel;
+  if (!sel) return false;
+  pendingSel = null;
+  $('#selBar').hidden = true;
+  try { sel.win && sel.win.getSelection().removeAllRanges(); } catch {}
+  try {
+    window.VarakTts?.startFromSelection?.({ cfi: sel.cfiRange, text: sel.text, range: sel.range });
+    return true;
+  } catch { return false; }
+}
+if ($('#btnListenSel')) $('#btnListenSel').onclick = listenFromSelection;
 async function renderSaved() {
   const titles = Object.fromEntries((await allBooks()).map(b => [b.id, b.title]));
   const all = (await allSaved()).filter(s => !cur || s.bookId === cur.id).sort((a, b) => b.date - a.date);
@@ -7706,7 +7718,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '106.02';
+const APP_VERSION = '106.03';
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + APP_VERSION;
 const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
@@ -8003,6 +8015,15 @@ window.VarakTtsHost = {
   updateOrbitStatus: () => updateTtsStatusPill(),
   isReaderReady: () => !!(cur && fv && locReady),
   getBookTitle: () => (cur && cur.title) || '',
+  getChapterTitle: () => {
+    try {
+      const loc = fv && fv.currentLocation ? fv.currentLocation() : null;
+      const label = loc?.tocItem?.label?.trim?.();
+      if (label) return label;
+      if (loc?.start && typeof loc.start.index === 'number' && fv?.sections?.length) return `Bölüm ${loc.start.index + 1}`;
+      return ($('#footTitle')?.textContent || '').trim();
+    } catch { return ''; }
+  },
   getSectionCount: () => (fv && fv.sections ? fv.sections.length : 0),
   isNative: () => !!window.VarakNative,
 };

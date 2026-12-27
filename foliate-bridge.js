@@ -501,15 +501,16 @@ async function createView(container, file, callbacks = {}, signal) {
     },
     ttsParagraphs(index, doc) {
       if (!doc || !doc.body) return [];
-      const PARAS = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,dt,dd,figcaption';
+      const PARAS = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,dt,dd,figcaption,div';
       const out = [];
       let blocks = [];
       try { blocks = [...doc.body.querySelectorAll(PARAS)]; } catch { return []; }
-      if (!blocks.length && doc.body.innerText?.trim()) blocks.push(doc.body);
+      if (!blocks.length && doc.body.textContent?.trim()) blocks.push(doc.body);
       for (const block of blocks) {
         if (block.closest('script,style,noscript')) continue;
         if (block.querySelector(PARAS)) continue; // iç içe bloklarda en içteki paragrafı al
-        const text = ((block === doc.body ? block.innerText : block.textContent) || '').replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim();
+        // Metin düğümleriyle aynı kaynaktan (textContent) normalize et: aralık/CFI eşlemesi kaymasın.
+        const text = (block.textContent || '').replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim();
         if (!text) continue;
         let cfi = '';
         try {

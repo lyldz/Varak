@@ -1026,6 +1026,11 @@
     } catch (err) {
       if (seq !== state.qSeq || who !== state.who || !state.open || isAbort(err)) return;
       const kind = classify(err);
+      // Canlı mod etkinse arka plandaki hazır soru hatası ana hata kutusunu/orb'u bozmasın.
+      if (isLiveEffective() && (kind === 'auth' || kind === 'no-config')) {
+        renderQNote('Hazır sorular yüklenemedi.', true);
+        return;
+      }
       const fatalKinds = ['no-config', 'no-connection', 'auth', 'offline', 'no-text'];
       if (fatalKinds.includes(kind)) {
         showError(kind, () => loadQuestionsFor(label, who));

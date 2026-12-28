@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -384,4 +385,143 @@ test('kontrast: 9 aktif temada --listen-mut ve metin yüzeyleri WCAG AA ≥4.5:1
       assert.ok(er >= 4.5, `${theme}: --err-text / ${surfKey} = ${er.toFixed(2)} (< 4.5)`);
     }
   }
+});
+
+function runListenOpenWithQuestionError({ mode, error }) {
+  class FakeEl {
+    constructor(tag = 'div') {
+      this.tagName = String(tag).toUpperCase();
+      this._text = '';
+      this.children = [];
+      this.hidden = false;
+      this.dataset = {};
+      this.attributes = {};
+      this.style = { setProperty() {} };
+      this.classList = { add() {}, remove() {} };
+      this.onclick = null;
+    }
+    get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+    set textContent(v) { this._text = String(v == null ? '' : v); this.children = []; }
+    appendChild(child) { this.children.push(child); return child; }
+    setAttribute(k, v) {
+      this.attributes[k] = String(v);
+      if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = String(v);
+    }
+    getAttribute(k) { return Object.hasOwn(this.attributes, k) ? this.attributes[k] : null; }
+    addEventListener() {}
+    removeEventListener() {}
+    focus() {}
+    contains() { return false; }
+    closest() { return null; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+    scrollIntoView() {}
+  }
+  const els = new Map();
+  const el = id => {
+    if (!els.has(id)) els.set(id, new FakeEl(id));
+    return els.get(id);
+  };
+  const document = {
+    body: new FakeEl('body'),
+    visibilityState: 'visible',
+    activeElement: null,
+    getElementById: el,
+    createElement: tag => new FakeEl(tag),
+    createTextNode: text => { const n = new FakeEl('#text'); n.textContent = text; return n; },
+    addEventListener() {},
+  };
+  const storage = new Map();
+  const localStorage = {
+    getItem(k) { return storage.has(k) ? storage.get(k) : null; },
+    setItem(k, v) { storage.set(k, String(v)); },
+  };
+  let questionCalls = 0;
+  const window = {
+    document,
+    matchMedia: () => ({ matches: false }),
+    addEventListener() {},
+    VarakTts: { getKeysSync: () => ({ key1: 'test-anahtar', key2: '' }) },
+    VarakListenLiveClient: { isSupported: () => true },
+    VarakListenCore: {
+      NARRATOR_ID: 'narrator',
+      DEFAULT_SPEED: 1,
+      clampSpeed: v => Math.max(0.5, Math.min(2, Math.round(Number(v) * 10) / 10)),
+      createSessionThreadId: (b, w) => `${b}|${w}|test`,
+      getCharacterStyle: () => ({ color: 1, voice: 'Kore' }),
+      voiceMeta: name => ({ label: `Kadin · ${name}` }),
+      classifyError: err => {
+        if (!err) return 'network';
+        if (err.name === 'AbortError') return '';
+        if (err.status === 401 || err.status === 403) return 'auth';
+        if (err.kind) return err.kind;
+        if (err.code) return err.code;
+        return 'network';
+      },
+      nextState: (cur, event) => {
+        if (event === 'fail') return 'error';
+        if (event === 'stop' || event === 'cancel') return 'idle';
+        if (event === 'listen') return 'listening';
+        if (event === 'ask') return 'thinking';
+        if (event === 'speak') return 'speaking';
+        return cur;
+      },
+      sanitizeThread: t => t,
+      searchThreads: (items, q) => items.filter(t => JSON.stringify(t).includes(q)),
+    },
+    VarakListenHost: {
+      getCur: () => ({ id: 'book-1', title: 'Test Kitabı' }),
+      cfg: () => ({ key: 'test-anahtar', base: '' }),
+      getPrefs: () => ({ listenMode: mode, listenVoice: 'Kore', listenSpeed: 1, listenHaptic: true, listenAutoListen: false }),
+      setPrefs() {},
+      openModal() {},
+      hideModal() {},
+      toast() {},
+      openSettings() {},
+    },
+    VarakListenNet: {
+      collectReadContext: async () => ({ bookId: 'book-1', readLen: 500, text: 'Okunan metin.', chapter: 'Bölüm 1' }),
+      fetchQuestions: async () => { questionCalls++; throw error; },
+    },
+  };
+  const sandbox = { window, document, localStorage, AbortController, setTimeout, clearTimeout, console, Math, Date, JSON, Promise };
+  vm.createContext(sandbox);
+  vm.runInContext(listenJs, sandbox, { filename: 'listen.js' });
+  return { window, document, el, getQuestionCalls: () => questionCalls };
+}
+
+test('Canlı mod açıkken hazır sorular auth/no-config hatası verince hata kutusu açılmaz, soru notu çıkar', async () => {
+  for (const error of [
+    Object.assign(new Error('API key not valid.'), { status: 401 }),
+    Object.assign(new Error('Anahtar yok'), { code: 'no-config' }),
+  ]) {
+    const env = runListenOpenWithQuestionError({ mode: 'live', error });
+    await env.window.VarakListen.open();
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal(env.getQuestionCalls(), 1, 'fetchQuestions bir kez çağrılmalı');
+    assert.equal(env.el('listenError').hidden, true, 'Canlı modda hata kutusu açılmamalı');
+    assert.equal(env.el('listenErrTitle').textContent, '', 'Hata başlığı yazılmamalı');
+    assert.equal(env.el('listenOrb').dataset.state, 'idle', 'Canlı oturum/orb hata durumuna düşmemeli');
+    const qBox = env.el('listenQuestions');
+    assert.equal(qBox.children.length, 1, 'Soru alanında tek not olmalı');
+    const note = qBox.children[0];
+    assert.equal(note.className, 'listenQNote');
+    assert.match(note.textContent, /^Hazır sorular yüklenemedi\./);
+    assert.equal(note.children.length, 1, 'Notta Tekrar dene düğmesi olmalı');
+    assert.equal(note.children[0].textContent, 'Tekrar dene');
+  }
+});
+
+test('Canlı mod dışında hazır sorular auth hatası verince mevcut ERR.auth hata kutusu açılır', async () => {
+  const env = runListenOpenWithQuestionError({
+    mode: 'economic',
+    error: Object.assign(new Error('API key not valid.'), { status: 401 }),
+  });
+  await env.window.VarakListen.open();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(env.getQuestionCalls(), 1);
+  assert.equal(env.el('listenError').hidden, false, 'Ekonomik modda hata kutusu açılmalı');
+  assert.equal(env.el('listenErrTitle').textContent, 'Bağlantı reddedildi');
+  assert.equal(env.el('listenErrText').textContent, 'Bağlantı reddedildi. Ayarlardaki bağlantı kodunu kontrol et.');
+  assert.equal(env.el('listenOrb').dataset.state, 'error');
 });

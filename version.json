@@ -1,9 +1,8 @@
 {
-  "version": "108.01",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.01.apk",
+  "version": "108.02",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.02.apk",
   "notes": [
-    "Eşitleme kuyruğu, okuyucu oturumu ve yedek geri yükleme güvenliği güçlendirildi: eşzamanlı gönderim yarışı, yarım açılan kitap oturumu ve CFI'siz yüzde konumunun dosya içe aktarmada ezilmesi giderildi.",
-    "Varak Dinle Canlı Mod bağlam sınırı, okuma zaman çizelgesi aralık biçimlendirmesi ve ayar doğrulaması (hatırlatıcı saati/günleri, aralık değerleri) sıkılaştırıldı.",
-    "Özellik tabanlı (PBT) ve model tabanlı (Tear) test paketi eklendi; 15 uç durum hatası ve 5 savunma iyileştirmesi doğrulandı."
+    "Varak Dinle Canlı Mod'da arka plandaki hazır sorular isteği yetki veya anahtar yapılandırması hatası verdiğinde ana hata kutusu ve orb bozulmadan soru alanında uyarı gösterilir.",
+    "Gemini Live WebSocket kapanışlarında 'API key not valid' ve 'API key expired' gibi yetki hataları artık doğru sınıflandırılarak 1→2 API anahtarı yedeklemesi devreye girer."
   ]
 }

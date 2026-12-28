@@ -387,7 +387,7 @@ test('kontrast: 9 aktif temada --listen-mut ve metin yüzeyleri WCAG AA ≥4.5:1
   }
 });
 
-function runListenOpenWithQuestionError({ mode, error }) {
+function runListenOpenWithQuestionError({ mode, error, key = 'test-anahtar', listenAutoListen = false }) {
   class FakeEl {
     constructor(tag = 'div') {
       this.tagName = String(tag).toUpperCase();
@@ -437,12 +437,17 @@ function runListenOpenWithQuestionError({ mode, error }) {
     setItem(k, v) { storage.set(k, String(v)); },
   };
   let questionCalls = 0;
+  let liveCallbacks = null;
   const window = {
     document,
     matchMedia: () => ({ matches: false }),
     addEventListener() {},
     VarakTts: { getKeysSync: () => ({ key1: 'test-anahtar', key2: '' }) },
-    VarakListenLiveClient: { isSupported: () => true },
+    VarakListenLiveClient: {
+      isSupported: () => true,
+      connect(opts) { liveCallbacks = opts; return true; },
+      disconnect() {},
+    },
     VarakListenCore: {
       NARRATOR_ID: 'narrator',
       DEFAULT_SPEED: 1,
@@ -471,8 +476,8 @@ function runListenOpenWithQuestionError({ mode, error }) {
     },
     VarakListenHost: {
       getCur: () => ({ id: 'book-1', title: 'Test Kitabı' }),
-      cfg: () => ({ key: 'test-anahtar', base: '' }),
-      getPrefs: () => ({ listenMode: mode, listenVoice: 'Kore', listenSpeed: 1, listenHaptic: true, listenAutoListen: false }),
+      cfg: () => ({ key, base: '' }),
+      getPrefs: () => ({ listenMode: mode, listenVoice: 'Kore', listenSpeed: 1, listenHaptic: true, listenAutoListen }),
       setPrefs() {},
       openModal() {},
       hideModal() {},
@@ -481,13 +486,13 @@ function runListenOpenWithQuestionError({ mode, error }) {
     },
     VarakListenNet: {
       collectReadContext: async () => ({ bookId: 'book-1', readLen: 500, text: 'Okunan metin.', chapter: 'Bölüm 1' }),
-      fetchQuestions: async () => { questionCalls++; throw error; },
+      fetchQuestions: async () => { questionCalls++; if (error) throw error; return { questions: [] }; },
     },
   };
   const sandbox = { window, document, localStorage, AbortController, setTimeout, clearTimeout, console, Math, Date, JSON, Promise };
   vm.createContext(sandbox);
   vm.runInContext(listenJs, sandbox, { filename: 'listen.js' });
-  return { window, document, el, getQuestionCalls: () => questionCalls };
+  return { window, document, el, getQuestionCalls: () => questionCalls, getLiveCallbacks: () => liveCallbacks };
 }
 
 test('Canlı mod açıkken hazır sorular auth/no-config hatası verince hata kutusu açılmaz, soru notu çıkar', async () => {
@@ -524,4 +529,27 @@ test('Canlı mod dışında hazır sorular auth hatası verince mevcut ERR.auth 
   assert.equal(env.el('listenErrTitle').textContent, 'Bağlantı reddedildi');
   assert.equal(env.el('listenErrText').textContent, 'Bağlantı reddedildi. Ayarlardaki bağlantı kodunu kontrol et.');
   assert.equal(env.el('listenOrb').dataset.state, 'error');
+});
+
+test('Canlı mod kesilen yanıt turns kaydına (kesildi) işareti ekler ve teşhis sayacı #listenMenu datasette tutulur', async () => {
+  const env = runListenOpenWithQuestionError({ mode: 'live', listenAutoListen: true });
+  await env.window.VarakListen.open();
+  await new Promise(r => setTimeout(r, 0));
+  const cb = env.getLiveCallbacks();
+  assert.ok(cb, 'Canlı oturum başlatılmalı');
+  cb.callbacks.onState('listening', '');
+  cb.callbacks.onTranscript({ role: 'user', text: 'Merhaba' });
+  cb.callbacks.onTranscript({ role: 'model', text: 'Yarım cümle' });
+  cb.callbacks.onInterrupted();
+  cb.callbacks.onTurnComplete({ q: '', a: 'Yarım cümle', interrupted: true });
+  const thread = env.el('listenThread');
+  assert.match(thread.textContent, /Yarım cümle… \(kesildi\)/);
+  cb.callbacks.onTurnComplete({ q: '', a: 'Yarım...', interrupted: true });
+  assert.match(thread.textContent, /Yarım\.\.\. \(kesildi\)/);
+  assert.doesNotMatch(thread.textContent, /\.\.\.… \(kesildi\)/);
+  const before = thread.children.length;
+  cb.callbacks.onTurnComplete({ q: '', a: '', interrupted: true });
+  assert.equal(thread.children.length, before, 'boş kesilen yanıt için işaret veya yeni tur eklenmemeli');
+  cb.callbacks.onMetrics({ label: 'Canlı · live-1 · 00:05 · <$0,01', interrupted: 2, activeModel: 'gemini-live-1' });
+  assert.equal(env.el('listenMenu').dataset.liveInterrupted, '2');
 });

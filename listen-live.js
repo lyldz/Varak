@@ -86,6 +86,7 @@
       costUsd: est.usd,
       state: sess.state,
       stage: sess.stage,
+      model: sess.activeModel || '',
     });
     sess.callbacks?.onMetrics?.({
       elapsedMs,
@@ -94,6 +95,8 @@
       label,
       state: sess.state,
       stage: sess.stage,
+      activeModel: sess.activeModel || '',
+      interrupted: sess.interruptedCount || 0,
     });
   }
 
@@ -111,9 +114,16 @@
     return prev + piece;
   }
 
+  function cleanTranscriptText(text) {
+    const C = core();
+    const raw = String(text ?? '');
+    if (C && typeof C.cleanLiveTranscript === 'function') return C.cleanLiveTranscript(raw);
+    return raw.replace(/\s+/g, ' ').trim();
+  }
+
   function commitTurn(sess, interrupted) {
     if (!sess) return;
-    const q = String(sess.userBuf || '').replace(/\s+/g, ' ').trim();
+    const q = cleanTranscriptText(sess.userBuf);
     const a = String(sess.modelBuf || '').replace(/\s+/g, ' ').trim();
     sess.userBuf = '';
     sess.modelBuf = '';
@@ -124,6 +134,58 @@
         interrupted: !!interrupted,
       });
     }
+  }
+
+  // Yalnız kesilen asistan yanıtını kapatır; o sırada başlamış olabilecek yeni kullanıcı
+  // transkriptini (userBuf) korur, böylece barge-in sırasında yeni soru kaybolmaz.
+  function commitInterruptedModel(sess) {
+    if (!sess) return;
+    const a = String(sess.modelBuf || '').replace(/\s+/g, ' ').trim();
+    sess.modelBuf = '';
+    if (a) {
+      sess.callbacks?.onTurnComplete?.({
+        q: '',
+        a,
+        interrupted: true,
+      });
+    }
+  }
+
+  // Live usageMetadata oturum boyunca kümülatif gelebiliyor; aynı değerlerin tekrarı
+  // (veya artan anlık görüntü) çift sayılmasın diye yalnız artış eklenir. Artımlı rapor
+  // gelirse (alanlardan biri geriye düşerse) yeni dilim doğrudan eklenir.
+  function mergeUsage(sess, msg) {
+    const raw = {
+      promptTokens: Math.max(0, Number(msg.promptTokens) || 0),
+      cachedTokens: Math.max(0, Number(msg.cachedTokens) || 0),
+      responseTokens: Math.max(0, Number(msg.responseTokens) || 0),
+      audioInputTokens: Math.max(0, Number(msg.audioInputTokens) || 0),
+      audioOutputTokens: Math.max(0, Number(msg.audioOutputTokens) || 0),
+    };
+    if (!sess.usage) {
+      sess.usage = { promptTokens: 0, cachedTokens: 0, responseTokens: 0, audioInputTokens: 0, audioOutputTokens: 0 };
+      sess.usageLast = null;
+    }
+    const last = sess.usageLast;
+    let add = raw;
+    if (last) {
+      const monotonic = raw.promptTokens >= last.promptTokens
+        && raw.cachedTokens >= last.cachedTokens
+        && raw.responseTokens >= last.responseTokens
+        && raw.audioInputTokens >= last.audioInputTokens
+        && raw.audioOutputTokens >= last.audioOutputTokens;
+      if (monotonic) {
+        add = {
+          promptTokens: raw.promptTokens - last.promptTokens,
+          cachedTokens: raw.cachedTokens - last.cachedTokens,
+          responseTokens: raw.responseTokens - last.responseTokens,
+          audioInputTokens: raw.audioInputTokens - last.audioInputTokens,
+          audioOutputTokens: raw.audioOutputTokens - last.audioOutputTokens,
+        };
+      }
+    }
+    for (const key of Object.keys(add)) sess.usage[key] += add[key];
+    sess.usageLast = raw;
   }
 
   function shouldRefreshContext(sess) {
@@ -140,6 +202,7 @@
     if (type === 'state') {
       const next = String(msg.state || 'idle');
       const reason = String(msg.reason || '');
+      if (msg.activeModel) sess.activeModel = String(msg.activeModel).replace(/^models\//i, '').trim();
       sess.state = next;
       if (next === 'connecting' || next === 'reconnecting') {
         if (reason) sess.stage = reason.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase().slice(0, 20);
@@ -185,7 +248,8 @@
       const text = String(msg.text || '');
       if (role === 'user') {
         sess.userBuf = appendTranscript(sess.userBuf, text);
-        sess.callbacks?.onTranscript?.({ role: 'user', text: sess.userBuf.trim(), finished: !!msg.finished });
+        const shown = cleanTranscriptText(sess.userBuf);
+        if (shown) sess.callbacks?.onTranscript?.({ role: 'user', text: shown, finished: !!msg.finished });
       } else {
         sess.modelBuf = appendTranscript(sess.modelBuf, text);
         sess.callbacks?.onTranscript?.({ role: 'model', text: sess.modelBuf.trim(), finished: !!msg.finished });
@@ -194,22 +258,16 @@
     }
 
     if (type === 'interrupted') {
-      if (sess.modelBuf.trim()) commitTurn(sess, true);
-      else sess.modelBuf = '';
+      sess.interruptedCount = (sess.interruptedCount || 0) + 1;
+      commitInterruptedModel(sess);
       sess.callbacks?.onInterrupted?.();
+      emitMetrics(sess);
       return;
     }
 
     if (type === 'usage') {
-      const p = Math.max(0, Number(msg.promptTokens) || 0);
-      const c = Math.max(0, Number(msg.cachedTokens) || 0);
-      const r = Math.max(0, Number(msg.responseTokens) || 0);
-      if (!sess.usage) {
-        sess.usage = { promptTokens: 0, cachedTokens: 0, responseTokens: 0 };
-      }
-      sess.usage.promptTokens += p;
-      sess.usage.cachedTokens += c;
-      sess.usage.responseTokens += r;
+      if (msg.activeModel) sess.activeModel = String(msg.activeModel).replace(/^models\//i, '').trim();
+      mergeUsage(sess, msg);
       if (Number.isFinite(Number(msg.inputBytes))) sess.inputBytes = Math.max(sess.inputBytes, Number(msg.inputBytes));
       if (Number.isFinite(Number(msg.outputBytes))) sess.outputBytes = Math.max(sess.outputBytes, Number(msg.outputBytes));
       emitMetrics(sess);
@@ -287,8 +345,11 @@
       inputBytes: 0,
       outputBytes: 0,
       usage: null,
+      usageLast: null,
       userBuf: initialText ? String(initialText).trim() : '',
       modelBuf: '',
+      activeModel: '',
+      interruptedCount: 0,
       timer: 0,
       connectTimer: 0,
       callbacks,

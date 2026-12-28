@@ -91,8 +91,10 @@ final class ListenLiveBridge {
     private String lastKeyPairSig = "";
     private long slot1CooldownUntil = 0L;
     private boolean retriedWithoutThinking = false;
+    private boolean retriedWithoutLanguage = false;
     private boolean retriedResume = false;
     private int modelFallbackIndex = 0;
+    private volatile String activeModel = "";
     private volatile String connectStage = "dns";
     private volatile String resumptionHandle = "";
     private volatile boolean goAwayPending = false;
@@ -256,8 +258,10 @@ final class ListenLiveBridge {
             autoFallback = fallback;
             silenceSleepMs = sleepMs;
             retriedWithoutThinking = false;
+            retriedWithoutLanguage = false;
             retriedResume = false;
             modelFallbackIndex = resolveInitialModelIndex(setup);
+            activeModel = "";
             connectStage = "dns";
             resumptionHandle = "";
             goAwayPending = false;
@@ -438,6 +442,11 @@ final class ListenLiveBridge {
                 JSONObject gen = setupCopy.optJSONObject("generationConfig");
                 if (gen != null) gen.remove("thinkingConfig");
             }
+            if (retriedWithoutLanguage) {
+                JSONObject gen = setupCopy.optJSONObject("generationConfig");
+                JSONObject speech = gen != null ? gen.optJSONObject("speechConfig") : null;
+                if (speech != null) speech.remove("languageCode");
+            }
             if (!resumptionHandle.isEmpty()) {
                 setupCopy.put("sessionResumption", new JSONObject().put("handle", resumptionHandle));
             }
@@ -482,9 +491,13 @@ final class ListenLiveBridge {
             if (usage != null) {
                 final int prompt = usage.optInt("promptTokenCount", 0);
                 final int cached = usage.optInt("cachedContentTokenCount", 0);
-                final int response = usage.optInt("responseTokenCount", 0);
+                final int response = Math.max(
+                    usage.optInt("responseTokenCount", 0),
+                    usage.optInt("candidatesTokenCount", 0));
+                final int audioIn = modalityTokenCount(usage.optJSONArray("promptTokensDetails"), "AUDIO");
+                final int audioOut = modalityTokenCount(usage.optJSONArray("responseTokensDetails"), "AUDIO");
                 if (prompt > 0 || response > 0) {
-                    runOnMainSafe(() -> emitUsage(targetSession, prompt, cached, response));
+                    runOnMainSafe(() -> emitUsage(targetSession, prompt, cached, response, audioIn, audioOut));
                 }
             }
 
@@ -573,6 +586,7 @@ final class ListenLiveBridge {
             if (session != targetSession || webSocket != source) return;
             cancelSetupTimeout();
             setupCompleted = true;
+            activeModel = currentModelPath();
             retriedResume = false;
             goAwayPending = false;
             touchActivity();
@@ -625,6 +639,21 @@ final class ListenLiveBridge {
                     && activeSetup.optJSONObject("generationConfig").has("thinkingConfig")
                     && !currentModelPath().contains("gemini-2.5-")) {
                 retriedWithoutThinking = true;
+                String[] keys = readKeyPair();
+                String key = activeKeySlot == 2 ? keys[1] : keys[0];
+                if (!key.isEmpty()) {
+                    emitState(targetSession, "connecting", "setup");
+                    openSocket(targetSession, key);
+                    return;
+                }
+            }
+
+            // 1b. speechConfig.languageCode reddi güvenlik ağı (1007/1008/400 invalid argument): 1 kez dil kodu olmadan dene.
+            if (shouldRetryWithoutLanguage(setupCompleted, keyError, retriedWithoutLanguage, closeCode, httpStatus)
+                    && activeSetup != null && activeSetup.optJSONObject("generationConfig") != null
+                    && activeSetup.optJSONObject("generationConfig").optJSONObject("speechConfig") != null
+                    && !activeSetup.optJSONObject("generationConfig").optJSONObject("speechConfig").optString("languageCode", "").isEmpty()) {
+                retriedWithoutLanguage = true;
                 String[] keys = readKeyPair();
                 String key = activeKeySlot == 2 ? keys[1] : keys[0];
                 if (!key.isEmpty()) {
@@ -1316,6 +1345,25 @@ final class ListenLiveBridge {
         return "network";
     }
 
+    static boolean shouldRetryWithoutLanguage(boolean setupDone, boolean keyErr, boolean alreadyRetried, int closeCode, int httpStatus) {
+        return !setupDone && !keyErr && !alreadyRetried
+            && (closeCode == 1007 || closeCode == 1008 || httpStatus == 400);
+    }
+
+    static int modalityTokenCount(JSONArray details, String modality) {
+        if (details == null || modality == null) return 0;
+        int total = 0;
+        for (int i = 0; i < details.length(); i++) {
+            try {
+                JSONObject d = details.optJSONObject(i);
+                if (d == null) continue;
+                String m = d.optString("modality", "").trim().toUpperCase(Locale.ROOT);
+                if (modality.equals(m)) total += Math.max(0, d.optInt("tokenCount", 0));
+            } catch (Throwable ignored) {}
+        }
+        return total;
+    }
+
     /** Sunucu kapanış/taşıma hatalarını asla URL/anahtar/serbest metin sızdırmadan kısa koda dönüştürür. */
     static String buildSafeErrorDetail(int httpStatus, int closeCode, String errClass, String safeReason) {
         if ("auth".equals(errClass)) {
@@ -1353,6 +1401,7 @@ final class ListenLiveBridge {
                 .put("type", "state")
                 .put("state", stateName);
             if (reason != null && !reason.isEmpty()) obj.put("reason", safeToken(reason, "ok"));
+            if (activeModel != null && !activeModel.isEmpty()) obj.put("activeModel", activeModel);
             return obj;
         } catch (JSONException e) {
             return null;
@@ -1416,17 +1465,21 @@ final class ListenLiveBridge {
         } catch (JSONException ignored) {}
     }
 
-    private void emitUsage(int targetSession, int prompt, int cached, int response) {
+    private void emitUsage(int targetSession, int prompt, int cached, int response, int audioIn, int audioOut) {
         if (session != targetSession || reply == null) return;
         try {
-            postTo(reply, new JSONObject()
+            JSONObject payload = new JSONObject()
                 .put("id", targetSession)
                 .put("type", "usage")
                 .put("promptTokens", prompt)
                 .put("cachedTokens", cached)
                 .put("responseTokens", response)
+                .put("audioInputTokens", Math.max(0, audioIn))
+                .put("audioOutputTokens", Math.max(0, audioOut))
                 .put("inputBytes", totalInputBytes.get())
-                .put("outputBytes", totalOutputBytes.get()));
+                .put("outputBytes", totalOutputBytes.get());
+            if (activeModel != null && !activeModel.isEmpty()) payload.put("activeModel", activeModel);
+            postTo(reply, payload);
         } catch (JSONException ignored) {}
     }
 

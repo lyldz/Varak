@@ -59,6 +59,34 @@
     return raw.startsWith('models/') ? raw : 'models/' + raw;
   }
 
+  /* ---------- Canlı transkript temizliği ----------
+     Gemini Live bazen kullanıcı transkriptine "lang:Turkish" gibi dil etiketi sızdırır.
+     Yalnız bu etiketi ve fazla boşlukları temizler; kelimelere/noktalama işaretlerine dokunmaz. */
+  function cleanLiveTranscript(text) {
+    return String(text ?? '')
+      .replace(/\s*\blang\s*:\s*[A-Za-zÇĞİÖŞÜçğıöşü_-]+/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /* ---------- Kısa model etiketi ----------
+     Tek satırlık durum çubuğunda taşmaması için model adını kısa ve okunur biçime indirger. */
+  function shortModelLabel(model) {
+    const raw = String(model || '').trim().replace(/^models\//i, '').toLowerCase();
+    if (!raw) return '';
+    const base = raw.replace(/^gemini-/, '');
+    if (/^live-\d+/.test(base)) return base;
+    const ver = (base.match(/^(\d+(?:\.\d+)?)/) || [])[1] || '';
+    if (ver && /audio/.test(base)) return `${ver}-audio`;
+    if (ver && /flash/.test(base)) return `${ver}-flash`;
+    if (ver && /pro/.test(base)) return `${ver}-pro`;
+    if (ver && /live/.test(base)) return `${ver}-live`;
+    if (/^live/.test(base)) return 'live';
+    if (/audio/.test(base)) return 'audio';
+    if (/flash/.test(base)) return 'flash';
+    return base.split('-').slice(0, 2).join('-').slice(0, 14);
+  }
+
   /* ---------- Spoilersız 16.000 karakter kitap bağlamı ---------- */
   function formatCastBlock(cast) {
     if (!Array.isArray(cast) || !cast.length) return '';
@@ -200,6 +228,7 @@
     const generationConfig = {
       responseModalities: ['AUDIO'],
       speechConfig: {
+        languageCode: 'tr-TR',
         voiceConfig: {
           prebuiltVoiceConfig: {
             voiceName: resolveVoice(voice),
@@ -287,10 +316,11 @@
 
   function formatUsdTr(usd) {
     const n = Math.max(0, Number(usd) || 0);
+    if (n > 0 && n < 0.01) return '<$0,01';
     return '~$' + n.toFixed(2).replace('.', ',');
   }
 
-  function formatLiveStatus({ elapsedMs = 0, costUsd = 0, state = 'listening', stage = '' } = {}) {
+  function formatLiveStatus({ elapsedMs = 0, costUsd = 0, state = 'listening', stage = '', model = '', activeModel = '' } = {}) {
     const cleanStage = typeof stage === 'string'
       ? stage.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20)
       : '';
@@ -299,7 +329,11 @@
       : state === 'reconnecting'
         ? (cleanStage ? `Yeniden bağlanıyor (${cleanStage})` : 'Yeniden bağlanıyor…')
         : 'Canlı';
-    return `${label} · ${formatDuration(elapsedMs)} · ${formatUsdTr(costUsd)}`;
+    const shortModel = shortModelLabel(model || activeModel);
+    const parts = [label];
+    if (shortModel) parts.push(shortModel);
+    parts.push(formatDuration(elapsedMs), formatUsdTr(costUsd));
+    return parts.join(' · ');
   }
 
   /* ---------- WebSocket kapanış kodu sınıflandırma ---------- */
@@ -359,6 +393,8 @@
     formatDuration,
     formatUsdTr,
     formatLiveStatus,
+    cleanLiveTranscript,
+    shortModelLabel,
     classifyLiveCloseCode,
     nextLiveState,
   };

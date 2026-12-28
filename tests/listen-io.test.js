@@ -803,6 +803,42 @@ test('v107.02: Gemini Audio STT doğrudan AI Studio anahtarlarıyla audio/wav g�
   await assert.rejects(pending, { name: 'AbortError' });
 });
 
+test('v108.03: Canlı mod hazır soruları AI Studio anahtarlarıyla 1->2 failover yaparak doğrudan çeker', async () => {
+  const keys = { geminiTtsKey1: 'ts-1', geminiTtsKey2: 'ts-2' };
+  const sent = [];
+  const { net } = world({
+    key: '',
+    extra: { VarakTts: { getKeys: async () => keys, getKeysSync: () => keys } },
+    fetch: async (url, options) => {
+      sent.push({ url, key: options.headers['x-goog-api-key'], body: JSON.parse(options.body) });
+      if (options.headers['x-goog-api-key'] === 'ts-1') return json(401, { error: { message: 'API key not valid' } });
+      return answer(JSON.stringify({ questions: ['Vetra neden kaçtı?', 'Langdon ne fark etti?', 'Kohler ne saklıyor?'] }));
+    },
+  });
+  const res = await net.fetchQuestions({});
+  assert.equal(res.questions.length, 3);
+  assert.deepEqual(sent.map(s => s.key), ['ts-1', 'ts-2']);
+  assert.match(sent[0].url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
+  assert.equal(sent[0].body.generationConfig.responseMimeType, 'application/json');
+  assert.ok(sent[0].body.contents[0].parts.some(p => typeof p.text === 'string' && p.text.length > 0));
+
+  // cfg.key reddedilirse önce Varak'a Sor yolu denenir, auth hatasında AI Studio 1->2'ye düşer.
+  const sent2 = [];
+  const { net: net2 } = world({
+    key: 'bad-ask-key',
+    extra: { VarakTts: { getKeys: async () => keys } },
+    fetch: async (url, options) => {
+      sent2.push({ url, key: options.headers['x-goog-api-key'] });
+      if (options.headers['x-goog-api-key'] === 'bad-ask-key') return json(401, { error: { message: 'API key not valid' } });
+      if (options.headers['x-goog-api-key'] === 'ts-1') return json(401, { error: { message: 'API key not valid' } });
+      return answer(JSON.stringify({ questions: ['Langdon neden şaşırdı?', 'Vetra ne söyledi?', 'Kohler ne planlıyor?'] }));
+    },
+  });
+  const res2 = await net2.fetchQuestions({});
+  assert.equal(res2.questions.length, 3);
+  assert.deepEqual(sent2.map(s => s.key), ['bad-ask-key', 'ts-1', 'ts-2']);
+});
+
 test('v107.02: hibrit startListening audio->Gemini STT, audio-unavailable->device yedeği, n-best seçimi ve web maxAlternatives=5', async () => {
   const mic = nativeChannel();
   const events = [];

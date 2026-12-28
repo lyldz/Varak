@@ -1001,6 +1001,11 @@
     if (/^(?:typeerror|referenceerror|syntaxerror|error):/i.test(raw)) return 'Sorular yüklenemedi.';
     return raw;
   }
+  function interruptedAnswerText(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return '';
+    return /(?:…|\.\.\.)$/.test(clean) ? `${clean} (kesildi)` : `${clean}… (kesildi)`;
+  }
   async function loadQuestionsFor(label, who) {
     const seq = ++state.qSeq;
     abortKey('qAbort');
@@ -1664,13 +1669,23 @@
         onTurnComplete(ev) {
           if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq || !ev) return;
           const q = String(ev.q || '').trim();
-          const a = String(ev.a || '').trim();
-          state.liveUserText = '';
+          const interrupted = !!ev.interrupted;
+          const a = interrupted
+            ? interruptedAnswerText(ev.a)
+            : String(ev.a || '').trim();
+          // Kesilen yanıtta kullanıcı balonu yeni soru için korunur; normal turda temizlenir.
+          if (!interrupted) state.liveUserText = '';
           state.liveModelText = '';
           if (a) {
             const readLen = Number.isFinite(state.readLen) ? state.readLen : 0;
-            state.lastReply = a;
-            state.turns.push({ q: q || '(Sesli soru)', a, n: readLen, at: Date.now() });
+            if (!interrupted) state.lastReply = a;
+            state.turns.push({
+              q: q || '(Sesli soru)',
+              a,
+              n: readLen,
+              at: Date.now(),
+              ...(interrupted ? { interrupted: true } : {}),
+            });
             state.liveTurnIndex = -1;
             persistThread();
           }
@@ -1679,6 +1694,9 @@
         onMetrics(info) {
           if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
           state.liveMetricsText = (info && info.label) || '';
+          const menu = $('listenMenu');
+          if (menu && menu.dataset) menu.dataset.liveInterrupted = String(Number(info && info.interrupted) || 0);
+          if (info && info.activeModel) state.liveActiveModel = String(info.activeModel);
           updateLiveBarUi();
         },
         onKeySlot(info) {
@@ -2413,7 +2431,7 @@
     if (!state.open) return;
     const H = host();
     const cfg = H && typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key) { showError('no-config'); return; }
+    if (!cfg.key && !isLiveEffective()) { showError('no-config'); return; }
     const N = net();
     if (!N) { showServiceError(); return; }
     clearError();

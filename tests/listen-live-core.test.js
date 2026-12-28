@@ -20,6 +20,7 @@ test('buildLiveSetup: gemini-live-1, 30 ses, transcription, VAD, compression ve 
   });
   assert.equal(setup.model, 'models/gemini-live-1');
   assert.deepEqual(setup.generationConfig.responseModalities, ['AUDIO']);
+  assert.equal(setup.generationConfig.speechConfig.languageCode, 'tr-TR');
   assert.equal(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
   assert.deepEqual(setup.generationConfig.thinkingConfig, { thinkingLevel: 'MINIMAL' });
   assert.deepEqual(setup.inputAudioTranscription, {});
@@ -243,5 +244,136 @@ test('VarakListenLiveClient: onMetrics içinde disconnect edilirse connect mesaj
   bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'model', text: ' dünya' }) });
   bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'model', text: '!' }) });
   assert.equal(transcripts[transcripts.length - 1].text, 'Merhaba dünya!');
+  client.disconnect('test');
+});
+
+test('cleanLiveTranscript: lang:Turkish etiketini temizler, normal Türkçe cümle ve noktalamayı bozmaz', () => {
+  assert.equal(Live.cleanLiveTranscript('lang:Turkish langırt'), 'langırt');
+  assert.equal(Live.cleanLiveTranscript('lang:Turkish '), '');
+  assert.equal(Live.cleanLiveTranscript('lang:Turkish'), '');
+  assert.equal(Live.cleanLiveTranscript('Merhaba dünya!'), 'Merhaba dünya!');
+  assert.equal(Live.cleanLiveTranscript('  Merhaba   dünya!\nNasılsın?  '), 'Merhaba dünya! Nasılsın?');
+  assert.equal(Live.cleanLiveTranscript('Merhaba lang:Turkish dünya!'), 'Merhaba dünya!');
+  assert.equal(Live.cleanLiveTranscript('lang:Turkish, merhaba'), ', merhaba');
+
+  const clientFactory = require('../listen-live.js');
+  const posted = [];
+  const transcripts = [];
+  let bridgeListener = null;
+  const mockRoot = {
+    VarakListenLiveCore: Live,
+    VarakListenLive: {
+      addEventListener(ev, fn) { if (ev === 'message') bridgeListener = fn; },
+      postMessage(raw) { posted.push(JSON.parse(raw)); },
+    },
+    document: { addEventListener() {}, visibilityState: 'visible' },
+    addEventListener() {},
+  };
+  const client = clientFactory(mockRoot);
+  assert.equal(client.connect({
+    context: { title: 'Test', text: 'Metin', readLen: 5 },
+    cast: [], who: 'narrator', voice: 'Kore',
+    callbacks: { onTranscript(t) { transcripts.push(t); } },
+  }), true);
+  const id = posted.find(m => m.op === 'connect').id;
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'user', text: 'lang:Turkish ' }) });
+  assert.equal(transcripts.length, 0, 'temizlendikten sonra boş kalan kullanıcı metni balon olarak gönderilmemeli');
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'user', text: 'Merhaba' }) });
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'user', text: ' dünya' }) });
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'user', text: '!' }) });
+  assert.equal(transcripts[transcripts.length - 1].text, 'Merhaba dünya!');
+  client.disconnect('test');
+});
+
+test('VarakListenLiveClient: interrupted yalnız kesilen model yanıtını kapatır, userBuf korunur ve sayaç artar', () => {
+  const clientFactory = require('../listen-live.js');
+  const posted = [];
+  const transcripts = [];
+  const turns = [];
+  const metrics = [];
+  let interruptedCalls = 0;
+  let bridgeListener = null;
+  const mockRoot = {
+    VarakListenLiveCore: Live,
+    VarakListenLive: {
+      addEventListener(ev, fn) { if (ev === 'message') bridgeListener = fn; },
+      postMessage(raw) { posted.push(JSON.parse(raw)); },
+    },
+    document: { addEventListener() {}, visibilityState: 'visible' },
+    addEventListener() {},
+  };
+  const client = clientFactory(mockRoot);
+  assert.equal(client.connect({
+    context: { title: 'Test', text: 'Metin', readLen: 5 },
+    cast: [], who: 'narrator', voice: 'Kore',
+    callbacks: {
+      onTranscript(t) { transcripts.push(t); },
+      onTurnComplete(t) { turns.push(t); },
+      onMetrics(m) { metrics.push(m); },
+      onInterrupted() { interruptedCalls++; },
+    },
+  }), true);
+  const id = posted.find(m => m.op === 'connect').id;
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'user', text: 'Merhaba nasılsın' }) });
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'model', text: 'Yarım cümle' }) });
+  bridgeListener({ data: JSON.stringify({ id, type: 'interrupted' }) });
+  assert.equal(interruptedCalls, 1);
+  assert.deepEqual(turns, [{ q: '', a: 'Yarım cümle', interrupted: true }]);
+  assert.equal(metrics.at(-1).interrupted, 1);
+
+  // userBuf korunur: kesinti sonrası yeni kullanıcı sözü öncekiyle birleşmeye devam eder.
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'user', text: ' yeni soru' }) });
+  assert.equal(transcripts.at(-1).text, 'Merhaba nasılsın yeni soru');
+  client.disconnect('test');
+});
+
+test('formatLiveStatus kısa model etiketi ve formatUsdTr küçük pozitif maliyet', () => {
+  assert.equal(Live.shortModelLabel('gemini-live-1'), 'live-1');
+  assert.equal(Live.shortModelLabel('models/gemini-live-1'), 'live-1');
+  assert.equal(Live.shortModelLabel('gemini-3.1-flash-live-preview'), '3.1-flash');
+  assert.equal(Live.shortModelLabel('gemini-2.5-flash-native-audio-preview-12-2025'), '2.5-audio');
+  assert.equal(Live.formatLiveStatus({ elapsedMs: 102000, costUsd: 0.04, state: 'listening', model: 'gemini-live-1' }), 'Canlı · live-1 · 01:42 · ~$0,04');
+  assert.equal(Live.formatLiveStatus({ elapsedMs: 102000, costUsd: 0.04, state: 'listening', model: 'gemini-3.1-flash-live-preview' }), 'Canlı · 3.1-flash · 01:42 · ~$0,04');
+  assert.equal(Live.formatLiveStatus({ elapsedMs: 102000, costUsd: 0.04, state: 'listening', model: 'gemini-2.5-flash-native-audio-preview-12-2025' }), 'Canlı · 2.5-audio · 01:42 · ~$0,04');
+  assert.equal(Live.formatUsdTr(0), '~$0,00');
+  assert.equal(Live.formatUsdTr(0.004), '<$0,01');
+  assert.equal(Live.formatUsdTr(0.04), '~$0,04');
+  assert.equal(Live.formatLiveStatus({ elapsedMs: 5000, costUsd: 0.004, state: 'listening' }), 'Canlı · 00:05 · <$0,01');
+});
+
+test('VarakListenLiveClient: kümülatif usage tekrarı çift sayılmaz, ses token ayrımı ve activeModel aktarılır', () => {
+  const clientFactory = require('../listen-live.js');
+  const posted = [];
+  const metrics = [];
+  let bridgeListener = null;
+  const mockRoot = {
+    VarakListenLiveCore: Live,
+    VarakListenLive: {
+      addEventListener(ev, fn) { if (ev === 'message') bridgeListener = fn; },
+      postMessage(raw) { posted.push(JSON.parse(raw)); },
+    },
+    document: { addEventListener() {}, visibilityState: 'visible' },
+    addEventListener() {},
+  };
+  const client = clientFactory(mockRoot);
+  assert.equal(client.connect({
+    context: { title: 'Test', text: 'Metin', readLen: 5 },
+    cast: [], who: 'narrator', voice: 'Kore',
+    callbacks: { onMetrics(m) { metrics.push(m); } },
+  }), true);
+  const id = posted.find(m => m.op === 'connect').id;
+  bridgeListener({ data: JSON.stringify({ id, type: 'state', state: 'listening', activeModel: 'models/gemini-live-1' }) });
+  assert.equal(metrics.at(-1).activeModel, 'gemini-live-1');
+  assert.match(metrics.at(-1).label, /Canlı · live-1 · /);
+
+  bridgeListener({ data: JSON.stringify({ id, type: 'usage', promptTokens: 20000, cachedTokens: 15000, responseTokens: 1000, audioInputTokens: 100, audioOutputTokens: 800 }) });
+  const first = metrics.at(-1).costUsd;
+  bridgeListener({ data: JSON.stringify({ id, type: 'usage', promptTokens: 20000, cachedTokens: 15000, responseTokens: 1000, audioInputTokens: 100, audioOutputTokens: 800 }) });
+  assert.equal(metrics.at(-1).costUsd, first, 'aynı kümülatif usage tekrarı maliyeti artırmamalı');
+  bridgeListener({ data: JSON.stringify({ id, type: 'usage', promptTokens: 21000, cachedTokens: 15000, responseTokens: 1200, audioInputTokens: 150, audioOutputTokens: 950 }) });
+  const expected = Live.estimateLiveCost({
+    usage: { promptTokens: 21000, cachedTokens: 15000, responseTokens: 1200, audioInputTokens: 150, audioOutputTokens: 950 },
+  }).usd;
+  assert.ok(Math.abs(metrics.at(-1).costUsd - expected) < 1e-12, 'kümülatif fark doğru hesaplanmalı');
   client.disconnect('test');
 });

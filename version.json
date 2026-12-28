@@ -1,8 +1,11 @@
 {
-  "version": "108.02",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.02.apk",
+  "version": "108.03",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.03.apk",
   "notes": [
-    "Varak Dinle Canlı Mod'da arka plandaki hazır sorular isteği yetki veya anahtar yapılandırması hatası verdiğinde ana hata kutusu ve orb bozulmadan soru alanında uyarı gösterilir.",
-    "Gemini Live WebSocket kapanışlarında 'API key not valid' ve 'API key expired' gibi yetki hataları artık doğru sınıflandırılarak 1→2 API anahtarı yedeklemesi devreye girer."
+    "Canlı mod transkripsiyonunda sızan 'lang:Turkish' gibi dil etiketleri temizlenir; temizlenince boş kalan kullanıcı balonu gösterilmez.",
+    "Kesilen yarım yanıtlar '(kesildi)' işaretiyle kaydedilir ve o sırada başlayan yeni kullanıcı sözü kaybolmaz.",
+    "Canlı oturum tr-TR dil ipucuyla başlatılır; dil kodu reddedilirse oturum güvenli biçimde yeniden denenir.",
+    "Canlı modda hazır sorular iki AI Studio anahtarıyla 1→2 yedekleme üzerinden çekilir.",
+    "Tek satır göstergede kısa model adı ve 0,01 dolar altı maliyet için '<$0,01' görünür."
   ]
 }

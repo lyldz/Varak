@@ -292,13 +292,7 @@
     } catch {}
   }
 
-  async function fetchCast({ context, signal, force = false } = {}) {
-    const ctx = (!force && context) ? context : await collectReadContext();
-    const prev = readCastCacheEntry(ctx.bookId);
-    if (!force && prev && isCastCacheFresh(prev, ctx)) {
-      return { characters: prev.characters.map(c => styled(ctx.bookId, c)), context: ctx, cached: true };
-    }
-    const result = await aiCall(signal, ctx, opts => core().buildCastPrompt(opts));
+  function castResult(ctx, prev, force, result) {
     const { bookId, text } = result.context;
     let characters;
     try { characters = core().pickCast(core().parseCast(result.text), text); }
@@ -311,6 +305,31 @@
     return { characters: characters.map(c => styled(bookId, c)), context: result.context };
   }
 
+  async function fetchCast({ context, signal, force = false } = {}) {
+    const ctx = (!force && context) ? context : await collectReadContext();
+    const prev = readCastCacheEntry(ctx.bookId);
+    if (!force && prev && isCastCacheFresh(prev, ctx)) {
+      return { characters: prev.characters.map(c => styled(ctx.bookId, c)), context: ctx, cached: true };
+    }
+    const cfg = root.VarakAskHost?.cfg?.() || {};
+    const live = prefs().listenMode === 'live';
+    const keys = await readGeminiTtsKeys();
+    const directAvailable = directGeminiAvailable(keys);
+    const build = opts => core().buildCastPrompt(opts);
+    const direct = async () => castResult(ctx, prev, force, await runDirectAi({ context: ctx, signal, keys, build }));
+    // Canlı modda ya da Varak'a Sor anahtarı yoksa/reddedildiyse doğrudan AI Studio anahtarlarıyla çek.
+    if (directAvailable && (live || !cfg.key)) return direct();
+    try {
+      return castResult(ctx, prev, force, await aiCall(signal, ctx, build));
+    } catch (error) {
+      if (directAvailable && !signal?.aborted && error?.name !== 'AbortError'
+          && (error?.code === 'auth' || error?.code === 'no-config')) {
+        return direct();
+      }
+      throw error;
+    }
+  }
+
   function parseQuestionList(text, count, character) {
     const isNarr = !character || character.id === core().NARRATOR_ID;
     try { return core().parseQuestions(text, count, { narrator: isNarr }); }
@@ -321,18 +340,22 @@
     const cfg = root.VarakAskHost?.cfg?.() || {};
     const live = prefs().listenMode === 'live';
     const keys = await readGeminiTtsKeys();
-    const directAvailable = directQuestionsAvailable(keys);
+    const directAvailable = directGeminiAvailable(keys);
+    const build = (opts, ctx) => core().buildQuestionsPrompt({ ...opts, character, pct: ctx.pct });
+    const direct = async () => {
+      const result = await runDirectAi({ context, signal, keys, build });
+      const questions = parseQuestionList(result.text, result.request.count, character);
+      return { questions, context: result.context, ...(result.fallbackUsed ? { fallbackUsed: true } : {}) };
+    };
     // Canlı modda ya da Varak'a Sor anahtarı yoksa doğrudan AI Studio anahtarlarıyla soru çek.
-    if (directAvailable && (live || !cfg.key)) {
-      return fetchQuestionsDirect({ character, context, signal, keys });
-    }
+    if (directAvailable && (live || !cfg.key)) return direct();
     try {
-      const result = await aiCall(signal, context, (opts, ctx) => core().buildQuestionsPrompt({ ...opts, character, pct: ctx.pct }));
+      const result = await aiCall(signal, context, build);
       return { questions: parseQuestionList(result.text, result.request.count, character), context: result.context };
     } catch (error) {
       if (directAvailable && !signal?.aborted && error?.name !== 'AbortError'
           && (error?.code === 'auth' || error?.code === 'no-config')) {
-        return fetchQuestionsDirect({ character, context, signal, keys });
+        return direct();
       }
       throw error;
     }
@@ -340,10 +363,26 @@
 
   async function askCharacter({ character, question, history, cast, context, signal } = {}) {
     if (!String(question || '').trim()) throw failure('no-speech');
-    const result = await aiCall(signal, context, (opts, ctx) => core().buildChatPrompt({
+    const cfg = root.VarakAskHost?.cfg?.() || {};
+    const live = prefs().listenMode === 'live';
+    const keys = await readGeminiTtsKeys();
+    const directAvailable = directGeminiAvailable(keys);
+    const build = (opts, ctx) => core().buildChatPrompt({
       ...opts, character, question, cast, history: aiCore().usableHistory(history, ctx.readLen),
-    }));
-    return { answer: result.text, readLen: result.context.readLen, chapter: result.context.chapter, context: result.context };
+    });
+    const finish = result => ({
+      answer: result.text, readLen: result.context.readLen, chapter: result.context.chapter, context: result.context,
+    });
+    if (directAvailable && (live || !cfg.key)) return finish(await runDirectAi({ context, signal, keys, build }));
+    try {
+      return finish(await aiCall(signal, context, build));
+    } catch (error) {
+      if (directAvailable && !signal?.aborted && error?.name !== 'AbortError'
+          && (error?.code === 'auth' || error?.code === 'no-config')) {
+        return finish(await runDirectAi({ context, signal, keys, build }));
+      }
+      throw error;
+    }
   }
 
   /* ---------- Android ses köprüsü (TtsSamplePlayer) ---------- */
@@ -877,9 +916,9 @@
     }
   }
 
-  /* ---------- Canlı mod hazır soruları: doğrudan AI Studio anahtarları (1→2 failover) ---------- */
-  let questionsKeyPair;
-  let questionsPrimaryBlockedUntil = 0;
+  /* ---------- Varak Dinle doğrudan AI Studio yolu: VarakTts anahtarları 1→2 failover ---------- */
+  let directKeyPair;
+  let directPrimaryBlockedUntil = 0;
 
   async function readGeminiTtsKeys() {
     let keys = null;
@@ -893,13 +932,13 @@
     };
   }
 
-  function directQuestionsAvailable(keys) {
+  function directGeminiAvailable(keys) {
     if (!keys) return false;
     const canFallback = prefs().ttsAutoFallback !== false && !!keys.key2 && keys.key2 !== keys.key1;
     return !!keys.key1 || canFallback;
   }
 
-  async function requestGeminiQuestionsDirect(key, bodyObj, signal) {
+  async function requestGeminiDirect(key, bodyObj, signal) {
     const url = STT_ENDPOINT + encodeURIComponent(STT_MODEL) + ':generateContent';
     const sendOnce = async payloadBody => {
       let response;
@@ -943,53 +982,66 @@
     return extractSttText(data);
   }
 
-  async function fetchQuestionsDirect({ character, context, signal, keys } = {}) {
-    if (offline()) throw failure('offline');
-    if (signal?.aborted) throw aborted();
+  async function callGeminiDirect({ request, keys, signal } = {}) {
     const key1 = cleanKey(keys?.key1);
     const key2 = cleanKey(keys?.key2);
-    if (questionsKeyPair?.key1 !== key1 || questionsKeyPair?.key2 !== key2) {
-      questionsKeyPair = { key1, key2 };
-      questionsPrimaryBlockedUntil = 0;
+    if (directKeyPair?.key1 !== key1 || directKeyPair?.key2 !== key2) {
+      directKeyPair = { key1, key2 };
+      directPrimaryBlockedUntil = 0;
     }
-    const requestKeys = questionsKeyPair;
+    const requestKeys = directKeyPair;
     const options = prefs();
     const canFallback = options.ttsAutoFallback !== false && !!key2 && key2 !== key1;
     if (!key1 && !canFallback) throw failure('no-config');
+    try {
+      let text = '';
+      let fallbackUsed = false;
+      if (key1 && (!canFallback || Date.now() >= directPrimaryBlockedUntil)) {
+        try {
+          text = await requestGeminiDirect(key1, request.body, signal);
+        } catch (err) {
+          if (err?.name === 'AbortError' || signal?.aborted) throw aborted();
+          const reason = err?.directReason;
+          const limited = reason === 'rate_limit' || reason === 'quota';
+          if (limited && directKeyPair === requestKeys) {
+            const delay = err.retryDelayMs || (reason === 'rate_limit' ? 60000 : 600000);
+            directPrimaryBlockedUntil = Math.max(directPrimaryBlockedUntil, Date.now() + delay);
+          }
+          if (!canFallback || (!limited && reason !== 'authentication')) throw err;
+          text = await requestGeminiDirect(key2, request.body, signal);
+          fallbackUsed = true;
+        }
+      } else {
+        text = await requestGeminiDirect(key2, request.body, signal);
+        fallbackUsed = true;
+      }
+      return { text, fallbackUsed };
+    } catch (err) {
+      if (err?.code === 'offline' || err?.code === 'no-config') throw err;
+      if (err?.name === 'AbortError' || signal?.aborted) throw aborted();
+      throw err?.code ? err : failure('network');
+    }
+  }
+
+  function buildDirectRequest(build, ctx) {
+    const A = aiCore();
+    return build({
+      provider: 'gemini', base: '', model: '', thinking: 'MINIMAL',
+      bookText: A.clipBook(ctx.text, 'gemini'), chapter: ctx.chapter,
+    }, ctx);
+  }
+
+  async function runDirectAi({ context, signal, keys, build } = {}) {
+    if (offline()) throw failure('offline');
+    if (signal?.aborted) throw aborted();
     const link = linked(signal, AI_TIMEOUT_MS);
     try {
       if (link.signal.aborted) throw aborted();
       const ctx = context || await collectReadContext();
       if (link.signal.aborted) throw aborted();
-      const A = aiCore();
-      const request = core().buildQuestionsPrompt({
-        provider: 'gemini', base: '', model: '', thinking: 'MINIMAL',
-        bookText: A.clipBook(ctx.text, 'gemini'), chapter: ctx.chapter,
-        character, pct: ctx.pct,
-      });
-      let text = '';
-      let fallbackUsed = false;
-      if (key1 && (!canFallback || Date.now() >= questionsPrimaryBlockedUntil)) {
-        try {
-          text = await requestGeminiQuestionsDirect(key1, request.body, link.signal);
-        } catch (err) {
-          if (err?.name === 'AbortError' || signal?.aborted) throw aborted();
-          const reason = err?.directReason;
-          const limited = reason === 'rate_limit' || reason === 'quota';
-          if (limited && questionsKeyPair === requestKeys) {
-            const delay = err.retryDelayMs || (reason === 'rate_limit' ? 60000 : 600000);
-            questionsPrimaryBlockedUntil = Math.max(questionsPrimaryBlockedUntil, Date.now() + delay);
-          }
-          if (!canFallback || (!limited && reason !== 'authentication')) throw err;
-          text = await requestGeminiQuestionsDirect(key2, request.body, link.signal);
-          fallbackUsed = true;
-        }
-      } else {
-        text = await requestGeminiQuestionsDirect(key2, request.body, link.signal);
-        fallbackUsed = true;
-      }
-      const questions = parseQuestionList(text, request.count, character);
-      return { questions, context: ctx, ...(fallbackUsed ? { fallbackUsed: true } : {}) };
+      const request = buildDirectRequest(build, ctx);
+      const { text, fallbackUsed } = await callGeminiDirect({ request, keys, signal: link.signal });
+      return { text, request, context: ctx, ...(fallbackUsed ? { fallbackUsed: true } : {}) };
     } catch (err) {
       if (err?.code === 'offline' || err?.code === 'no-config') throw err;
       if (err?.name === 'AbortError' || signal?.aborted) throw aborted();

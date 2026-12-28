@@ -1,11 +1,8 @@
 {
-  "version": "108.03",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.03.apk",
+  "version": "108.04",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.04.apk",
   "notes": [
-    "Canlı mod transkripsiyonunda sızan 'lang:Turkish' gibi dil etiketleri temizlenir; temizlenince boş kalan kullanıcı balonu gösterilmez.",
-    "Kesilen yarım yanıtlar '(kesildi)' işaretiyle kaydedilir ve o sırada başlayan yeni kullanıcı sözü kaybolmaz.",
-    "Canlı oturum tr-TR dil ipucuyla başlatılır; dil kodu reddedilirse oturum güvenli biçimde yeniden denenir.",
-    "Canlı modda hazır sorular iki AI Studio anahtarıyla 1→2 yedekleme üzerinden çekilir.",
-    "Tek satır göstergede kısa model adı ve 0,01 dolar altı maliyet için '<$0,01' görünür."
+    "Varak Dinle'de kişiler listesi (Anlatıcı dışı karakterler) artık Canlı modda ya da Varak'a Sor anahtarı yokken/reddedildiğinde Atölye'deki iki Gemini anahtarıyla 1→2 yedekleme üzerinden yüklenir.",
+    "Hazır sorular, kişiler ve karakter sohbeti aynı iki anahtarlı yedek yolu kullanır; kişi listesindeki Yenile ve Tekrar dene çalışır."
   ]
 }

@@ -1901,3 +1901,139 @@ test('v107.03: eller serbest otomatik dinleme (~300 ms), manuel susturma, no-spe
   await closeListen(page);
   assert.deepEqual(pageErrors, []);
 });
+
+test('v108.04: gerçek listen-io cfg.key yokken/reddedilirken kişileri VarakTts 1->2 failover ile doldurur; Yenile ve Tekrar dene çalışır', async t => {
+  const server = await serveVarak(ROOT, {
+    transform(name, data) {
+      if (name !== 'index.html') return data;
+      const keep = new Set(['settings-core.js', 'ask-registry.js', 'ask-core.js', 'listen-core.js', 'listen-io.js', 'listen.js']);
+      return data.toString().replace(/<script\b[^>]*src="([^"?]+)(?:\?[^"]*)?"[^>]*><\/script>\s*/g, (m, src) => keep.has(src) ? m : '');
+    },
+  });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 360, height: 720 } });
+  await context.addInitScript(() => {
+    const bookText = '"Gel," dedi Ayşe bahçeden.\n"Olur," dedi Mehmet kapıdan.\n'.repeat(10);
+    const keys = { key1: 'ts-1', key2: 'ts-2' };
+    const state = { key: '', castFail: false, castRound: 0, sent: [] };
+    window.__v10804 = state;
+    const reader = {
+      sectionLinear: i => i === 0,
+      cfiSectionIndex: cfi => Number(String(cfi).split(':')[0]),
+      resolveHref: href => ({ index: Number(href), anchor: null }),
+      async askSection() {
+        return {
+          text: bookText,
+          offsetOfCfi: (cfi, atEnd) => Number(String(cfi).split(':')[atEnd ? 2 : 1]),
+          offsetOfAnchor: () => 0,
+        };
+      },
+    };
+    const hostBase = {
+      getFv: () => reader,
+      getCur: () => ({ id: 'book-cast', title: 'Bahçe Romanı' }),
+      getView: () => ({ cfi: '0:0:' + bookText.length }),
+      getToc: () => [{ href: '0', label: 'Bölüm 1' }],
+      getLocation: () => ({ cfi: '0:0:' + bookText.length, pct: 0.4 }),
+      noteSection: () => -1,
+      cfg: () => ({ provider: 'gemini', key: state.key, base: '', model: '', warn: false }),
+    };
+    window.VarakAskHost = hostBase;
+    window.VarakListenHost = {
+      ...hostBase,
+      openModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = false; },
+      hideModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = true; },
+      toast: () => {},
+      openSettings: () => {},
+      getPrefs: () => ({ listenVoice: 'Kore', listenSpeed: 1, listenHaptic: false, listenAutoListen: false, listenMode: 'economic' }),
+      setPrefs: () => {},
+      listThreads: async () => [],
+      getThread: async () => null,
+      saveThread: async rec => rec,
+      deleteThread: async () => true,
+      clearBookThreads: async () => true,
+    };
+    window.VarakTts = { getKeys: async () => keys, getKeysSync: () => keys };
+    class FakeAudio {
+      constructor(url) { this.url = url; this.playbackRate = 1; }
+      async play() { setTimeout(() => { if (this.onended) this.onended(); }, 20); }
+      pause() {}
+    }
+    window.Audio = FakeAudio;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (url, options = {}) => {
+      const u = String(url);
+      if (!u.includes('generativelanguage.googleapis.com')) return origFetch(url, options);
+      const body = JSON.parse(options.body || '{}');
+      const key = options.headers?.['x-goog-api-key'] || '';
+      const prompt = JSON.stringify(body);
+      const speech = !!body.generationConfig?.speechConfig;
+      if (speech) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] }), { status: 200 });
+      }
+      const isCast = /JSON dizi döndür/.test(prompt);
+      const isQuestions = /soru yaz/.test(prompt);
+      state.sent.push({ key, isCast, isQuestions, thinking: body.generationConfig?.thinkingConfig?.thinkingLevel, mime: body.generationConfig?.responseMimeType });
+      const unauthorized = () => new Response(JSON.stringify({ error: { message: 'API key not valid' } }), { status: 401 });
+      if (key !== 'ts-2') return unauthorized();
+      if (isCast) {
+        if (state.castFail) return unauthorized();
+        const list = state.castRound === 0
+          ? [{ name: 'Ayşe', gender: 'f', greet: 'Bahçeye hoş geldin.' }, { name: 'Mehmet', gender: 'm' }]
+          : [{ name: 'Mehmet', gender: 'm' }];
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ list }) }] } }] }), { status: 200 });
+      }
+      if (isQuestions) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: ['Ayşe bahçede ne gördü?', 'Mehmet nereden geldi?', 'Kapı neden açıktı?'] }) }] } }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Bahçede eski bir anahtar vardı.' }] } }] }), { status: 200 });
+    };
+  });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  page.setDefaultTimeout(10000);
+  await page.goto(server.url);
+  await page.evaluate(() => document.body.classList.add('hasBook'));
+
+  // 1. cfg.key yok, Atölye anahtarları var: Dinle açılır, sorular ts-2'den gelir.
+  await page.locator('#footListen').click();
+  await page.waitForSelector('.listenQ');
+  const qSent = await page.evaluate(() => window.__v10804.sent.filter(x => x.isQuestions));
+  assert.deepEqual(qSent.map(x => x.key), ['ts-1', 'ts-2']);
+  assert.ok(qSent.every(x => x.thinking === 'MINIMAL' && x.mime === 'application/json'));
+
+  // 2. Kişiler cfg.key yokken 1->2 failover ile doluyor.
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  await page.waitForFunction(() => document.querySelector('#listenCastList').textContent.includes('Ayşe'));
+  assert.match(await page.locator('#listenCastList').textContent(), /Ayşe/);
+  assert.match(await page.locator('#listenCastList').textContent(), /Mehmet/);
+  const cast1 = await page.evaluate(() => window.__v10804.sent.filter(x => x.isCast));
+  assert.deepEqual(cast1.map(x => x.key), ['ts-1', 'ts-2']);
+  assert.ok(cast1.every(x => x.thinking === 'MINIMAL' && x.mime === 'application/json'));
+
+  // 3. Yenile: cfg.key artık reddediliyor (bad-key 401), önce Varak'a Sor yolu, sonra ts-1 -> ts-2
+  await page.evaluate(() => { window.__v10804.key = 'bad-key'; window.__v10804.castRound = 1; });
+  const castBefore = cast1.length;
+  await page.locator('#listenCastRefresh').click();
+  await page.waitForFunction(() => !document.querySelector('#listenCastList').textContent.includes('Ayşe'));
+  const cast2 = await page.evaluate(n => window.__v10804.sent.filter(x => x.isCast).slice(n), castBefore);
+  assert.deepEqual(cast2.map(x => x.key), ['bad-key', 'ts-1', 'ts-2']);
+  assert.match(await page.locator('#listenCastList').textContent(), /Mehmet/);
+
+  // 4. Tekrar dene: iki anahtar da reddedilince hata durumu, anahtar düzelince kişiler yeniden dolar
+  await page.evaluate(() => { window.__v10804.castFail = true; });
+  await page.locator('#listenCastRefresh').click();
+  await page.waitForFunction(() => !document.querySelector('#listenCastError').hidden);
+  assert.match(await page.locator('#listenCastError').textContent(), /Kişiler yüklenemedi\./);
+  await page.evaluate(() => { window.__v10804.castFail = false; window.__v10804.castRound = 0; });
+  await page.locator('#listenCastRetry').click();
+  await page.waitForFunction(() => document.querySelector('#listenCastList').textContent.includes('Ayşe'));
+  assert.equal(await page.locator('#listenCastError').isHidden(), true);
+  assert.match(await page.locator('#listenCastList').textContent(), /Mehmet/);
+  assert.deepEqual(pageErrors, []);
+});

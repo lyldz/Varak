@@ -1,9 +1,9 @@
 {
-  "version": "108.00",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.00.apk",
+  "version": "108.01",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.01.apk",
   "notes": [
-    "Varak Dinle'ye çift konuşma modu eklendi: varsayılan Ekonomik mod korundu, menüden isteğe bağlı Gemini Live API tabanlı Canlı (gerçek zamanlı) sesli sohbet modu eklendi.",
-    "Android Canlı Mod, sıfır harici kütüphaneyle saf Java RFC 6455 TLS WebSocket, donanım AEC/NS (16 kHz giriş / 24 kHz çıkış), söz kesme (barge-in), 40 sn sessizlik uykusu ve 1->2 anahtar yedeklemesi sunar.",
-    "Canlı Mod'da 16.000 karakter spoilersız kitap bağlamı, tek satır canlı süre/maliyet/aşama göstergesi, 12 sn bağlantı zaman aşımı, resmi model sırası fallback ve tek dokunuşla Ekonomik moda geçiş eklendi."
+    "Eşitleme kuyruğu, okuyucu oturumu ve yedek geri yükleme güvenliği güçlendirildi: eşzamanlı gönderim yarışı, yarım açılan kitap oturumu ve CFI'siz yüzde konumunun dosya içe aktarmada ezilmesi giderildi.",
+    "Varak Dinle Canlı Mod bağlam sınırı, okuma zaman çizelgesi aralık biçimlendirmesi ve ayar doğrulaması (hatırlatıcı saati/günleri, aralık değerleri) sıkılaştırıldı.",
+    "Özellik tabanlı (PBT) ve model tabanlı (Tear) test paketi eklendi; 15 uç durum hatası ve 5 savunma iyileştirmesi doğrulandı."
   ]
 }

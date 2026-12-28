@@ -76,6 +76,12 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
+### v108.01 Kararlılık ve sınır güvenliği
+
+- Eşitleme kuyruğu (`sync-core.js`), okuyucu oturumu yaşam döngüsü (`reader-session.js`) ve yedek geri yükleme (`backup-core.js`) akışlarındaki 15 uç durum hatası ve 5 savunma iyileştirmesi giderildi.
+- Varak Dinle Canlı Mod bağlam kilidi (`listen-live-core.js`, `listen-live.js`), zaman çizelgesi biçimlendirmesi (`timeline-core.js`) ve ayar temizleme (`settings-core.js`) sınırları sıkılaştırıldı.
+- `@anomaly/tear` tabanlı özellik (PBT) ve model tabanlı testler (`npm test` ve `npm run test:tear`) eklendi.
+
 ### v108.00 Varak Dinle Canlı Mod
 
 - Çift konuşma modu: Varsayılan **Ekonomik** mod korunarak `#listenMenu` içine **Canlı** (Gemini Live API `BidiGenerateContent`) gerçek zamanlı sesli sohbet modu eklendi.
@@ -235,7 +241,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **108.00** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **108.01** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

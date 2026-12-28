@@ -4468,7 +4468,6 @@ async function togglePageBookmark() {
   syncBookmarkPush(item, false, book);
   if (session.active) { setPageMarked(true); renderScrubMarks(); toast('Yer işareti eklendi'); }
 }
-$('#btnMark').onclick = togglePageBookmark;
 if ($('#readerDock')) {
   const dock = $('#readerDock');
   dock.addEventListener('pointerdown', e => { if (e && e.stopPropagation) e.stopPropagation(); });
@@ -5182,7 +5181,6 @@ function openMoreMenu() {
   paintMoreEta(cur);
   openModal('#mMore');
 }
-$('#btnMore').onclick = openMoreMenu;
 $('#mMore').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const a = b.dataset.act;
@@ -5988,7 +5986,6 @@ function openAaModal() {
   openModal('#mAa');
   syncReaderDockControls();
 }
-$('#btnAa').onclick = openAaModal;
 $('#perBook').onchange = e => {
   if (!cur) return;
   e.target.setAttribute('aria-checked', String(!!e.target.checked));
@@ -7876,7 +7873,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '107.03';
+const APP_VERSION = '107.04';
 function installedAppVersion() {
   try {
     const version = window.VarakNative?.getVersionName?.()?.trim();

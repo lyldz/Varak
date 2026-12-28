@@ -9,6 +9,7 @@ import android.media.PlaybackParams;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -39,6 +40,8 @@ final class TtsSamplePlayer {
     private static final int FOCUS_LINGER_MS = 2000; // parçalar arasında başka sesin araya girmesini önler
     private static final AudioAttributes ATTRIBUTES = new AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+    private static final AudioAttributes HAPTIC_AUDIO_ATTRIBUTES = new AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
 
     private final AudioManager audioManager;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -72,25 +75,40 @@ final class TtsSamplePlayer {
         }
     }
 
-    /** Varak Dinle asıl cevap sesi başladığında anlık, orta güçlükte dokunsal geri bildirim. */
+    /** Varak Dinle asıl cevap sesi başladığında (ve menü testinde) anlık, belirgin dokunsal geri bildirim. */
     @SuppressWarnings("deprecation")
     private boolean triggerHaptic() {
         try {
             Vibrator vibrator = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 VibratorManager vm = (VibratorManager) appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                if (vm != null) vibrator = vm.getDefaultVibrator();
-            } else {
-                vibrator = (Vibrator) appContext.getSystemService(Context.VIBRATOR_SERVICE);
+                if (vm != null) {
+                    Vibrator def = vm.getDefaultVibrator();
+                    if (def != null && def.hasVibrator()) vibrator = def;
+                }
+            }
+            if (vibrator == null) {
+                Vibrator legacy = (Vibrator) appContext.getSystemService(Context.VIBRATOR_SERVICE);
+                if (legacy != null && legacy.hasVibrator()) vibrator = legacy;
             }
             if (vibrator == null || !vibrator.hasVibrator()) return false;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK));
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                int amp = vibrator.hasAmplitudeControl() ? 160 : VibrationEffect.DEFAULT_AMPLITUDE;
-                vibrator.vibrate(VibrationEffect.createOneShot(30L, amp));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                int amp = vibrator.hasAmplitudeControl() ? 220 : VibrationEffect.DEFAULT_AMPLITUDE;
+                VibrationEffect effect = VibrationEffect.createOneShot(45L, amp);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    VibrationAttributes attrs = new VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_MEDIA)
+                        .build();
+                    try {
+                        vibrator.vibrate(effect, attrs);
+                    } catch (RuntimeException fallback) {
+                        vibrator.vibrate(effect, HAPTIC_AUDIO_ATTRIBUTES);
+                    }
+                } else {
+                    vibrator.vibrate(effect, HAPTIC_AUDIO_ATTRIBUTES);
+                }
             } else {
-                vibrator.vibrate(30L);
+                vibrator.vibrate(45L, HAPTIC_AUDIO_ATTRIBUTES);
             }
             return true;
         } catch (RuntimeException ignored) {

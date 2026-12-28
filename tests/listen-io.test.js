@@ -876,11 +876,11 @@ test('v107.02: hibrit startListening audio->Gemini STT, audio-unavailable->devic
   assert.deepEqual(await webHeard, { text: 'Vetra ile aran nasıl' });
 });
 
-test('v107.03: triggerHaptic Android VarakTtsNative op:haptic kullanır, web navigator.vibrate(30) yedeğine düşer; Android VIBRATE/VibrationEffect mevcuttur', async () => {
+test('v107.04: triggerHaptic Android VarakTtsNative op:haptic kullanır, ok:false/hata durumunda navigator.vibrate(45) yedeğine düşer; Android VibrationAttributes/USAGE_MEDIA/createOneShot(45L) mevcuttur', async () => {
   // 1. Android native köprüde ayrı op: 'haptic' gönderilir; play() kendi başına haptic göndermez
   const native = nativeChannel(function (message) { this.emit({ id: message.id, ok: true }); });
   const { net } = await speaking({ native, fetch: async () => speech() });
-  assert.equal(net.triggerHaptic(), true);
+  assert.equal(await net.triggerHaptic(), true);
   assert.equal(native.sent.at(-1).op, 'haptic');
 
   const chunks = [];
@@ -900,13 +900,26 @@ test('v107.03: triggerHaptic Android VarakTtsNative op:haptic kullanır, web nav
   await done;
   assert.equal(native.sent.filter(m => m.op === 'haptic').length, 1, 'speakText kendi başına ekstra haptic göndermemeli');
 
-  // 2. Web PWA fallback: native köprü yoksa navigator.vibrate(30)
+  // 2. Native köprü ok: false döndürürse sessizce navigator.vibrate(45) web yedeği denenir
+  const failVibrated = [];
+  const failingNative = nativeChannel(function (message) { this.emit({ id: message.id, ok: false }); });
+  const fallbackNet = world({
+    extra: {
+      VarakTtsNative: failingNative,
+      navigator: { onLine: true, vibrate: ms => { failVibrated.push(ms); return true; } },
+    },
+  }).net;
+  assert.equal(await fallbackNet.triggerHaptic(), true);
+  assert.equal(failingNative.sent.at(-1).op, 'haptic');
+  assert.deepEqual(failVibrated, [45]);
+
+  // 3. Web PWA fallback: native köprü yoksa navigator.vibrate(45)
   const vibrated = [];
   const webNet = world({ extra: { navigator: { onLine: true, vibrate: ms => { vibrated.push(ms); return true; } } } }).net;
   assert.equal(webNet.triggerHaptic(), true);
-  assert.deepEqual(vibrated, [30]);
+  assert.deepEqual(vibrated, [45]);
 
-  // 3. Manifest ve TtsSamplePlayer.java statik kontrolü
+  // 4. Manifest ve TtsSamplePlayer.java statik kontrolü (API 33+ VibrationAttributes + USAGE_MEDIA + createOneShot(45L); EFFECT_HEAVY_CLICK yok)
   const fs = require('node:fs');
   const p = require('node:path');
   const manifest = fs.readFileSync(p.join(__dirname, '..', 'android/app/src/main/AndroidManifest.xml'), 'utf8');
@@ -914,7 +927,10 @@ test('v107.03: triggerHaptic Android VarakTtsNative op:haptic kullanır, web nav
   assert.match(manifest, /android\.permission\.VIBRATE/);
   assert.match(player, /"haptic"\.equals\(op\)/);
   assert.match(player, /VibratorManager/);
-  assert.match(player, /EFFECT_HEAVY_CLICK/);
-  assert.match(player, /createOneShot\(30L/);
+  assert.match(player, /VibrationAttributes/);
+  assert.match(player, /USAGE_MEDIA/);
+  assert.match(player, /createOneShot\(45L/);
+  assert.match(player, /vibrate\(effect,\s*attrs\)/);
+  assert.doesNotMatch(player, /EFFECT_HEAVY_CLICK/, 'API 29+ cihazlarda createOneShot yolunu gölgeleyen koşulsuz EFFECT_HEAVY_CLICK kaldırılmalı');
   assert.match(player, /hasVibrator\(\)/);
 });

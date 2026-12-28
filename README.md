@@ -76,6 +76,11 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
+### v107.04 Varak Dinle
+
+- Android 13–15 ve Xiaomi/HyperOS titreşim düzeltmesi: `TtsSamplePlayer` içinde `VibrationAttributes.USAGE_MEDIA` (API 33+) / `AudioAttributes.USAGE_MEDIA` (API 26–32) ve tek vuruşlu `createOneShot(45 ms, 220/DEFAULT_AMPLITUDE)` kullanıldı; `listen-io.js` native hata/false dönüşünde `navigator.vibrate(45)` yedeğine düşer; `#listenMenu` içinde "Titreşim" açıldığında anında tek test titreşimi verilir.
+- Okuyucu üst çubuk sadeleştirmesi: alt hızlı erişim çubuğunda (`#readerDock`) zaten yer alan Aa, Yer imi ve ⋯ düğmeleri üst çubuktan kaldırıldı; üstte yalnız geri düğmesi ve kitap adı/yazarı kaldı.
+
 ### v107.03 Varak Dinle
 
 - Eller serbest mod ve tıklanabilir küre: alt geniş konuşma tuşu kaldırıldı, `#listenOrb` erişilebilir küre düğmesine çevrildi; karşılama ve cevap sesi bittikten ~300 ms sonra otomatik dinleme başlar, menüden "Otomatik dinleme" açılıp kapatılabilir.
@@ -218,7 +223,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.03** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.04** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

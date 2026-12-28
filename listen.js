@@ -174,7 +174,7 @@
       try { N.triggerHaptic(); return; } catch {}
     }
     try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(30);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(45);
     } catch {}
   }
 
@@ -1896,9 +1896,12 @@
     if (val) val.textContent = state.listenHaptic ? 'Açık' : 'Kapalı';
   }
   function setHaptic(on) {
-    state.listenHaptic = !!on;
+    const next = !!on;
+    const turnedOn = next && !state.listenHaptic;
+    state.listenHaptic = next;
     savePrefs({ listenHaptic: state.listenHaptic });
     updateHapticUi();
+    if (turnedOn) fireReplyHaptic();
   }
   function hideSubEls() {
     for (const id of Object.values(SUB)) { const n = $(id); if (n) n.hidden = true; }

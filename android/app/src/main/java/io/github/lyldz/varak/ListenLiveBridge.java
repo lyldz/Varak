@@ -1296,7 +1296,9 @@ final class ListenLiveBridge {
         String low = reason != null ? reason.toLowerCase(Locale.ROOT) : "";
         if (httpStatus == 401 || httpStatus == 403) return "auth";
         if (httpStatus == 429) return "quota";
-        if (low.contains("api_key") || low.contains("unauthenticated") || low.contains("unauthorized")
+        if (low.contains("api_key") || low.contains("api_key_invalid") || low.contains("api key")
+                || low.contains("not valid") || low.contains("expired") || low.contains("key expired")
+                || low.contains("unauthenticated") || low.contains("unauthorized")
                 || low.contains("permission") || (low.contains("invalid") && low.contains("key"))) {
             return "auth";
         }

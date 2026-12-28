@@ -7873,7 +7873,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '107.05';
+const APP_VERSION = '108.00';
 function installedAppVersion() {
   try {
     const version = window.VarakNative?.getVersionName?.()?.trim();

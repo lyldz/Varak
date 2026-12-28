@@ -76,6 +76,12 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
+### v108.00 Varak Dinle Canlı Mod
+
+- Çift konuşma modu: Varsayılan **Ekonomik** mod korunarak `#listenMenu` içine **Canlı** (Gemini Live API `BidiGenerateContent`) gerçek zamanlı sesli sohbet modu eklendi.
+- Sıfır harici bağımlılıklı Android native ses ve WebSocket köprüsü (`LiteWebSocket.java`, `ListenLiveBridge.java`): saf Java RFC 6455 TLS WebSocket (opcode 1/2 UTF-8 JSON, arka plan I/O, 10 sn socket / 12 sn setup timeout), donanım AEC/NS (16 kHz giriş / 24 kHz çıkış), anlık söz kesme (barge-in), 40 sn sessizlik uykusu, 1→2 `AndroidKeyStore` anahtar failover ve resmi model sırası fallback (`gemini-live-1` → `gemini-3.1-flash-live-preview` → `gemini-2.5-flash-native-audio-preview-12-2025`).
+- 16.000 karakter spoilersız kitap bağlamı (`listen-live-core.js`), tek satır canlı süre/maliyet/aşama göstergesi (`#listenLiveBar`) ve hata/kota anında tek dokunuşla Ekonomik moda geçiş eklendi.
+
 ### v107.05 Varak Dinle
 
 - Köprü kayıt sırası düzeltmesi: `MainActivity.load()` içinde tüm WebMessageListener/JS köprüleri (`VarakSecrets`, `VarakTtsNative`, `VarakListenMic`, `VarakNative`) `super.load()` ilk `loadUrl` öncesinde kaydedilir; soğuk açılışta ilk belgede köprü yokluğu giderildi.
@@ -229,7 +235,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.05** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **108.00** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

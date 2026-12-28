@@ -151,3 +151,53 @@ test('varak.sampleDismissed cihaz içi tercihtir: JSON yedeğine girmez, isSampl
   withSample.books.push({ id: 'sample1', title: 'Kâğıdın Sessizliği', isSample: true, cfi: '', pct: 0.2, posAt: 40, last: 50 });
   assert.equal(B.validate(withSample), '');
 });
+
+test('stats.day gerçek takvim günü olmalıdır', () => {
+  for (const day of ['2026-99-99', '2026-02-30', '2025-02-29', '2026-13-01', '2026-00-10', '2026-04-31']) {
+    assert.ok(B.validate({ v: 1, stats: [{ day, sec: 1, pages: 1 }] }), day);
+  }
+  for (const day of ['2026-01-01', '2024-02-29', '2026-12-31']) {
+    assert.equal(B.validate({ v: 1, stats: [{ day, sec: 1, pages: 1 }] }), '', day);
+  }
+});
+
+test('stats.bookSpans birleştirmesi eksik veya geçersiz tarafı doğru korur', async () => {
+  const day = '2026-01-02';
+  const db = fakeDb({ stats: [{ day, sec: 0, pages: 0, books: {}, bookPages: {}, bookSpans: { b1: ['08:00', '09:00'], b2: null } }] });
+  const backup = { v: 1, stats: [{ day, sec: 0, pages: 0, books: {}, bookPages: {}, bookSpans: { b1: ['10:00', '11:00'], b2: ['12:00', '13:00'] } }] };
+  assert.equal(B.validate(backup), '');
+  await restore(db, backup);
+  assert.deepEqual(db.data.stats[0].bookSpans, { b1: ['08:00', '11:00'], b2: ['12:00', '13:00'] });
+});
+
+test('aynı yedekteki mükerrer kitap kimliği noFile sayımını şişirmez', async () => {
+  const book = { id: 'h1', title: 'A', cfi: '', pct: 0, last: 0, added: 0 };
+  const db = fakeDb();
+  const rep = await restore(db, { v: 1, books: [book, { ...book }] });
+  assert.equal(db.data.books.length, 1);
+  assert.equal(rep.booksAdded, 1);
+  assert.equal(rep.noFile, 1);
+});
+
+test('attachFile CFI’siz yüzde konumunu korur; yeni stats normalize edilir ve 2. geri yükleme no-op kalır', async () => {
+  const shell = { id: 'b1', title: 'A', cfi: '', pct: 0.4, posAt: 100, noFile: true };
+  const imported = { id: 'b1', title: 'A', cfi: 'epubcfi(/6/4)', pct: 0, posAt: 0, cover: 'KAPAK' };
+  const attached = B.attachFile(shell, imported);
+  assert.equal(attached.cfi, '');
+  assert.equal(attached.pct, 0.4);
+  assert.equal(attached.posAt, 100);
+  assert.equal(attached.cover, 'KAPAK');
+
+  const backup = {
+    v: 1,
+    stats: [{ day: '2026-01-01', sec: 0, pages: 0, books: { b1: 0, b2: 0 }, bookPages: { b1: 1 }, bookSpans: { b1: ['08:00', '10:00'] } }],
+  };
+  const db = fakeDb();
+  const rep1 = await restore(db, backup);
+  assert.equal(rep1.written, 1);
+  assert.equal(db.data.stats[0].pages, 1);
+  const snap = clone(db.data);
+  const rep2 = await restore(db, backup);
+  assert.deepEqual(db.data, snap);
+  assert.equal(rep2.written, 0);
+});

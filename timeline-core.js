@@ -226,14 +226,28 @@
     }
     all.sort((a, b) => a.start - b.start || b.secs - a.secs);
     const merged = [];
+    const idAt = new Map();
     for (const s of all) {
       let hit = -1;
-      for (let i = merged.length - 1; i >= 0; i--) {
-        if (s.start - merged[i].start > DEDUPE_WINDOW_SEC && !(s.estimated && merged[i].estimated)) break;
-        if (sameSessionPair(merged[i], s)) { hit = i; break; }
+      if (s.id && idAt.has(s.id)) {
+        hit = idAt.get(s.id);
+      } else {
+        for (let i = merged.length - 1; i >= 0; i--) {
+          if (s.start - merged[i].start > DEDUPE_WINDOW_SEC && !(s.estimated && merged[i].estimated)) break;
+          if (sameSessionPair(merged[i], s)) { hit = i; break; }
+        }
       }
-      if (hit >= 0) merged[hit] = mergeTwo(merged[hit], s);
-      else merged.push(s);
+      if (hit >= 0) {
+        const prev = merged[hit];
+        const mergedSession = mergeTwo(prev, s);
+        if (prev.id && prev.id !== mergedSession.id && idAt.get(prev.id) === hit) idAt.delete(prev.id);
+        merged[hit] = mergedSession;
+        if (mergedSession.id) idAt.set(mergedSession.id, hit);
+      } else {
+        const idx = merged.length;
+        merged.push(s);
+        if (s.id) idAt.set(s.id, idx);
+      }
     }
     return merged;
   }
@@ -270,10 +284,15 @@
 
   function fmtGap(sec) {
     const s = Math.max(0, Math.round(sec || 0));
-    if (s < 3600) return `${Math.round(s / 60)} dk ara`;
+    if (s < 3600) {
+      const m = Math.round(s / 60);
+      return m >= 60 ? '1 sa ara' : `${m} dk ara`;
+    }
     if (s < 86400) {
-      const h = Math.floor(s / 3600);
-      const m = Math.round((s % 3600) / 60);
+      let h = Math.floor(s / 3600);
+      let m = Math.round((s % 3600) / 60);
+      if (m >= 60) { m = 0; h += 1; }
+      if (h >= 24) return '1 gün ara';
       return m >= 5 ? `${h} sa ${m} dk ara` : `${h} sa ara`;
     }
     const d = Math.round(s / 86400);

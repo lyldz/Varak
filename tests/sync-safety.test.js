@@ -390,3 +390,80 @@ test('D1: "Tümünü senkronla" yüzde olarak alınan konumda eski CFI\'yi kayda
   await ctx.run();
   assert.deepEqual([written.pct, written.cfi, written.cfiPrev], [0.2, '', 'epubcfi(/6/8!/4/2)']);
 });
+
+test('401 ve ağ hatası sayımı kalan örnek kitapları errors sayısına eklemez', async () => {
+  const books = [book({ id: 'b1' }), { id: 'sample1', isSample: true }, { id: 'sample2', sample: true }, book({ id: 'b2' })];
+  const auth = world(books, { b1: 401 });
+  const a = await auth.run();
+  assert.equal(a.errors, 2);
+  assert.deepEqual(auth.gets, ['b1']);
+  const net = world(books, { b1: 'net' });
+  assert.equal((await net.run()).errors, 2);
+  const push = await world(books, { b1: remote(), b2: remote({ percentage: 0.2 }) }, { push: { ok: false, status: 401 } }).run();
+  assert.equal(push.errors, 2);
+});
+
+test('mergeRemote byServer mark ve ask kayıtlarını sunucu vurgusuyla eşleştirmez', () => {
+  const clips = [{ id: 'c1', text: 'alıntı', note: 'sunucu notu', updated_at: 1750000000 }];
+  for (const type of ['mark', 'ask']) {
+    const local = [{ id: 'c1', type, bookId: 'b1', cfi: 'epubcfi(/6/4)', text: 'Yer işareti', note: 'yerel not', date: 1000 }];
+    const res = S.mergeRemote({
+      bookId: 'b1', local, clips, marks: [], now: NOW,
+      pendingClips: { deleted: new Set(), upsert: new Set() },
+      pendingMarks: { deleted: new Set(), upsert: new Set() },
+    });
+    assert.deepEqual(res.put, [], `${type} must not be overwritten by a server clip`);
+    assert.deepEqual(res.del, []);
+  }
+});
+
+test('mergeRemote aynı id çakışmasında yerel kaydı ezmez ve idempotent kalır', () => {
+  const local = [{ id: 'c1', remoteId: 'c4', type: 'hl', bookId: 'b1', cfi: 'epubcfi(/6/4)', text: 'alıntı bir', note: 'not' }];
+  const clips = [{ id: 'c1', text: 'alıntı bir', para: 1 }, { id: 'c4', text: 'alıntı bir', note: 'not' }];
+  const pendingClips = { deleted: new Set(), upsert: new Set() };
+  const pendingMarks = { deleted: new Set(), upsert: new Set() };
+  const first = S.mergeRemote({ bookId: 'b1', local, clips, marks: [], pendingClips, pendingMarks, now: NOW });
+  assert.deepEqual(first.put, []);
+  assert.deepEqual(first.del, []);
+  const after = new Map(local.map(x => [x.id, x]));
+  for (const id of first.del) after.delete(id);
+  for (const p of first.put) after.set(p.id, p);
+  const kept = after.get('c1');
+  assert.deepEqual([kept.cfi, kept.remoteId, kept.note], ['epubcfi(/6/4)', 'c4', 'not']);
+  const second = S.mergeRemote({ bookId: 'b1', local: [...after.values()], clips, marks: [], pendingClips, pendingMarks, now: NOW });
+  assert.deepEqual(second.put, []);
+  assert.deepEqual(second.del, []);
+});
+
+test('kuyruk: aynı tick içinde art arda flush + putAndFlush yeni kaydı hemen gönderir', async () => {
+  const st = memStore(), srv = fakeServer();
+  const q = queue(st, srv);
+  const first = q.flush();
+  q.put('clip', 'd1', 'n1', { id: 'n1', note: 'yeni' });
+  const second = q.flush();
+  await Promise.all([first, second]);
+  assert.equal(q.size(), 0);
+  assert.equal(srv.got.get('clip|d1|n1').note, 'yeni');
+});
+
+test('deletedIds yalnız aktif hesabın silmelerini döndürür', () => {
+  const st = memStore(), srv = fakeServer();
+  let acct = ACCT;
+  const q = queue(st, srv, () => acct);
+  q.put('clip', 'd1', 'n1', { id: 'n1', deleted: 1 });
+  acct = 'https://baska|u';
+  assert.deepEqual([...q.deletedIds()], []);
+  acct = ACCT;
+  assert.deepEqual([...q.deletedIds()], ['n1']);
+});
+
+test('decide/applyRemote geçersiz uzak yüzdeleri reddeder', () => {
+  const b = book();
+  const snapshot = { ...b };
+  for (const percentage of [NaN, Infinity, -Infinity, -0.5, 1.5]) {
+    const r = remote({ percentage });
+    assert.equal(S.decide(b, r, { account: ACCT, deviceId: 'ME' }), 'none');
+    assert.equal(S.applyRemote(b, r, ACCT, NOW), false);
+    assert.deepEqual(b, snapshot);
+  }
+});

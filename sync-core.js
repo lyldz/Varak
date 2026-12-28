@@ -34,6 +34,7 @@
     const local = num(book.pct);
     const changed = base ? num(book.posAt) !== num(base.t) : hasPos(book);
     if (!remote || typeof remote.percentage !== 'number') return hasPos(book) && changed ? 'push' : 'none';
+    if (!Number.isFinite(remote.percentage) || remote.percentage < 0 || remote.percentage > 1) return 'none';
     if (Math.abs(remote.percentage - local) <= SAME) return 'same';
     if (!hasPos(book)) return 'pull';
     if (remote.device_id === deviceId) return 'push'; // sunucudaki, bu cihazın eski yüklemesi
@@ -47,25 +48,34 @@
   }
 
   function applyRemote(book, remote, account, now) {
+    if (!book || !remote) return false;
+    const pct = remote.percentage;
+    if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 1) return false;
     const at = remote.timestamp ? remote.timestamp * 1000 : now;
-    book.pct = remote.percentage;
+    book.pct = pct;
     if (book.cfi && !isCfi(remote.progress)) book.cfiPrev = book.cfi; // yerini yüzde alan CFI kayıtta durur
     book.cfi = isCfi(remote.progress) ? remote.progress : '';
     book.posAt = at;
     book.last = Math.max(num(book.last), at);
     setBase(book, account);
+    return true;
   }
 
   // getRemote(b) -> {ok,status,data}; push(b) -> {ok,status}; save(b, eskiPosAt) -> bool; ask(b, remote) -> true: uzaktakini al
   async function syncAll({ books, account, deviceId, getRemote, push, save, ask, now = Date.now }) {
     const res = { pulled: 0, approx: 0, pushed: 0, same: 0, kept: 0, errors: 0, reason: '' };
     const fail = (reason, n = 1) => { res.errors += n; res.reason = reason; };
+    const remaining = from => {
+      let n = 0;
+      for (let j = from; j < books.length; j++) if (!isSample(books[j])) n++;
+      return n;
+    };
     for (let i = 0; i < books.length; i++) {
       if (isSample(books[i])) continue;
       const b = { ...books[i] }, seen = b.posAt;
       try {
         const r = await getRemote(b);
-        if (r.status === 401) { fail('auth', books.length - i); break; }
+        if (r.status === 401) { fail('auth', remaining(i)); break; }
         if (!r.ok && r.status !== 404) { fail(r.status); continue; }
         const remote = r.ok ? r.data : null;
         let action = decide(b, remote, { account, deviceId });
@@ -76,7 +86,7 @@
           if (await save(b, seen)) { res.pulled++; if (!b.cfi) res.approx++; }
         } else if (action === 'push') {
           const p = await push(b);
-          if (p.status === 401) { fail('auth', books.length - i); break; }
+          if (p.status === 401) { fail('auth', remaining(i)); break; }
           if (!p.ok) { fail(p.status); continue; }
           setBase(b, account);
           await save(b, seen);
@@ -87,7 +97,7 @@
           res.same++;
         }
       } catch {
-        fail('net', books.length - i); // ulaşılamayan sunucuda kalanları tek tek bekletme
+        fail('net', remaining(i)); // ulaşılamayan sunucuda kalanları tek tek bekletme
         break;
       }
     }
@@ -136,20 +146,27 @@
     // Aynı kimlikle yeniden gönderim sunucuda zararsızdır; yanıt gelmeden kayıt silinmez.
     function flush(keepalive) {
       if (busy) return busy;
-      busy = (async () => {
+      let done = false;
+      const run = (async () => {
         const tried = new Set();
-        for (;;) {
-          const e = mine().find(x => !tried.has(x.v));
-          if (!e) break;
-          tried.add(e.v);
-          let r;
-          try { r = await send(e, keepalive); } catch { break; }
-          // 404/405/501: sunucuda bu uç yok (düz KOReader); kayıt cihazda zaten duruyor, kuyrukta birikmesin
-          if (r.ok || [404, 405, 501].includes(r.status)) write(read().filter(x => x.v !== e.v));
-          else if (r.status === 401) break;
+        try {
+          for (;;) {
+            const e = mine().find(x => !tried.has(x.v));
+            if (!e) break;
+            tried.add(e.v);
+            let r;
+            try { r = await send(e, keepalive); } catch { break; }
+            // 404/405/501: sunucuda bu uç yok (düz KOReader); kayıt cihazda zaten duruyor, kuyrukta birikmesin
+            if (r.ok || [404, 405, 501].includes(r.status)) write(read().filter(x => x.v !== e.v));
+            else if (r.status === 401) break;
+          }
+        } finally {
+          done = true;
+          busy = null;
         }
-      })().finally(() => { busy = null; });
-      return busy;
+      })();
+      if (!done) busy = run;
+      return run;
     }
 
     const isDelete = e => !!(e.payload && e.payload.deleted);
@@ -161,7 +178,7 @@
     return {
       put, remove, flush, pending,
       size: () => mine().length,
-      deletedIds: () => new Set(read().filter(isDelete).map(e => e.id)),
+      deletedIds: () => new Set(mine().filter(isDelete).map(e => e.id)),
     };
   }
 
@@ -212,11 +229,21 @@
   // Bekleyen (henüz gönderilmemiş) silme geri gelmez, bekleyen değişiklik ezilmez.
   function mergeRemote({ bookId, local, clips, marks, pendingClips, pendingMarks, now }) {
     const byId = new Map(local.map(s => [s.id, s]));
-    const byServer = new Map(local.map(s => [serverId(s), s]));
+    const byServer = new Map(local.filter(s => s.type !== 'ask' && s.type !== 'mark').map(s => [serverId(s), s]));
     const onServer = new Set((clips || []).map(c => c.id));
     // Metinle eşleme yalnız sunucuda kendi karşılığı olmayan kayda yapılır ve kimlik bağlanır
     const byText = new Map(local.filter(s => s.type !== 'ask' && s.type !== 'mark' && s.text && !s.remoteId && !onServer.has(s.id) && !pendingClips.upsert.has(s.id))
       .map(s => [clipText(s.text), s]));
+    const deleting = new Set();
+    for (const it of clips || []) {
+      if (!it || !it.deleted || pendingClips.deleted.has(it.id)) continue;
+      const ex = byServer.get(it.id);
+      if (ex && !pendingClips.upsert.has(it.id)) deleting.add(ex.id);
+    }
+    for (const it of marks || []) {
+      if (!it || !it.deleted || pendingMarks.deleted.has(it.id)) continue;
+      if (byId.has(it.id) && !pendingMarks.upsert.has(it.id)) deleting.add(it.id);
+    }
     const put = [], del = [];
     let marksChanged = false;
     const secs = v => v || Math.floor(now / 1000);
@@ -240,7 +267,7 @@
           if (note !== mine && !(bytes(mine) > NOTE_BYTES && mine.startsWith(note))) { next.note = note; next.mod = secs(it.updated_at) * 1000; changed = true; }
         }
         if (changed) put.push(next);
-      } else if (it.text) {
+      } else if (it.text && (!byId.has(it.id) || deleting.has(it.id))) {
         put.push({ id: it.id, type: 'hl', bookId, cfi: '', text: it.text, note: it.note || '', color: it.color || '#e0b84a', spine: it.spine || it.spine_index || 0, date: secs(it.created_at || it.updated_at) * 1000, ...(Object.keys(srv).length ? { srv } : {}) });
       }
     }

@@ -185,3 +185,63 @@ test('VarakListenLiveClient: aşama göstergesi (dns->tls->setup->listening) ve 
   assert.deepEqual(errors, [['network', 'ws_1008']]);
   assert.equal(client.isActive(), false);
 });
+
+test('estimateLiveCost sonsuz/negatif girdilerde sonlu negatif-olmayan maliyet döndürür', () => {
+  assert.equal(Live.estimateLiveCost({ usage: { responseTokens: Infinity } }).usd, 0);
+  const c = Live.estimateLiveCost({
+    elapsedMs: Infinity,
+    inputBytes: Infinity,
+    outputBytes: -Infinity,
+    usage: { promptTokens: Infinity, cachedTokens: Infinity, responseTokens: -Infinity },
+  });
+  assert.ok(Number.isFinite(c.usd) && c.usd >= 0 && !Object.is(c.usd, -0));
+});
+
+test('buildLiveContext negatif readLen spoiler sızdırmaz', () => {
+  const out = Live.buildLiveContext({ title: 'Kitap', text: 'GIZLI_SON_BOLUM_SPOILER_999 devamı.', readLen: -1 }, []);
+  assert.equal(out.includes('GIZLI_SON_BOLUM_SPOILER_999'), false);
+});
+
+test('VarakListenLiveClient: onMetrics içinde disconnect edilirse connect mesajı gönderilmez; transkript parçaları birleşir', () => {
+  const clientFactory = require('../listen-live.js');
+  const posted = [];
+  const transcripts = [];
+  let bridgeListener = null;
+  const mockRoot = {
+    VarakListenLiveCore: Live,
+    VarakListenLive: {
+      addEventListener(ev, fn) { if (ev === 'message') bridgeListener = fn; },
+      postMessage(raw) { posted.push(JSON.parse(raw)); },
+    },
+    document: { addEventListener() {}, visibilityState: 'visible' },
+    addEventListener() {},
+  };
+  const client = clientFactory(mockRoot);
+  let first = true;
+  const ok = client.connect({
+    context: { title: 'Test', text: 'Metin', readLen: 5 },
+    cast: [],
+    who: 'narrator',
+    voice: 'Kore',
+    callbacks: {
+      onMetrics() { if (first) { first = false; client.disconnect('test'); } },
+    },
+  });
+  assert.equal(ok, false);
+  assert.equal(posted.some(m => m.op === 'connect'), false);
+  assert.equal(client.isActive(), false);
+
+  assert.equal(client.connect({
+    context: { title: 'Test', text: 'Metin', readLen: 5 },
+    cast: [],
+    who: 'narrator',
+    voice: 'Kore',
+    callbacks: { onTranscript(t) { transcripts.push(t); } },
+  }), true);
+  const id = posted.find(m => m.op === 'connect').id;
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'model', text: 'Merhaba' }) });
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'model', text: ' dünya' }) });
+  bridgeListener({ data: JSON.stringify({ id, type: 'transcript', role: 'model', text: '!' }) });
+  assert.equal(transcripts[transcripts.length - 1].text, 'Merhaba dünya!');
+  client.disconnect('test');
+});

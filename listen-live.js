@@ -100,6 +100,7 @@
   function startTicker(sess) {
     clearTicker(sess);
     emitMetrics(sess);
+    if (!sess || sess !== active) return;
     sess.timer = setInterval(() => emitMetrics(sess), 1000);
   }
 
@@ -107,9 +108,6 @@
     const piece = String(chunk || '');
     if (!piece) return prev;
     if (!prev) return piece.trimStart();
-    if (piece.startsWith(' ') || prev.endsWith(' ') || /^[.,!?;:…)]/.test(piece)) {
-      return prev + piece;
-    }
     return prev + piece;
   }
 
@@ -297,6 +295,7 @@
     };
     active = sess;
     startTicker(sess);
+    if (active !== sess) return false;
     armConnectGuard(sess);
 
     const ok = postBridge({

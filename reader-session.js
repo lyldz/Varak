@@ -22,8 +22,20 @@
       wait(schedule, cancel) {
         if (signal.aborted) return Promise.resolve(null);
         return new Promise(resolve => {
-          const id = schedule(value => { resolve(value ?? true); release(); });
-          const release = own(() => { cancel(id); resolve(null); });
+          let id, done = false, release;
+          const finish = value => {
+            if (done) return;
+            done = true;
+            release();
+            resolve(value ?? true);
+          };
+          release = own(() => {
+            if (done) return;
+            done = true;
+            try { cancel(id); } catch {}
+            resolve(null);
+          });
+          id = schedule(finish);
         });
       },
       dispose() {
@@ -43,7 +55,7 @@
     function close(keepHome) {
       const session = current;
       current = null;
-      if (session?.book) {
+      if (session?.ready && session.book) {
         attempt(() => { session.reading.toPct = reader.position(); });
         attempt(() => library.saveReading(session.reading));
         attempt(() => library.savePosition(session.book));
@@ -57,7 +69,7 @@
     function open(id) {
       if (current && current.id === id) return current.opening;
       close(true);
-      const session = Object.assign(createScope(), { id, book: null, view: null, reading: null });
+      const session = Object.assign(createScope(), { id, book: null, view: null, reading: null, ready: false });
       current = session;
       session.opening = load(session);
       return session.opening;
@@ -87,7 +99,10 @@
         ui.mount(session);
         attempt(() => device.connect(session));
         const view = await reader.create(file, session);
-        if (!view) return;
+        if (!view) {
+          if (session.active && current === session) close(true);
+          return;
+        }
         session.own(() => view.destroy());
         if (!session.active) return;
         session.view = view;
@@ -102,6 +117,7 @@
         reader.positionReady(restored);
         await attempt(() => reader.restoreHighlights(session));
         if (!session.active) return;
+        session.ready = true;
         ui.ready(session);
         attempt(() => device.syncOpened(session));
         return session;

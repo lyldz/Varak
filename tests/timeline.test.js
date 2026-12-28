@@ -193,3 +193,20 @@ test('timeline-core.js tüm paket, SW, HTML, CI ve yedekleme noktalarında kayı
   assert.match(app, /\/api\/v1\/stats\/sessions\/export\?tz=/);
   assert.match(app, /\['time', 'Zaman'\]/);
 });
+
+test('fmtGap 60 dk ve 24 sa sınırlarını taşır', () => {
+  assert.equal(TL.fmtGap(3570), '1 sa ara');
+  assert.equal(TL.fmtGap(3599), '1 sa ara');
+  assert.equal(TL.fmtGap(86370), '1 gün ara');
+  assert.equal(TL.fmtGap(86399), '1 gün ara');
+});
+
+test('mergeSessions aynı kimlikli oturumu 90 sn üstü farkta da tekilleştirir', () => {
+  const merged = TL.mergeSessions(
+    [{ id: 'sess-dup', bookId: 'b1', start: 1700000000, secs: 10 }],
+    [{ id: 'sess-dup', bookId: 'b1', start: 1700000091, secs: 10 }],
+    [{ id: 'b1', title: 'Kitap' }],
+  );
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].secs, 10);
+});

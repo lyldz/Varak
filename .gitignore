@@ -10,3 +10,4 @@ android/capacitor-cordova-android-plugins/
 android/app/keystore/
 android/app/keystore.properties
 *.jks
+.tear-failures/

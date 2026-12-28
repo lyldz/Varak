@@ -12,13 +12,16 @@ const BOOL_KEYS = [
   'ttsAutoFallback',
 ];
 
-test('all 73 settings are present with valid defaults', () => {
+test('all 74 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 73);
+  assert.equal(Object.keys(def).length, 74);
   assert.equal(def.paperTex, 'none');
   assert.equal(def.inkTex, 'none');
   assert.equal(def.inkStrength, 60);
   assert.equal(def.footMode, 'chapter');
+  assert.equal(def.listenSttMode, 'auto');
+  assert.equal(sanitizePrefs({ listenSttMode: 'device' }, false).listenSttMode, 'device');
+  assert.equal(sanitizePrefs({ listenSttMode: 'bogus' }, false).listenSttMode, 'auto');
   assert.equal(sanitizePrefs({ footMode: 'book' }, false).footMode, 'book');
   assert.equal(sanitizePrefs({ footMode: 'page' }, false).footMode, 'page');
   assert.equal(sanitizePrefs({ footMode: 'bogus' }, false).footMode, 'chapter');

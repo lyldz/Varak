@@ -48,8 +48,8 @@
     cast: [], castLoaded: false, castOpen: false, castReadLen: null,
     questionsOpen: true, questionsFor: '',
     subSheet: null, textMode: false, histTab: false, histSelected: null, history: [],
-    voice: 'Kore', speed: 1, orb: 'idle',
-    listeningActive: false, stoppingMic: false, micPartial: '',
+    voice: 'Kore', speed: 1, sttMode: 'auto', orb: 'idle',
+    listeningActive: false, stoppingMic: false, transcribing: false, micMode: 'device', micPartial: '',
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null, hintText: '',
     pendingJump: null, jumpHadNoSavedText: false, dismissedJumpKey: '',
     liveTurnIndex: -1, liveSync: null, fillerPlaying: false, fillerTimer: 0, fillerSeed: 0, recentFillers: [],
@@ -109,6 +109,12 @@
     const def = C && Number.isFinite(Number(C.DEFAULT_SPEED)) ? Number(C.DEFAULT_SPEED) : 1;
     return clampSpeed(Number.isFinite(n) ? n : def);
   }
+  function readSttMode() {
+    const pref = readHostPrefs().listenSttMode;
+    if (pref === 'auto' || pref === 'device') return pref;
+    const saved = safeLS.get('varak.listenSttMode');
+    return saved === 'device' ? 'device' : 'auto';
+  }
   function savePrefs(patch) {
     const H = host();
     if (H && typeof H.setPrefs === 'function') {
@@ -116,6 +122,7 @@
     }
     if (patch.listenVoice != null) safeLS.set('varak.listenVoice', String(patch.listenVoice));
     if (patch.listenSpeed != null) safeLS.set('varak.listenSpeed', String(patch.listenSpeed));
+    if (patch.listenSttMode != null) safeLS.set('varak.listenSttMode', String(patch.listenSttMode));
   }
   function formatSpeed(v) {
     try { return `${Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}×`; } catch { return `${String(v).replace('.', ',')}×`; }
@@ -154,6 +161,7 @@
       name,
       greet: typeof item.greet === 'string' ? item.greet.trim() : '',
       gender,
+      aliases: Array.isArray(item.aliases) ? item.aliases.filter(a => typeof a === 'string' && a.trim()).map(a => a.trim()).slice(0, 6) : [],
       qs: Array.isArray(item.qs) ? item.qs.filter(q => typeof q === 'string' && q.trim()).map(q => q.trim()).slice(0, 3) : [],
       nick: !!item.nick,
       color: Number.isInteger(item.color) ? item.color : style.color,
@@ -401,13 +409,29 @@
   }
 
   /* ---------- Görünüm durumları ---------- */
+  function setMicLevel(level) {
+    const orb = $('listenOrb');
+    if (!orb) return;
+    const v = !state.listeningActive || reducedMotion() ? 0 : Math.max(0, Math.min(1, Number(level) || 0));
+    orb.style.setProperty('--mic-level', v ? v.toFixed(3) : '0');
+  }
+  function setAudioOrbFlag(isAudio) {
+    const orb = $('listenOrb');
+    if (!orb) return;
+    if (isAudio) orb.dataset.audio = 'true';
+    else delete orb.dataset.audio;
+  }
   function updateMicButton() {
     const mic = $('listenMic');
     const hint = $('listenMicHint');
     let label = 'Konuşmak için dokun';
     let aria = 'Konuşmak için dokun';
     let pressed = false;
-    if (state.listeningActive || state.orb === 'listening') {
+    if (state.transcribing) {
+      label = 'Çözümleniyor · İptal';
+      aria = 'Çözümleniyor, iptal için dokun';
+      pressed = false;
+    } else if (state.listeningActive || state.orb === 'listening') {
       label = state.micPartial || 'Dinliyorum · Bitir';
       aria = 'Dinliyorum, durdurmak için dokun';
       pressed = true;
@@ -437,10 +461,15 @@
     state.orb = out;
     const orb = $('listenOrb');
     if (orb) orb.dataset.state = out;
+    if (out !== 'listening') { setMicLevel(0); setAudioOrbFlag(false); }
     const orbSmall = $('listenPersonOrb');
     if (orbSmall) orbSmall.dataset.state = out;
     const txt = $('listenStateText');
-    if (txt) txt.textContent = STATE_TEXT[out] || STATE_TEXT.idle;
+    if (txt) {
+      if (state.transcribing && out === 'thinking') txt.textContent = 'Çözümleniyor…';
+      else if (out === 'listening' && state.micMode === 'audio') txt.textContent = 'Dinliyorum…';
+      else txt.textContent = STATE_TEXT[out] || STATE_TEXT.idle;
+    }
     updateMicButton();
   }
   function setQuestionsOpen(on, { scroll = false, load = true } = {}) {
@@ -1125,6 +1154,7 @@
         character: ch,
         question: clean,
         history,
+        cast: state.cast,
         context: state.context,
         signal: ctrl.signal,
       });
@@ -1262,7 +1292,7 @@
       .finally(() => { if (state.preloadAbort === ctrl) state.preloadAbort = null; });
   }
 
-  /* ---------- Tek-dokunuş mikrofon (otomatik sessizlik algılama) ---------- */
+  /* ---------- Tek-dokunuş mikrofon (hibrit Gemini + cihaz yedeği) ---------- */
   function micSupported() {
     const N = net();
     if (!N || typeof N.isMicSupported !== 'function') return false;
@@ -1271,18 +1301,22 @@
   function resetMicUi() {
     state.listeningActive = false;
     state.stoppingMic = false;
+    state.transcribing = false;
+    state.micMode = 'device';
     state.micPartial = '';
+    setMicLevel(0);
+    setAudioOrbFlag(false);
     updateMicButton();
   }
   function handleMicError(err) {
     resetMicUi();
     if (isAbort(err)) {
-      if (state.orb === 'listening') setOrb('idle');
+      if (state.orb === 'listening' || state.orb === 'thinking') setOrb('idle');
       return;
     }
-    if (state.orb === 'listening') setOrb('idle');
+    if (state.orb === 'listening' || state.orb === 'thinking') setOrb('idle');
     let kind = classify(err);
-    if (!['mic-denied', 'mic-unsupported', 'mic-busy', 'no-speech'].includes(kind)) {
+    if (!['mic-denied', 'mic-unsupported', 'mic-busy', 'no-speech', 'stt-fallback', 'stt-quota', 'stt-network'].includes(kind)) {
       const msg = String((err && err.message) || err || '').toLowerCase();
       if (/denied|permission|izin/.test(msg)) kind = 'mic-denied';
       else if (/busy|meşgul/.test(msg)) kind = 'mic-busy';
@@ -1292,12 +1326,22 @@
       showHintNote('Sesini anlayamadım. Tekrar dokunup söyle ya da yazarak sor.');
       return;
     }
+    if (kind === 'stt-fallback' || kind === 'stt-quota' || kind === 'stt-network') {
+      const H = host();
+      if (H && typeof H.toast === 'function') H.toast('Akıllı algılama ulaşılamadı, telefon mikrofonu kullanıldı');
+      showHintNote('Telefon mikrofonu hazır. Tekrar dokunup söyle ya da yazarak sor.');
+      return;
+    }
     if (['mic-denied', 'mic-unsupported', 'mic-busy'].includes(kind)) showError(kind);
     else showError(kind === 'no-text' ? 'generic' : kind, beginListening);
   }
   function finishMicResult(res) {
     resetMicUi();
     if (!state.open) return;
+    if (res && typeof res === 'object' && res.fallbackUsed) {
+      const H = host();
+      if (H && typeof H.toast === 'function') H.toast('Akıllı algılama ulaşılamadı, telefon mikrofonu kullanıldı');
+    }
     if (res && typeof res === 'object' && res.ok === false) { handleMicError(res); return; }
     if (res && typeof res === 'object' && res.kind && ['denied', 'mic-denied', 'busy', 'mic-busy', 'unsupported', 'mic-unsupported'].includes(res.kind)) { handleMicError(res); return; }
     const text = normalizeText(res);
@@ -1307,6 +1351,20 @@
       return;
     }
     sendMessage(text);
+  }
+  function sttHintsForCurrent() {
+    const C = core();
+    const cur = currentBook();
+    if (C && typeof C.buildSttHints === 'function') {
+      try {
+        return C.buildSttHints({
+          title: (cur && cur.title) || (state.context && state.context.title) || '',
+          chapter: (state.context && state.context.chapter) || '',
+          cast: state.cast,
+        });
+      } catch {}
+    }
+    return [];
   }
   function startRecognition() {
     const N = net();
@@ -1319,10 +1377,26 @@
     const myMic = ++state.micSeq;
     const ctrl = new AbortController();
     state.micAbort = ctrl;
+    const hints = sttHintsForCurrent();
     let pending;
     try {
       pending = N.startListening({
         signal: ctrl.signal,
+        mode: state.sttMode,
+        hints,
+        context: state.context,
+        character: currentCharacter(),
+        onMode: mode => {
+          if (!state.open || myMic !== state.micSeq || !state.listeningActive) return;
+          state.micMode = mode === 'audio' ? 'audio' : 'device';
+          setAudioOrbFlag(state.micMode === 'audio');
+          const txt = $('listenStateText');
+          if (txt && state.orb === 'listening') txt.textContent = state.micMode === 'audio' ? 'Dinliyorum…' : STATE_TEXT.listening;
+        },
+        onRms: level => {
+          if (!state.open || myMic !== state.micSeq || !state.listeningActive) return;
+          setMicLevel(level);
+        },
         onPartial: partial => {
           if (!state.open || myMic !== state.micSeq || !state.listeningActive) return;
           const clean = String(partial || '').trim();
@@ -1330,6 +1404,15 @@
             state.micPartial = clean.slice(-64);
             updateMicButton();
           }
+        },
+        onTranscribing: () => {
+          if (!state.open || myMic !== state.micSeq) return;
+          state.listeningActive = false;
+          state.stoppingMic = false;
+          state.transcribing = true;
+          setMicLevel(0);
+          setAudioOrbFlag(false);
+          setOrb('thinking', 'ask');
         },
       });
     } catch (err) {
@@ -1344,7 +1427,7 @@
     }).catch(err => {
       if (state.micAbort === ctrl) state.micAbort = null;
       if (!state.open || myMic !== state.micSeq) return;
-      if (state.orb === 'listening' || state.listeningActive || state.stoppingMic) handleMicError(err);
+      if (state.orb === 'listening' || state.listeningActive || state.stoppingMic || state.transcribing) handleMicError(err);
     });
   }
   function beginListening() {
@@ -1352,6 +1435,8 @@
     if (!micSupported()) { showError('mic-unsupported'); return; }
     state.listeningActive = true;
     state.stoppingMic = false;
+    state.transcribing = false;
+    state.micMode = 'device';
     state.micPartial = '';
     hideHintNote();
     clearError();
@@ -1380,6 +1465,14 @@
     if (e && e.preventDefault) e.preventDefault();
     if (!state.open) return;
     if (!net()) { showServiceError(); return; }
+    if (state.transcribing) {
+      state.micSeq++;
+      abortKey('micAbort');
+      stopAudioAndMic();
+      resetMicUi();
+      setOrb('idle');
+      return;
+    }
     if (state.stoppingMic) return;
     if (state.listeningActive) {
       stopListeningAndSend();
@@ -1664,6 +1757,17 @@
     savePrefs({ listenSpeed: state.speed });
     updateSpeedUi();
   }
+  function updateSttUi() {
+    const autoBtn = $('listenSttAuto');
+    const devBtn = $('listenSttDevice');
+    if (autoBtn) autoBtn.setAttribute('aria-pressed', String(state.sttMode !== 'device'));
+    if (devBtn) devBtn.setAttribute('aria-pressed', String(state.sttMode === 'device'));
+  }
+  function setSttMode(mode) {
+    state.sttMode = mode === 'device' ? 'device' : 'auto';
+    savePrefs({ listenSttMode: state.sttMode });
+    updateSttUi();
+  }
   function hideSubEls() {
     for (const id of Object.values(SUB)) { const n = $(id); if (n) n.hidden = true; }
   }
@@ -1673,7 +1777,7 @@
     state.subSheet = name;
     const more = $('listenMore');
     if (more) more.setAttribute('aria-expanded', 'false');
-    if (name === 'menu') resetClearConfirm();
+    if (name === 'menu') { resetClearConfirm(); updateSttUi(); }
     else if (name === 'voice') renderVoiceList();
     else if (name === 'speed') updateSpeedUi();
     const box = $(SUB[name]);
@@ -1785,8 +1889,10 @@
     state.threadId = threadIdFor(cur.id, state.who);
     state.voice = readVoice();
     state.speed = readSpeed();
+    state.sttMode = readSttMode();
     updatePerson();
     updateSpeedUi();
+    updateSttUi();
     setOrb('idle');
     focusEl($('listenPerson'));
     if (myOpen !== state.openSeq) return;
@@ -1952,6 +2058,8 @@
   on('listenClearConfirm', 'click', clearThreads);
   on('listenVoiceRow', 'click', () => { closeSub(false); openSub('voice'); });
   on('listenSpeedRow', 'click', () => { closeSub(false); openSub('speed'); });
+  on('listenSttAuto', 'click', () => setSttMode('auto'));
+  on('listenSttDevice', 'click', () => setSttMode('device'));
   on('listenVoiceClose', 'click', () => closeSub(true));
   on('listenSpeedClose', 'click', () => closeSub(true));
   on('listenSpeedMinus', 'click', () => setSpeed(state.speed - 0.1));

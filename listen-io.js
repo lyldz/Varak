@@ -9,11 +9,19 @@
   const AI_TIMEOUT_MS = 90000;
   const NATIVE_REPLY_MS = 8000;
   const MIC_TIMEOUT_MS = 120000; // izin penceresi de bu süreye girer
+  const STT_TIMEOUT_MS = 15000;
+  const STT_MODEL = 'gemini-3.5-flash-lite';
+  const STT_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+  const STT_DEVICE_COOLDOWN_MS = 60000;
   const NATIVE_ID_BASE = 1000000; // tts.js ve wipe.js aynı köprüde küçük kimlik kullanır
   const MESSAGES = {
     'mic-denied': 'Mikrofon izni verilmedi.',
     'mic-unsupported': 'Bu cihazda konuşma tanıma desteklenmiyor.',
     'mic-busy': 'Mikrofon şu an kullanılamıyor.',
+    'audio-unavailable': 'Ses kaydı başlatılamadı.',
+    'stt-fallback': 'Akıllı algılama ulaşılamadı, telefon mikrofonu kullanıldı.',
+    'stt-quota': 'Akıllı algılama kotası doldu.',
+    'stt-network': 'Ses çözümlenemedi.',
     'no-speech': 'Konuşma algılanmadı.',
     offline: 'İnternet bağlantısı yok.',
     'no-config': 'Önce yapay zekâ bağlantısını ve sesli okuma anahtarını ayarla.',
@@ -274,8 +282,9 @@
         n: ctx.readLen || 0,
         pct: Number.isFinite(ctx.pct) ? ctx.pct : 0,
         chapter: ctx.chapter || '',
-        characters: characters.map(({ id, name, greet, gender, nick, qs }) => ({
+        characters: characters.map(({ id, name, greet, gender, nick, qs, aliases }) => ({
           id, name, greet: greet || '', gender: gender || 'u',
+          ...(Array.isArray(aliases) && aliases.length ? { aliases: aliases.slice(0, 6) } : {}),
           ...(Array.isArray(qs) && qs.length ? { qs: qs.slice(0, 3) } : {}),
           ...(nick ? { nick: true } : {}),
         })),
@@ -311,10 +320,10 @@
     return { questions, context: result.context };
   }
 
-  async function askCharacter({ character, question, history, context, signal } = {}) {
+  async function askCharacter({ character, question, history, cast, context, signal } = {}) {
     if (!String(question || '').trim()) throw failure('no-speech');
     const result = await aiCall(signal, context, (opts, ctx) => core().buildChatPrompt({
-      ...opts, character, question, history: aiCore().usableHistory(history, ctx.readLen),
+      ...opts, character, question, cast, history: aiCore().usableHistory(history, ctx.readLen),
     }));
     return { answer: result.text, readLen: result.context.readLen, chapter: result.context.chapter, context: result.context };
   }
@@ -647,6 +656,160 @@
     }
   }
 
+  /* ---------- Gemini Ses Algılama (STT — doğrudan Google AI Studio anahtarları) ---------- */
+  let sttKeyPair;
+  let sttPrimaryBlockedUntil = 0;
+  let sttDeviceCooldownUntil = 0;
+
+  const cleanKey = value => (typeof value === 'string' ? value.trim() : '');
+
+  function sttRejectionCode(status, apiError) {
+    const details = Array.isArray(apiError?.details) ? apiError.details : [];
+    const text = [apiError?.status, apiError?.message, ...details.map(d => JSON.stringify(d))].join(' ');
+    if (/spend|budget|billing[_ -]+(?:limit|cap|disabled|not[_ -]enabled|quota|(?:is |must be )?required)|payment[_ -]+required|insufficient[_ -]?quota|hard[_ -]?quota|daily|per[_ -]?day|\b[rt]pd\b/i.test(text)) return 'quota';
+    if (status === 401 || /api[_ ]key[_ ]invalid/i.test(text)) return 'authentication';
+    if (status === 429 || /rate[_ -]?limit|per[_ -]?minute|\b[rt]pm\b|RetryInfo|resource[_ ]exhausted/i.test(text)) return 'rate_limit';
+    if (/quota/i.test(text)) return 'quota';
+    if (status === 403) return 'authentication';
+    return 'request';
+  }
+
+  function sttRetryDelayMs(response, apiError) {
+    const now = Date.now();
+    const header = response?.headers?.get?.('Retry-After')?.trim();
+    const delays = [];
+    if (header) delays.push(/^\d+(?:\.\d+)?$/.test(header) ? Number(header) * 1000 : Date.parse(header) - now);
+    if (Array.isArray(apiError?.details)) {
+      for (const { retryDelay } of apiError.details.filter(Boolean)) {
+        if (typeof retryDelay === 'string' && /^\d+(?:\.\d+)?s$/.test(retryDelay)) delays.push(Number.parseFloat(retryDelay) * 1000);
+        else if (retryDelay && typeof retryDelay === 'object') delays.push(Number(retryDelay.seconds ?? 0) * 1000 + Number(retryDelay.nanos ?? 0) / 1e6);
+      }
+    }
+    return Math.max(0, ...delays.filter(d => Number.isFinite(d) && d > 0));
+  }
+
+  function extractSttText(payload) {
+    const parts = payload?.candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return '';
+    return parts.filter(p => typeof p?.text === 'string' && !p?.thought).map(p => p.text).join(' ').trim();
+  }
+
+  async function requestGeminiStt(key, bodyObj, signal) {
+    const url = STT_ENDPOINT + encodeURIComponent(STT_MODEL) + ':generateContent';
+    const sendOnce = async payloadBody => {
+      let response;
+      try {
+        response = await root.fetch(url, {
+          method: 'POST', signal, redirect: 'error', credentials: 'omit', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify(payloadBody),
+        });
+      } catch (err) {
+        if (signal?.aborted) {
+          if (signal.reason?.name === 'TimeoutError') throw failure('stt-network', 'Ses çözümlenemedi.');
+          throw aborted();
+        }
+        throw failure('stt-network', 'Ses çözümlenemedi.');
+      }
+      if (signal?.aborted) {
+        if (signal.reason?.name === 'TimeoutError') throw failure('stt-network', 'Ses çözümlenemedi.');
+        throw aborted();
+      }
+      const data = await Promise.resolve().then(() => response.json()).catch(() => null);
+      return { response, data };
+    };
+    let { response, data } = await sendOnce(bodyObj);
+    // Model thinkingConfig parametresini reddederse tek sefer thinkingConfig olmadan dene.
+    if (!response.ok && response.status === 400 && bodyObj.generationConfig?.thinkingConfig
+        && /thinking/i.test(JSON.stringify(data?.error || ''))) {
+      const stripped = {
+        ...bodyObj,
+        generationConfig: { temperature: bodyObj.generationConfig.temperature, maxOutputTokens: bodyObj.generationConfig.maxOutputTokens },
+      };
+      ({ response, data } = await sendOnce(stripped));
+    }
+    if (!response.ok || data?.error) {
+      const status = response.ok ? data?.error?.code : response.status;
+      const reason = sttRejectionCode(status, data?.error);
+      const err = failure(reason === 'rate_limit' || reason === 'quota' ? 'stt-quota' : reason === 'authentication' ? 'auth' : 'stt-network',
+        reason === 'rate_limit' || reason === 'quota' ? 'Akıllı algılama kotası doldu.' : 'Ses çözümlenemedi.');
+      err.sttReason = reason;
+      if (reason === 'rate_limit' || reason === 'quota') err.retryDelayMs = sttRetryDelayMs(response, data?.error);
+      throw err;
+    }
+    const rawText = extractSttText(data);
+    const cleaned = typeof core().cleanSttTranscript === 'function' ? core().cleanSttTranscript(rawText) : rawText.trim();
+    return cleaned;
+  }
+
+  async function transcribeAudio({ audioBase64, mimeType = 'audio/wav', title, chapter, character, hints, signal } = {}) {
+    if (!audioBase64 || typeof audioBase64 !== 'string') throw failure('no-speech');
+    if (offline()) throw failure('offline');
+    if (signal?.aborted) throw aborted();
+    let keys;
+    try { keys = await root.VarakTts?.getKeys?.(); } catch { keys = null; }
+    if (signal?.aborted) throw aborted();
+    const key1 = cleanKey(keys?.key1 ?? keys?.geminiTtsKey1);
+    const key2 = cleanKey(keys?.key2 ?? keys?.geminiTtsKey2);
+    if (sttKeyPair?.key1 !== key1 || sttKeyPair?.key2 !== key2) {
+      sttKeyPair = { key1, key2 };
+      sttPrimaryBlockedUntil = 0;
+    }
+    const requestKeys = sttKeyPair;
+    const options = prefs();
+    const canFallback = options.ttsAutoFallback !== false && !!key2 && key2 !== key1;
+    if (!key1 && !canFallback) throw failure('no-config');
+    const prompt = typeof core().buildSttPrompt === 'function'
+      ? core().buildSttPrompt({ title, chapter, character, hints })
+      : 'Bu ses kaydını Türkçe olarak harfiyen yazıya dök. Konuşma yoksa boş döndür.';
+    const bodyObj = {
+      contents: [{
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: mimeType || 'audio/wav', data: audioBase64 } },
+          { text: prompt },
+        ],
+      }],
+      generationConfig: {
+        temperature: 0,
+        maxOutputTokens: 256,
+        thinkingConfig: { thinkingLevel: 'MINIMAL' },
+      },
+    };
+    const link = linked(signal, STT_TIMEOUT_MS);
+    try {
+      let text = '';
+      let fallbackUsed = false;
+      if (key1 && (!canFallback || Date.now() >= sttPrimaryBlockedUntil)) {
+        try {
+          text = await requestGeminiStt(key1, bodyObj, link.signal);
+        } catch (err) {
+          if (err?.name === 'AbortError' || signal?.aborted) throw aborted();
+          const reason = err?.sttReason;
+          const limited = reason === 'rate_limit' || reason === 'quota';
+          if (limited && sttKeyPair === requestKeys) {
+            const delay = err.retryDelayMs || (reason === 'rate_limit' ? 60000 : 600000);
+            sttPrimaryBlockedUntil = Math.max(sttPrimaryBlockedUntil, Date.now() + delay);
+          }
+          if (!canFallback || (!limited && reason !== 'authentication')) throw err;
+          text = await requestGeminiStt(key2, bodyObj, link.signal);
+          fallbackUsed = true;
+        }
+      } else {
+        text = await requestGeminiStt(key2, bodyObj, link.signal);
+        fallbackUsed = true;
+      }
+      if (!text) throw failure('no-speech');
+      return { text, fallbackUsed };
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) throw aborted();
+      if (err?.code === 'no-speech' || err?.code === 'offline' || err?.code === 'no-config') throw err;
+      throw err?.code ? err : failure('stt-network', 'Ses çözümlenemedi.');
+    } finally {
+      link.done();
+    }
+  }
+
   /* ---------- Mikrofon ---------- */
   const nativeMic = () => (typeof root.VarakListenMic?.postMessage === 'function' ? root.VarakListenMic : null);
   const webRecognition = () => root.SpeechRecognition || root.webkitSpeechRecognition;
@@ -655,8 +818,25 @@
   let micId = 0;
   let micListening = null;
 
-  function nativeSession(bridge, { onPartial }, done) {
+  function cleanMicHints(hints) {
+    if (!Array.isArray(hints)) return [];
+    return hints.map(h => String(h || '').replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 40);
+  }
+
+  function pickResultText(message, hints) {
+    const list = Array.isArray(message?.results) ? message.results : null;
+    if (list && list.length && typeof core().pickBestTranscript === 'function') {
+      return core().pickBestTranscript(list, message.scores, hints);
+    }
+    return String(message?.text || '');
+  }
+
+  function nativeSession(bridge, { mode = 'device', hints = [], context, character, onPartial, onRms, onMode, onTranscribing, fallbackFromAudio = false }, done) {
     const id = ++micId;
+    let transcribeCtrl = null;
+    let activeMode = mode;
+    let usedFallback = !!fallbackFromAudio;
+    let currentId = id;
     if (micListening !== bridge) {
       bridge.addEventListener('message', event => {
         let message;
@@ -665,39 +845,104 @@
       });
       micListening = bridge;
     }
-    const post = op => { try { bridge.postMessage(JSON.stringify({ id, op })); return true; } catch { return false; } };
+    const post = (op, extra) => {
+      try { bridge.postMessage(JSON.stringify({ id: currentId, op, ...(extra || {}) })); return true; }
+      catch { return false; }
+    };
+    const startWith = targetMode => {
+      activeMode = targetMode;
+      onMode?.(targetMode);
+      const extra = { mode: targetMode, ...(hints.length ? { hints } : {}) };
+      if (!post('start', extra)) done.reject(failure('mic-unsupported'));
+    };
     return {
-      start() { if (!post('start')) done.reject(failure('mic-unsupported')); },
-      stop() { post('stop'); },
-      cancel() { post('cancel'); },
+      start() { startWith(activeMode); },
+      stop() {
+        if (transcribeCtrl) { transcribeCtrl.abort(); return; }
+        post('stop');
+      },
+      cancel() {
+        if (transcribeCtrl) { transcribeCtrl.abort(); transcribeCtrl = null; return; }
+        post('cancel');
+      },
       receive(message) {
-        if (message.id !== id) return;
-        if (message.type === 'partial') onPartial?.(String(message.text || ''));
-        else if (message.type === 'result') done.resolve(message.text);
-        else if (message.type === 'error') done.reject(message.code === 'cancelled' ? aborted() : normalize({ code: message.code }));
+        if (message.id !== currentId) return;
+        if (message.type === 'rms') {
+          onRms?.(Number(message.level) || 0);
+        } else if (message.type === 'partial') {
+          onPartial?.(String(message.text || ''));
+        } else if (message.type === 'result') {
+          done.resolve(pickResultText(message, hints), usedFallback);
+        } else if (message.type === 'audio') {
+          onTranscribing?.();
+          transcribeCtrl = new AbortController();
+          transcribeAudio({
+            audioBase64: message.data,
+            mimeType: message.mimeType || 'audio/wav',
+            title: context?.title,
+            chapter: context?.chapter,
+            character,
+            hints,
+            signal: transcribeCtrl.signal,
+          }).then(res => {
+            transcribeCtrl = null;
+            done.resolve(res.text, false);
+          }).catch(err => {
+            transcribeCtrl = null;
+            if (err?.name === 'AbortError') { done.reject(aborted()); return; }
+            if (err?.code === 'no-speech') { done.reject(failure('no-speech')); return; }
+            sttDeviceCooldownUntil = Date.now() + STT_DEVICE_COOLDOWN_MS;
+            const fb = failure('stt-fallback', MESSAGES['stt-fallback']);
+            fb.fallbackToDevice = true;
+            done.reject(fb);
+          });
+        } else if (message.type === 'error') {
+          if (activeMode === 'audio' && message.code === 'audio-unavailable') {
+            usedFallback = true;
+            currentId = ++micId;
+            startWith('device');
+            return;
+          }
+          done.reject(message.code === 'cancelled' ? aborted() : normalize({ code: message.code }));
+        }
       },
     };
   }
 
-  function webSession(Recognition, { onPartial }, done) {
+  function webSession(Recognition, { hints = [], onPartial, onMode }, done) {
     const recognition = new Recognition();
-    let text = '', partial = '';
+    let finalText = '', partial = '';
     recognition.lang = 'tr-TR';
     recognition.interimResults = true;
     recognition.continuous = false;
-    recognition.maxAlternatives = 1;
+    recognition.maxAlternatives = 5;
     recognition.onresult = event => {
-      text = partial = '';
+      finalText = partial = '';
       for (const result of event.results) {
-        if (result.isFinal) text += result[0].transcript;
-        else partial += result[0].transcript;
+        if (result.isFinal) {
+          const alts = [], scores = [];
+          for (let i = 0; i < result.length; i++) {
+            const alt = result[i];
+            if (alt && typeof alt.transcript === 'string') {
+              alts.push(alt.transcript);
+              scores.push(typeof alt.confidence === 'number' ? alt.confidence : -1);
+            }
+          }
+          const picked = alts.length > 1 && typeof core().pickBestTranscript === 'function'
+            ? core().pickBestTranscript(alts, scores, hints)
+            : (alts[0] || '');
+          finalText += (finalText && picked ? ' ' : '') + picked;
+        } else if (result[0]?.transcript) {
+          partial += result[0].transcript;
+        }
       }
-      onPartial?.((text + partial).trim());
+      onPartial?.((finalText + (finalText && partial ? ' ' : '') + partial).trim());
     };
     recognition.onerror = event => done.reject(event.error === 'aborted' ? aborted() : normalize({ code: event.error }));
-    recognition.onend = () => done.resolve(text || partial);
+    recognition.onend = () => done.resolve(finalText || partial, false);
     return {
       start() {
+        onMode?.('device');
         try { recognition.start(); }
         catch { done.reject(failure('mic-busy')); }
       },
@@ -706,12 +951,27 @@
     };
   }
 
-  function startListening({ signal, onPartial } = {}) {
+  function resolveNativeModeSync(prefMode) {
+    if (prefMode === 'device' || offline() || Date.now() < sttDeviceCooldownUntil) return 'device';
+    if (!root.VarakTts || typeof root.VarakTts.getKeys !== 'function') return 'device';
+    if (typeof root.VarakTts.getKeysSync === 'function') {
+      const syncKeys = root.VarakTts.getKeysSync();
+      if (syncKeys !== null && syncKeys !== undefined) {
+        const hasKey = !!(cleanKey(syncKeys.key1 ?? syncKeys.geminiTtsKey1) || cleanKey(syncKeys.key2 ?? syncKeys.geminiTtsKey2));
+        return hasKey ? 'audio' : 'device';
+      }
+    }
+    return null; // asenkron getKeys() kontrolü gerekli
+  }
+
+  function startListening({ signal, mode, hints, context, character, onPartial, onRms, onMode, onTranscribing } = {}) {
     cancelListening();
     stopSpeaking(); // mikrofon kendi sesimizi duymasın
     const bridge = nativeMic(), Recognition = webRecognition();
     if (!bridge && !Recognition) return Promise.reject(failure('mic-unsupported'));
     if (signal?.aborted) return Promise.reject(aborted());
+    const cleanHints = cleanMicHints(hints);
+    const prefMode = mode || prefs().listenSttMode || 'auto';
     return new Promise((resolve, reject) => {
       let session = null, settled = false;
       const settle = () => {
@@ -723,22 +983,48 @@
         return true;
       };
       const done = {
-        resolve(value) {
+        resolve(value, fallbackUsed) {
           const text = String(value || '').trim();
           if (!settle()) return;
-          if (text) resolve({ text });
+          if (text) resolve(fallbackUsed ? { text, fallbackUsed: true } : { text });
           else reject(failure('no-speech'));
         },
         reject(error) { if (settle()) reject(error); },
       };
-      session = bridge ? nativeSession(bridge, { onPartial }, done) : webSession(Recognition, { onPartial }, done);
-      const cancel = session.cancel;
-      session.cancel = () => { done.reject(aborted()); cancel(); };
-      const onAbort = () => session.cancel();
-      const timer = setTimeout(() => { done.reject(failure('no-speech')); cancel(); }, MIC_TIMEOUT_MS);
+      const launch = resolvedMode => {
+        if (settled || signal?.aborted) { done.reject(aborted()); return; }
+        session = bridge
+          ? nativeSession(bridge, { mode: resolvedMode, hints: cleanHints, context, character, onPartial, onRms, onMode, onTranscribing }, done)
+          : webSession(Recognition, { hints: cleanHints, onPartial, onMode }, done);
+        const rawCancel = session.cancel;
+        session.cancel = () => { done.reject(aborted()); rawCancel(); };
+        mic = session;
+        session.start();
+      };
+      const onAbort = () => {
+        if (session) session.cancel();
+        else done.reject(aborted());
+      };
+      const timer = setTimeout(() => {
+        done.reject(failure('no-speech'));
+        session?.cancel?.();
+      }, MIC_TIMEOUT_MS);
       signal?.addEventListener('abort', onAbort, { once: true });
-      mic = session;
-      session.start();
+
+      if (!bridge) {
+        launch('device');
+        return;
+      }
+      const syncMode = resolveNativeModeSync(prefMode);
+      if (syncMode) {
+        launch(syncMode);
+        return;
+      }
+      // Yalnız getKeysSync henüz hazır değilse asenkron anahtar kontrolü yap.
+      Promise.resolve(root.VarakTts.getKeys()).then(keys => {
+        const hasKey = !!(cleanKey(keys?.key1 ?? keys?.geminiTtsKey1) || cleanKey(keys?.key2 ?? keys?.geminiTtsKey2));
+        launch(hasKey ? 'audio' : 'device');
+      }).catch(() => launch('device'));
     });
   }
 
@@ -769,7 +1055,7 @@
 
   return {
     collectReadContext, confirmJump, fetchCast, fetchQuestions, askCharacter, speakText, preloadClip, getCachedClipTexts, stopSpeaking,
-    startListening, stopListening, cancelListening, isMicSupported,
+    transcribeAudio, startListening, stopListening, cancelListening, isMicSupported,
     listThreads, getThread, saveThread, deleteThread, clearBookThreads, onNativeEvent,
   };
 });

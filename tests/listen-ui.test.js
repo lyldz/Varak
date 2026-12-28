@@ -105,7 +105,7 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
     'listenError', 'listenErrPrimary', 'listenErrRetry', 'listenErrSecondary',
     'listenBottom', 'listenVoiceBar', 'listenMic', 'listenMicHint', 'listenTextToggle',
     'listenTextBar', 'listenVoiceBack', 'listenForm', 'listenIn', 'listenSend',
-    'listenMenu', 'listenClearRow', 'listenClearCancel', 'listenClearConfirm', 'listenVoiceRow', 'listenSpeedRow',
+    'listenMenu', 'listenClearRow', 'listenClearCancel', 'listenClearConfirm', 'listenVoiceRow', 'listenSpeedRow', 'listenSttAuto', 'listenSttDevice',
     'listenVoicePicker', 'listenVoiceList', 'listenSpeedPicker', 'listenSpeedMinus', 'listenSpeedVal', 'listenSpeedPlus', 'listenSpeedRange',
   ]) {
     assert.ok(modal.includes(`id="${id}"`), `#mListen içinde #${id} bulunmalı`);
@@ -187,7 +187,7 @@ test('dokunma hedefleri: üst bar ≥44 px, ana alt düğmeler 48 px, liste/soru
     assert.ok(listenCss.includes(sel), sel);
   }
   for (const [sel, min] of [
-    ['.listenQ', 44], ['.listenCastRow', 56], ['.listenVoiceRow', 48], ['.listenRowBtn', 48],
+    ['.listenQ', 44], ['.listenCastRow', 56], ['.listenVoiceRow', 48], ['.listenRowBtn', 48], ['.listenSttBtn', 44],
     ['.listenHistRow', 44], ['.listenTab', 44], ['.listenContinue', 44], ['.listenSubClose,.listenRetryBtn', 44],
     ['.listenRowSmall', 44], ['.listenSpeedRange', 0],
   ]) {

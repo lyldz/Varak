@@ -69,6 +69,8 @@ body:is([data-theme=dark],[data-theme=black],[data-theme=navy],[data-theme=fores
 .listenOrbDots i{width:8px;height:8px;border-radius:50%;background:var(--fg);opacity:.25}
 .listenOrb[data-state=listening]{animation:listenOrbListening 1.6s ease-in-out infinite}
 .listenOrb[data-state=listening] .listenOrbRing{animation:listenRingPulse 1.6s ease-in-out infinite}
+.listenOrb[data-state=listening][data-audio="true"]{animation:none;transform:scale(calc(1 + var(--mic-level,0) * .08));transition:transform 90ms linear,opacity 200ms var(--ease-out)}
+.listenOrb[data-state=listening][data-audio="true"] .listenOrbRing{animation:none;transform:scale(calc(1 + var(--mic-level,0) * .14));opacity:calc(.2 + var(--mic-level,0) * .45);transition:transform 90ms linear,opacity 90ms linear}
 .listenOrb[data-state=speaking]{animation:listenOrbSpeaking 1.2s ease-in-out infinite}
 .listenOrb[data-state=speaking] .listenOrbRing{animation:listenRingPulse 1.2s ease-in-out infinite}
 .listenOrb[data-state=thinking] .listenOrbDots{opacity:1}
@@ -183,6 +185,11 @@ body:is([data-theme=dark],[data-theme=black],[data-theme=navy],[data-theme=fores
 
 .listenMenu{gap:2px}
 .listenMenuRow{display:flex;flex-direction:column;min-width:0}
+.listenSttRow{gap:6px;padding:8px 12px;border-top:1px solid var(--line);margin-top:4px}
+.listenSttLabel{font-size:13px;font-weight:700;color:var(--fg)}
+.listenSttSeg{display:grid;grid-template-columns:1fr 1fr;gap:6px;min-width:0}
+.listenSttBtn{min-height:44px;min-width:44px;padding:8px 10px;font-size:13px;font-weight:700;background:var(--soft);border:1px solid var(--line);border-radius:12px;color:var(--fg);cursor:pointer;overflow-wrap:anywhere}
+.listenSttBtn[aria-pressed="true"]{background:color-mix(in srgb,var(--accentSoft) 65%,var(--card));border-color:var(--accent);color:var(--fg)}
 .listenRowBtn{width:100%;min-height:48px;padding:10px 12px;border:0;border-radius:10px;background:none;color:var(--fg);text-align:left;font-size:14.5px;display:flex;align-items:center}
 .listenRowBtn:active{background:var(--soft)}
 .listenConfirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 12px 8px;min-width:0}
@@ -213,5 +220,6 @@ body:is([data-theme=dark],[data-theme=black],[data-theme=navy],[data-theme=fores
   #mListen *,#mListen *::before,#mListen *::after{animation:none!important;transition:none!important}
   #footListen{transition:none!important}
   #listenOrb .listenOrbRing{opacity:.3}
+  #listenOrb[data-audio="true"],#listenOrb[data-audio="true"] .listenOrbRing{transform:none!important}
   .listenWord{color:var(--fg)!important}
 }

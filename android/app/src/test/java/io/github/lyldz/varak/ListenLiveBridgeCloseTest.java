@@ -46,4 +46,15 @@ public class ListenLiveBridgeCloseTest {
         assertEquals("network", ListenLiveBridge.classifyClose(0, 1008, ""));
         assertEquals("quota", ListenLiveBridge.classifyClose(0, 1013, "try again later"));
     }
+
+    @Test
+    public void retryWithoutLanguageGuardOnlyAppliesOnceBeforeSetupAndNotForKeyErrors() {
+        assertEquals(true, ListenLiveBridge.shouldRetryWithoutLanguage(false, false, false, 1007, 0));
+        assertEquals(true, ListenLiveBridge.shouldRetryWithoutLanguage(false, false, false, 0, 400));
+        assertEquals(false, ListenLiveBridge.shouldRetryWithoutLanguage(false, false, true, 1007, 0));
+        assertEquals(false, ListenLiveBridge.shouldRetryWithoutLanguage(false, true, false, 1007, 0));
+        assertEquals(false, ListenLiveBridge.shouldRetryWithoutLanguage(true, false, false, 1007, 0));
+        assertEquals(false, ListenLiveBridge.shouldRetryWithoutLanguage(false, false, false, 1006, 0));
+        assertEquals(false, ListenLiveBridge.shouldRetryWithoutLanguage(false, false, false, 0, 404));
+    }
 }

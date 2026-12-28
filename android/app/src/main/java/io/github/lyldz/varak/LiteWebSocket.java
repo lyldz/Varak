@@ -15,6 +15,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.net.ssl.SSLParameters;
@@ -23,7 +25,8 @@ import javax.net.ssl.SSLSocketFactory;
 
 /**
  * Sıfır harici bağımlılıklı, saf Java RFC 6455 TLS WebSocket istemcisi.
- * URL veya query parametreleri (ör. ?key=...) hiçbir zaman loglanmaz veya hata metnine yazılmaz.
+ * - Tüm soket okuma/yazma/kapatma işlemleri arka plan iş parçacıklarında yürür (asla Main Thread I/O yok).
+ * - URL veya query parametreleri (ör. ?key=...) hiçbir zaman loglanmaz veya hata metnine yazılmaz.
  */
 final class LiteWebSocket {
     static final int OPCODE_CONT = 0x0;
@@ -39,6 +42,7 @@ final class LiteWebSocket {
     private static final int MAX_FRAME_BYTES = 8 * 1024 * 1024;
     private static final int MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
     private static final int MAX_HEADER_LINE_BYTES = 8192;
+    private static final int OUTBOUND_QUEUE_CAPACITY = 128;
 
     interface Listener {
         void onOpen();
@@ -66,6 +70,18 @@ final class LiteWebSocket {
         CloseInfo(int code, String reason) {
             this.code = code;
             this.reason = reason;
+        }
+    }
+
+    private static final class OutboundFrame {
+        final int opcode;
+        final byte[] payload;
+        final boolean closeAfter;
+
+        OutboundFrame(int opcode, byte[] payload, boolean closeAfter) {
+            this.opcode = opcode;
+            this.payload = payload;
+            this.closeAfter = closeAfter;
         }
     }
 
@@ -123,9 +139,12 @@ final class LiteWebSocket {
     private final SecureRandom random = new SecureRandom();
     private final Object writeLock = new Object();
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final AtomicBoolean writerRunning = new AtomicBoolean(false);
+    private final ArrayBlockingQueue<OutboundFrame> outbound = new ArrayBlockingQueue<>(OUTBOUND_QUEUE_CAPACITY);
     private volatile Socket socket;
     private volatile OutputStream out;
-    private Thread readerThread;
+    private volatile Thread readerThread;
+    private volatile Thread writerThread;
 
     LiteWebSocket(URI uri, Listener listener) {
         this.uri = uri;
@@ -133,34 +152,103 @@ final class LiteWebSocket {
     }
 
     void connect() {
-        readerThread = new Thread(this::runLoop, "varak-live-ws");
+        readerThread = new Thread(this::runLoop, "varak-live-ws-rx");
         readerThread.start();
     }
 
+    /** Asla çağıran thread'de (Main Thread dahil) ağ I/O yapmaz; yalnız kuyruğa ekler. */
     boolean sendText(String text) {
         if (closed.get() || text == null) return false;
         byte[] payload = text.getBytes(StandardCharsets.UTF_8);
-        return writeFrame(OPCODE_TEXT, payload);
+        return enqueueFrame(OPCODE_TEXT, payload, false);
     }
 
+    /** Asla çağıran thread'de (Main Thread dahil) ağ I/O yapmaz; arka planda kapatır. */
     void close(int code, String reason) {
         if (!closed.compareAndSet(false, true)) return;
-        try {
-            byte[] closePayload = encodeClosePayload(code, reason);
-            writeFrameInternal(OPCODE_CLOSE, closePayload);
-        } catch (IOException ignored) {
-            // Soket zaten kapalı olabilir.
+        byte[] closePayload = encodeClosePayload(code, reason);
+        if (writerRunning.get()) {
+            outbound.clear();
+            outbound.offer(new OutboundFrame(OPCODE_CLOSE, closePayload, true));
+            Thread wt = writerThread;
+            if (wt != null) wt.interrupt();
         }
-        closeSocketQuietly();
+        // Soketi arka planda kapatarak Main Thread'de olası StrictMode/blokajı önle.
+        final Socket toClose = socket;
+        socket = null;
+        out = null;
+        if (toClose != null) {
+            Thread closer = new Thread(() -> {
+                try { toClose.close(); } catch (Throwable ignored) {}
+            }, "varak-live-ws-close");
+            closer.start();
+        }
     }
 
     boolean isClosed() {
         return closed.get();
     }
 
+    private boolean enqueueFrame(int opcode, byte[] payload, boolean closeAfter) {
+        OutboundFrame frame = new OutboundFrame(opcode, payload != null ? payload : new byte[0], closeAfter);
+        if (outbound.offer(frame)) return true;
+        // Kuyruk doluysa en eski akış çerçevesini düşür (canlı ses tıkanmasın).
+        outbound.poll();
+        return outbound.offer(frame);
+    }
+
+    private void startWriterThread() {
+        writerRunning.set(true);
+        Thread wt = new Thread(this::runWriterLoop, "varak-live-ws-tx");
+        writerThread = wt;
+        wt.start();
+    }
+
+    private void runWriterLoop() {
+        try {
+            while (writerRunning.get()) {
+                OutboundFrame next;
+                try {
+                    next = outbound.poll(100, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    if (closed.get()) {
+                        next = outbound.poll();
+                        if (next == null) break;
+                    } else {
+                        continue;
+                    }
+                }
+                if (next == null) {
+                    if (closed.get()) break;
+                    continue;
+                }
+                try {
+                    writeFrameInternal(next.opcode, next.payload);
+                } catch (Throwable t) {
+                    if (!next.closeAfter && !closed.get()) {
+                        failOnce(0, "tx:" + safeThrowableTag(t));
+                    }
+                    break;
+                }
+                if (next.closeAfter) {
+                    closeSocketQuietly();
+                    break;
+                }
+            }
+        } catch (Throwable t) {
+            if (!closed.get()) failOnce(0, "tx:" + safeThrowableTag(t));
+        } finally {
+            writerRunning.set(false);
+        }
+    }
+
     private void runLoop() {
         int httpStatus = 0;
         try {
+            if (uri == null) {
+                failOnce(0, "invalid-uri");
+                return;
+            }
             String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
             boolean secure = "wss".equals(scheme);
             if (!secure && !"ws".equals(scheme)) {
@@ -188,7 +276,6 @@ final class LiteWebSocket {
                     params.getClass().getMethod("setServerNames", java.util.List.class)
                         .invoke(params, java.util.Collections.singletonList(sni));
                 } catch (Throwable ignored) {
-                    // API 23 veya IP adresinde Conscrypt setHostname yedeği dene.
                     try {
                         ssl.getClass().getMethod("setHostname", String.class).invoke(ssl, host);
                     } catch (Throwable ignored2) {}
@@ -203,7 +290,7 @@ final class LiteWebSocket {
                 s.setSoTimeout(HANDSHAKE_READ_TIMEOUT_MS);
             }
             socket = s;
-            s.setTcpNoDelay(true);
+            try { s.setTcpNoDelay(true); } catch (Throwable ignored) {}
 
             BufferedInputStream in = new BufferedInputStream(s.getInputStream(), 16384);
             BufferedOutputStream bos = new BufferedOutputStream(s.getOutputStream(), 16384);
@@ -258,20 +345,25 @@ final class LiteWebSocket {
                 return;
             }
 
-            // Bağlantı kuruldu: okuma zaman aşımını kaldır (canlı uzun oturum).
             s.setSoTimeout(0);
             if (closed.get()) {
                 closeSocketQuietly();
                 return;
             }
-            listener.onOpen();
+            startWriterThread();
+            try {
+                listener.onOpen();
+            } catch (Throwable t) {
+                failOnce(0, "open:" + safeThrowableTag(t));
+                return;
+            }
 
             FrameAssembler assembler = new FrameAssembler();
             while (!closed.get()) {
                 Frame frame = decodeServerFrame(in);
                 if (frame == null) break;
                 if (frame.opcode == OPCODE_PING) {
-                    writeFrame(OPCODE_PONG, frame.payload);
+                    enqueueFrame(OPCODE_PONG, frame.payload, false);
                 } else if (frame.opcode == OPCODE_PONG) {
                     // Yoksay.
                 } else if (frame.opcode == OPCODE_CLOSE) {
@@ -279,50 +371,37 @@ final class LiteWebSocket {
                     if (closed.compareAndSet(false, true)) {
                         try {
                             writeFrameInternal(OPCODE_CLOSE, encodeClosePayload(info.code, ""));
-                        } catch (IOException ignored) {}
-                        closeSocketQuietly();
-                        listener.onClosed(info.code, info.reason);
+                        } catch (Throwable ignored) {}
+                        stopWriterAndSocket();
+                        try { listener.onClosed(info.code, info.reason); } catch (Throwable ignored) {}
                     }
                     return;
                 } else {
                     String message = assembler.accept(frame);
                     if (message != null && !closed.get()) {
-                        listener.onMessage(message);
+                        try {
+                            listener.onMessage(message);
+                        } catch (Throwable ignored) {}
                     }
                 }
             }
             if (closed.compareAndSet(false, true)) {
-                closeSocketQuietly();
-                listener.onClosed(1006, "eof");
+                stopWriterAndSocket();
+                try { listener.onClosed(1006, "eof"); } catch (Throwable ignored) {}
             }
-        } catch (IOException e) {
+        } catch (Throwable t) {
             if (!closed.get()) {
-                failOnce(httpStatus, "io-error");
-            }
-        } catch (RuntimeException e) {
-            if (!closed.get()) {
-                failOnce(httpStatus, "runtime-error");
+                failOnce(httpStatus, "rx:" + safeThrowableTag(t));
             }
         } finally {
-            closeSocketQuietly();
+            stopWriterAndSocket();
         }
     }
 
     private void failOnce(int httpStatus, String safeReason) {
         if (closed.compareAndSet(false, true)) {
-            closeSocketQuietly();
-            listener.onFailure(httpStatus, safeReason);
-        }
-    }
-
-    private boolean writeFrame(int opcode, byte[] payload) {
-        if (closed.get()) return false;
-        try {
-            writeFrameInternal(opcode, payload);
-            return true;
-        } catch (IOException e) {
-            failOnce(0, "write-error");
-            return false;
+            stopWriterAndSocket();
+            try { listener.onFailure(httpStatus, safeReason); } catch (Throwable ignored) {}
         }
     }
 
@@ -338,16 +417,46 @@ final class LiteWebSocket {
         }
     }
 
+    private void stopWriterAndSocket() {
+        writerRunning.set(false);
+        Thread wt = writerThread;
+        if (wt != null && wt != Thread.currentThread()) {
+            wt.interrupt();
+        }
+        closeSocketQuietly();
+    }
+
     private void closeSocketQuietly() {
         Socket s = socket;
         socket = null;
         out = null;
         if (s != null) {
-            try { s.close(); } catch (IOException ignored) {}
+            try { s.close(); } catch (Throwable ignored) {}
         }
     }
 
     /* ---------- Saf, test edilebilir RFC 6455 yardımcıları ---------- */
+
+    /** Exception mesajını (URL/anahtar sızıntısı riski nedeniyle) ASLA dahil etmeyen kısa ASCII tanı. */
+    static String safeThrowableTag(Throwable t) {
+        if (t == null) return "err";
+        String cls = t.getClass().getSimpleName();
+        if (cls == null || cls.isEmpty()) cls = "Throwable";
+        StackTraceElement[] stack = t.getStackTrace();
+        String where = "";
+        if (stack != null) {
+            for (StackTraceElement el : stack) {
+                if (el != null && el.getClassName() != null && el.getClassName().startsWith("io.github.lyldz.varak.")) {
+                    String file = el.getFileName();
+                    if (file != null && file.endsWith(".java")) file = file.substring(0, file.length() - 5);
+                    where = "@" + (file != null ? file : "Varak") + ":" + el.getLineNumber();
+                    break;
+                }
+            }
+        }
+        String raw = (cls + where).replaceAll("[^A-Za-z0-9_.:@-]", "");
+        return raw.length() > 56 ? raw.substring(0, 56) : raw;
+    }
 
     static String computeAcceptKey(String secWebSocketKey) {
         try {

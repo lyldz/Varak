@@ -41,8 +41,9 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Varak Dinle Canlı Mod (Gemini Live API) native ses + RFC 6455 WebSocket köprüsü.
  * - API anahtarları doğrudan AndroidKeyStore'dan okunur; WebView'e/loglara asla çıkmaz.
+ * - Tüm ağ I/O arka plan thread'lerindedir; Main Thread'de asla soket işlemi yapılmaz.
+ * - Tüm giriş noktaları ve thread'ler geniş try/catch(Throwable) ile sarılıdır; hiçbir hata uygulamayı çökertmez.
  * - AudioRecord(VOICE_COMMUNICATION) + donanım AEC/NS + AudioTrack(24 kHz) + <50 ms barge-in.
- * - 40 sn sessizlikte otomatik uyku ve her kapanışta kesin ses modu/odak temizliği.
  */
 final class ListenLiveBridge {
     interface PermissionRequest { void launch(); }
@@ -68,6 +69,7 @@ final class ListenLiveBridge {
     private final Runnable beforeLive;
     private final AudioManager audioManager;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Object audioTrackLock = new Object();
 
     private JavaScriptReplyProxy reply;
     private int session = 0;
@@ -109,24 +111,30 @@ final class ListenLiveBridge {
     private boolean audioModeClaimed = false;
     private AudioFocusRequest focusRequest;
     private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
-        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            mainHandler.post(() -> {
-                if (session != 0) shutdownSession("focus-lost", false);
-            });
-        }
+        try {
+            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                runOnMainSafe(() -> {
+                    if (session != 0) shutdownSession("focus-lost", false);
+                });
+            }
+        } catch (Throwable ignored) {}
     };
     private AudioDeviceCallback deviceCallback;
 
     private final Runnable silenceWatchdog = new Runnable() {
         @Override public void run() {
-            if (session == 0 || !setupCompleted) return;
-            long now = SystemClock.uptimeMillis();
-            if (!modelSpeaking.get() && playQueue.isEmpty()
-                    && (now - lastActivityAt.get()) >= silenceSleepMs) {
-                shutdownSession("silence", false);
-                return;
+            try {
+                if (session == 0 || !setupCompleted) return;
+                long now = SystemClock.uptimeMillis();
+                if (!modelSpeaking.get() && playQueue.isEmpty()
+                        && (now - lastActivityAt.get()) >= silenceSleepMs) {
+                    shutdownSession("silence", false);
+                    return;
+                }
+                mainHandler.postDelayed(this, 1000L);
+            } catch (Throwable t) {
+                failUnexpected(session, "watchdog", t);
             }
-            mainHandler.postDelayed(this, 1000L);
         }
     };
 
@@ -135,67 +143,89 @@ final class ListenLiveBridge {
         this.permission = permission;
         this.keyProvider = keyProvider;
         this.beforeLive = beforeLive;
-        this.audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        AudioManager am = null;
+        try { am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE); } catch (Throwable ignored) {}
+        this.audioManager = am;
     }
 
     void receive(String raw, JavaScriptReplyProxy from) {
-        if (raw == null || raw.length() > MAX_MESSAGE_LEN) return;
+        if (raw == null || raw.length() > MAX_MESSAGE_LEN || from == null) return;
         try {
             JSONObject data = new JSONObject(raw);
-            int id = data.optInt("id", 0);
+            final int id = data.optInt("id", 0);
             if (id <= 0) return;
             String op = data.optString("op");
             if ("connect".equals(op)) {
-                JSONObject setup = data.optJSONObject("setup");
-                String recap = data.optString("recap", "");
-                String initialText = data.optString("initialText", "");
-                boolean fallback = data.optBoolean("autoFallback", true);
+                final JSONObject setup = data.optJSONObject("setup");
+                final String recap = data.optString("recap", "");
+                final String initialText = data.optString("initialText", "");
+                final boolean fallback = data.optBoolean("autoFallback", true);
                 long rawSleepMs = data.optLong("silenceSleepMs", DEFAULT_SILENCE_SLEEP_MS);
                 final long sleepMs = (rawSleepMs < 10000L || rawSleepMs > 180000L) ? DEFAULT_SILENCE_SLEEP_MS : rawSleepMs;
-                mainHandler.post(() -> startConnect(id, setup, recap, initialText, fallback, sleepMs, from));
+                runOnMainSafe(() -> startConnect(id, setup, recap, initialText, fallback, sleepMs, from));
             } else if ("disconnect".equals(op)) {
-                String reason = safeToken(data.optString("reason", "user"), "user");
-                mainHandler.post(() -> {
+                final String reason = safeToken(data.optString("reason", "user"), "user");
+                runOnMainSafe(() -> {
                     if (id == session || session != 0) shutdownSession(reason, false);
                 });
             } else if ("sendText".equals(op)) {
-                String text = data.optString("text", "").trim();
-                mainHandler.post(() -> {
+                final String text = data.optString("text", "").trim();
+                runOnMainSafe(() -> {
                     if (id == session && !text.isEmpty()) sendClientText(text, true);
                 });
             } else if ("interrupt".equals(op)) {
-                mainHandler.post(() -> {
+                runOnMainSafe(() -> {
                     if (id == session) handleLocalInterrupt();
                 });
             }
-        } catch (JSONException ignored) {
-            // Geçersiz girdi sessizce yoksayılır.
+        } catch (Throwable t) {
+            try {
+                postTo(from, new JSONObject()
+                    .put("id", session)
+                    .put("type", "error")
+                    .put("code", "network")
+                    .put("detail", "recv:" + LiteWebSocket.safeThrowableTag(t)));
+            } catch (Throwable ignored) {}
         }
     }
 
     void onPermissionResult(boolean granted) {
-        if (!awaitingPermission) return;
-        awaitingPermission = false;
-        if (session == 0) return;
-        if (granted) beginLiveConnection(session);
-        else failAndClose(session, "mic-denied");
+        try {
+            if (!awaitingPermission) return;
+            awaitingPermission = false;
+            if (session == 0) return;
+            if (granted) beginLiveConnection(session);
+            else failAndClose(session, "mic-denied", "perm:denied");
+        } catch (Throwable t) {
+            failUnexpected(session, "perm", t);
+        }
     }
 
     /** Arka plana geçiş: izin penceresi hariç canlı oturumu ve mikrofonu anında kapatır. */
     void onPause() {
-        if (!awaitingPermission && session != 0) {
-            shutdownSession("background", false);
+        try {
+            if (!awaitingPermission && session != 0) {
+                shutdownSession("background", false);
+            }
+        } catch (Throwable ignored) {
+            try { releaseCommunicationAudio(); } catch (Throwable ignored2) {}
         }
     }
 
     /** Dışarıdan (ör. Ekonomik mikrofon başlarken) canlı oturumu sessizce sonlandırır. */
     void stopExternal() {
-        if (session != 0) shutdownSession("preempted", false);
+        try {
+            if (session != 0) shutdownSession("preempted", false);
+        } catch (Throwable ignored) {}
     }
 
     void release() {
-        awaitingPermission = false;
-        shutdownSession("release", true);
+        try {
+            awaitingPermission = false;
+            shutdownSession("release", true);
+        } catch (Throwable ignored) {
+            try { releaseCommunicationAudio(); } catch (Throwable ignored2) {}
+        }
     }
 
     private void startConnect(
@@ -207,118 +237,138 @@ final class ListenLiveBridge {
         long sleepMs,
         JavaScriptReplyProxy from
     ) {
-        cleanupRuntime(false);
-        session = id;
-        reply = from;
-        activeSetup = setup;
-        pendingRecap = recap != null ? recap : "";
-        pendingInitialText = initialText != null ? initialText : "";
-        autoFallback = fallback;
-        silenceSleepMs = sleepMs;
-        retriedWithoutThinking = false;
-        retriedResume = false;
-        resumptionHandle = "";
-        goAwayPending = false;
-        setupCompleted = false;
-        totalInputBytes.set(0L);
-        totalOutputBytes.set(0L);
-        turnSeq = 0;
-
-        if (setup == null) {
-            failAndClose(id, "no-config");
-            return;
-        }
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED) {
-            beginLiveConnection(id);
-            return;
-        }
-        if (awaitingPermission) return;
-        awaitingPermission = true;
         try {
-            permission.launch();
-        } catch (RuntimeException e) {
-            awaitingPermission = false;
-            failAndClose(id, "mic-denied");
+            cleanupRuntime(false);
+            session = id;
+            reply = from;
+            activeSetup = setup;
+            pendingRecap = recap != null ? recap : "";
+            pendingInitialText = initialText != null ? initialText : "";
+            autoFallback = fallback;
+            silenceSleepMs = sleepMs;
+            retriedWithoutThinking = false;
+            retriedResume = false;
+            resumptionHandle = "";
+            goAwayPending = false;
+            setupCompleted = false;
+            totalInputBytes.set(0L);
+            totalOutputBytes.set(0L);
+            turnSeq = 0;
+
+            if (setup == null) {
+                failAndClose(id, "no-config", "setup:null");
+                return;
+            }
+            if (hasRecordAudioPermission()) {
+                beginLiveConnection(id);
+                return;
+            }
+            if (awaitingPermission) return;
+            awaitingPermission = true;
+            try {
+                permission.launch();
+            } catch (Throwable t) {
+                awaitingPermission = false;
+                failAndClose(id, "mic-denied", "perm:" + LiteWebSocket.safeThrowableTag(t));
+            }
+        } catch (Throwable t) {
+            failUnexpected(id, "start", t);
+        }
+    }
+
+    private boolean hasRecordAudioPermission() {
+        try {
+            return ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
         }
     }
 
     private void beginLiveConnection(int targetSession) {
-        if (session != targetSession) return;
-        if (beforeLive != null) {
-            try { beforeLive.run(); } catch (RuntimeException ignored) {}
-        }
-        String[] keys = readKeyPair();
-        String key1 = keys[0];
-        String key2 = keys[1];
-        String sig = Integer.toHexString(key1.hashCode()) + ":" + Integer.toHexString(key2.hashCode());
-        if (!sig.equals(lastKeyPairSig)) {
-            lastKeyPairSig = sig;
-            slot1CooldownUntil = 0L;
-        }
-        boolean canFallback = autoFallback && !key2.isEmpty() && !key2.equals(key1);
-        long now = System.currentTimeMillis();
-        String chosenKey;
-        if (!key1.isEmpty() && (!canFallback || now >= slot1CooldownUntil)) {
-            activeKeySlot = 1;
-            chosenKey = key1;
-        } else if (!key2.isEmpty()) {
-            activeKeySlot = 2;
-            chosenKey = key2;
-        } else {
-            failAndClose(targetSession, "no-config");
-            return;
-        }
+        try {
+            if (session != targetSession) return;
+            if (beforeLive != null) {
+                try { beforeLive.run(); } catch (Throwable ignored) {}
+            }
+            String[] keys = readKeyPair();
+            String key1 = keys[0];
+            String key2 = keys[1];
+            String sig = Integer.toHexString(key1.hashCode()) + ":" + Integer.toHexString(key2.hashCode());
+            if (!sig.equals(lastKeyPairSig)) {
+                lastKeyPairSig = sig;
+                slot1CooldownUntil = 0L;
+            }
+            boolean canFallback = autoFallback && !key2.isEmpty() && !key2.equals(key1);
+            long now = System.currentTimeMillis();
+            String chosenKey;
+            if (!key1.isEmpty() && (!canFallback || now >= slot1CooldownUntil)) {
+                activeKeySlot = 1;
+                chosenKey = key1;
+            } else if (!key2.isEmpty()) {
+                activeKeySlot = 2;
+                chosenKey = key2;
+            } else {
+                failAndClose(targetSession, "no-config", "keys:empty");
+                return;
+            }
 
-        emitState(targetSession, retriedResume ? "reconnecting" : "connecting", "");
-        emitKeySlot(targetSession, activeKeySlot, activeKeySlot == 2 && !key1.isEmpty());
-        openSocket(targetSession, chosenKey);
+            emitState(targetSession, retriedResume ? "reconnecting" : "connecting", "");
+            emitKeySlot(targetSession, activeKeySlot, activeKeySlot == 2 && !key1.isEmpty());
+            openSocket(targetSession, chosenKey);
+        } catch (Throwable t) {
+            failUnexpected(targetSession, "begin", t);
+        }
     }
 
     private void openSocket(int targetSession, String apiKey) {
-        LiteWebSocket old = webSocket;
-        webSocket = null;
-        if (old != null) old.close(1000, "replace");
-
-        URI wsUri;
         try {
-            String encoded = URLEncoder.encode(apiKey, StandardCharsets.UTF_8.name());
-            wsUri = URI.create(LIVE_WS_ENDPOINT + "?key=" + encoded);
-        } catch (Exception e) {
-            failAndClose(targetSession, "no-config");
-            return;
+            LiteWebSocket old = webSocket;
+            webSocket = null;
+            if (old != null) old.close(1000, "replace");
+
+            URI wsUri;
+            try {
+                String encoded = URLEncoder.encode(apiKey, StandardCharsets.UTF_8.name());
+                wsUri = URI.create(LIVE_WS_ENDPOINT + "?key=" + encoded);
+            } catch (Throwable t) {
+                failAndClose(targetSession, "no-config", "uri:" + LiteWebSocket.safeThrowableTag(t));
+                return;
+            }
+
+            final LiteWebSocket[] holder = new LiteWebSocket[1];
+            LiteWebSocket ws = new LiteWebSocket(wsUri, new LiteWebSocket.Listener() {
+                @Override public void onOpen() {
+                    runOnMainSafe(() -> {
+                        if (session != targetSession || webSocket != holder[0]) return;
+                        sendSetupPayload(targetSession);
+                    });
+                }
+
+                @Override public void onMessage(String text) {
+                    handleServerMessage(targetSession, holder[0], text);
+                }
+
+                @Override public void onClosed(int code, String reason) {
+                    runOnMainSafe(() -> handleSocketEnded(targetSession, holder[0], code, reason, 0));
+                }
+
+                @Override public void onFailure(int httpStatus, String safeReason) {
+                    runOnMainSafe(() -> handleSocketEnded(targetSession, holder[0], 1006, safeReason, httpStatus));
+                }
+            });
+            holder[0] = ws;
+            webSocket = ws;
+            ws.connect();
+        } catch (Throwable t) {
+            failUnexpected(targetSession, "socket", t);
         }
-
-        final LiteWebSocket[] holder = new LiteWebSocket[1];
-        LiteWebSocket ws = new LiteWebSocket(wsUri, new LiteWebSocket.Listener() {
-            @Override public void onOpen() {
-                mainHandler.post(() -> {
-                    if (session != targetSession || webSocket != holder[0]) return;
-                    sendSetupPayload(targetSession);
-                });
-            }
-
-            @Override public void onMessage(String text) {
-                handleServerMessage(targetSession, holder[0], text);
-            }
-
-            @Override public void onClosed(int code, String reason) {
-                mainHandler.post(() -> handleSocketEnded(targetSession, holder[0], code, reason, 0));
-            }
-
-            @Override public void onFailure(int httpStatus, String safeReason) {
-                mainHandler.post(() -> handleSocketEnded(targetSession, holder[0], 1006, safeReason, httpStatus));
-            }
-        });
-        holder[0] = ws;
-        webSocket = ws;
-        ws.connect();
     }
 
     private void sendSetupPayload(int targetSession) {
-        LiteWebSocket ws = webSocket;
-        if (ws == null || session != targetSession || activeSetup == null) return;
         try {
+            LiteWebSocket ws = webSocket;
+            if (ws == null || session != targetSession || activeSetup == null) return;
             JSONObject setupCopy = new JSONObject(activeSetup.toString());
             if (retriedWithoutThinking) {
                 JSONObject gen = setupCopy.optJSONObject("generationConfig");
@@ -329,10 +379,10 @@ final class ListenLiveBridge {
             }
             JSONObject envelope = new JSONObject().put("setup", setupCopy);
             if (!ws.sendText(envelope.toString())) {
-                failAndClose(targetSession, "network");
+                failAndClose(targetSession, "network", "setup:send-failed");
             }
-        } catch (JSONException e) {
-            failAndClose(targetSession, "no-config");
+        } catch (Throwable t) {
+            failUnexpected(targetSession, "setup", t);
         }
     }
 
@@ -342,7 +392,7 @@ final class ListenLiveBridge {
             JSONObject msg = new JSONObject(raw);
 
             if (msg.has("setupComplete")) {
-                mainHandler.post(() -> onSetupComplete(targetSession, source));
+                runOnMainSafe(() -> onSetupComplete(targetSession, source));
                 return;
             }
 
@@ -357,7 +407,7 @@ final class ListenLiveBridge {
 
             if (msg.has("goAway")) {
                 goAwayPending = true;
-                mainHandler.post(() -> {
+                runOnMainSafe(() -> {
                     if (session == targetSession && !modelSpeaking.get() && !resumptionHandle.isEmpty()) {
                         performSeamlessReconnect(targetSession);
                     }
@@ -370,7 +420,7 @@ final class ListenLiveBridge {
                 final int cached = usage.optInt("cachedContentTokenCount", 0);
                 final int response = usage.optInt("responseTokenCount", 0);
                 if (prompt > 0 || response > 0) {
-                    mainHandler.post(() -> emitUsage(targetSession, prompt, cached, response));
+                    runOnMainSafe(() -> emitUsage(targetSession, prompt, cached, response));
                 }
             }
 
@@ -382,7 +432,7 @@ final class ListenLiveBridge {
                 modelSpeaking.set(false);
                 turnAudioStarted.set(false);
                 touchActivity();
-                mainHandler.post(() -> {
+                runOnMainSafe(() -> {
                     if (session != targetSession) return;
                     emitSimple(targetSession, "interrupted");
                     emitState(targetSession, "listening", "interrupted");
@@ -395,7 +445,7 @@ final class ListenLiveBridge {
                 boolean finished = inTr.optBoolean("finished", false);
                 if (!text.isEmpty() || finished) {
                     touchActivity();
-                    mainHandler.post(() -> emitTranscript(targetSession, "user", text, finished));
+                    runOnMainSafe(() -> emitTranscript(targetSession, "user", text, finished));
                 }
             }
 
@@ -405,7 +455,7 @@ final class ListenLiveBridge {
                 boolean finished = outTr.optBoolean("finished", false);
                 if (!text.isEmpty() || finished) {
                     touchActivity();
-                    mainHandler.post(() -> emitTranscript(targetSession, "model", text, finished));
+                    runOnMainSafe(() -> emitTranscript(targetSession, "model", text, finished));
                 }
             }
 
@@ -439,7 +489,7 @@ final class ListenLiveBridge {
                 touchActivity();
                 final long inB = totalInputBytes.get();
                 final long outB = totalOutputBytes.get();
-                mainHandler.post(() -> {
+                runOnMainSafe(() -> {
                     if (session != targetSession) return;
                     emitTurnComplete(targetSession, false, inB, outB);
                     if (goAwayPending && !resumptionHandle.isEmpty()) {
@@ -449,110 +499,130 @@ final class ListenLiveBridge {
                     }
                 });
             }
-        } catch (JSONException | IllegalArgumentException ignored) {
-            // Hatalı JSON çerçevesi oturumu çökertmez.
+        } catch (Throwable ignored) {
+            // Hatalı sunucu çerçevesi oturumu veya uygulamayı çökertmez.
         }
     }
 
     private void onSetupComplete(int targetSession, LiteWebSocket source) {
-        if (session != targetSession || webSocket != source) return;
-        setupCompleted = true;
-        retriedResume = false;
-        goAwayPending = false;
-        touchActivity();
+        try {
+            if (session != targetSession || webSocket != source) return;
+            setupCompleted = true;
+            retriedResume = false;
+            goAwayPending = false;
+            touchActivity();
 
-        if (!audioRunning.get()) {
-            if (!startAudioPipeline(targetSession)) {
-                failAndClose(targetSession, "audio-unavailable");
-                return;
+            if (!audioRunning.get()) {
+                if (!hasRecordAudioPermission()) {
+                    failAndClose(targetSession, "mic-denied", "audio:no-perm");
+                    return;
+                }
+                String audioErr = startAudioPipeline(targetSession);
+                if (audioErr != null) {
+                    failAndClose(targetSession, "audio-unavailable", audioErr);
+                    return;
+                }
             }
-        }
 
-        if (!pendingRecap.isEmpty()) {
-            String recap = pendingRecap;
-            pendingRecap = "";
-            sendClientText(recap, false);
-        }
-        if (!pendingInitialText.isEmpty()) {
-            String initial = pendingInitialText;
-            pendingInitialText = "";
-            sendClientText(initial, true);
-        }
+            if (!pendingRecap.isEmpty()) {
+                String recap = pendingRecap;
+                pendingRecap = "";
+                sendClientText(recap, false);
+            }
+            if (!pendingInitialText.isEmpty()) {
+                String initial = pendingInitialText;
+                pendingInitialText = "";
+                sendClientText(initial, true);
+            }
 
-        emitState(targetSession, "listening", "");
-        mainHandler.removeCallbacks(silenceWatchdog);
-        mainHandler.postDelayed(silenceWatchdog, 1000L);
+            emitState(targetSession, "listening", "");
+            mainHandler.removeCallbacks(silenceWatchdog);
+            mainHandler.postDelayed(silenceWatchdog, 1000L);
+        } catch (Throwable t) {
+            failUnexpected(targetSession, "ready", t);
+        }
     }
 
     private void handleSocketEnded(int targetSession, LiteWebSocket source, int closeCode, String reason, int httpStatus) {
-        if (session != targetSession || webSocket != source) return;
-        webSocket = null;
+        try {
+            if (session != targetSession || webSocket != source) return;
+            webSocket = null;
 
-        // 1. thinkingConfig reddi güvenlik ağı (setup tamamlanmadan 1007/1008/400 gelirse 1 kez dene).
-        String low = reason != null ? reason.toLowerCase(Locale.ROOT) : "";
-        if (!setupCompleted && !retriedWithoutThinking
-                && (closeCode == 1007 || closeCode == 1008 || httpStatus == 400)
-                && (low.contains("thinking") || activeSetup != null && activeSetup.optJSONObject("generationConfig") != null
-                    && activeSetup.optJSONObject("generationConfig").has("thinkingConfig"))) {
-            retriedWithoutThinking = true;
-            String[] keys = readKeyPair();
-            String key = activeKeySlot == 2 ? keys[1] : keys[0];
-            if (!key.isEmpty()) {
-                openSocket(targetSession, key);
+            String low = reason != null ? reason.toLowerCase(Locale.ROOT) : "";
+            // 1. thinkingConfig reddi güvenlik ağı (setup tamamlanmadan 1007/1008/400 gelirse 1 kez dene).
+            if (!setupCompleted && !retriedWithoutThinking
+                    && (closeCode == 1007 || closeCode == 1008 || httpStatus == 400)
+                    && (low.contains("thinking") || (activeSetup != null && activeSetup.optJSONObject("generationConfig") != null
+                        && activeSetup.optJSONObject("generationConfig").has("thinkingConfig")))) {
+                retriedWithoutThinking = true;
+                String[] keys = readKeyPair();
+                String key = activeKeySlot == 2 ? keys[1] : keys[0];
+                if (!key.isEmpty()) {
+                    openSocket(targetSession, key);
+                    return;
+                }
+            }
+
+            // 2. 1 -> 2 AI Studio anahtar failover (auth/quota/rate limit).
+            String errClass = classifyClose(httpStatus, closeCode, reason);
+            boolean keyError = "quota".equals(errClass) || "auth".equals(errClass);
+            if (keyError && activeKeySlot == 1) {
+                String[] keys = readKeyPair();
+                if (autoFallback && !keys[1].isEmpty() && !keys[1].equals(keys[0])) {
+                    long cooldown = "quota".equals(errClass)
+                        ? (low.contains("minute") || httpStatus == 429 ? RATE_LIMIT_COOLDOWN_MS : QUOTA_COOLDOWN_MS)
+                        : RATE_LIMIT_COOLDOWN_MS;
+                    slot1CooldownUntil = Math.max(slot1CooldownUntil, System.currentTimeMillis() + cooldown);
+                    activeKeySlot = 2;
+                    emitKeySlot(targetSession, 2, true);
+                    emitState(targetSession, "connecting", "fallback");
+                    openSocket(targetSession, keys[1]);
+                    return;
+                }
+            }
+
+            // 3. goAway veya aktif oturum kopmasında sessionResumption ile 1 kez kesintisiz yeniden bağlan.
+            if (setupCompleted && !retriedResume && !resumptionHandle.isEmpty() && !keyError && closeCode != 1000) {
+                performSeamlessReconnect(targetSession);
                 return;
             }
-        }
 
-        // 2. 1 -> 2 AI Studio anahtar failover (auth/quota/rate limit).
-        String errClass = classifyClose(httpStatus, closeCode, reason);
-        boolean keyError = "quota".equals(errClass) || "auth".equals(errClass);
-        if (keyError && activeKeySlot == 1) {
-            String[] keys = readKeyPair();
-            if (autoFallback && !keys[1].isEmpty() && !keys[1].equals(keys[0])) {
-                long cooldown = "quota".equals(errClass)
-                    ? (low.contains("minute") || httpStatus == 429 ? RATE_LIMIT_COOLDOWN_MS : QUOTA_COOLDOWN_MS)
-                    : RATE_LIMIT_COOLDOWN_MS;
-                slot1CooldownUntil = Math.max(slot1CooldownUntil, System.currentTimeMillis() + cooldown);
-                activeKeySlot = 2;
-                emitKeySlot(targetSession, 2, true);
-                emitState(targetSession, "connecting", "fallback");
-                openSocket(targetSession, keys[1]);
-                return;
+            if (closeCode == 1000 || closeCode == 1001) {
+                shutdownSession("closed", false);
+            } else {
+                String detail = httpStatus > 0
+                    ? ("ws:http-" + httpStatus)
+                    : ("ws:" + closeCode + (reason != null && !reason.isEmpty() ? ":" + safeDetail(reason) : ""));
+                failAndClose(targetSession, errClass.isEmpty() ? "network" : errClass, detail);
             }
-        }
-
-        // 3. goAway veya aktif oturum kopmasında sessionResumption ile 1 kez kesintisiz yeniden bağlan.
-        if (setupCompleted && !retriedResume && !resumptionHandle.isEmpty() && !keyError && closeCode != 1000) {
-            performSeamlessReconnect(targetSession);
-            return;
-        }
-
-        if (closeCode == 1000 || closeCode == 1001) {
-            shutdownSession("closed", false);
-        } else {
-            failAndClose(targetSession, errClass.isEmpty() ? "network" : errClass);
+        } catch (Throwable t) {
+            failUnexpected(targetSession, "closed", t);
         }
     }
 
     private void performSeamlessReconnect(int targetSession) {
-        if (session != targetSession) return;
-        retriedResume = true;
-        goAwayPending = false;
-        setupCompleted = false;
-        String[] keys = readKeyPair();
-        String key = activeKeySlot == 2 ? keys[1] : keys[0];
-        if (key.isEmpty()) {
-            failAndClose(targetSession, "no-config");
-            return;
+        try {
+            if (session != targetSession) return;
+            retriedResume = true;
+            goAwayPending = false;
+            setupCompleted = false;
+            String[] keys = readKeyPair();
+            String key = activeKeySlot == 2 ? keys[1] : keys[0];
+            if (key.isEmpty()) {
+                failAndClose(targetSession, "no-config", "resume:no-key");
+                return;
+            }
+            emitState(targetSession, "reconnecting", "resuming");
+            openSocket(targetSession, key);
+        } catch (Throwable t) {
+            failUnexpected(targetSession, "resume", t);
         }
-        emitState(targetSession, "reconnecting", "resuming");
-        openSocket(targetSession, key);
     }
 
     private void sendClientText(String text, boolean turnComplete) {
-        LiteWebSocket ws = webSocket;
-        if (ws == null || !setupCompleted) return;
         try {
+            LiteWebSocket ws = webSocket;
+            if (ws == null || !setupCompleted) return;
             JSONObject part = new JSONObject().put("text", text);
             JSONObject turn = new JSONObject()
                 .put("role", "user")
@@ -563,154 +633,184 @@ final class ListenLiveBridge {
             JSONObject envelope = new JSONObject().put("clientContent", clientContent);
             touchActivity();
             ws.sendText(envelope.toString());
-        } catch (JSONException ignored) {}
+        } catch (Throwable ignored) {}
     }
 
     private void handleLocalInterrupt() {
-        flushPlaybackImmediate();
-        boolean wasSpeaking = modelSpeaking.getAndSet(false);
-        turnAudioStarted.set(false);
-        touchActivity();
-        if (wasSpeaking) {
-            emitSimple(session, "interrupted");
+        try {
+            flushPlaybackImmediate();
+            boolean wasSpeaking = modelSpeaking.getAndSet(false);
+            turnAudioStarted.set(false);
+            touchActivity();
+            if (wasSpeaking) {
+                emitSimple(session, "interrupted");
+            }
+            emitState(session, "listening", "manual-interrupt");
+        } catch (Throwable t) {
+            failUnexpected(session, "interrupt", t);
         }
-        emitState(session, "listening", "manual-interrupt");
     }
 
     /* ---------- Native Ses Hattı: AudioRecord(AEC/NS) + AudioTrack(24 kHz) ---------- */
 
-    private boolean startAudioPipeline(int targetSession) {
-        if (!acquireCommunicationAudio()) return false;
+    /** Başarılıysa null, başarısızsa güvenli kısa ASCII tanı döndürür. */
+    private String startAudioPipeline(int targetSession) {
+        if (!acquireCommunicationAudio()) return "audio:focus-denied";
 
-        int minRecBuf = AudioRecord.getMinBufferSize(
-            IN_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        int minPlayBuf = AudioTrack.getMinBufferSize(
-            OUT_SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        int minRecBuf;
+        int minPlayBuf;
+        try {
+            minRecBuf = AudioRecord.getMinBufferSize(
+                IN_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            minPlayBuf = AudioTrack.getMinBufferSize(
+                OUT_SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        } catch (Throwable t) {
+            releaseCommunicationAudio();
+            return "audio:" + LiteWebSocket.safeThrowableTag(t);
+        }
         if (minRecBuf <= 0 || minPlayBuf <= 0) {
             releaseCommunicationAudio();
-            return false;
+            return "audio:bad-bufsize";
         }
 
         int recBufSize = Math.max(minRecBuf * 2, IN_FRAME_SAMPLES * 2 * 10);
         AudioRecord rec = createAudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, recBufSize);
         if (rec == null) rec = createAudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, recBufSize);
+        if (rec == null) rec = createAudioRecord(MediaRecorder.AudioSource.MIC, recBufSize);
         if (rec == null) {
             releaseCommunicationAudio();
-            return false;
+            return "audio:record-init";
         }
 
-        int sessionId = rec.getAudioSessionId();
+        int sessionId = 0;
+        try { sessionId = rec.getAudioSessionId(); } catch (Throwable ignored) {}
         AcousticEchoCanceler aec = null;
         NoiseSuppressor ns = null;
-        try {
-            if (AcousticEchoCanceler.isAvailable()) {
-                aec = AcousticEchoCanceler.create(sessionId);
-                if (aec != null) aec.setEnabled(true);
-            }
-        } catch (RuntimeException ignored) {}
-        try {
-            if (NoiseSuppressor.isAvailable()) {
-                ns = NoiseSuppressor.create(sessionId);
-                if (ns != null) ns.setEnabled(true);
-            }
-        } catch (RuntimeException ignored) {}
+        if (sessionId != AudioManager.ERROR) {
+            try {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec = AcousticEchoCanceler.create(sessionId);
+                    if (aec != null) aec.setEnabled(true);
+                }
+            } catch (Throwable ignored) { aec = null; }
+            try {
+                if (NoiseSuppressor.isAvailable()) {
+                    ns = NoiseSuppressor.create(sessionId);
+                    if (ns != null) ns.setEnabled(true);
+                }
+            } catch (Throwable ignored) { ns = null; }
+        }
 
         AudioTrack track = createAudioTrack(Math.max(minPlayBuf * 2, OUT_SAMPLE_RATE * 2 / 5));
         if (track == null) {
             safeReleaseEffects(aec, ns);
             safeReleaseRecord(rec);
             releaseCommunicationAudio();
-            return false;
+            return "audio:track-init";
         }
 
         try {
             rec.startRecording();
             if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
-                throw new IllegalStateException("record-failed");
+                throw new IllegalStateException("record-not-started");
             }
             track.play();
-        } catch (RuntimeException e) {
+        } catch (Throwable t) {
             safeReleaseTrack(track);
             safeReleaseEffects(aec, ns);
             safeReleaseRecord(rec);
             releaseCommunicationAudio();
-            return false;
+            return "audio:" + LiteWebSocket.safeThrowableTag(t);
         }
 
         audioRecord = rec;
         echoCanceler = aec;
         noiseSuppressor = ns;
-        audioTrack = track;
+        synchronized (audioTrackLock) {
+            audioTrack = track;
+        }
         playQueue.clear();
         audioRunning.set(true);
 
         final AudioRecord activeRec = rec;
+        final AudioTrack activeTrack = track;
         Thread cap = new Thread(() -> runCaptureLoop(targetSession, activeRec), "varak-live-cap");
-        Thread play = new Thread(() -> runPlaybackLoop(track), "varak-live-play");
+        Thread play = new Thread(() -> runPlaybackLoop(activeTrack), "varak-live-play");
         captureThread = cap;
         playbackThread = play;
         cap.start();
         play.start();
-        return true;
+        return null;
     }
 
     private void runCaptureLoop(int targetSession, AudioRecord rec) {
-        try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO); } catch (RuntimeException ignored) {}
-        short[] samples = new short[IN_FRAME_SAMPLES];
-        byte[] chunkBuf = new byte[IN_FRAME_SAMPLES * 2 * SEND_CHUNK_FRAMES];
-        int chunkPos = 0;
-        long lastRmsEmit = 0L;
+        try {
+            try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO); } catch (Throwable ignored) {}
+            short[] samples = new short[IN_FRAME_SAMPLES];
+            byte[] chunkBuf = new byte[IN_FRAME_SAMPLES * 2 * SEND_CHUNK_FRAMES];
+            int chunkPos = 0;
+            long lastRmsEmit = 0L;
 
-        while (audioRunning.get() && session == targetSession) {
-            int read;
-            try {
-                read = rec.read(samples, 0, IN_FRAME_SAMPLES);
-            } catch (RuntimeException e) {
-                break;
-            }
-            if (read <= 0) {
-                if (read < 0) break;
-                continue;
-            }
+            while (audioRunning.get() && session == targetSession) {
+                int read;
+                try {
+                    if (rec.getState() != AudioRecord.STATE_INITIALIZED
+                            || rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                        break;
+                    }
+                    read = rec.read(samples, 0, IN_FRAME_SAMPLES);
+                } catch (Throwable t) {
+                    break;
+                }
+                if (read <= 0) {
+                    if (read < 0) break;
+                    continue;
+                }
 
-            double sumSq = 0.0;
-            for (int i = 0; i < read; i++) {
-                short s = samples[i];
-                sumSq += (double) s * (double) s;
-                if (chunkPos + 1 < chunkBuf.length) {
-                    chunkBuf[chunkPos++] = (byte) (s & 0xFF);
-                    chunkBuf[chunkPos++] = (byte) ((s >> 8) & 0xFF);
+                double sumSq = 0.0;
+                for (int i = 0; i < read; i++) {
+                    short s = samples[i];
+                    sumSq += (double) s * (double) s;
+                    if (chunkPos + 1 < chunkBuf.length) {
+                        chunkBuf[chunkPos++] = (byte) (s & 0xFF);
+                        chunkBuf[chunkPos++] = (byte) ((s >> 8) & 0xFF);
+                    }
+                }
+                double rms = Math.sqrt(sumSq / read) / 32768.0;
+                if (rms >= SPEECH_RMS_THRESHOLD) {
+                    touchActivity();
+                }
+
+                long now = SystemClock.uptimeMillis();
+                if (now - lastRmsEmit >= RMS_EMIT_INTERVAL_MS) {
+                    lastRmsEmit = now;
+                    final float level = (float) Math.min(1.0, Math.sqrt(Math.min(1.0, rms * 14.0)));
+                    runOnMainSafe(() -> emitRms(targetSession, level));
+                }
+
+                if (chunkPos >= chunkBuf.length) {
+                    LiteWebSocket ws = webSocket;
+                    if (ws != null && setupCompleted && !ws.isClosed()) {
+                        sendPcmChunk(ws, chunkBuf, chunkPos);
+                        totalInputBytes.addAndGet(chunkPos);
+                    }
+                    chunkPos = 0;
                 }
             }
-            double rms = Math.sqrt(sumSq / read) / 32768.0;
-            if (rms >= SPEECH_RMS_THRESHOLD) {
-                touchActivity();
-            }
-
-            long now = SystemClock.uptimeMillis();
-            if (now - lastRmsEmit >= RMS_EMIT_INTERVAL_MS) {
-                lastRmsEmit = now;
-                final float level = (float) Math.min(1.0, Math.sqrt(Math.min(1.0, rms * 14.0)));
-                mainHandler.post(() -> emitRms(targetSession, level));
-            }
-
-            if (chunkPos >= chunkBuf.length) {
-                LiteWebSocket ws = webSocket;
-                if (ws != null && setupCompleted && !ws.isClosed()) {
-                    sendPcmChunk(ws, chunkBuf, chunkPos);
-                    totalInputBytes.addAndGet(chunkPos);
-                }
-                chunkPos = 0;
+        } catch (Throwable t) {
+            if (audioRunning.get() && session == targetSession) {
+                runOnMainSafe(() -> failUnexpected(targetSession, "cap", t));
             }
         }
     }
 
     private void sendPcmChunk(LiteWebSocket ws, byte[] pcm, int len) {
-        String b64 = Base64.encodeToString(pcm, 0, len, Base64.NO_WRAP);
-        // Kısa JSON: güncel realtimeInput.audio şeması (eski mediaChunks değil).
-        String payload = "{\"realtimeInput\":{\"audio\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\""
-            + b64 + "\"}}}";
-        ws.sendText(payload);
+        try {
+            String b64 = Base64.encodeToString(pcm, 0, len, Base64.NO_WRAP);
+            String payload = "{\"realtimeInput\":{\"audio\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\""
+                + b64 + "\"}}}";
+            ws.sendText(payload);
+        } catch (Throwable ignored) {}
     }
 
     private void enqueuePcmForPlayback(int targetSession, byte[] pcm) {
@@ -718,7 +818,7 @@ final class ListenLiveBridge {
         if (!turnAudioStarted.getAndSet(true)) {
             modelSpeaking.set(true);
             final int seq = ++turnSeq;
-            mainHandler.post(() -> {
+            runOnMainSafe(() -> {
                 if (session != targetSession) return;
                 emitSpeakingStart(targetSession, seq);
                 emitState(targetSession, "speaking", "");
@@ -731,98 +831,113 @@ final class ListenLiveBridge {
     }
 
     private void runPlaybackLoop(AudioTrack track) {
-        try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO); } catch (RuntimeException ignored) {}
-        while (audioRunning.get()) {
-            byte[] pcm;
-            try {
-                pcm = playQueue.poll(60, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                break;
-            }
-            if (pcm == null || !audioRunning.get()) continue;
-            try {
-                if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
-                    track.play();
+        try {
+            try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO); } catch (Throwable ignored) {}
+            while (audioRunning.get()) {
+                byte[] pcm;
+                try {
+                    pcm = playQueue.poll(60, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    break;
                 }
-                track.write(pcm, 0, pcm.length);
-            } catch (RuntimeException ignored) {
-                break;
+                if (pcm == null || !audioRunning.get()) continue;
+                try {
+                    synchronized (audioTrackLock) {
+                        if (!audioRunning.get() || audioTrack != track || track.getState() != AudioTrack.STATE_INITIALIZED) {
+                            break;
+                        }
+                        if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
+                            track.play();
+                        }
+                        track.write(pcm, 0, pcm.length);
+                    }
+                } catch (Throwable t) {
+                    break;
+                }
             }
-        }
+        } catch (Throwable ignored) {}
     }
 
     private void flushPlaybackImmediate() {
         playQueue.clear();
-        AudioTrack track = audioTrack;
-        if (track == null) return;
-        try {
-            track.pause();
-            track.flush();
-            if (audioRunning.get()) track.play();
-        } catch (RuntimeException ignored) {}
+        synchronized (audioTrackLock) {
+            AudioTrack track = audioTrack;
+            if (track == null || track.getState() != AudioTrack.STATE_INITIALIZED) return;
+            try {
+                track.pause();
+                track.flush();
+                if (audioRunning.get()) track.play();
+            } catch (Throwable ignored) {}
+        }
     }
 
     private boolean acquireCommunicationAudio() {
         if (audioManager == null) return true;
-        AudioAttributes attrs = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build();
-        int res;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-                .setAudioAttributes(attrs)
-                .setOnAudioFocusChangeListener(focusListener, mainHandler)
-                .build();
-            res = audioManager.requestAudioFocus(focusRequest);
-        } else {
-            res = audioManager.requestAudioFocus(
-                focusListener, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE);
-        }
-        if (res != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false;
-
         try {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+            int res;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener(focusListener, mainHandler)
+                    .build();
+                res = audioManager.requestAudioFocus(focusRequest);
+            } else {
+                res = audioManager.requestAudioFocus(
+                    focusListener, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE);
+            }
+            if (res != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false;
+
             audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
             audioModeClaimed = true;
             routeSpeakerIfNoHeadset();
             registerAudioDeviceCallback();
-        } catch (RuntimeException e) {
+            return true;
+        } catch (Throwable t) {
             releaseCommunicationAudio();
             return false;
         }
-        return true;
     }
 
     /** Kulaklık veya Bluetooth bağlı değilse sesi üst ahize yerine hoparlöre yönlendirir. */
     private void routeSpeakerIfNoHeadset() {
         if (audioManager == null || !audioModeClaimed) return;
-        if (hasExternalAudioOutput()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                try { audioManager.clearCommunicationDevice(); } catch (RuntimeException ignored) {}
-            } else {
-                try { audioManager.setSpeakerphoneOn(false); } catch (RuntimeException ignored) {}
-            }
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                List<AudioDeviceInfo> devices = audioManager.getAvailableCommunicationDevices();
-                for (AudioDeviceInfo dev : devices) {
-                    if (dev.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
-                        audioManager.setCommunicationDevice(dev);
-                        return;
-                    }
+        try {
+            if (hasExternalAudioOutput()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    try { audioManager.clearCommunicationDevice(); } catch (Throwable ignored) {}
+                } else {
+                    try { audioManager.setSpeakerphoneOn(false); } catch (Throwable ignored) {}
                 }
-            } catch (RuntimeException ignored) {}
-        }
-        try { audioManager.setSpeakerphoneOn(true); } catch (RuntimeException ignored) {}
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    List<AudioDeviceInfo> devices = audioManager.getAvailableCommunicationDevices();
+                    if (devices != null) {
+                        for (AudioDeviceInfo dev : devices) {
+                            if (dev != null && dev.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                                audioManager.setCommunicationDevice(dev);
+                                return;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+            try { audioManager.setSpeakerphoneOn(true); } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
     }
 
     private boolean hasExternalAudioOutput() {
         if (audioManager == null) return false;
         try {
             AudioDeviceInfo[] outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+            if (outputs == null) return false;
             for (AudioDeviceInfo dev : outputs) {
+                if (dev == null) continue;
                 int t = dev.getType();
                 if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET
                         || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
@@ -833,7 +948,7 @@ final class ListenLiveBridge {
                     return true;
                 }
             }
-        } catch (RuntimeException ignored) {}
+        } catch (Throwable ignored) {}
         return false;
     }
 
@@ -841,15 +956,15 @@ final class ListenLiveBridge {
         if (audioManager == null || deviceCallback != null) return;
         deviceCallback = new AudioDeviceCallback() {
             @Override public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
-                routeSpeakerIfNoHeadset();
+                try { routeSpeakerIfNoHeadset(); } catch (Throwable ignored) {}
             }
             @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
-                routeSpeakerIfNoHeadset();
+                try { routeSpeakerIfNoHeadset(); } catch (Throwable ignored) {}
             }
         };
         try {
             audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler);
-        } catch (RuntimeException ignored) {
+        } catch (Throwable ignored) {
             deviceCallback = null;
         }
     }
@@ -861,14 +976,14 @@ final class ListenLiveBridge {
                 audioManager.unregisterAudioDeviceCallback(deviceCallback);
                 deviceCallback = null;
             }
-        } catch (RuntimeException ignored) {}
+        } catch (Throwable ignored) {}
         try {
             if (audioModeClaimed) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    try { audioManager.clearCommunicationDevice(); } catch (RuntimeException ignored) {}
+                    try { audioManager.clearCommunicationDevice(); } catch (Throwable ignored) {}
                 }
-                try { audioManager.setSpeakerphoneOn(false); } catch (RuntimeException ignored) {}
-                try { audioManager.setMode(AudioManager.MODE_NORMAL); } catch (RuntimeException ignored) {}
+                try { audioManager.setSpeakerphoneOn(false); } catch (Throwable ignored) {}
+                try { audioManager.setMode(AudioManager.MODE_NORMAL); } catch (Throwable ignored) {}
                 audioModeClaimed = false;
             }
         } finally {
@@ -881,7 +996,7 @@ final class ListenLiveBridge {
                 } else {
                     audioManager.abandonAudioFocus(focusListener);
                 }
-            } catch (RuntimeException ignored) {}
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -891,42 +1006,64 @@ final class ListenLiveBridge {
         turnAudioStarted.set(false);
         playQueue.clear();
 
-        AudioRecord rec = audioRecord;
+        final AudioRecord rec = audioRecord;
         audioRecord = null;
-        AudioTrack track = audioTrack;
-        audioTrack = null;
-        AcousticEchoCanceler aec = echoCanceler;
+        final AudioTrack track;
+        synchronized (audioTrackLock) {
+            track = audioTrack;
+            audioTrack = null;
+            if (track != null) {
+                try {
+                    if (track.getState() == AudioTrack.STATE_INITIALIZED) {
+                        track.pause();
+                        track.flush();
+                        track.stop();
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        final AcousticEchoCanceler aec = echoCanceler;
         echoCanceler = null;
-        NoiseSuppressor ns = noiseSuppressor;
+        final NoiseSuppressor ns = noiseSuppressor;
         noiseSuppressor = null;
+        final Thread cap = captureThread;
+        captureThread = null;
+        final Thread play = playbackThread;
+        playbackThread = null;
 
         try {
-            if (rec != null && rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+            if (rec != null && rec.getState() == AudioRecord.STATE_INITIALIZED
+                    && rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
                 rec.stop();
             }
-        } catch (RuntimeException ignored) {}
-        if (captureThread != null) {
-            captureThread.interrupt();
-            captureThread = null;
+        } catch (Throwable ignored) {}
+        if (cap != null) cap.interrupt();
+        if (play != null) play.interrupt();
+
+        // Native AudioRecord/AudioTrack release çağrılarını read/write thread'lerinin bitişini bekleyerek yap
+        // (Xiaomi/Android 14+ üzerinde native release yarışı crash'ini önler, Main Thread'i bloklamaz).
+        if (rec != null || track != null || aec != null || ns != null) {
+            new Thread(() -> {
+                try { if (cap != null) cap.join(300); } catch (Throwable ignored) {}
+                try { if (play != null) play.join(300); } catch (Throwable ignored) {}
+                safeReleaseEffects(aec, ns);
+                safeReleaseRecord(rec);
+                synchronized (audioTrackLock) {
+                    safeReleaseTrack(track);
+                }
+            }, "varak-live-audio-rel").start();
         }
-        if (playbackThread != null) {
-            playbackThread.interrupt();
-            playbackThread = null;
-        }
-        safeReleaseEffects(aec, ns);
-        safeReleaseRecord(rec);
-        safeReleaseTrack(track);
         releaseCommunicationAudio();
     }
 
     private void cleanupRuntime(boolean silent) {
-        mainHandler.removeCallbacks(silenceWatchdog);
+        try { mainHandler.removeCallbacks(silenceWatchdog); } catch (Throwable ignored) {}
         setupCompleted = false;
         goAwayPending = false;
         LiteWebSocket ws = webSocket;
         webSocket = null;
         if (ws != null) {
-            try { ws.close(1000, "done"); } catch (RuntimeException ignored) {}
+            try { ws.close(1000, "done"); } catch (Throwable ignored) {}
         }
         stopAudioPipeline();
         if (silent) {
@@ -946,7 +1083,16 @@ final class ListenLiveBridge {
         }
     }
 
-    private void failAndClose(int targetSession, String code) {
+    private void failUnexpected(int targetSession, String stage, Throwable t) {
+        String detail = safeToken(stage, "err") + ":" + LiteWebSocket.safeThrowableTag(t);
+        if (targetSession != 0 && session == targetSession) {
+            failAndClose(targetSession, "network", detail);
+        } else {
+            try { cleanupRuntime(true); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void failAndClose(int targetSession, String code, String detail) {
         if (session != targetSession) return;
         JavaScriptReplyProxy target = reply;
         cleanupRuntime(false);
@@ -954,15 +1100,31 @@ final class ListenLiveBridge {
         reply = null;
         if (target != null) {
             try {
-                postTo(target, new JSONObject()
+                JSONObject obj = new JSONObject()
                     .put("id", targetSession)
                     .put("type", "error")
-                    .put("code", safeToken(code, "network")));
-            } catch (JSONException ignored) {}
+                    .put("code", safeToken(code, "network"));
+                String safeD = safeDetail(detail);
+                if (!safeD.isEmpty()) obj.put("detail", safeD);
+                postTo(target, obj);
+            } catch (Throwable ignored) {}
         }
     }
 
     /* ---------- Yardımcılar ---------- */
+
+    private void runOnMainSafe(Runnable action) {
+        if (action == null) return;
+        Runnable wrapped = () -> {
+            try {
+                action.run();
+            } catch (Throwable t) {
+                failUnexpected(session, "main", t);
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) wrapped.run();
+        else mainHandler.post(wrapped);
+    }
 
     private String[] readKeyPair() {
         try {
@@ -970,7 +1132,7 @@ final class ListenLiveBridge {
             String k1 = pair != null && pair.length > 0 && pair[0] != null ? pair[0].trim() : "";
             String k2 = pair != null && pair.length > 1 && pair[1] != null ? pair[1].trim() : "";
             return new String[] { k1, k2 };
-        } catch (RuntimeException e) {
+        } catch (Throwable t) {
             return new String[] { "", "" };
         }
     }
@@ -988,7 +1150,7 @@ final class ListenLiveBridge {
             if (record.getState() == AudioRecord.STATE_INITIALIZED) return record;
             safeReleaseRecord(record);
             return null;
-        } catch (RuntimeException e) {
+        } catch (Throwable t) {
             safeReleaseRecord(record);
             return null;
         }
@@ -1019,7 +1181,7 @@ final class ListenLiveBridge {
             if (track.getState() == AudioTrack.STATE_INITIALIZED) return track;
             safeReleaseTrack(track);
             return null;
-        } catch (RuntimeException e) {
+        } catch (Throwable t) {
             safeReleaseTrack(track);
             return null;
         }
@@ -1027,21 +1189,23 @@ final class ListenLiveBridge {
 
     private static void safeReleaseRecord(AudioRecord rec) {
         if (rec == null) return;
-        try { rec.release(); } catch (RuntimeException ignored) {}
+        try { rec.release(); } catch (Throwable ignored) {}
     }
 
     private static void safeReleaseTrack(AudioTrack track) {
         if (track == null) return;
-        try { track.stop(); } catch (RuntimeException ignored) {}
-        try { track.release(); } catch (RuntimeException ignored) {}
+        try {
+            if (track.getState() == AudioTrack.STATE_INITIALIZED) track.stop();
+        } catch (Throwable ignored) {}
+        try { track.release(); } catch (Throwable ignored) {}
     }
 
     private static void safeReleaseEffects(AcousticEchoCanceler aec, NoiseSuppressor ns) {
         if (aec != null) {
-            try { aec.setEnabled(false); aec.release(); } catch (RuntimeException ignored) {}
+            try { aec.setEnabled(false); aec.release(); } catch (Throwable ignored) {}
         }
         if (ns != null) {
-            try { ns.setEnabled(false); ns.release(); } catch (RuntimeException ignored) {}
+            try { ns.setEnabled(false); ns.release(); } catch (Throwable ignored) {}
         }
     }
 
@@ -1049,7 +1213,7 @@ final class ListenLiveBridge {
         String low = reason != null ? reason.toLowerCase(Locale.ROOT) : "";
         if (httpStatus == 401 || httpStatus == 403) return "auth";
         if (httpStatus == 429) return "quota";
-        if (low.contains("api_key") || low.contains("unauthenticated") || low.contains("invalid") && low.contains("key")) {
+        if (low.contains("api_key") || low.contains("unauthenticated") || (low.contains("invalid") && low.contains("key"))) {
             return "auth";
         }
         if (low.contains("resource_exhausted") || low.contains("quota") || low.contains("rate") || low.contains("billing")) {
@@ -1066,6 +1230,12 @@ final class ListenLiveBridge {
         if (raw == null) return fallback;
         String clean = raw.trim().toLowerCase(Locale.ROOT);
         return clean.matches("[a-z0-9_-]{1,24}") ? clean : fallback;
+    }
+
+    private static String safeDetail(String raw) {
+        if (raw == null) return "";
+        String clean = raw.replaceAll("[^A-Za-z0-9_.:@-]", "");
+        return clean.length() > 64 ? clean.substring(0, 64) : clean;
     }
 
     private JSONObject buildStateJson(int targetSession, String stateName, String reason) {
@@ -1163,8 +1333,14 @@ final class ListenLiveBridge {
         } catch (JSONException ignored) {}
     }
 
-    private static void postTo(JavaScriptReplyProxy target, JSONObject payload) {
+    /** JavaScriptReplyProxy.postMessage her zaman Main Thread üzerinde ve try/catch ile çağrılır. */
+    private void postTo(JavaScriptReplyProxy target, JSONObject payload) {
         if (target == null || payload == null) return;
-        try { target.postMessage(payload.toString()); } catch (IllegalStateException ignored) {}
+        final String json = payload.toString();
+        Runnable send = () -> {
+            try { target.postMessage(json); } catch (Throwable ignored) {}
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) send.run();
+        else mainHandler.post(send);
     }
 }

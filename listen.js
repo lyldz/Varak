@@ -557,7 +557,7 @@
   function updateLiveBarUi() {
     const bar = $('listenLiveBar');
     if (!bar) return;
-    const show = isLiveEffective() && state.liveState !== 'idle' && !!state.liveMetricsText;
+    const show = isLiveEffective() && !!state.liveMetricsText && (state.liveState !== 'idle' || state.orb === 'error');
     bar.textContent = show ? state.liveMetricsText : '';
     bar.hidden = !show;
   }
@@ -1684,17 +1684,18 @@
           if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
           startLiveSession({ refresh: true });
         },
-        onError(code) {
+        onError(code, detail) {
           if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
+          const safeDiag = typeof detail === 'string' ? detail.replace(/[^A-Za-z0-9_.:@-]/g, '').slice(0, 64) : '';
           state.liveState = 'idle';
           state.listeningActive = false;
           state.liveUserText = '';
           state.liveModelText = '';
-          state.liveMetricsText = '';
+          state.liveMetricsText = safeDiag ? `Canlı hata · ${safeDiag}` : '';
           setMicLevel(0);
           setAudioOrbFlag(false);
-          updateLiveBarUi();
           renderThread();
+          const H = host();
           if (code === 'quota') {
             showErrorSpec({
               title: 'Canlı mod kotası doldu',
@@ -1702,9 +1703,37 @@
               primary: { label: 'Ekonomik moda geç', act: 'switch-economic' },
               secondary: { label: 'Tekrar dene', act: 'live-retry' },
             });
+            updateLiveBarUi();
             return;
           }
-          showError(code || 'network', () => startLiveSession());
+          if (code === 'mic-denied') {
+            showError('mic-denied');
+            updateLiveBarUi();
+            return;
+          }
+          if (code === 'no-config' || code === 'auth') {
+            showErrorSpec({
+              title: code === 'auth' ? 'Gemini anahtarı reddedildi' : 'Gemini anahtarı eksik',
+              text: code === 'auth'
+                ? 'Canlı mod bağlantısı anahtarı kabul etmedi. Atölye ayarlarını kontrol et ya da Ekonomik moda geç.'
+                : 'Canlı mod için Atölye bölümünden Gemini anahtarı ekle ya da Ekonomik moda geç.',
+              primary: { label: 'Ekonomik moda geç', act: 'switch-economic' },
+              secondary: { label: 'Tekrar dene', act: 'live-retry' },
+            });
+            updateLiveBarUi();
+            return;
+          }
+          const msg = code === 'audio-unavailable'
+            ? 'Ses hattı başlatılamadı. Tekrar dene ya da Ekonomik moda geç.'
+            : 'Canlı bağlantı kurulamadı. Tekrar dene ya da Ekonomik moda geç.';
+          showErrorSpec({
+            title: 'Canlı mod başlatılamadı',
+            text: safeDiag ? `${msg} (${safeDiag})` : msg,
+            primary: { label: 'Ekonomik moda geç', act: 'switch-economic' },
+            secondary: { label: 'Tekrar dene', act: 'live-retry' },
+          });
+          updateLiveBarUi();
+          if (H && typeof H.toast === 'function') H.toast('Canlı mod başlatılamadı');
         },
       },
     });
@@ -2598,7 +2627,11 @@
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && state.open) cancelAutoListenAndMic();
+    if (document.visibilityState === 'hidden' && state.open) {
+      // Android'de Canlı mod izin penceresi visibilitychange tetikleyebilir; gerçek arka planı native onPause kapatır.
+      if (state.liveState !== 'idle' && hasLiveBridge()) return;
+      cancelAutoListenAndMic();
+    }
   });
 
   document.addEventListener('click', e => {

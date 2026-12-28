@@ -201,7 +201,10 @@
     if (type === 'error') {
       clearTicker(sess);
       if (active === sess) active = null;
-      sess.callbacks?.onError?.(String(msg.code || 'network'));
+      const safeDetail = typeof msg.detail === 'string'
+        ? msg.detail.replace(/[^A-Za-z0-9_.:@-]/g, '').slice(0, 64)
+        : '';
+      sess.callbacks?.onError?.(String(msg.code || 'network'), safeDetail);
     }
   }
 
@@ -305,8 +308,9 @@
     return active ? active.state : 'idle';
   }
 
+  // Android'de native onPause arka planı yönetir (izin penceresi visibilityState'i hidden yapabilir, iptal etmesin).
   root.document?.addEventListener('visibilitychange', () => {
-    if (root.document.visibilityState === 'hidden' && active) {
+    if (root.document.visibilityState === 'hidden' && active && !isSupported()) {
       disconnect('background');
     }
   });

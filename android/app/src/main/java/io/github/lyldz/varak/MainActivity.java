@@ -94,8 +94,8 @@ public class MainActivity extends BridgeActivity {
             // Sonuç onResume'dan önce gelir; tanıyıcı öne geçtikten sonra başlatılır.
             new Handler(Looper.getMainLooper()).post(() -> {
                 boolean ok = Boolean.TRUE.equals(granted);
-                if (listenMic != null) listenMic.onPermissionResult(ok);
-                if (listenLive != null) listenLive.onPermissionResult(ok);
+                try { if (listenMic != null) listenMic.onPermissionResult(ok); } catch (Throwable ignored) {}
+                try { if (listenLive != null) listenLive.onPermissionResult(ok); } catch (Throwable ignored) {}
             });
         });
     private final AtomicBoolean legacySecretsClaimed = new AtomicBoolean(false);
@@ -534,17 +534,20 @@ public class MainActivity extends BridgeActivity {
                     () -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO),
                     this::readGeminiTtsKeysInternal,
                     () -> {
-                        if (ttsSample != null) ttsSample.stop();
-                        if (listenMic != null) listenMic.onPause();
+                        try { if (ttsSample != null) ttsSample.stop(); } catch (Throwable ignored) {}
+                        try { if (listenMic != null) listenMic.onPause(); } catch (Throwable ignored) {}
                     });
                 WebViewCompat.addWebMessageListener(wv, "VarakListenLive", trustedOrigins,
                     (view, message, sourceOrigin, isMainFrame, reply) -> {
-                        String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);
-                        if (!isMainFrame || reply == null || origin == null || !trustedOrigins.contains(origin)
-                                || !isTrustedUrl(view.getUrl())) return;
-                        if (listenLive != null) listenLive.receive(message.getData(), reply);
+                        try {
+                            String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);
+                            if (!isMainFrame || reply == null || origin == null || !trustedOrigins.contains(origin)
+                                    || !isTrustedUrl(view.getUrl())) return;
+                            String payload = message != null ? message.getData() : null;
+                            if (listenLive != null && payload != null) listenLive.receive(payload, reply);
+                        } catch (Throwable ignored) {}
                     });
-            } catch (RuntimeException ignored) { listenLive = null; }
+            } catch (Throwable ignored) { listenLive = null; }
         }
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -557,12 +560,12 @@ public class MainActivity extends BridgeActivity {
     @Override public void onPause() {
         if (ttsSample != null) ttsSample.stop();
         if (listenMic != null) listenMic.onPause();
-        if (listenLive != null) listenLive.onPause();
+        try { if (listenLive != null) listenLive.onPause(); } catch (Throwable ignored) {}
         super.onPause();
     }
 
     @Override public void onDestroy() {
-        if (listenLive != null) { listenLive.release(); listenLive = null; }
+        try { if (listenLive != null) { listenLive.release(); listenLive = null; } } catch (Throwable ignored) { listenLive = null; }
         if (listenMic != null) { listenMic.release(); listenMic = null; }
         if (ttsSample != null) { ttsSample.release(); ttsSample = null; }
         bridgedWebView = null;
@@ -571,14 +574,14 @@ public class MainActivity extends BridgeActivity {
 
     /** Canlı Mod için AI Studio anahtarlarını doğrudan AndroidKeyStore'dan okur (WebView'e geçirmez). */
     private String[] readGeminiTtsKeysInternal() {
-        String raw = readSecretsInternal();
-        if (raw == null || raw.isEmpty()) return new String[] { "", "" };
         try {
+            String raw = readSecretsInternal();
+            if (raw == null || raw.isEmpty()) return new String[] { "", "" };
             JSONObject obj = new JSONObject(raw);
             String k1 = obj.optString("geminiTtsKey1", "").trim();
             String k2 = obj.optString("geminiTtsKey2", "").trim();
             return new String[] { k1, k2 };
-        } catch (Exception e) {
+        } catch (Throwable t) {
             return new String[] { "", "" };
         }
     }

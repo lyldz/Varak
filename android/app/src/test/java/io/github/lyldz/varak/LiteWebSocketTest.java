@@ -105,4 +105,30 @@ public class LiteWebSocketTest {
         assertEquals("RESOURCE_EXHAUSTED", info.reason);
         assertFalse(info.reason.isEmpty());
     }
+
+    @Test
+    public void safeThrowableTagNeverLeaksUrlOrApiKey() {
+        RuntimeException ex = new RuntimeException(
+            "Failed wss://generativelanguage.googleapis.com/ws/BidiGenerateContent?key=AIzaSUPERSECRET12345"
+        );
+        String tag = LiteWebSocket.safeThrowableTag(ex);
+        assertTrue(tag.startsWith("RuntimeException@LiteWebSocketTest:"));
+        assertFalse(tag.contains("AIza"));
+        assertFalse(tag.contains("key="));
+        assertFalse(tag.contains("googleapis"));
+    }
+
+    @Test
+    public void sendTextAndCloseBeforeConnectAreNonBlockingAndSafe() {
+        LiteWebSocket ws = new LiteWebSocket(null, new LiteWebSocket.Listener() {
+            @Override public void onOpen() {}
+            @Override public void onMessage(String text) {}
+            @Override public void onClosed(int code, String reason) {}
+            @Override public void onFailure(int httpStatus, String safeReason) {}
+        });
+        assertTrue(ws.sendText("{\"setup\":{}}"));
+        ws.close(1000, "done");
+        assertTrue(ws.isClosed());
+        assertFalse(ws.sendText("{\"afterClose\":true}"));
+    }
 }

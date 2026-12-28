@@ -28,6 +28,9 @@ function initMocks() {
     speakCalls: 0,
     speakLog: [],
     hapticCalls: 0,
+    hapticBridge: true,
+    hapticNext: { ok: true, source: 'view', reason: 'ok' },
+    hapticLast: null,
     micSupported: true,
     isNativeMic: true,
     startError: null,
@@ -220,7 +223,21 @@ function initMocks() {
     },
     getCachedClipTexts: () => [],
     stopSpeaking: () => window.__listenMock.log('stopSpeaking'),
-    triggerHaptic: () => { window.__listenMock.hapticCalls++; window.__listenMock.log('triggerHaptic'); return true; },
+    triggerHaptic: () => {
+      window.__listenMock.hapticCalls++;
+      window.__listenMock.log('triggerHaptic');
+      const next = window.__listenMock.hapticNext || { ok: true, source: 'view', reason: 'ok' };
+      const bridge = !!window.__listenMock.hapticBridge;
+      const diag = bridge
+        ? { ok: !!next.ok, source: next.source || 'view', reason: next.reason || (next.ok ? 'ok' : 'err'), bridge: true }
+        : { ok: !!next.ok, source: 'web', reason: 'no_bridge', bridge: false };
+      window.__listenMock.hapticLast = diag;
+      return Promise.resolve(diag.ok);
+    },
+    getHapticDiag: () => ({
+      bridge: !!window.__listenMock.hapticBridge,
+      last: window.__listenMock.hapticLast ? { ...window.__listenMock.hapticLast } : null,
+    }),
     isNativeMic: () => !!window.__listenMock.isNativeMic,
     startListening: ({ signal, onPartial } = {}) => {
       window.__listenMock.log('startListening');
@@ -1720,14 +1737,45 @@ test('v107.03: titreşim yalnız speakReply ilk ses parçasında (onChunk 0) 1 k
   await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
   assert.equal(await page.evaluate(() => window.__listenMock.hapticCalls), 1, 'listenHaptic kapalıyken titrememeli');
 
-  // 5. Menüden Titreşim tekrar açılınca (kapalı -> açık) anında 1 kez test titreşimi tetiklenir
+  // 5. Menüden Titreşim tekrar açılınca (kapalı -> açık) anında 1 kez test titreşimi tetiklenir ve tek satır teşhis güncellenir
   await page.locator('#listenMore').click();
   await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  assert.equal(await page.locator('#listenHapticDiag').textContent(), 'Son: gönderildi (uygulama)');
   await page.locator('#listenHapticRow').click();
   assert.equal(await page.locator('#listenHapticRow').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#listenHapticVal').textContent(), 'Açık');
   assert.equal(await page.evaluate(() => window.__listenMock.prefs.listenHaptic), true);
   assert.equal(await page.evaluate(() => window.__listenMock.hapticCalls), 2, 'Titreşim açıldığında anında 1 test titreşimi tetiklenmeli');
+  await page.waitForFunction(() => document.querySelector('#listenHapticDiag').textContent === 'Son: gönderildi (uygulama)');
+
+  // 6. v107.05: view_false -> "Son: sistem engelledi", bridge yok -> "Son: köprü yok (web)", hata -> "Son: hata (timeout)"
+  await page.evaluate(() => { window.__listenMock.hapticNext = { ok: false, source: 'view', reason: 'view_false' }; });
+  await page.locator('#listenHapticRow').click(); // kapat -> 0 test titreşimi
+  await page.locator('#listenHapticRow').click(); // aç -> 1 test titreşimi (view_false)
+  await page.waitForFunction(() => document.querySelector('#listenHapticDiag').textContent === 'Son: sistem engelledi');
+
+  await page.evaluate(() => { window.__listenMock.hapticBridge = false; window.__listenMock.hapticNext = { ok: true, source: 'web', reason: 'no_bridge' }; });
+  await page.locator('#listenHapticRow').click(); // kapat
+  await page.locator('#listenHapticRow').click(); // aç -> köprü yok (web)
+  await page.waitForFunction(() => document.querySelector('#listenHapticDiag').textContent === 'Son: köprü yok (web)');
+
+  await page.evaluate(() => { window.__listenMock.hapticBridge = true; window.__listenMock.hapticNext = { ok: false, source: 'view', reason: 'timeout' }; });
+  await page.locator('#listenHapticRow').click(); // kapat
+  await page.locator('#listenHapticRow').click(); // aç -> hata (timeout)
+  await page.waitForFunction(() => document.querySelector('#listenHapticDiag').textContent === 'Son: hata (timeout)');
+
+  // İlk açılış teşhis metni (henüz tetiklenmediyse)
+  await page.evaluate(() => { window.__listenMock.hapticLast = null; window.__listenMock.hapticBridge = true; });
+  await page.keyboard.press('Escape');
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  assert.equal(await page.locator('#listenHapticDiag').textContent(), 'Durum: hazır · Köprü: bağlı');
+
+  await page.evaluate(() => { window.__listenMock.hapticBridge = false; });
+  await page.keyboard.press('Escape');
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  assert.equal(await page.locator('#listenHapticDiag').textContent(), 'Köprü: yok · Web');
   assert.deepEqual(pageErrors, []);
 });
 

@@ -9,11 +9,9 @@ import android.media.PlaybackParams;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.VibrationAttributes;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
 import android.util.Base64;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 
 import androidx.webkit.JavaScriptReplyProxy;
 
@@ -33,15 +31,14 @@ final class TtsSamplePlayer {
     private static final int MAX_BASE64 = ((MAX_WAV + 2) / 3) * 4;
 
     interface EventSink { void send(JSONObject event); }
+    interface ViewProvider { View get(); }
 
-    private final Context appContext;
     private final File directory;
     private final EventSink events;
+    private final ViewProvider hapticViewProvider;
     private static final int FOCUS_LINGER_MS = 2000; // parçalar arasında başka sesin araya girmesini önler
     private static final AudioAttributes ATTRIBUTES = new AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
-    private static final AudioAttributes HAPTIC_AUDIO_ATTRIBUTES = new AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
 
     private final AudioManager audioManager;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -53,9 +50,9 @@ final class TtsSamplePlayer {
     private MediaPlayer player;
     private int playingId;
 
-    TtsSamplePlayer(Context context, EventSink events) {
-        this.appContext = context.getApplicationContext();
+    TtsSamplePlayer(Context context, ViewProvider hapticViewProvider, EventSink events) {
         this.directory = new File(context.getCacheDir(), "tts");
+        this.hapticViewProvider = hapticViewProvider;
         this.events = events;
         this.audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
     }
@@ -68,52 +65,44 @@ final class TtsSamplePlayer {
             if (id <= 0) return;
             String op = data.optString("op");
             if ("play".equals(op)) play(id, data.optString("audio"), (float) data.optDouble("rate", 1), reply);
-            else if ("haptic".equals(op)) respond(reply, id, triggerHaptic());
+            else if ("haptic".equals(op)) triggerHaptic(id, reply);
             else respond(reply, id, ("stop".equals(op) || "wipe".equals(op)) && release());
         } catch (JSONException ignored) {
             // Geçersiz girdinin yan etkisi yoktur; içeriği loglanmaz.
         }
     }
 
-    /** Varak Dinle asıl cevap sesi başladığında (ve menü testinde) anlık, belirgin dokunsal geri bildirim. */
-    @SuppressWarnings("deprecation")
-    private boolean triggerHaptic() {
+    /** Varak Dinle asıl cevap sesi başladığında (ve menü testinde) sistem dokunsal ayarına saygılı geri bildirim. */
+    private void triggerHaptic(int id, JavaScriptReplyProxy reply) {
+        Runnable action = () -> {
+            try {
+                View target = hapticViewProvider != null ? hapticViewProvider.get() : null;
+                if (target == null || !target.isAttachedToWindow()) {
+                    respondHaptic(reply, id, false, "none", "no_view");
+                    return;
+                }
+                int constant = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    ? HapticFeedbackConstants.CONFIRM
+                    : HapticFeedbackConstants.VIRTUAL_KEY;
+                boolean performed = target.performHapticFeedback(constant);
+                respondHaptic(reply, id, performed, "view", performed ? "ok" : "view_false");
+            } catch (RuntimeException ignored) {
+                respondHaptic(reply, id, false, "view", "err");
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) action.run();
+        else handler.post(action);
+    }
+
+    private static void respondHaptic(JavaScriptReplyProxy reply, int id, boolean ok, String source, String reason) {
         try {
-            Vibrator vibrator = null;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager vm = (VibratorManager) appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                if (vm != null) {
-                    Vibrator def = vm.getDefaultVibrator();
-                    if (def != null && def.hasVibrator()) vibrator = def;
-                }
-            }
-            if (vibrator == null) {
-                Vibrator legacy = (Vibrator) appContext.getSystemService(Context.VIBRATOR_SERVICE);
-                if (legacy != null && legacy.hasVibrator()) vibrator = legacy;
-            }
-            if (vibrator == null || !vibrator.hasVibrator()) return false;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                int amp = vibrator.hasAmplitudeControl() ? 220 : VibrationEffect.DEFAULT_AMPLITUDE;
-                VibrationEffect effect = VibrationEffect.createOneShot(45L, amp);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    VibrationAttributes attrs = new VibrationAttributes.Builder()
-                        .setUsage(VibrationAttributes.USAGE_MEDIA)
-                        .build();
-                    try {
-                        vibrator.vibrate(effect, attrs);
-                    } catch (RuntimeException fallback) {
-                        vibrator.vibrate(effect, HAPTIC_AUDIO_ATTRIBUTES);
-                    }
-                } else {
-                    vibrator.vibrate(effect, HAPTIC_AUDIO_ATTRIBUTES);
-                }
-            } else {
-                vibrator.vibrate(45L, HAPTIC_AUDIO_ATTRIBUTES);
-            }
-            return true;
-        } catch (RuntimeException ignored) {
-            return false;
-        }
+            reply.postMessage(new JSONObject()
+                .put("id", id)
+                .put("ok", ok)
+                .put("source", source)
+                .put("reason", reason)
+                .toString());
+        } catch (JSONException | IllegalStateException ignored) {}
     }
 
     private void play(int id, String encoded, float rate, JavaScriptReplyProxy reply) {

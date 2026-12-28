@@ -105,7 +105,7 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
     'listenError', 'listenErrPrimary', 'listenErrRetry', 'listenErrSecondary',
     'listenBottom', 'listenVoiceBar', 'listenVoiceHint', 'listenTextToggle',
     'listenTextBar', 'listenVoiceBack', 'listenForm', 'listenIn', 'listenSend',
-    'listenMenu', 'listenClearRow', 'listenClearCancel', 'listenClearConfirm', 'listenVoiceRow', 'listenSpeedRow', 'listenAutoListenRow', 'listenAutoListenVal', 'listenHapticRow', 'listenHapticVal', 'listenSttAuto', 'listenSttDevice',
+    'listenMenu', 'listenClearRow', 'listenClearCancel', 'listenClearConfirm', 'listenVoiceRow', 'listenSpeedRow', 'listenAutoListenRow', 'listenAutoListenVal', 'listenHapticRow', 'listenHapticVal', 'listenHapticDiag', 'listenSttAuto', 'listenSttDevice',
     'listenVoicePicker', 'listenVoiceList', 'listenSpeedPicker', 'listenSpeedMinus', 'listenSpeedVal', 'listenSpeedPlus', 'listenSpeedRange',
   ]) {
     assert.ok(modal.includes(`id="${id}"`), `#mListen içinde #${id} bulunmalı`);
@@ -115,6 +115,7 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
   assert.match(modal, /<button type="button" id="listenOrb" class="listenOrb" data-state="idle" aria-label="Dinlemek için dokun" aria-pressed="false">/);
   assert.match(modal, /id="listenAutoListenRow"[^>]*aria-pressed="true"[^>]*><span>Otomatik dinleme<\/span>/);
   assert.match(modal, /id="listenHapticRow"[^>]*aria-pressed="true"[^>]*><span>Titreşim<\/span>/);
+  assert.match(modal, /id="listenHapticRow"[\s\S]*?<\/button>\s*<p id="listenHapticDiag" class="listenHapticDiag" aria-live="polite">/);
   assert.match(modal, /id="listenQuestionsToggle"[^>]*aria-controls="listenQuestions"[^>]*aria-expanded="true"/);
   assert.match(modal, /id="listenTextToggle"[^>]*aria-label="Yazılı sohbet"/);
   assert.match(modal, /id="listenVoiceBack"[^>]*aria-label="Sesli sohbete dön"/);
@@ -263,6 +264,9 @@ test('yeni HTML/JS metinlerinde süs emoji yok ve tabular-nums kuralları tanım
   assert.match(speedRange, /font-variant-numeric:tabular-nums/);
   const histMeta = block('.listenHistMeta');
   assert.match(histMeta, /font-variant-numeric:tabular-nums/);
+  const hapticDiag = block('.listenHapticDiag');
+  assert.match(hapticDiag, /font-variant-numeric:tabular-nums/);
+  assert.match(hapticDiag, /white-space:nowrap/);
   assert.match(listenCss, /#listenSpeedVal/);
   assert.match(listenCss, /#listenSpeedRange/);
 });

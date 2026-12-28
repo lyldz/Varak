@@ -876,12 +876,20 @@ test('v107.02: hibrit startListening audio->Gemini STT, audio-unavailable->devic
   assert.deepEqual(await webHeard, { text: 'Vetra ile aran nasıl' });
 });
 
-test('v107.04: triggerHaptic Android VarakTtsNative op:haptic kullanır, ok:false/hata durumunda navigator.vibrate(45) yedeğine düşer; Android VibrationAttributes/USAGE_MEDIA/createOneShot(45L) mevcuttur', async () => {
+test('v107.05: MainActivity köprü kaydı ilk loadUrl öncesindedir; TtsSamplePlayer View.performHapticFeedback kullanır ve listen-io teşhis durumunu doğru raporlar', async () => {
   // 1. Android native köprüde ayrı op: 'haptic' gönderilir; play() kendi başına haptic göndermez
-  const native = nativeChannel(function (message) { this.emit({ id: message.id, ok: true }); });
+  const native = nativeChannel(function (message) {
+    if (message.op === 'haptic') this.emit({ id: message.id, ok: true, source: 'view', reason: 'ok' });
+    else this.emit({ id: message.id, ok: true });
+  });
   const { net } = await speaking({ native, fetch: async () => speech() });
+  assert.deepEqual(net.getHapticDiag(), { bridge: true, last: null });
   assert.equal(await net.triggerHaptic(), true);
   assert.equal(native.sent.at(-1).op, 'haptic');
+  assert.deepEqual(net.getHapticDiag(), {
+    bridge: true,
+    last: { ok: true, source: 'view', reason: 'ok', bridge: true },
+  });
 
   const chunks = [];
   const longReply = 'İlk cümle hemen başlasın diye burada bitiyor ve yeterince uzun. İkinci cümle ise devamında ayrı bir parça olarak okunup gidiyor, karakterlerin konuşması burada tamamlanıyor ve detayları aktarıyor.';
@@ -900,37 +908,75 @@ test('v107.04: triggerHaptic Android VarakTtsNative op:haptic kullanır, ok:fals
   await done;
   assert.equal(native.sent.filter(m => m.op === 'haptic').length, 1, 'speakText kendi başına ekstra haptic göndermemeli');
 
-  // 2. Native köprü ok: false döndürürse sessizce navigator.vibrate(45) web yedeği denenir
-  const failVibrated = [];
-  const failingNative = nativeChannel(function (message) { this.emit({ id: message.id, ok: false }); });
-  const fallbackNet = world({
+  // 2. Native köprü view_false döndürürse sistem ayarına saygı gösterilir (navigator.vibrate zorlanmaz) ve reason: view_false raporlanır
+  const blockedVibrated = [];
+  const blockedNative = nativeChannel(function (message) {
+    this.emit({ id: message.id, ok: false, source: 'view', reason: 'view_false' });
+  });
+  const blockedNet = world({
     extra: {
-      VarakTtsNative: failingNative,
-      navigator: { onLine: true, vibrate: ms => { failVibrated.push(ms); return true; } },
+      VarakTtsNative: blockedNative,
+      navigator: { onLine: true, vibrate: ms => { blockedVibrated.push(ms); return true; } },
     },
   }).net;
-  assert.equal(await fallbackNet.triggerHaptic(), true);
-  assert.equal(failingNative.sent.at(-1).op, 'haptic');
-  assert.deepEqual(failVibrated, [45]);
+  assert.equal(await blockedNet.triggerHaptic(), false);
+  assert.equal(blockedNative.sent.at(-1).op, 'haptic');
+  assert.deepEqual(blockedVibrated, [], 'native view_false sistem engelinde web vibrate zorlanmamalı');
+  assert.deepEqual(blockedNet.getHapticDiag(), {
+    bridge: true,
+    last: { ok: false, source: 'view', reason: 'view_false', bridge: true },
+  });
 
-  // 3. Web PWA fallback: native köprü yoksa navigator.vibrate(45)
+  // 3. Native köprü no_view döndürürse reason: no_view raporlanır
+  const noViewNative = nativeChannel(function (message) {
+    this.emit({ id: message.id, ok: false, source: 'none', reason: 'no_view' });
+  });
+  const noViewNet = world({ extra: { VarakTtsNative: noViewNative } }).net;
+  assert.equal(await noViewNet.triggerHaptic(), false);
+  assert.deepEqual(noViewNet.getHapticDiag(), {
+    bridge: true,
+    last: { ok: false, source: 'none', reason: 'no_view', bridge: true },
+  });
+
+  // 4. Web PWA fallback: native köprü yoksa navigator.vibrate(45) ve reason: no_bridge
   const vibrated = [];
   const webNet = world({ extra: { navigator: { onLine: true, vibrate: ms => { vibrated.push(ms); return true; } } } }).net;
+  assert.deepEqual(webNet.getHapticDiag(), { bridge: false, last: null });
   assert.equal(webNet.triggerHaptic(), true);
   assert.deepEqual(vibrated, [45]);
+  assert.deepEqual(webNet.getHapticDiag(), {
+    bridge: false,
+    last: { ok: true, source: 'web', reason: 'no_bridge', bridge: false },
+  });
 
-  // 4. Manifest ve TtsSamplePlayer.java statik kontrolü (API 33+ VibrationAttributes + USAGE_MEDIA + createOneShot(45L); EFFECT_HEAVY_CLICK yok)
+  // 5. MainActivity.java köprü kayıt sırası ve TtsSamplePlayer.java View.performHapticFeedback statik doğrulaması
   const fs = require('node:fs');
   const p = require('node:path');
-  const manifest = fs.readFileSync(p.join(__dirname, '..', 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+  const mainActivity = fs.readFileSync(p.join(__dirname, '..', 'android/app/src/main/java/io/github/lyldz/varak/MainActivity.java'), 'utf8');
   const player = fs.readFileSync(p.join(__dirname, '..', 'android/app/src/main/java/io/github/lyldz/varak/TtsSamplePlayer.java'), 'utf8');
-  assert.match(manifest, /android\.permission\.VIBRATE/);
+
+  const loadStart = mainActivity.indexOf('protected void load()');
+  assert.ok(loadStart >= 0, 'MainActivity.load() override edilmeli');
+  const loadBody = mainActivity
+    .slice(loadStart, mainActivity.indexOf('private void installNativeBridge()', loadStart))
+    .replace(/\/\/[^\n]*/g, '');
+  const preInstallIdx = loadBody.indexOf('installNativeBridge(preBridgeWebView);');
+  const superLoadIdx = loadBody.indexOf('super.load();');
+  assert.ok(preInstallIdx >= 0 && superLoadIdx > preInstallIdx, 'köprü kaydı super.load() öncesinde yapılmalı');
+  assert.match(mainActivity, /findViewById\(com\.getcapacitor\.android\.R\.id\.webview\)/);
+  assert.match(mainActivity, /if \(wv == null \|\| wv == bridgedWebView\) return;/, 'çift kayıt engeli korunmalı');
+  assert.match(mainActivity, /CapConfig\.loadDefault\(this\)/, 'super.load() öncesi güvenilen köken hesaplanmalı');
+  assert.match(mainActivity, /if \(!isMainFrame \|\| reply == null \|\| origin == null \|\| !trustedOrigins\.contains\(origin\)/);
+
   assert.match(player, /"haptic"\.equals\(op\)/);
-  assert.match(player, /VibratorManager/);
-  assert.match(player, /VibrationAttributes/);
-  assert.match(player, /USAGE_MEDIA/);
-  assert.match(player, /createOneShot\(45L/);
-  assert.match(player, /vibrate\(effect,\s*attrs\)/);
-  assert.doesNotMatch(player, /EFFECT_HEAVY_CLICK/, 'API 29+ cihazlarda createOneShot yolunu gölgeleyen koşulsuz EFFECT_HEAVY_CLICK kaldırılmalı');
-  assert.match(player, /hasVibrator\(\)/);
+  assert.match(player, /performHapticFeedback\(constant\)/);
+  assert.match(player, /Build\.VERSION_CODES\.R/);
+  assert.match(player, /HapticFeedbackConstants\.CONFIRM/);
+  assert.match(player, /HapticFeedbackConstants\.VIRTUAL_KEY/);
+  assert.match(player, /Looper\.myLooper\(\) == Looper\.getMainLooper\(\)/);
+  assert.match(player, /target == null \|\| !target\.isAttachedToWindow\(\)/);
+  assert.match(player, /"no_view"/);
+  assert.match(player, /"view_false"/);
+  assert.doesNotMatch(player, /\bVibrator\b|VibratorManager|VibrationAttributes|VibrationEffect|USAGE_NOTIFICATION|USAGE_ALARM/,
+    'sistem ayarına saygı için otomatik Vibrator/USAGE fallback kullanılmamalı');
 });

@@ -76,6 +76,12 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
+### v107.05 Varak Dinle
+
+- Köprü kayıt sırası düzeltmesi: `MainActivity.load()` içinde tüm WebMessageListener/JS köprüleri (`VarakSecrets`, `VarakTtsNative`, `VarakListenMic`, `VarakNative`) `super.load()` ilk `loadUrl` öncesinde kaydedilir; soğuk açılışta ilk belgede köprü yokluğu giderildi.
+- Android 15/16 ve HyperOS uyumlu dokunsal geri bildirim: `TtsSamplePlayer` `op: 'haptic'` UI thread'de bağlı `WebView` üzerinde `View.performHapticFeedback` (`CONFIRM` API 30+ / `VIRTUAL_KEY` API < 30) kullanır ve gerçek boolean sonucu kısa tanı koduyla JS'ye döndürür.
+- Tek satır teşhis: `#listenMenu` içindeki "Titreşim" satırının hemen altında köprü ve son titreşim durumunu gösteren sade tek satırlık teşhis notu eklendi.
+
 ### v107.04 Varak Dinle
 
 - Android 13–15 ve Xiaomi/HyperOS titreşim düzeltmesi: `TtsSamplePlayer` içinde `VibrationAttributes.USAGE_MEDIA` (API 33+) / `AudioAttributes.USAGE_MEDIA` (API 26–32) ve tek vuruşlu `createOneShot(45 ms, 220/DEFAULT_AMPLITUDE)` kullanıldı; `listen-io.js` native hata/false dönüşünde `navigator.vibrate(45)` yedeğine düşer; `#listenMenu` içinde "Titreşim" açıldığında anında tek test titreşimi verilir.
@@ -223,7 +229,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.04** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.05** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

@@ -50,7 +50,7 @@
     cast: [], castLoaded: false, castOpen: false, castReadLen: null,
     questionsOpen: true, questionsFor: '',
     subSheet: null, textMode: false, histTab: false, histSelected: null, history: [],
-    voice: 'Kore', speed: 1, sttMode: 'auto', listenHaptic: true, listenAutoListen: true, orb: 'idle',
+    voice: 'Kore', speed: 1, sttMode: 'auto', listenHaptic: true, listenAutoListen: true, hapticDiagFallback: null, orb: 'idle',
     listeningActive: false, stoppingMic: false, transcribing: false, autoListenTriggered: false, micMode: 'device', micPartial: '',
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null, hintText: '',
     pendingJump: null, jumpHadNoSavedText: false, dismissedJumpKey: '',
@@ -167,15 +167,81 @@
       lastReply: state.lastReply,
     };
   }
+  function formatHapticDiag(diag) {
+    const bridge = !!(diag && diag.bridge);
+    const last = diag && diag.last;
+    if (!last) return bridge ? 'Durum: hazır · Köprü: bağlı' : 'Köprü: yok · Web';
+    if (last.reason === 'no_bridge') return 'Son: köprü yok (web)';
+    if (last.ok && last.source === 'view') return 'Son: gönderildi (uygulama)';
+    if (!last.ok && last.reason === 'view_false') return 'Son: sistem engelledi';
+    const code = typeof last.reason === 'string' && /^[a-z0-9_-]{1,24}$/i.test(last.reason)
+      ? last.reason.toLowerCase()
+      : 'err';
+    return `Son: hata (${code})`;
+  }
+  function readHapticDiag() {
+    const N = net();
+    if (N && typeof N.getHapticDiag === 'function') {
+      try {
+        const d = N.getHapticDiag();
+        if (d && typeof d === 'object') return d;
+      } catch {}
+    }
+    const hasBridge = typeof window !== 'undefined' && typeof window.VarakTtsNative?.postMessage === 'function';
+    return { bridge: hasBridge, last: state.hapticDiagFallback };
+  }
+  function updateHapticDiagUi() {
+    const el = $('listenHapticDiag');
+    if (!el) return;
+    el.textContent = formatHapticDiag(readHapticDiag());
+  }
   function fireReplyHaptic() {
     if (!state.listenHaptic) return;
     const N = net();
     if (N && typeof N.triggerHaptic === 'function') {
-      try { N.triggerHaptic(); return; } catch {}
+      const hasDiag = typeof N.getHapticDiag === 'function';
+      try {
+        const out = N.triggerHaptic();
+        if (out && typeof out.then === 'function') {
+          out.then(
+            ok => {
+              if (!hasDiag) {
+                const hasBridge = typeof window !== 'undefined' && typeof window.VarakTtsNative?.postMessage === 'function';
+                state.hapticDiagFallback = hasBridge
+                  ? { ok: !!ok, source: 'view', reason: ok ? 'ok' : 'view_false' }
+                  : { ok: !!ok, source: 'web', reason: 'no_bridge' };
+              }
+              updateHapticDiagUi();
+            },
+            () => {
+              if (!hasDiag) state.hapticDiagFallback = { ok: false, source: 'view', reason: 'err' };
+              updateHapticDiagUi();
+            },
+          );
+        } else {
+          if (!hasDiag) {
+            const hasBridge = typeof window !== 'undefined' && typeof window.VarakTtsNative?.postMessage === 'function';
+            state.hapticDiagFallback = hasBridge
+              ? { ok: !!out, source: 'view', reason: out ? 'ok' : 'view_false' }
+              : { ok: !!out, source: 'web', reason: 'no_bridge' };
+          }
+          updateHapticDiagUi();
+        }
+        return;
+      } catch {
+        if (!hasDiag) state.hapticDiagFallback = { ok: false, source: 'view', reason: 'err' };
+        updateHapticDiagUi();
+        return;
+      }
     }
     try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(45);
-    } catch {}
+      const hasWeb = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+      const ok = hasWeb ? !!navigator.vibrate(45) : false;
+      state.hapticDiagFallback = { ok, source: hasWeb ? 'web' : 'none', reason: 'no_bridge' };
+    } catch {
+      state.hapticDiagFallback = { ok: false, source: 'none', reason: 'no_bridge' };
+    }
+    updateHapticDiagUi();
   }
 
   function characterStyle(bookId, id, gender) {
@@ -1894,6 +1960,7 @@
     const val = $('listenHapticVal');
     if (row) row.setAttribute('aria-pressed', String(!!state.listenHaptic));
     if (val) val.textContent = state.listenHaptic ? 'Açık' : 'Kapalı';
+    updateHapticDiagUi();
   }
   function setHaptic(on) {
     const next = !!on;

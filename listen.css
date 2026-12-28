@@ -189,6 +189,7 @@ body:is([data-theme=dark],[data-theme=black],[data-theme=navy],[data-theme=fores
 .listenToggleRow{justify-content:space-between;gap:12px}
 .listenToggleState{flex:none;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--soft);color:var(--listen-mut);font-size:12.5px;font-weight:700;line-height:1.2}
 .listenToggleRow[aria-pressed="true"] .listenToggleState{background:color-mix(in srgb,var(--accentSoft) 65%,var(--card));border-color:var(--accent);color:var(--fg)}
+.listenHapticDiag{margin:-2px 0 2px;padding:0 12px 4px;font-size:12px;line-height:1.3;color:var(--listen-mut);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .listenSttRow{gap:6px;padding:8px 12px;border-top:1px solid var(--line);margin-top:4px}
 .listenSttLabel{font-size:13px;font-weight:700;color:var(--fg)}
 .listenSttSeg{display:grid;grid-template-columns:1fr 1fr;gap:6px;min-width:0}

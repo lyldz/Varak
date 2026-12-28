@@ -1,9 +1,9 @@
 {
-  "version": "107.04",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.04.apk",
+  "version": "107.05",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.05.apk",
   "notes": [
-    "Varak Dinle'de Android 13–15 ve Xiaomi/HyperOS cihazlarda çalışmayan dokunsal titreşim düzeltildi (VibrationAttributes + tek vuruşlu titreşim).",
-    "Varak Dinle menüsünde \"Titreşim\" anahtarı açıldığında ayarın çalıştığını anında doğrulayan tek test titreşimi eklendi.",
-    "Okuyucu üst çubuğunda alt menüyle yinelenen Aa, Yer imi ve ⋯ düğmeleri kaldırıldı; üstte yalnız geri düğmesi ve kitap adı/yazarı kaldı."
+    "Android yerel köprülerinin (VarakSecrets, VarakTtsNative, VarakListenMic, VarakNative) ilk sayfa yüklenmeden önce kaydedilmesi garanti edildi; soğuk açılışta köprü yokluğu giderildi.",
+    "Varak Dinle titreşimi Android 15/16 ve HyperOS ile uyumlu, sistem dokunsal ayarına saygılı View.performHapticFeedback (CONFIRM / VIRTUAL_KEY) yöntemine geçirildi.",
+    "Varak Dinle menüsündeki Titreşim satırının altına anlık köprü ve son titreşim durumunu gösteren tek satırlık sade teşhis notu eklendi."
   ]
 }

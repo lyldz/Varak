@@ -334,26 +334,36 @@
   let nativeListening = null;
   const replies = new Map();
   let playing = null; // { id, finish(event) }
+  let lastHapticDiag = null;
 
-  function nativeCall(op, fields = {}, id = ++nativeId) {
+  function safeDiagCode(raw, fallback = 'err') {
+    const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    return /^[a-z0-9_-]{1,24}$/.test(value) ? value : fallback;
+  }
+
+  function nativeRequest(op, fields = {}, id = ++nativeId) {
     const bridge = audioBridge();
-    if (!bridge) return Promise.resolve(false);
+    if (!bridge) return Promise.resolve({ ok: false, source: 'none', reason: 'no_bridge' });
     if (nativeListening !== bridge) {
       bridge.addEventListener('message', event => {
         try {
           const message = JSON.parse(event.data);
-          replies.get(message.id)?.(message.ok === true);
+          replies.get(message.id)?.(message);
         } catch {}
       });
       nativeListening = bridge;
     }
     return new Promise(resolve => {
-      const finish = ok => { clearTimeout(timer); replies.delete(id); resolve(ok); };
-      const timer = setTimeout(() => finish(false), NATIVE_REPLY_MS);
+      const finish = res => { clearTimeout(timer); replies.delete(id); resolve(res); };
+      const timer = setTimeout(() => finish({ ok: false, source: 'view', reason: 'timeout' }), NATIVE_REPLY_MS);
       replies.set(id, finish);
       try { bridge.postMessage(JSON.stringify({ id, op, ...fields })); }
-      catch { finish(false); }
+      catch { finish({ ok: false, source: 'view', reason: 'err' }); }
     });
+  }
+
+  function nativeCall(op, fields = {}, id = ++nativeId) {
+    return nativeRequest(op, fields, id).then(res => res?.ok === true);
   }
 
   function onNativeEvent(event) {
@@ -369,15 +379,34 @@
     return false;
   }
 
+  function getHapticDiag() {
+    return {
+      bridge: !!audioBridge(),
+      last: lastHapticDiag ? { ...lastHapticDiag } : null,
+    };
+  }
+
   function triggerHaptic() {
     const bridge = audioBridge();
     if (bridge) {
-      return nativeCall('haptic').then(
-        ok => (ok ? true : fallbackWebHaptic()),
-        () => fallbackWebHaptic(),
+      return nativeRequest('haptic').then(
+        res => {
+          const ok = res?.ok === true;
+          const source = safeDiagCode(res?.source, 'view');
+          const reason = safeDiagCode(res?.reason, ok ? 'ok' : 'err');
+          lastHapticDiag = { ok, source, reason, bridge: true };
+          return ok;
+        },
+        () => {
+          lastHapticDiag = { ok: false, source: 'view', reason: 'err', bridge: true };
+          return false;
+        },
       );
     }
-    return fallbackWebHaptic();
+    const hasWeb = typeof root.navigator?.vibrate === 'function';
+    const ok = hasWeb ? fallbackWebHaptic() : false;
+    lastHapticDiag = { ok, source: hasWeb ? 'web' : 'none', reason: 'no_bridge', bridge: false };
+    return ok;
   }
 
   function wavDurationMs(bytes, speed, fallbackText = '') {
@@ -1076,7 +1105,7 @@
 
   return {
     collectReadContext, confirmJump, fetchCast, fetchQuestions, askCharacter, speakText, preloadClip, getCachedClipTexts, stopSpeaking,
-    triggerHaptic, transcribeAudio, startListening, stopListening, cancelListening, isNativeMic, isMicSupported,
+    triggerHaptic, getHapticDiag, transcribeAudio, startListening, stopListening, cancelListening, isNativeMic, isMicSupported,
     listThreads, getThread, saveThread, deleteThread, clearBookThreads, onNativeEvent,
   };
 });

@@ -47,6 +47,7 @@ import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.CapConfig;
 
 import org.json.JSONObject;
 import java.util.Collections;
@@ -86,6 +87,7 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean webMessageSecretsActive = false;
     private TtsSamplePlayer ttsSample;
     private ListenMicBridge listenMic;
+    private WebView bridgedWebView = null;
     private final ActivityResultLauncher<String> micPermissionLauncher =
         registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
             // Sonuç onResume'dan önce gelir; tanıyıcı öne geçtikten sonra başlatılır.
@@ -446,9 +448,34 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private View getHapticHostView() {
+        if (getBridge() != null && getBridge().getWebView() != null) return getBridge().getWebView();
+        return bridgedWebView;
+    }
+
+    @Override
+    protected void load() {
+        // WebViewCompat.addWebMessageListener yalnız kayıt sonrası navigasyonlarda JS nesnesini enjekte eder;
+        // super.load() içindeki Bridge.<init> -> loadWebView() -> webView.loadUrl(appUrl) öncesinde kaydet.
+        WebView preBridgeWebView = findViewById(com.getcapacitor.android.R.id.webview);
+        installNativeBridge(preBridgeWebView);
+        super.load();
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            trustedOrigins = buildTrustedOrigins();
+            if (bridgedWebView != getBridge().getWebView()) {
+                installNativeBridge(getBridge().getWebView());
+            }
+        }
+    }
+
     private void installNativeBridge() {
         if (getBridge() == null || getBridge().getWebView() == null) return;
-        WebView wv = getBridge().getWebView();
+        installNativeBridge(getBridge().getWebView());
+    }
+
+    private void installNativeBridge(WebView wv) {
+        if (wv == null || wv == bridgedWebView) return;
+        bridgedWebView = wv;
         trustedOrigins = buildTrustedOrigins();
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -466,7 +493,8 @@ public class MainActivity extends BridgeActivity {
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             try {
-                ttsSample = new TtsSamplePlayer(this, event -> {
+                if (ttsSample != null) { ttsSample.release(); ttsSample = null; }
+                ttsSample = new TtsSamplePlayer(this, this::getHapticHostView, event -> {
                     if (isTrustedUrl(wv.getUrl())) {
                         wv.evaluateJavascript("window.VarakTts?.onNativeEvent(" + event.toString() + ");"
                             + "window.VarakListenNet?.onNativeEvent(" + event.toString() + ")", null);
@@ -481,6 +509,7 @@ public class MainActivity extends BridgeActivity {
                     });
             } catch (RuntimeException ignored) { ttsSample = null; }
             try {
+                if (listenMic != null) { listenMic.release(); listenMic = null; }
                 listenMic = new ListenMicBridge(this,
                     () -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO),
                     () -> { if (ttsSample != null) ttsSample.stop(); });
@@ -510,6 +539,7 @@ public class MainActivity extends BridgeActivity {
     @Override public void onDestroy() {
         if (listenMic != null) { listenMic.release(); listenMic = null; }
         if (ttsSample != null) { ttsSample.release(); ttsSample = null; }
+        bridgedWebView = null;
         super.onDestroy();
     }
 
@@ -588,6 +618,17 @@ public class MainActivity extends BridgeActivity {
     private Set<String> buildTrustedOrigins() {
         Set<String> origins = new HashSet<>();
         origins.add("https://localhost");
+        try {
+            CapConfig cfg = this.config != null ? this.config : CapConfig.loadDefault(this);
+            if (cfg != null) {
+                String scheme = cfg.getAndroidScheme();
+                String host = cfg.getHostname();
+                if (scheme != null && host != null && !scheme.isEmpty() && !host.isEmpty()) {
+                    String cfgOrigin = normalizeOrigin(scheme + "://" + host);
+                    if (cfgOrigin != null) origins.add(cfgOrigin);
+                }
+            }
+        } catch (Throwable ignored) {}
         try {
             if (getBridge() != null) {
                 String local = normalizeOrigin(getBridge().getLocalUrl());

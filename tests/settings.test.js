@@ -12,16 +12,19 @@ const BOOL_KEYS = [
   'ttsAutoFallback', 'listenHaptic', 'listenAutoListen',
 ];
 
-test('all 76 settings are present with valid defaults', () => {
+test('all 77 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 76);
+  assert.equal(Object.keys(def).length, 77);
   assert.equal(def.paperTex, 'none');
   assert.equal(def.inkTex, 'none');
   assert.equal(def.inkStrength, 60);
   assert.equal(def.footMode, 'chapter');
+  assert.equal(def.listenMode, 'economic');
   assert.equal(def.listenSttMode, 'auto');
   assert.equal(def.listenHaptic, true);
   assert.equal(def.listenAutoListen, true);
+  assert.equal(sanitizePrefs({ listenMode: 'live' }, false).listenMode, 'live');
+  assert.equal(sanitizePrefs({ listenMode: 'bogus' }, false).listenMode, 'economic');
   assert.equal(sanitizePrefs({ listenSttMode: 'device' }, false).listenSttMode, 'device');
   assert.equal(sanitizePrefs({ listenSttMode: 'bogus' }, false).listenSttMode, 'auto');
   assert.equal(sanitizePrefs({ listenHaptic: false, listenAutoListen: false }, false).listenHaptic, false);

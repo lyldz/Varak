@@ -87,12 +87,15 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean webMessageSecretsActive = false;
     private TtsSamplePlayer ttsSample;
     private ListenMicBridge listenMic;
+    private ListenLiveBridge listenLive;
     private WebView bridgedWebView = null;
     private final ActivityResultLauncher<String> micPermissionLauncher =
         registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
             // Sonuç onResume'dan önce gelir; tanıyıcı öne geçtikten sonra başlatılır.
             new Handler(Looper.getMainLooper()).post(() -> {
-                if (listenMic != null) listenMic.onPermissionResult(Boolean.TRUE.equals(granted));
+                boolean ok = Boolean.TRUE.equals(granted);
+                try { if (listenMic != null) listenMic.onPermissionResult(ok); } catch (Throwable ignored) {}
+                try { if (listenLive != null) listenLive.onPermissionResult(ok); } catch (Throwable ignored) {}
             });
         });
     private final AtomicBoolean legacySecretsClaimed = new AtomicBoolean(false);
@@ -108,6 +111,7 @@ public class MainActivity extends BridgeActivity {
         + "try{Object.defineProperty(window,'VarakSecrets',{value:undefined,configurable:false,writable:false});}catch(e){}"
         + "try{Object.defineProperty(window,'VarakTtsNative',{value:undefined,configurable:false,writable:false});}catch(e){}"
         + "try{Object.defineProperty(window,'VarakListenMic',{value:undefined,configurable:false,writable:false});}catch(e){}"
+        + "try{Object.defineProperty(window,'VarakListenLive',{value:undefined,configurable:false,writable:false});}catch(e){}"
         + "}})();";
     private volatile byte[] pendingExportBytes = null;
     private final ActivityResultLauncher<Intent> createDocLauncher =
@@ -512,7 +516,10 @@ public class MainActivity extends BridgeActivity {
                 if (listenMic != null) { listenMic.release(); listenMic = null; }
                 listenMic = new ListenMicBridge(this,
                     () -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO),
-                    () -> { if (ttsSample != null) ttsSample.stop(); });
+                    () -> {
+                        if (ttsSample != null) ttsSample.stop();
+                        if (listenLive != null) listenLive.stopExternal();
+                    });
                 WebViewCompat.addWebMessageListener(wv, "VarakListenMic", trustedOrigins,
                     (view, message, sourceOrigin, isMainFrame, reply) -> {
                         String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);
@@ -521,6 +528,26 @@ public class MainActivity extends BridgeActivity {
                         if (listenMic != null) listenMic.receive(message.getData(), reply);
                     });
             } catch (RuntimeException ignored) { listenMic = null; }
+            try {
+                if (listenLive != null) { listenLive.release(); listenLive = null; }
+                listenLive = new ListenLiveBridge(this,
+                    () -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO),
+                    this::readGeminiTtsKeysInternal,
+                    () -> {
+                        try { if (ttsSample != null) ttsSample.stop(); } catch (Throwable ignored) {}
+                        try { if (listenMic != null) listenMic.onPause(); } catch (Throwable ignored) {}
+                    });
+                WebViewCompat.addWebMessageListener(wv, "VarakListenLive", trustedOrigins,
+                    (view, message, sourceOrigin, isMainFrame, reply) -> {
+                        try {
+                            String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);
+                            if (!isMainFrame || reply == null || origin == null || !trustedOrigins.contains(origin)
+                                    || !isTrustedUrl(view.getUrl())) return;
+                            String payload = message != null ? message.getData() : null;
+                            if (listenLive != null && payload != null) listenLive.receive(payload, reply);
+                        } catch (Throwable ignored) {}
+                    });
+            } catch (Throwable ignored) { listenLive = null; }
         }
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -533,14 +560,30 @@ public class MainActivity extends BridgeActivity {
     @Override public void onPause() {
         if (ttsSample != null) ttsSample.stop();
         if (listenMic != null) listenMic.onPause();
+        try { if (listenLive != null) listenLive.onPause(); } catch (Throwable ignored) {}
         super.onPause();
     }
 
     @Override public void onDestroy() {
+        try { if (listenLive != null) { listenLive.release(); listenLive = null; } } catch (Throwable ignored) { listenLive = null; }
         if (listenMic != null) { listenMic.release(); listenMic = null; }
         if (ttsSample != null) { ttsSample.release(); ttsSample = null; }
         bridgedWebView = null;
         super.onDestroy();
+    }
+
+    /** Canlı Mod için AI Studio anahtarlarını doğrudan AndroidKeyStore'dan okur (WebView'e geçirmez). */
+    private String[] readGeminiTtsKeysInternal() {
+        try {
+            String raw = readSecretsInternal();
+            if (raw == null || raw.isEmpty()) return new String[] { "", "" };
+            JSONObject obj = new JSONObject(raw);
+            String k1 = obj.optString("geminiTtsKey1", "").trim();
+            String k2 = obj.optString("geminiTtsKey2", "").trim();
+            return new String[] { k1, k2 };
+        } catch (Throwable t) {
+            return new String[] { "", "" };
+        }
     }
 
     private void handleSecretsMessage(

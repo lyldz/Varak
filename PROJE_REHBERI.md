@@ -1,7 +1,7 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-28 • **Sürüm:** `v107.05` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
-> **Son Birleştirmeler:** PR #119–#131 • **Yedek:** `yedek-2026-12-27-varak-dinle-oncesi`
+> **Son Güncelleme:** 2026-12-28 • **Sürüm:** `v108.00` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Birleştirmeler:** PR #119–#137 • **Yedek:** `yedek-2026-12-27-varak-dinle-oncesi`
 
 ---
 
@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v107-05-pwa1'`) kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Web PWA’da yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği, yanıt gövdesi dahil en fazla 3 saniye bekler. Android APK sürümü paket bilgisinden okunur. Android WebView'da kabuk kurulunca worker hemen etkinleşir ve eski Varak önbelleği silindiyse açık sayfayı yeniler.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v108-00-pwa1'`) kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Web PWA’da yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği, yanıt gövdesi dahil en fazla 3 saniye bekler. Android APK sürümü paket bilgisinden okunur. Android WebView'da kabuk kurulunca worker hemen etkinleşir ve eski Varak önbelleği silindiyse açık sayfayı yeniler.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v6):** 9 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez), `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları) ve `listenThreads` (`bookId` indeksli Varak Dinle sohbet geçmişi; yedeğe girmez).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -46,11 +46,11 @@
 | `legibility.js` | Kitap bölümlerinde çok ince veya ana metnin %80'inden küçük yazıları düzeltir; dipnot işaretlerini, üst/alt simgeleri ve görselleri korur. Okuyucu ayarları değişince düzeltmeler yeniden hesaplanabilir veya kapatılabilir. |
 | `foliate-bridge.js`, `lib/foliate/*` | Gömülü `foliate-js` EPUB motoru ve Türkçe arama/hız köprüsü. |
 | `ask-core.js`, `ask.js` | "Varak'a sor": okunan yere kadarki metinle Gemini'ye soru; saf mantık `ask-core.js` (testli), arayüz `ask.js`. Tasarım: `docs/superpowers/specs/2026-12-12-kitaba-sor-design.md`. |
-| `listen-core.js`, `listen-io.js`, `listen.js`, `listen.css` | "Varak Dinle": kitap Anlatıcısı veya okunan yere kadar görünen en çok 6 kişiyle sesli/yazılı sohbet; Android `ListenMicBridge` (`tr-TR`) + `TtsSamplePlayer` (geçici ses odağı) + `listenThreads` (IndexedDB v6) kalıcı sohbet geçmişi. |
+| `listen-core.js`, `listen-live-core.js`, `listen-io.js`, `listen-live.js`, `listen.js`, `listen.css` | "Varak Dinle": kitap Anlatıcısı veya okunan yere kadar görünen en çok 6 kişiyle çift modlu sesli/yazılı sohbet; varsayılan Ekonomik mod (`ListenMicBridge` + `TtsSamplePlayer`) ve isteğe bağlı Gemini Live API Canlı mod (`VarakListenLive` + 16K spoilersız bağlam + 40 sn sessizlik uykusu + tek satır canlı süre/maliyet/aşama çubuğu) + `listenThreads` (IndexedDB v6) kalıcı sohbet geçmişi. |
 | `motion.js`, `confirm-undo-core.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu) ve uygulama içi onay sheet'i (`#mConfirm` / `askConfirm`) ile 5 sn "Geri al" kuyruğu (`VarakConfirmUndo`); test: `tests/motion.test.js`, `tests/confirm-undo.test.js`. |
 | `sample-book-core.js`, `assets/sample-tr.epub` | İlk açılışta boş kitaplıkta `"Örnek kitapla dene"` akışı, özgün telifsiz Türkçe örnek EPUB (`Kâğıdın Sessizliği`, `< 30 KB`), `"Örnek"` etiketi, kalıcı silmede `varak.sampleDismissed` kaydı ve KOSync/BookOrbit yalıtımı; test: `tests/sample-book.test.js`. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
-| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v107-05-pwa1`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
+| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v108-00-pwa1`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |
 | `fonts/` & `fonts/catalog/` | UI yazı tipleri ve 22 çevrimdışı okuma yazı tipi (`fonts/catalog.css`). |
 
@@ -58,9 +58,9 @@
 | Dosya / Klasör | Görev |
 |---|---|
 | `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `test:pwa`, `www`, `sync`) ve `www/` paketleyici. |
-| `android/app/build.gradle`, `android/app/proguard-rules.pro`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "107.05"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama, R8 ve kaynak küçültme. |
-| `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `RECORD_AUDIO`, `VIBRATE`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
-| `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity` (`VarakNative`, `VarakSecrets`, `VarakTtsNative`, `VarakListenMic` WebView giriş noktaları), `TtsSamplePlayer` (geçici ses odaklı Gemini WAV oynatıcı), `ListenMicBridge` (`tr-TR` Android konuşma tanıma köprüsü), `VarakNotifications` (bildirimler), `UpdateCheckWorker` ve `ReadingReminderWorker` (WorkManager işleri). |
+| `android/app/build.gradle`, `android/app/proguard-rules.pro`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "108.00"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama, R8 ve kaynak küçültme (sıfır ek harici ağ kütüphanesi). |
+| `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `VIBRATE`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
+| `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity` (`VarakNative`, `VarakSecrets`, `VarakTtsNative`, `VarakListenMic`, `VarakListenLive` WebView giriş noktaları), `TtsSamplePlayer` (geçici ses odaklı Gemini WAV oynatıcı), `ListenMicBridge` (`tr-TR` Android konuşma tanıma köprüsü), `ListenLiveBridge` & `LiteWebSocket` (sıfır bağımlılıklı saf Java RFC 6455 TLS WebSocket + `AudioRecord` AEC/NS + 24 kHz `AudioTrack` canlı ses köprüsü), `VarakNotifications` (bildirimler), `UpdateCheckWorker` ve `ReadingReminderWorker` (WorkManager işleri). |
 | `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan ve `ic_launcher_foreground.webp`), `drawable/ic_stat_varak.xml` (beyaz vektör bildirim ve monochrome ikonu), kayıpsız WebP açılış görselleri. |
 | `tests/*.test.js` | Node yerleşik test paketi; `npm test` ayarlar, raf, sayfa efektleri, konum koruma, kitapla soru-cevap, PDF işleri, dosya içe aktarma ve diğer saf modülleri çalıştırır. `npm run test:pwa` (`tests/pwa.browser.js`, Playwright Chromium) PWA geçişi ve çevrimdışı açılışı ayrıca sınar; `npm test` içinde değildir. |
 | `.github/workflows/pr-validation.yml` | `main` hedefli PR’larda `npm ci` → `npm test` → `npm run www` → `scripts/check-pwa.js` (kök/www varlık ve sürüm kontrolü) → `npm run test:pwa`. İmza anahtarı kullanmaz, APK üretmez. |
@@ -106,6 +106,15 @@
 ---
 
 ## 6. Son Oturum Notları
+
+### v108.00 Varak Dinle Canlı Mod (Gemini Live API, çift konuşma modu, sıfır ek bağımlılık)
+
+- **Çift Konuşma Modu (`settings-core.js`, `app.js`, `index.html`, `listen.css`, `listen.js`):** Varsayılan `listenMode: 'economic'` korunarak `#listenMenu` içine "Konuşma modu" (`Ekonomik` / `Canlı`) seçici eklendi. Canlı Mod açıkken `#listenLiveBar` tek satırda `tabular-nums` ile anlık süre/maliyet/aşama bilgisini (`Bağlanıyor (tls/setup) · 00:02 · ~$0,00` → `Canlı · 01:42 · ~$0,04`) veya kısa güvenli hata kodunu gösterir; hata/kota durumunda tek dokunuşla Ekonomik moda geçiş sunulur.
+- **Saf Mantık ve Köprü (`listen-live-core.js`, `listen-live.js`):** Katı `readLen` spoiler kilidiyle 16.000 karakterlik kitap bağlamı (`buildLiveContext`), Anlatıcı 3. şahıs / karakter 1. şahıs canlı sistem talimatı (`buildLiveSystemPrompt`), `BidiGenerateContent` `setup` üretimi (`models/gemini-live-1` birincil + `gemini-3.1-flash-live-preview` / `gemini-2.5-flash-native-audio-preview-12-2025` yedek sırası), 8 dk oturum tazeleme özeti, 40 sn sessizlik uykusu ve 15 sn JS emniyet zaman aşımı eklendi.
+- **Sıfır Bağımlılıklı Android Native Canlı Ses & WebSocket (`LiteWebSocket.java`, `ListenLiveBridge.java`, `MainActivity.java`, `AndroidManifest.xml`):**
+  - `android/app/build.gradle` `dependencies` bloğuna tek satır eklemeden saf Java RFC 6455 `SSLSocket` TLS WebSocket istemcisi (`LiteWebSocket`) yazıldı: tüm ağ I/O arka plan thread'lerindedir (`varak-live-ws-rx` / `varak-live-ws-tx`), hem TEXT (opcode 1) hem Gemini Live API'nin JSON yanıtlarında kullandığı BINARY (opcode 2) tek/parçalı çerçeveleri UTF-8 olarak çözümler, 10 sn connect/handshake timeout ve anahtar/URL sızdırmayan aşama/hata sınıflandırması sunar.
+  - `ListenLiveBridge`: `AudioRecord(VOICE_COMMUNICATION, 16 kHz)` + donanım `AcousticEchoCanceler`/`NoiseSuppressor`, `AudioTrack(USAGE_VOICE_COMMUNICATION, 24 kHz)`, `<50 ms` barge-in flush, kulaklık yoksa hoparlör yönlendirmesi + garantili `MODE_NORMAL` temizliği, doğrudan `AndroidKeyStore` 1→2 anahtar failover'ı, 12 sn `setupComplete` timeout, `1007`/`1008` otomatik model fallback, 40 sn sessizlik uykusu ve `speakingStart` ilk PCM parçasıyla tekil titreşim tetikleme.
+- **Testler:** `tests/listen-live-core.test.js` (Node) ve `LiteWebSocketTest.java` (12 JUnit testi — RFC 6455, opcode 2 binary, yerel `ServerSocket` uçtan uca `setupComplete`/1008, anahtar sızıntısı koruması) eklendi.
 
 ### v107.05 Köprü kayıt sırası, View.performHapticFeedback titreşimi ve tek satır teşhis
 

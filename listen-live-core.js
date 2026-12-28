@@ -10,8 +10,14 @@
   'use strict';
 
   const GEMINI_LIVE_MODEL = 'gemini-live-1';
+  const LIVE_MODEL_FALLBACKS = [
+    'gemini-live-1',
+    'gemini-3.1-flash-live-preview',
+    'gemini-2.5-flash-native-audio-preview-12-2025',
+  ];
   const LIVE_WS_BASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
   const DEFAULT_VOICE = 'Kore';
+  const SETUP_TIMEOUT_MS = 12000;
   const SILENCE_SLEEP_MS = 40000;
   const SESSION_REFRESH_MS = 8 * 60 * 1000;
   const MAX_CONTEXT_CHARS = 16000;
@@ -278,10 +284,15 @@
     return '~$' + n.toFixed(2).replace('.', ',');
   }
 
-  function formatLiveStatus({ elapsedMs = 0, costUsd = 0, state = 'listening' } = {}) {
-    const label = state === 'connecting' ? 'Bağlanıyor…'
-      : state === 'reconnecting' ? 'Yeniden bağlanıyor…'
-      : 'Canlı';
+  function formatLiveStatus({ elapsedMs = 0, costUsd = 0, state = 'listening', stage = '' } = {}) {
+    const cleanStage = typeof stage === 'string'
+      ? stage.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20)
+      : '';
+    const label = state === 'connecting'
+      ? (cleanStage ? `Bağlanıyor (${cleanStage})` : 'Bağlanıyor…')
+      : state === 'reconnecting'
+        ? (cleanStage ? `Yeniden bağlanıyor (${cleanStage})` : 'Yeniden bağlanıyor…')
+        : 'Canlı';
     return `${label} · ${formatDuration(elapsedMs)} · ${formatUsdTr(costUsd)}`;
   }
 
@@ -291,12 +302,12 @@
     const text = String(reason || '').toLowerCase();
     if (num === 1000 || num === 1001) return '';
     if (num === 401 || num === 403 || /api[_ ]?key|unauthenticated|permission|invalid.*key|unauthorized/.test(text)) return 'auth';
-    if (num === 429 || num === 1011 && /resource_exhausted|quota|rate|limit|429/.test(text)) return 'quota';
+    if (num === 429 || (num === 1011 && /resource_exhausted|quota|rate|limit|429/.test(text))) return 'quota';
     if (/resource_exhausted|quota|billing|spend|budget|rate[_ -]?limit/.test(text)) return 'quota';
     if (num === 1007 || num === 1008) {
-      if (/api[_ ]?key|unauthenticated|permission|denied/.test(text)) return 'auth';
-      if (/model|not found|unsupported|thinking/.test(text)) return 'no-config';
-      return 'auth';
+      if (/api[_ ]?key|unauthenticated|permission|denied|unauthorized/.test(text)) return 'auth';
+      if (/model|not found|unsupported|thinking|invalid/.test(text)) return 'no-config';
+      return 'network';
     }
     if (num === 1011 || num === 1013) return 'quota';
     return 'network';
@@ -323,7 +334,9 @@
 
   return {
     GEMINI_LIVE_MODEL,
+    LIVE_MODEL_FALLBACKS,
     LIVE_WS_BASE,
+    SETUP_TIMEOUT_MS,
     SILENCE_SLEEP_MS,
     SESSION_REFRESH_MS,
     MAX_CONTEXT_CHARS,

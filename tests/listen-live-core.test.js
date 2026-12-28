@@ -102,12 +102,23 @@ test('estimateLiveCost ve formatLiveStatus: usageMetadata ve PCM tahmini doğru 
 
   assert.equal(Live.formatLiveStatus({ elapsedMs: 102000, costUsd: 0.04, state: 'listening' }), 'Canlı · 01:42 · ~$0,04');
   assert.equal(Live.formatLiveStatus({ elapsedMs: 5000, costUsd: 0, state: 'connecting' }), 'Bağlanıyor… · 00:05 · ~$0,00');
+  assert.equal(Live.formatLiveStatus({ elapsedMs: 3000, costUsd: 0, state: 'connecting', stage: 'tls' }), 'Bağlanıyor (tls) · 00:03 · ~$0,00');
+  assert.equal(Live.formatLiveStatus({ elapsedMs: 4000, costUsd: 0, state: 'connecting', stage: 'setup' }), 'Bağlanıyor (setup) · 00:04 · ~$0,00');
   assert.equal(Live.SILENCE_SLEEP_MS, 40000);
+  assert.equal(Live.SETUP_TIMEOUT_MS, 12000);
+  assert.deepEqual(Live.LIVE_MODEL_FALLBACKS, [
+    'gemini-live-1',
+    'gemini-3.1-flash-live-preview',
+    'gemini-2.5-flash-native-audio-preview-12-2025',
+  ]);
 });
 
 test('classifyLiveCloseCode ve nextLiveState: kota, yetki, normal kapanış ve durum geçişleri', () => {
   assert.equal(Live.classifyLiveCloseCode(1000, 'normal'), '');
   assert.equal(Live.classifyLiveCloseCode(401, 'API_KEY_INVALID'), 'auth');
+  assert.equal(Live.classifyLiveCloseCode(1008, 'models/gemini-live-1 is not found'), 'no-config');
+  assert.equal(Live.classifyLiveCloseCode(1007, 'invalid thinkingConfig'), 'no-config');
+  assert.equal(Live.classifyLiveCloseCode(1008, 'API_KEY_INVALID'), 'auth');
   assert.equal(Live.classifyLiveCloseCode(1011, 'RESOURCE_EXHAUSTED'), 'quota');
   assert.equal(Live.classifyLiveCloseCode(429, 'rate limit'), 'quota');
   assert.equal(Live.classifyLiveCloseCode(1006, 'eof'), 'network');
@@ -126,4 +137,51 @@ test('buildRefreshRecap: 8 dk tazeleme için son 4 turu özetler', () => {
   assert.ok(!recap.includes('Soru 1'));
   assert.ok(recap.includes('Soru 3'));
   assert.ok(recap.includes('Yanıt 6'));
+});
+
+test('VarakListenLiveClient: aşama göstergesi (dns->tls->setup->listening) ve setup_timeout güvenli hata akışı', () => {
+  const clientFactory = require('../listen-live.js');
+  const posted = [];
+  let bridgeListener = null;
+  const mockRoot = {
+    VarakListenLiveCore: Live,
+    VarakListenLive: {
+      addEventListener(ev, fn) { if (ev === 'message') bridgeListener = fn; },
+      postMessage(raw) { posted.push(JSON.parse(raw)); },
+    },
+    document: { addEventListener() {}, visibilityState: 'visible' },
+    addEventListener() {},
+  };
+  const client = clientFactory(mockRoot);
+  const metrics = [];
+  const states = [];
+  const errors = [];
+
+  assert.equal(client.connect({
+    context: { title: 'Test', text: 'Metin', readLen: 5 },
+    cast: [],
+    who: 'narrator',
+    voice: 'Kore',
+    callbacks: {
+      onMetrics(m) { metrics.push(m.label); },
+      onState(s, r) { states.push([s, r]); },
+      onError(c, d) { errors.push([c, d]); },
+    },
+  }), true);
+
+  assert.equal(posted.length, 1);
+  const id = posted[0].id;
+  bridgeListener({ data: JSON.stringify({ id, type: 'state', state: 'connecting', reason: 'tls' }) });
+  bridgeListener({ data: JSON.stringify({ id, type: 'state', state: 'connecting', reason: 'setup' }) });
+  bridgeListener({ data: JSON.stringify({ id, type: 'state', state: 'listening' }) });
+
+  assert.ok(metrics.some(l => l.startsWith('Bağlanıyor (tls) · ')));
+  assert.ok(metrics.some(l => l.startsWith('Bağlanıyor (setup) · ')));
+  assert.ok(metrics.some(l => l.startsWith('Canlı · ')));
+  assert.deepEqual(states[states.length - 1], ['listening', '']);
+
+  // Hata iletiminde ws_1008 kısa kodu korunur ve oturum temizlenir.
+  bridgeListener({ data: JSON.stringify({ id, type: 'error', code: 'network', detail: 'ws_1008' }) });
+  assert.deepEqual(errors, [['network', 'ws_1008']]);
+  assert.equal(client.isActive(), false);
 });

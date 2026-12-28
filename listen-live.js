@@ -10,9 +10,10 @@
   const bridge = () => (typeof root.VarakListenLive?.postMessage === 'function' ? root.VarakListenLive : null);
   const isSupported = () => !!bridge();
 
+  const CONNECT_GUARD_MS = 15000;
   let seq = 0;
   let boundBridge = null;
-  let active = null; // { id, state, startedAt, connectedAt, inputBytes, outputBytes, usage, userBuf, modelBuf, timer, opts, callbacks }
+  let active = null; // { id, state, stage, startedAt, connectedAt, inputBytes, outputBytes, usage, userBuf, modelBuf, timer, connectTimer, callbacks }
 
   function bindBridge(b) {
     if (!b || boundBridge === b) return;
@@ -48,6 +49,25 @@
       clearInterval(sess.timer);
       sess.timer = 0;
     }
+    if (sess && sess.connectTimer) {
+      clearTimeout(sess.connectTimer);
+      sess.connectTimer = 0;
+    }
+  }
+
+  function armConnectGuard(sess) {
+    if (!sess) return;
+    if (sess.connectTimer) clearTimeout(sess.connectTimer);
+    sess.connectTimer = setTimeout(() => {
+      if (!sess || sess !== active) return;
+      if (sess.state !== 'connecting' && sess.state !== 'reconnecting') return;
+      const stage = sess.stage || 'setup';
+      const detail = stage === 'setup' ? 'setup_timeout' : `${stage}_timeout`;
+      clearTicker(sess);
+      active = null;
+      postBridge({ id: sess.id, op: 'disconnect', reason: 'timeout' });
+      sess.callbacks?.onError?.('network', detail);
+    }, CONNECT_GUARD_MS);
   }
 
   function emitMetrics(sess) {
@@ -65,6 +85,7 @@
       elapsedMs,
       costUsd: est.usd,
       state: sess.state,
+      stage: sess.stage,
     });
     sess.callbacks?.onMetrics?.({
       elapsedMs,
@@ -72,6 +93,7 @@
       source: est.source,
       label,
       state: sess.state,
+      stage: sess.stage,
     });
   }
 
@@ -121,6 +143,20 @@
       const next = String(msg.state || 'idle');
       const reason = String(msg.reason || '');
       sess.state = next;
+      if (next === 'connecting' || next === 'reconnecting') {
+        if (reason) sess.stage = reason.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase().slice(0, 20);
+        if (sess.stage === 'perm') {
+          if (sess.connectTimer) { clearTimeout(sess.connectTimer); sess.connectTimer = 0; }
+        } else {
+          armConnectGuard(sess);
+        }
+      } else {
+        sess.stage = '';
+        if (sess.connectTimer) {
+          clearTimeout(sess.connectTimer);
+          sess.connectTimer = 0;
+        }
+      }
       if ((next === 'listening' || next === 'speaking') && !sess.connectedAt) {
         sess.connectedAt = Date.now();
       }
@@ -247,6 +283,7 @@
     const sess = {
       id,
       state: 'connecting',
+      stage: '',
       startedAt: Date.now(),
       connectedAt: 0,
       inputBytes: 0,
@@ -255,10 +292,12 @@
       userBuf: initialText ? String(initialText).trim() : '',
       modelBuf: '',
       timer: 0,
+      connectTimer: 0,
       callbacks,
     };
     active = sess;
     startTicker(sess);
+    armConnectGuard(sess);
 
     const ok = postBridge({
       id,

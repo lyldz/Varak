@@ -51,12 +51,18 @@ final class ListenLiveBridge {
 
     private static final String LIVE_WS_ENDPOINT =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+    private static final String[] LIVE_MODEL_FALLBACKS = new String[] {
+        "models/gemini-live-1",
+        "models/gemini-3.1-flash-live-preview",
+        "models/gemini-2.5-flash-native-audio-preview-12-2025"
+    };
     private static final int MAX_MESSAGE_LEN = 128 * 1024;
     private static final int IN_SAMPLE_RATE = 16000;
     private static final int OUT_SAMPLE_RATE = 24000;
     private static final int IN_FRAME_SAMPLES = 320; // 20 ms
     private static final int SEND_CHUNK_FRAMES = 5;  // 100 ms = 3200 B PCM
     private static final long RMS_EMIT_INTERVAL_MS = 90L;
+    private static final long SETUP_TIMEOUT_MS = 12000L;
     private static final long DEFAULT_SILENCE_SLEEP_MS = 40000L;
     private static final long RATE_LIMIT_COOLDOWN_MS = 60000L;
     private static final long QUOTA_COOLDOWN_MS = 600000L;
@@ -86,9 +92,12 @@ final class ListenLiveBridge {
     private long slot1CooldownUntil = 0L;
     private boolean retriedWithoutThinking = false;
     private boolean retriedResume = false;
+    private int modelFallbackIndex = 0;
+    private volatile String connectStage = "dns";
     private volatile String resumptionHandle = "";
     private volatile boolean goAwayPending = false;
     private volatile boolean setupCompleted = false;
+    private Runnable activeSetupTimeout;
 
     // Ağ ve ses bileşenleri
     private volatile LiteWebSocket webSocket;
@@ -248,6 +257,8 @@ final class ListenLiveBridge {
             silenceSleepMs = sleepMs;
             retriedWithoutThinking = false;
             retriedResume = false;
+            modelFallbackIndex = resolveInitialModelIndex(setup);
+            connectStage = "dns";
             resumptionHandle = "";
             goAwayPending = false;
             setupCompleted = false;
@@ -256,7 +267,7 @@ final class ListenLiveBridge {
             turnSeq = 0;
 
             if (setup == null) {
-                failAndClose(id, "no-config", "setup:null");
+                failAndClose(id, "no-config", "no_key");
                 return;
             }
             if (hasRecordAudioPermission()) {
@@ -265,6 +276,8 @@ final class ListenLiveBridge {
             }
             if (awaitingPermission) return;
             awaitingPermission = true;
+            connectStage = "perm";
+            emitState(id, "connecting", "perm");
             try {
                 permission.launch();
             } catch (Throwable t) {
@@ -309,11 +322,12 @@ final class ListenLiveBridge {
                 activeKeySlot = 2;
                 chosenKey = key2;
             } else {
-                failAndClose(targetSession, "no-config", "keys:empty");
+                failAndClose(targetSession, "no-config", "no_key");
                 return;
             }
 
-            emitState(targetSession, retriedResume ? "reconnecting" : "connecting", "");
+            connectStage = "dns";
+            emitState(targetSession, retriedResume ? "reconnecting" : "connecting", "dns");
             emitKeySlot(targetSession, activeKeySlot, activeKeySlot == 2 && !key1.isEmpty());
             openSocket(targetSession, chosenKey);
         } catch (Throwable t) {
@@ -338,9 +352,19 @@ final class ListenLiveBridge {
 
             final LiteWebSocket[] holder = new LiteWebSocket[1];
             LiteWebSocket ws = new LiteWebSocket(wsUri, new LiteWebSocket.Listener() {
+                @Override public void onStage(String stage) {
+                    runOnMainSafe(() -> {
+                        if (session != targetSession || webSocket != holder[0] || setupCompleted) return;
+                        connectStage = safeToken(stage, "dns");
+                        emitState(targetSession, retriedResume ? "reconnecting" : "connecting", connectStage);
+                    });
+                }
+
                 @Override public void onOpen() {
                     runOnMainSafe(() -> {
                         if (session != targetSession || webSocket != holder[0]) return;
+                        connectStage = "setup";
+                        emitState(targetSession, retriedResume ? "reconnecting" : "connecting", "setup");
                         sendSetupPayload(targetSession);
                     });
                 }
@@ -359,10 +383,48 @@ final class ListenLiveBridge {
             });
             holder[0] = ws;
             webSocket = ws;
+            armSetupTimeout(targetSession, ws);
             ws.connect();
         } catch (Throwable t) {
             failUnexpected(targetSession, "socket", t);
         }
+    }
+
+    private void armSetupTimeout(int targetSession, LiteWebSocket targetWs) {
+        cancelSetupTimeout();
+        Runnable task = () -> {
+            try {
+                if (session != targetSession || webSocket != targetWs || setupCompleted) return;
+                String stage = connectStage != null && !connectStage.isEmpty() ? connectStage : "setup";
+                String detail = "setup".equals(stage) ? "setup_timeout" : (safeToken(stage, "setup") + "_timeout");
+                failAndClose(targetSession, "network", detail);
+            } catch (Throwable t) {
+                failUnexpected(targetSession, "timeout", t);
+            }
+        };
+        activeSetupTimeout = task;
+        mainHandler.postDelayed(task, SETUP_TIMEOUT_MS);
+    }
+
+    private void cancelSetupTimeout() {
+        Runnable task = activeSetupTimeout;
+        activeSetupTimeout = null;
+        if (task != null) {
+            try { mainHandler.removeCallbacks(task); } catch (Throwable ignored) {}
+        }
+    }
+
+    private int resolveInitialModelIndex(JSONObject setup) {
+        String requested = setup != null ? setup.optString("model", "").trim() : "";
+        for (int i = 0; i < LIVE_MODEL_FALLBACKS.length; i++) {
+            if (LIVE_MODEL_FALLBACKS[i].equals(requested)) return i;
+        }
+        return 0;
+    }
+
+    private String currentModelPath() {
+        int idx = Math.max(0, Math.min(modelFallbackIndex, LIVE_MODEL_FALLBACKS.length - 1));
+        return LIVE_MODEL_FALLBACKS[idx];
     }
 
     private void sendSetupPayload(int targetSession) {
@@ -370,7 +432,9 @@ final class ListenLiveBridge {
             LiteWebSocket ws = webSocket;
             if (ws == null || session != targetSession || activeSetup == null) return;
             JSONObject setupCopy = new JSONObject(activeSetup.toString());
-            if (retriedWithoutThinking) {
+            String modelPath = currentModelPath();
+            setupCopy.put("model", modelPath);
+            if (retriedWithoutThinking || modelPath.contains("gemini-2.5-")) {
                 JSONObject gen = setupCopy.optJSONObject("generationConfig");
                 if (gen != null) gen.remove("thinkingConfig");
             }
@@ -379,7 +443,7 @@ final class ListenLiveBridge {
             }
             JSONObject envelope = new JSONObject().put("setup", setupCopy);
             if (!ws.sendText(envelope.toString())) {
-                failAndClose(targetSession, "network", "setup:send-failed");
+                failAndClose(targetSession, "network", "setup_send");
             }
         } catch (Throwable t) {
             failUnexpected(targetSession, "setup", t);
@@ -507,6 +571,7 @@ final class ListenLiveBridge {
     private void onSetupComplete(int targetSession, LiteWebSocket source) {
         try {
             if (session != targetSession || webSocket != source) return;
+            cancelSetupTimeout();
             setupCompleted = true;
             retriedResume = false;
             goAwayPending = false;
@@ -546,26 +611,45 @@ final class ListenLiveBridge {
     private void handleSocketEnded(int targetSession, LiteWebSocket source, int closeCode, String reason, int httpStatus) {
         try {
             if (session != targetSession || webSocket != source) return;
+            cancelSetupTimeout();
             webSocket = null;
 
             String low = reason != null ? reason.toLowerCase(Locale.ROOT) : "";
-            // 1. thinkingConfig reddi güvenlik ağı (setup tamamlanmadan 1007/1008/400 gelirse 1 kez dene).
-            if (!setupCompleted && !retriedWithoutThinking
+            String errClass = classifyClose(httpStatus, closeCode, reason);
+            boolean keyError = "quota".equals(errClass) || "auth".equals(errClass);
+
+            // 1. thinkingConfig reddi güvenlik ağı (setup tamamlanmadan 1007/1008/400 gelirse ve auth değilse 1 kez dene).
+            if (!setupCompleted && !keyError && !retriedWithoutThinking
                     && (closeCode == 1007 || closeCode == 1008 || httpStatus == 400)
-                    && (low.contains("thinking") || (activeSetup != null && activeSetup.optJSONObject("generationConfig") != null
-                        && activeSetup.optJSONObject("generationConfig").has("thinkingConfig")))) {
+                    && activeSetup != null && activeSetup.optJSONObject("generationConfig") != null
+                    && activeSetup.optJSONObject("generationConfig").has("thinkingConfig")
+                    && !currentModelPath().contains("gemini-2.5-")) {
                 retriedWithoutThinking = true;
                 String[] keys = readKeyPair();
                 String key = activeKeySlot == 2 ? keys[1] : keys[0];
                 if (!key.isEmpty()) {
+                    emitState(targetSession, "connecting", "setup");
                     openSocket(targetSession, key);
                     return;
                 }
             }
 
-            // 2. 1 -> 2 AI Studio anahtar failover (auth/quota/rate limit).
-            String errClass = classifyClose(httpStatus, closeCode, reason);
-            boolean keyError = "quota".equals(errClass) || "auth".equals(errClass);
+            // 2. Model erişim/bulunamadı/desteklenmiyor (1007/1008/404) durumunda sıradaki resmi Live modeline geç.
+            if (!setupCompleted && !keyError
+                    && (closeCode == 1007 || closeCode == 1008 || httpStatus == 400 || httpStatus == 404)
+                    && modelFallbackIndex + 1 < LIVE_MODEL_FALLBACKS.length) {
+                modelFallbackIndex++;
+                retriedWithoutThinking = false;
+                String[] keys = readKeyPair();
+                String key = activeKeySlot == 2 ? keys[1] : keys[0];
+                if (!key.isEmpty()) {
+                    emitState(targetSession, "connecting", "model_fallback");
+                    openSocket(targetSession, key);
+                    return;
+                }
+            }
+
+            // 3. 1 -> 2 AI Studio anahtar failover (auth/quota/rate limit).
             if (keyError && activeKeySlot == 1) {
                 String[] keys = readKeyPair();
                 if (autoFallback && !keys[1].isEmpty() && !keys[1].equals(keys[0])) {
@@ -581,7 +665,7 @@ final class ListenLiveBridge {
                 }
             }
 
-            // 3. goAway veya aktif oturum kopmasında sessionResumption ile 1 kez kesintisiz yeniden bağlan.
+            // 4. goAway veya aktif oturum kopmasında sessionResumption ile 1 kez kesintisiz yeniden bağlan.
             if (setupCompleted && !retriedResume && !resumptionHandle.isEmpty() && !keyError && closeCode != 1000) {
                 performSeamlessReconnect(targetSession);
                 return;
@@ -590,9 +674,7 @@ final class ListenLiveBridge {
             if (closeCode == 1000 || closeCode == 1001) {
                 shutdownSession("closed", false);
             } else {
-                String detail = httpStatus > 0
-                    ? ("ws:http-" + httpStatus)
-                    : ("ws:" + closeCode + (reason != null && !reason.isEmpty() ? ":" + safeDetail(reason) : ""));
+                String detail = buildSafeErrorDetail(httpStatus, closeCode, errClass, reason);
                 failAndClose(targetSession, errClass.isEmpty() ? "network" : errClass, detail);
             }
         } catch (Throwable t) {
@@ -1057,6 +1139,7 @@ final class ListenLiveBridge {
     }
 
     private void cleanupRuntime(boolean silent) {
+        cancelSetupTimeout();
         try { mainHandler.removeCallbacks(silenceWatchdog); } catch (Throwable ignored) {}
         setupCompleted = false;
         goAwayPending = false;
@@ -1209,21 +1292,44 @@ final class ListenLiveBridge {
         }
     }
 
-    private static String classifyClose(int httpStatus, int closeCode, String reason) {
+    static String classifyClose(int httpStatus, int closeCode, String reason) {
         String low = reason != null ? reason.toLowerCase(Locale.ROOT) : "";
         if (httpStatus == 401 || httpStatus == 403) return "auth";
         if (httpStatus == 429) return "quota";
-        if (low.contains("api_key") || low.contains("unauthenticated") || (low.contains("invalid") && low.contains("key"))) {
+        if (low.contains("api_key") || low.contains("unauthenticated") || low.contains("unauthorized")
+                || low.contains("permission") || (low.contains("invalid") && low.contains("key"))) {
             return "auth";
         }
         if (low.contains("resource_exhausted") || low.contains("quota") || low.contains("rate") || low.contains("billing")) {
             return "quota";
         }
         if (closeCode == 1007 || closeCode == 1008) {
-            return low.contains("model") || low.contains("unsupported") ? "no-config" : "auth";
+            if (low.contains("model") || low.contains("not found") || low.contains("unsupported")
+                    || low.contains("thinking") || low.contains("invalid")) {
+                return "no-config";
+            }
+            return "network";
         }
         if (closeCode == 1011 || closeCode == 1013) return "quota";
         return "network";
+    }
+
+    /** Sunucu kapanış/taşıma hatalarını asla URL/anahtar/serbest metin sızdırmadan kısa koda dönüştürür. */
+    static String buildSafeErrorDetail(int httpStatus, int closeCode, String errClass, String safeReason) {
+        if ("auth".equals(errClass)) {
+            if (httpStatus > 0) return "auth_http_" + httpStatus;
+            if (closeCode == 1007 || closeCode == 1008) return "ws_" + closeCode;
+            return "auth";
+        }
+        if ("quota".equals(errClass)) {
+            if (httpStatus == 429) return "quota";
+            if (closeCode == 1011 || closeCode == 1013) return "ws_" + closeCode;
+            return "quota";
+        }
+        if (httpStatus > 0) return "http_" + httpStatus;
+        if (closeCode >= 1002 && closeCode != 1006) return "ws_" + closeCode;
+        String clean = safeDetail(safeReason);
+        return clean.isEmpty() ? ("ws_" + closeCode) : clean;
     }
 
     private static String safeToken(String raw, String fallback) {

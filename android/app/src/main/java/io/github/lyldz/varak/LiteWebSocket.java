@@ -7,9 +7,13 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.ConnectException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -19,6 +23,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -37,14 +42,15 @@ final class LiteWebSocket {
     static final int OPCODE_PONG = 0xA;
 
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-    private static final int CONNECT_TIMEOUT_MS = 12000;
-    private static final int HANDSHAKE_READ_TIMEOUT_MS = 12000;
+    private static final int CONNECT_TIMEOUT_MS = 10000;
+    private static final int HANDSHAKE_READ_TIMEOUT_MS = 10000;
     private static final int MAX_FRAME_BYTES = 8 * 1024 * 1024;
     private static final int MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
     private static final int MAX_HEADER_LINE_BYTES = 8192;
     private static final int OUTBOUND_QUEUE_CAPACITY = 128;
 
     interface Listener {
+        default void onStage(String stage) {}
         void onOpen();
         void onMessage(String text);
         void onClosed(int code, String reason);
@@ -85,12 +91,16 @@ final class LiteWebSocket {
         }
     }
 
-    /** RFC 6455 parçalı (fragmented) metin/ikili çerçevelerini birleştirir. */
+    /**
+     * RFC 6455 parçalı (fragmented) metin/ikili çerçevelerini birleştirir.
+     * Gemini Live API (BidiGenerateContent) sunucu JSON mesajlarını BINARY (opcode 2) UTF-8
+     * çerçeveleri olarak gönderdiği için hem OPCODE_TEXT (1) hem OPCODE_BINARY (2) UTF-8 çözülür.
+     */
     static final class FrameAssembler {
         private int activeOpcode = -1;
         private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 
-        /** Tamamlanan metin mesajını döndürür; devam bekleniyorsa null döner. */
+        /** Tamamlanan UTF-8 metin/JSON mesajını döndürür; devam bekleniyorsa null döner. */
         String accept(Frame frame) throws IOException {
             if (frame == null) return null;
             if (frame.opcode == OPCODE_TEXT || frame.opcode == OPCODE_BINARY) {
@@ -98,9 +108,7 @@ final class LiteWebSocket {
                     throw new IOException("unexpected-data-frame");
                 }
                 if (frame.fin) {
-                    return frame.opcode == OPCODE_TEXT
-                        ? new String(frame.payload, StandardCharsets.UTF_8)
-                        : null;
+                    return new String(frame.payload, StandardCharsets.UTF_8);
                 }
                 activeOpcode = frame.opcode;
                 buffer.reset();
@@ -113,13 +121,10 @@ final class LiteWebSocket {
                 }
                 appendBounded(frame.payload);
                 if (!frame.fin) return null;
-                int completedOpcode = activeOpcode;
                 byte[] all = buffer.toByteArray();
                 buffer.reset();
                 activeOpcode = -1;
-                return completedOpcode == OPCODE_TEXT
-                    ? new String(all, StandardCharsets.UTF_8)
-                    : null;
+                return new String(all, StandardCharsets.UTF_8);
             }
             return null;
         }
@@ -244,30 +249,39 @@ final class LiteWebSocket {
 
     private void runLoop() {
         int httpStatus = 0;
+        String stage = "dns";
         try {
             if (uri == null) {
-                failOnce(0, "invalid-uri");
+                failOnce(0, "invalid_uri");
                 return;
             }
             String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
             boolean secure = "wss".equals(scheme);
             if (!secure && !"ws".equals(scheme)) {
-                failOnce(0, "invalid-scheme");
+                failOnce(0, "invalid_scheme");
                 return;
             }
             String host = uri.getHost();
             if (host == null || host.isEmpty()) {
-                failOnce(0, "invalid-host");
+                failOnce(0, "invalid_host");
                 return;
             }
             int port = uri.getPort();
             if (port <= 0) port = secure ? 443 : 80;
 
+            notifyStage("dns");
+            InetAddress resolved = InetAddress.getByName(host);
+            if (closed.get()) return;
+
+            stage = "tcp";
             Socket s;
             if (secure) {
                 SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
                 SSLSocket ssl = (SSLSocket) factory.createSocket();
-                ssl.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+                ssl.connect(new InetSocketAddress(resolved, port), CONNECT_TIMEOUT_MS);
+                socket = ssl;
+                stage = "tls";
+                notifyStage("tls");
                 SSLParameters params = ssl.getSSLParameters();
                 params.setEndpointIdentificationAlgorithm("HTTPS");
                 try {
@@ -286,12 +300,18 @@ final class LiteWebSocket {
                 s = ssl;
             } else {
                 s = new Socket();
-                s.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+                s.connect(new InetSocketAddress(resolved, port), CONNECT_TIMEOUT_MS);
+                socket = s;
                 s.setSoTimeout(HANDSHAKE_READ_TIMEOUT_MS);
             }
-            socket = s;
+            if (closed.get()) {
+                closeSocketQuietly();
+                return;
+            }
             try { s.setTcpNoDelay(true); } catch (Throwable ignored) {}
 
+            stage = "ws";
+            notifyStage("ws");
             BufferedInputStream in = new BufferedInputStream(s.getInputStream(), 16384);
             BufferedOutputStream bos = new BufferedOutputStream(s.getOutputStream(), 16384);
             out = bos;
@@ -319,7 +339,7 @@ final class LiteWebSocket {
 
             String statusLine = readAsciiLine(in);
             if (statusLine == null) {
-                failOnce(0, "eof-handshake");
+                failOnce(0, "ws_eof");
                 return;
             }
             httpStatus = parseHttpStatus(statusLine);
@@ -335,13 +355,13 @@ final class LiteWebSocket {
                 else if ("upgrade".equals(name)) upgradeHeader = val;
             }
             if (httpStatus != 101) {
-                failOnce(httpStatus, "http-" + httpStatus);
+                failOnce(httpStatus, "http_" + httpStatus);
                 return;
             }
             String expectedAccept = computeAcceptKey(secKey);
             if (acceptHeader == null || !expectedAccept.equals(acceptHeader)
-                    || upgradeHeader == null || !"websocket".equalsIgnoreCase(upgradeHeader)) {
-                failOnce(0, "bad-handshake");
+                    || !hasHeaderToken(upgradeHeader, "websocket")) {
+                failOnce(0, "ws_handshake");
                 return;
             }
 
@@ -350,14 +370,17 @@ final class LiteWebSocket {
                 closeSocketQuietly();
                 return;
             }
+            stage = "setup";
+            notifyStage("setup");
             startWriterThread();
             try {
                 listener.onOpen();
             } catch (Throwable t) {
-                failOnce(0, "open:" + safeThrowableTag(t));
+                failOnce(0, "open_" + safeThrowableTag(t));
                 return;
             }
 
+            stage = "rx";
             FrameAssembler assembler = new FrameAssembler();
             while (!closed.get()) {
                 Frame frame = decodeServerFrame(in);
@@ -378,7 +401,7 @@ final class LiteWebSocket {
                     return;
                 } else {
                     String message = assembler.accept(frame);
-                    if (message != null && !closed.get()) {
+                    if (message != null && !message.isEmpty() && !closed.get()) {
                         try {
                             listener.onMessage(message);
                         } catch (Throwable ignored) {}
@@ -391,11 +414,16 @@ final class LiteWebSocket {
             }
         } catch (Throwable t) {
             if (!closed.get()) {
-                failOnce(httpStatus, "rx:" + safeThrowableTag(t));
+                failOnce(httpStatus, classifyTransportFailure(stage, t));
             }
         } finally {
             stopWriterAndSocket();
         }
+    }
+
+    private void notifyStage(String stage) {
+        if (closed.get()) return;
+        try { listener.onStage(stage); } catch (Throwable ignored) {}
     }
 
     private void failOnce(int httpStatus, String safeReason) {
@@ -436,6 +464,35 @@ final class LiteWebSocket {
     }
 
     /* ---------- Saf, test edilebilir RFC 6455 yardımcıları ---------- */
+
+    /** HTTP Upgrade gibi virgülle ayrılabilen başlıklarda büyük/küçük harf duyarsız token arar. */
+    static boolean hasHeaderToken(String headerValue, String expectedToken) {
+        if (headerValue == null || expectedToken == null || expectedToken.isEmpty()) return false;
+        String[] parts = headerValue.split(",");
+        for (String p : parts) {
+            if (expectedToken.equalsIgnoreCase(p.trim())) return true;
+        }
+        return false;
+    }
+
+    /** Taşıma hatalarını kısa, güvenli (anahtar/URL sızdırmayan) aşama kodlarına çevirir. */
+    static String classifyTransportFailure(String stage, Throwable t) {
+        String s = (stage == null || stage.isEmpty()) ? "rx" : stage.toLowerCase(Locale.ROOT);
+        if (t instanceof UnknownHostException) return "dns";
+        if (t instanceof SocketTimeoutException) {
+            if ("dns".equals(s)) return "dns_timeout";
+            if ("tls".equals(s)) return "tls_timeout";
+            if ("ws".equals(s)) return "ws_timeout";
+            if ("setup".equals(s)) return "setup_timeout";
+            return "tcp_timeout";
+        }
+        if (t instanceof SSLException) return "tls";
+        if (t instanceof ConnectException) return "tcp";
+        if ("dns".equals(s)) return "dns";
+        if ("tls".equals(s)) return "tls";
+        if ("ws".equals(s)) return "ws_handshake";
+        return s + ":" + safeThrowableTag(t);
+    }
 
     /** Exception mesajını (URL/anahtar sızıntısı riski nedeniyle) ASLA dahil etmeyen kısa ASCII tanı. */
     static String safeThrowableTag(Throwable t) {

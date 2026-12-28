@@ -1686,7 +1686,13 @@
         },
         onError(code, detail) {
           if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
-          const safeDiag = typeof detail === 'string' ? detail.replace(/[^A-Za-z0-9_.:@-]/g, '').slice(0, 64) : '';
+          const fallbackDiag = code === 'no-config' ? 'no_key'
+            : code === 'auth' ? 'auth'
+            : code === 'quota' ? 'quota'
+            : code === 'mic-denied' ? 'mic_denied'
+            : code === 'audio-unavailable' ? 'audio_init'
+            : 'network';
+          const safeDiag = (typeof detail === 'string' ? detail.replace(/[^A-Za-z0-9_.:@-]/g, '').slice(0, 64) : '') || fallbackDiag;
           state.liveState = 'idle';
           state.listeningActive = false;
           state.liveUserText = '';

@@ -1064,7 +1064,7 @@
     const cur = currentBook();
     if (!state.open || !cur || !N || typeof N.speakText !== 'function') return;
     const cfg = H && typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key) return;
+    if (!cfg.key && !hasGeminiTtsKeys()) return;
     if (state.listeningActive || state.askAbort || state.speakAbort) return;
     const ch = currentCharacter();
     const text = greetingFor(ch);
@@ -1327,7 +1327,7 @@
     const cur = currentBook();
     if (!H || !cur) return;
     const cfg = typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key) { showError('no-config'); return; }
+    if (!cfg.key && !hasGeminiTtsKeys()) { showError('no-config'); return; }
     if (!N) { showServiceError(); return; }
     clearAutoListenTimer();
     abortKey('askAbort');
@@ -1490,7 +1490,7 @@
     const C = core();
     if (!state.open || !N || typeof N.preloadClip !== 'function') return;
     const cfg = H && typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key) return;
+    if (!cfg.key && !hasGeminiTtsKeys()) return;
     const ch = currentCharacter();
     const voice = speakerVoice();
     const pool = C && typeof C.fillerPoolFor === 'function' ? C.fillerPoolFor(ch) : [];
@@ -2431,7 +2431,7 @@
     if (!state.open) return;
     const H = host();
     const cfg = H && typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key && !isLiveEffective()) { showError('no-config'); return; }
+    if (!cfg.key && !isLiveEffective() && !hasGeminiTtsKeys()) { showError('no-config'); return; }
     const N = net();
     if (!N) { showServiceError(); return; }
     clearError();
@@ -2470,7 +2470,7 @@
     focusEl($('listenPerson'));
     if (myOpen !== state.openSeq) return;
     const cfg = typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key && !isLiveEffective()) { showError('no-config'); return; }
+    if (!cfg.key && !isLiveEffective() && !hasGeminiTtsKeys()) { showError('no-config'); return; }
     const N = net();
     if (!N) { showServiceError(); return; }
     if (typeof N.collectReadContext === 'function') {

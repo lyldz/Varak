@@ -839,6 +839,97 @@ test('v108.03: Canlı mod hazır soruları AI Studio anahtarlarıyla 1->2 failov
   assert.deepEqual(sent2.map(s => s.key), ['bad-ask-key', 'ts-1', 'ts-2']);
 });
 
+test('v108.04: fetchCast, cfg.key yokken ya da reddedilirken VarakTts 1->2 failover ile kişileri getirir; Yenile ve Tekrar dene çalışır', async () => {
+  const book = '"Gel," dedi Krista Mars.\n"Olur," dedi Blake Porter.\n"Bekle," dedi Whitney Cross.\n'.repeat(8);
+  const keys = { geminiTtsKey1: 'ts-1', geminiTtsKey2: 'ts-2' };
+  const castBody = list => JSON.stringify({ list });
+  const listings = [
+    [{ name: 'Krista Mars', gender: 'f', greet: 'Hoş geldin.', questions: ['Kapıyı neden kilitledin?'] }, { name: 'Blake Porter', gender: 'm' }],
+    [{ name: 'Krista Mars', gender: 'f' }, { name: 'Whitney Cross', gender: 'f' }],
+  ];
+  const castWorld = (cfgKey, { failBoth = false, recover = { value: false } } = {}) => {
+    const sent = [];
+    const local = {};
+    const state = { round: 0, failBoth };
+    const w = world({
+      texts: [book], cfi: '0:0:999', key: cfgKey, local,
+      extra: { VarakTts: { getKeys: async () => keys, getKeysSync: () => keys } },
+      fetch: async (url, options) => {
+        const key = options.headers['x-goog-api-key'];
+        const body = JSON.parse(options.body);
+        sent.push({ url, key, body });
+        if (failBoth && !recover.value) return json(401, { error: { message: 'API key not valid' } });
+        if (key === 'ts-2') {
+          const list = listings[Math.min(state.round++, listings.length - 1)];
+          return answer(castBody(list));
+        }
+        return json(401, { error: { message: 'API key not valid' } });
+      },
+    });
+    return { ...w, net: w.net, sent, local, state, recover };
+  };
+
+  // 1. cfg.key yok: doğrudan ts-1 (401) -> ts-2 (200)
+  const w1 = castWorld('');
+  const first = await w1.net.fetchCast();
+  assert.deepEqual(first.characters.map(c => c.name), ['Anlatıcı', 'Krista Mars', 'Blake Porter']);
+  assert.deepEqual(w1.sent.map(s => s.key), ['ts-1', 'ts-2']);
+  assert.match(w1.sent[0].url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
+  assert.equal(w1.sent[0].body.generationConfig.responseMimeType, 'application/json');
+  assert.equal(w1.sent[0].body.generationConfig.maxOutputTokens, 8192);
+  assert.deepEqual(w1.sent[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'MINIMAL' });
+  assert.ok(w1.sent[0].body.contents[0].parts.some(p => /JSON dizi döndür/.test(p?.text || '')));
+
+  // 2. Önbellek 0 ek API; Yenile (force: true) yeniden çeker ve listeyi günceller
+  const cached = await w1.net.fetchCast({ context: first.context });
+  assert.equal(cached.cached, true);
+  assert.equal(w1.sent.length, 2, 'önbellekten dönünce ek istek gitmemeli');
+  const refreshed = await w1.net.fetchCast({ context: first.context, force: true });
+  assert.equal(refreshed.cached, undefined);
+  assert.deepEqual(refreshed.characters.map(c => c.name), ['Anlatıcı', 'Krista Mars', 'Whitney Cross']);
+  assert.deepEqual(w1.sent.slice(2).map(s => s.key), ['ts-1', 'ts-2']);
+  assert.equal(JSON.parse(w1.local['varak.listenCast.kitap']).characters.some(c => c.name === 'Whitney Cross'), true);
+
+  // 3. cfg.key reddedilir (401): önce Varak'a Sor yolu, auth hatasında AI Studio ts-1 -> ts-2
+  const w2 = castWorld('bad-cfg-key');
+  const fromBadConfig = await w2.net.fetchCast();
+  assert.deepEqual(fromBadConfig.characters.map(c => c.name), ['Anlatıcı', 'Krista Mars', 'Blake Porter']);
+  assert.deepEqual(w2.sent.map(s => s.key), ['bad-cfg-key', 'ts-1', 'ts-2']);
+
+  // 4. Tekrar dene: iki anahtar da reddedilince cast yazılmaz; anahtar düzelince force: true ile dolar
+  const w3 = castWorld('', { failBoth: true });
+  await assert.rejects(w3.net.fetchCast(), error => error.code === 'auth' && !error.message.includes('ts-1'));
+  assert.equal(w3.local['varak.listenCast.kitap'], undefined, 'başarısız istekte cast önbelleğe yazılmamalı');
+  w3.state.failBoth = false;
+  w3.recover.value = true;
+  const retried = await w3.net.fetchCast({ force: true });
+  assert.deepEqual(retried.characters.map(c => c.name), ['Anlatıcı', 'Krista Mars', 'Blake Porter']);
+  assert.deepEqual(w3.sent.slice(-2).map(s => s.key), ['ts-1', 'ts-2']);
+});
+
+test('v108.04: askCharacter da cfg.key yokken/reddedilirken VarakTts 1->2 failover ile yanıtlar', async () => {
+  const keys = { key1: 'ts-1', key2: 'ts-2' };
+  const sent = [];
+  const { net } = world({
+    key: 'bad-ask-key',
+    extra: { VarakTts: { getKeys: async () => keys } },
+    fetch: async (url, options) => {
+      sent.push({ url, key: options.headers['x-goog-api-key'], body: JSON.parse(options.body) });
+      if (options.headers['x-goog-api-key'] === 'ts-2') return answer('Bahçede eski bir anahtar vardı.');
+      return json(401, { error: { message: 'API key not valid' } });
+    },
+  });
+  const res = await net.askCharacter({ character: { id: 'narrator' }, question: 'Bahçede ne vardı?' });
+  assert.equal(res.answer, 'Bahçede eski bir anahtar vardı.');
+  assert.deepEqual(sent.map(s => s.key), ['bad-ask-key', 'ts-1', 'ts-2']);
+  assert.match(sent[0].url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
+  assert.equal(sent[0].body.generationConfig.responseMimeType, undefined);
+  assert.deepEqual(sent[2].body.generationConfig.thinkingConfig, { thinkingLevel: 'MINIMAL' });
+
+  // Hiç anahtar yoksa hata kodu korunur
+  await assert.rejects(world({ key: '' }).net.askCharacter({ question: 'Soru?' }), { code: 'no-config' });
+});
+
 test('v107.02: hibrit startListening audio->Gemini STT, audio-unavailable->device yedeği, n-best seçimi ve web maxAlternatives=5', async () => {
   const mic = nativeChannel();
   const events = [];

@@ -482,7 +482,8 @@ public class MainActivity extends BridgeActivity {
             } catch (RuntimeException ignored) { ttsSample = null; }
             try {
                 listenMic = new ListenMicBridge(this,
-                    () -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO));
+                    () -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO),
+                    () -> { if (ttsSample != null) ttsSample.stop(); });
                 WebViewCompat.addWebMessageListener(wv, "VarakListenMic", trustedOrigins,
                     (view, message, sourceOrigin, isMainFrame, reply) -> {
                         String origin = normalizeOrigin(sourceOrigin != null ? sourceOrigin.toString() : null);

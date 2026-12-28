@@ -320,3 +320,90 @@ test('ileri atlama onay metinleri sade Türkçe, kısa düğme etiketli ve emoji
   assert.equal(plain.text, 'Şu an kayıtlı okuma yerinin ilerisindesin.');
   assert.equal(plain.confirmLabel, 'Buradan devam et');
 });
+
+test('v107.02: greetingText 200+ karakterlik karşılama metnini kelime ortasından kesmez, 280+ metni tam cümle/kelime sınırında keser', () => {
+  const langdonGreet = 'Merhaba, ben Robert Langdon. Harvard Üniversitesinde dinî simgebilim profesörüyüm; bir sabah gelen telefonla kendimi bir anda Vatikan ve tarihin en gizli sırlarının içinde buldum.';
+  assert.ok(langdonGreet.length < 280);
+  const longLangdon = 'Merhaba, ben Robert Langdon. Harvard Üniversitesinde dinî simgebilim profesörüyüm; sıradan bir ders gününün ardından gelen acil bir çağrıyla kendimi Vatikan arşivlerinin ve tarihin en gizli sırlarının içinde buldum.';
+  assert.ok(longLangdon.length > 200 && longLangdon.length <= 280, `uzunluk=${longLangdon.length}`);
+  assert.equal(L.greetingText({ id: 'c:robert-langdon', name: 'Robert Langdon', greet: longLangdon }), longLangdon);
+  assert.ok(L.greetingText({ id: 'c:robert-langdon', name: 'Robert Langdon', greet: longLangdon }).endsWith('buldum.'));
+
+  // 280 üstü çok cümleli metin: son tam cümlede biter, kelime ortası kopma olmaz
+  const over280 = longLangdon + ' Şimdi antimadde tehdidini çözmek ve karanlık tarikatın izini sürmek için zamana karşı yarışıyoruz, sormak istediğin ne varsa konuşalım.';
+  assert.ok(over280.length > 280);
+  const trimmedSent = L.greetingText({ id: 'c:robert-langdon', name: 'Robert Langdon', greet: over280 });
+  assert.equal(trimmedSent, longLangdon);
+
+  // ask-core 300 karakterde noktasız kestiğinde (tek uzun cümle) kelime ortasından kesmez, son tam kelime + … verir
+  const noPunct300 = ('Vatikan sokaklarında gizemli ipuçlarının peşinden koşarken her ayrıntıyı dikkatle inceliyorum ').repeat(4).slice(0, 300);
+  const trimmedWord = L.trimSentence(noPunct300, 280);
+  assert.ok(trimmedWord.length <= 281);
+  assert.ok(trimmedWord.endsWith('…'));
+  assert.doesNotMatch(trimmedWord, /inceliy…$/);
+
+  // buildCastPrompt 160 karakter ipucunu ekler
+  const prompt = L.buildCastPrompt({ provider: 'gemini', bookText: BOOK });
+  assert.match(prompt.body.contents.at(-1).parts.at(-1).text, /160 karakter/);
+});
+
+test('v107.02: pickCast aliases korur, buildChatPrompt aktif kişileri ekler, buildSttHints ve pickBestTranscript doğru çalışır', () => {
+  const book = [
+    'Robert Langdon odadan çıktı. Langdon şaşırdı. Langdon not aldı. Langdon bekledi.',
+    'Vittoria Vetra laboratuvarda bekliyordu. Vetra konuştu. Vetra silindiri aldı. Vetra döndü.',
+    'Maximilian Kohler tekerlekli sandalyesinde oturuyordu. Kohler emretti. Kohler sustu. Kohler baktı.',
+    'Carlo Ventresca dua ediyordu. Ventresca cevap verdi. Ventresca yürüdü. Ventresca konuştu.',
+  ].join('\n');
+  const raw = [
+    { name: 'Robert Langdon', aliases: ['Langdon', 'Profesör'], lead: true, gender: 'm', greet: 'Merhaba.' },
+    { name: 'Vittoria Vetra', aliases: ['Vetra', 'Vittoria'], gender: 'f', greet: 'Merhaba.' },
+    { name: 'Maximilian Kohler', aliases: ['Kohler'], gender: 'm', greet: 'Merhaba.' },
+    { name: 'Carlo Ventresca', aliases: ['Kamerlengo', 'Ventresca'], gender: 'm', greet: 'Merhaba.' },
+  ];
+  const cast = L.pickCast(raw, book);
+  const vittoria = cast.find(c => c.name === 'Vittoria Vetra');
+  assert.deepEqual(vittoria.aliases, ['Vetra', 'Vittoria']);
+
+  const chatReq = L.buildChatPrompt({
+    provider: 'gemini',
+    bookText: book,
+    character: cast[1],
+    question: 'Vetra ile aran nasıl?',
+    chapter: '86',
+    cast,
+    history: [],
+  });
+  const userText = chatReq.body.contents.at(-1).parts.at(-1).text;
+  assert.match(userText, /Okunan kısımdaki başlıca kişiler:[\s\S]*Vittoria Vetra \(Vetra, Vittoria\)/);
+
+  const hints = L.buildSttHints({ title: 'Melekler ve Şeytanlar', chapter: 'Vatikan Arşivi', cast });
+  assert.equal(hints.some(h => h.toLocaleLowerCase('tr') === 'anlatıcı'), false, 'Anlatıcı hariç olmalı');
+  for (const expected of ['Vittoria Vetra', 'Vetra', 'Vittoria', 'Robert Langdon', 'Langdon', 'Kohler', 'Ventresca', 'Melekler ve Şeytanlar']) {
+    assert.ok(hints.includes(expected), `ipucu eksik: ${expected}`);
+  }
+  assert.ok(hints.length <= 40);
+
+  // N-best: "metre ile aran nasıl" yerine "Vetra ile aran nasıl" seçilir
+  assert.equal(
+    L.pickBestTranscript(['metre ile aran nasıl', 'Vetra ile aran nasıl'], [0.82, 0.76], hints),
+    'Vetra ile aran nasıl',
+  );
+  // Gerçek Türkçe cümleyi bozmaz: adaylarda ipucu yoksa top-1 korunur
+  assert.equal(
+    L.pickBestTranscript(['kaç metre yükseklikte', 'kaç metre yükseklikteydi'], [0.9, 0.8], hints),
+    'kaç metre yükseklikte',
+  );
+  // Alakasız düşük benzerlikli aday top-1'i bozmaz
+  assert.equal(
+    L.pickBestTranscript(['kaç metre yükseklikte', 'Vetra yarın gelecek'], [0.9, 0.7], hints),
+    'kaç metre yükseklikte',
+  );
+
+  const sttPrompt = L.buildSttPrompt({ title: 'Melekler ve Şeytanlar', character: cast[1], hints });
+  assert.match(sttPrompt, /Melekler ve Şeytanlar/);
+  assert.match(sttPrompt, /Vetra/);
+  assert.match(sttPrompt, /harfiyen yaz/);
+  assert.equal(L.cleanSttTranscript('“Vetra ile aran nasıl?”'), 'Vetra ile aran nasıl?');
+  assert.equal(L.cleanSttTranscript('(sessizlik)'), '');
+  assert.equal(L.cleanSttTranscript('   '), '');
+});

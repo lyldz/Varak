@@ -1404,3 +1404,199 @@ test('v107.01 regresyon: selectWho tekil fetchQuestions çağırır, cast qs yed
   await page.waitForFunction(() => document.querySelector('.listenQNote')?.textContent.includes('Sorular yüklenemedi.'));
   assert.doesNotMatch(await page.locator('.listenQNote').textContent(), /\{|error|app\.js/);
 });
+
+test('v107.02: hibrit STT audio modu (Dinliyorum… -> rms -> Çözümleniyor… -> gönderim), Çözümleniyor iptali, çevrimdışı device yedeği ve #listenMenu Ses algılama (320/360/430 px)', async t => {
+  const server = await serveVarak(ROOT, {
+    transform(name, data) {
+      if (name !== 'index.html') return data;
+      const keep = new Set(['settings-core.js', 'ask-registry.js', 'ask-core.js', 'listen-core.js', 'listen-io.js', 'listen.js']);
+      return data.toString().replace(/<script\b[^>]*src="([^"?]+)(?:\?[^"]*)?"[^>]*><\/script>\s*/g, (m, src) => keep.has(src) ? m : '');
+    },
+  });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 320, height: 700 } });
+  await context.addInitScript(() => {
+    const bookText = 'Robert Langdon ve Vittoria Vetra Vatikan arşivinde ipuçlarını inceledi.\n'.repeat(12);
+    const threads = new Map();
+    let prefs = { listenVoice: 'Kore', listenSpeed: 1, listenSttMode: 'auto' };
+    let online = true;
+    let keys = { key1: 'ai-studio-key-1', key2: '' };
+    let holdStt = false;
+    let releaseStt = null;
+    const micListeners = [];
+    const micSent = [];
+    const toasts = [];
+    window.__sttTest = {
+      micSent, toasts,
+      emitMic: msg => micListeners.forEach(fn => fn({ data: JSON.stringify(msg) })),
+      setOnline: v => { online = v; },
+      setKeys: k => { keys = k; },
+      setHoldStt: v => { holdStt = v; },
+      releaseStt: () => { if (releaseStt) { const r = releaseStt; releaseStt = null; r(); } },
+      getPrefs: () => ({ ...prefs }),
+    };
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
+    const reader = {
+      sectionLinear: i => i === 0,
+      cfiSectionIndex: () => 0,
+      resolveHref: () => ({ index: 0, anchor: null }),
+      async askSection() {
+        return { text: bookText, offsetOfCfi: (_, end) => (end ? bookText.length : 0), offsetOfAnchor: () => 0 };
+      },
+    };
+    window.VarakAskHost = {
+      getFv: () => reader,
+      getCur: () => ({ id: 'melekler', title: 'Melekler ve Şeytanlar' }),
+      getView: () => ({ cfi: '0:0:' + bookText.length }),
+      getToc: () => [{ href: '0', label: '86' }],
+      getLocation: () => ({ cfi: '0:0:' + bookText.length, pct: 0.72 }),
+      noteSection: () => -1,
+      cfg: () => ({ provider: 'gemini', key: 'ask-key', base: '', model: '', warn: false }),
+    };
+    window.VarakListenHost = {
+      ...window.VarakAskHost,
+      openModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = false; },
+      hideModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = true; },
+      toast: msg => toasts.push(msg),
+      openSettings: () => {},
+      getPrefs: () => ({ ...prefs }),
+      setPrefs: patch => { prefs = { ...prefs, ...patch }; localStorage.setItem('varak.prefs', JSON.stringify(prefs)); },
+      listThreads: async () => [...threads.values()],
+      getThread: async id => threads.get(id) || null,
+      saveThread: async rec => { threads.set(rec.id, rec); return true; },
+      deleteThread: async id => threads.delete(id),
+      clearBookThreads: async () => { threads.clear(); return true; },
+    };
+    window.VarakTts = { getKeys: async () => keys, getKeysSync: () => keys };
+    window.VarakListenMic = {
+      addEventListener: (_, fn) => micListeners.push(fn),
+      postMessage(raw) { micSent.push(JSON.parse(raw)); },
+    };
+    class FakeAudio {
+      constructor() { this.playbackRate = 1; }
+      async play() { setTimeout(() => { if (this.onended) this.onended(); }, 25); }
+      pause() {}
+    }
+    window.Audio = FakeAudio;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (url, options = {}) => {
+      const u = String(url);
+      if (!u.includes('generativelanguage.googleapis.com')) return origFetch(url, options);
+      const body = JSON.parse(options.body || '{}');
+      if (body.generationConfig?.speechConfig) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] }), { status: 200 });
+      }
+      if (body.contents?.[0]?.parts?.[0]?.inlineData?.mimeType === 'audio/wav') {
+        if (holdStt) {
+          await new Promise((resolve, reject) => {
+            releaseStt = resolve;
+            options.signal?.addEventListener('abort', () => reject(new DOMException('İptal', 'AbortError')), { once: true });
+          });
+        }
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Vetra ile aran nasıl?' }] } }] }), { status: 200 });
+      }
+      const prompt = JSON.stringify(body);
+      if (/soru yaz/.test(prompt)) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: ['Vatikan arşivinde ne var?', 'Langdon ne buldu?', 'Vetra ne saklıyor?'] }) }] } }] }), { status: 200 });
+      }
+      if (body.generationConfig?.responseMimeType === 'application/json') {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ list: [{ name: 'Robert Langdon', aliases: ['Langdon'], lead: true, gender: 'm', greet: 'Merhaba, ben Robert Langdon.' }, { name: 'Vittoria Vetra', aliases: ['Vetra'], gender: 'f', greet: 'Merhaba.' }] }) }] } }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Vittoria ile aramız oldukça iyi, birlikte çalışıyoruz.' }] } }] }), { status: 200 });
+    };
+  });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  page.setDefaultTimeout(6000);
+  await page.goto(server.url);
+  await page.evaluate(() => document.body.classList.add('hasBook'));
+
+  await page.locator('#footListen').click();
+  await page.waitForSelector('.listenQ');
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+
+  // 1. Audio modu: Dinliyorum… -> rms (--mic-level) -> Çözümleniyor… -> Gemini STT -> mesaj gönderimi
+  await page.evaluate(() => window.__sttTest.setHoldStt(true));
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Dinliyorum…');
+  const start1 = await page.evaluate(() => window.__sttTest.micSent.at(-1));
+  assert.equal(start1.mode, 'audio');
+  await page.evaluate(id => window.__sttTest.emitMic({ id, type: 'rms', level: 0.65 }), start1.id);
+  const micLevel = await page.evaluate(() => ({
+    level: document.querySelector('#listenOrb').style.getPropertyValue('--mic-level'),
+    audioFlag: document.querySelector('#listenOrb').dataset.audio,
+  }));
+  assert.equal(micLevel.audioFlag, 'true');
+  assert.ok(Number(micLevel.level) > 0.5, `--mic-level güncellenmeli: ${JSON.stringify(micLevel)}`);
+
+  await page.evaluate(id => window.__sttTest.emitMic({ id, type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' }), start1.id);
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Çözümleniyor…');
+  assert.equal(await page.locator('#listenMicHint').textContent(), 'Çözümleniyor · İptal');
+
+  await page.evaluate(() => window.__sttTest.releaseStt());
+  await page.waitForFunction(() => document.querySelector('#listenThread').textContent.includes('Vetra ile aran nasıl?'));
+  await page.waitForFunction(() => document.querySelector('#listenThread').textContent.includes('Vittoria ile aramız oldukça iyi'));
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+
+  // 2. Çözümleniyor… sırasında iptal -> AbortController iptal eder ve Hazır'a döner
+  await page.evaluate(() => window.__sttTest.setHoldStt(true));
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Dinliyorum…');
+  const start2 = await page.evaluate(() => window.__sttTest.micSent.at(-1));
+  await page.evaluate(id => window.__sttTest.emitMic({ id, type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' }), start2.id);
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Çözümleniyor…');
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+  assert.equal(await page.locator('#listenMicHint').textContent(), 'Konuşmak için dokun');
+
+  // 3. Anahtarsız veya çevrimdışıyken device yedeğine geçer
+  await page.evaluate(() => { window.__sttTest.setHoldStt(false); window.__sttTest.setKeys({ key1: '', key2: '' }); });
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => window.__sttTest.micSent.at(-1)?.mode === 'device');
+  const start3 = await page.evaluate(() => window.__sttTest.micSent.at(-1));
+  assert.equal(start3.mode, 'device');
+  await page.evaluate(id => window.__sttTest.emitMic({ id, type: 'error', code: 'cancelled' }), start3.id);
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+
+  // 4. #listenMenu "Ses algılama" seçimi (Akıllı / Telefon) + 320/360/430 px taşma ve >=44 px kontrolü
+  await page.evaluate(() => window.__sttTest.setKeys({ key1: 'ai-studio-key-1', key2: '' }));
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  assert.equal(await page.locator('#listenSttAuto').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#listenSttDevice').getAttribute('aria-pressed'), 'false');
+
+  for (const width of [320, 360, 430]) {
+    await page.setViewportSize({ width, height: 700 });
+    const m = await page.evaluate(() => {
+      const menu = document.querySelector('#listenMenu');
+      const a = document.querySelector('#listenSttAuto').getBoundingClientRect();
+      const d = document.querySelector('#listenSttDevice').getBoundingClientRect();
+      return {
+        overflow: menu.scrollWidth > menu.clientWidth + 1,
+        aH: a.height, aW: a.width, dH: d.height, dW: d.width,
+      };
+    });
+    assert.equal(m.overflow, false, `${width}px'te #listenMenu yatay taşmamalı`);
+    assert.ok(m.aH >= 44 && m.aW >= 44 && m.dH >= 44 && m.dW >= 44, `${width}px'te Ses algılama düğmeleri >=44px olmalı: ${JSON.stringify(m)}`);
+  }
+
+  await page.locator('#listenSttDevice').click();
+  assert.equal(await page.locator('#listenSttDevice').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#listenSttAuto').getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.evaluate(() => window.__sttTest.getPrefs().listenSttMode), 'device');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelector('#listenMenu').hidden);
+
+  // Telefon modu seçiliyken anahtar olsa bile device modu açılır
+  await page.locator('#listenMic').click();
+  await page.waitForFunction(() => window.__sttTest.micSent.at(-1)?.id > 0);
+  const start4 = await page.evaluate(() => window.__sttTest.micSent.at(-1));
+  assert.equal(start4.mode, 'device');
+  await page.evaluate(id => window.__sttTest.emitMic({ id, type: 'error', code: 'cancelled' }), start4.id);
+
+  assert.deepEqual(pageErrors, [], `Çalışma zamanı hatası olmamalı: ${pageErrors.join('; ')}`);
+});

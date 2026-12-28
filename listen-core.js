@@ -123,7 +123,7 @@
   }
 
   /* ---------- Kişiler ---------- */
-  const GENDER_HINT = '\nHer kişi nesnesine metinden anlaşılan cinsiyet alanını ekle: "gender": "f" (kadın), "m" (erkek) veya "u" (belirsiz).';
+  const GENDER_HINT = '\nHer kişi nesnesine metinden anlaşılan cinsiyet alanını ekle: "gender": "f" (kadın), "m" (erkek) veya "u" (belirsiz). "greet" 1-2 kısa tam cümle ve en çok 160 karakter olsun.';
 
   function buildCastPrompt(opts) {
     const req = A.buildCastRequest(opts);
@@ -176,20 +176,41 @@
     return best;
   }
 
+  function cleanAliases(rawList, ownName) {
+    const own = lower(ownName).trim();
+    const seen = new Set(own ? [own] : []);
+    const out = [];
+    for (const raw of Array.isArray(rawList) ? rawList : []) {
+      const a = line(raw, 60);
+      const key = lower(a);
+      if (!a || key.length < 2 || seen.has(key)) continue;
+      seen.add(key);
+      out.push(a);
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+
   function pickCast(list, bookText) {
     const items = Array.isArray(list) ? list.filter(p => p && typeof p === 'object' && p.name) : [];
     const genders = new Map();
+    const aliasesMap = new Map();
     for (const item of items) {
       const key = lower(item.name);
       if (!genders.has(key)) genders.set(key, normalizeGender(item.gender));
+      const existing = aliasesMap.get(key) || [];
+      const merged = cleanAliases([...existing, ...(Array.isArray(item.aliases) ? item.aliases : [])], item.name);
+      if (merged.length) aliasesMap.set(key, merged);
     }
     const mapPerson = p => {
       const qs = cleanQuestionList(p.qs || p.questions, { narrator: false, limit: 3 });
+      const aliases = cleanAliases([...(aliasesMap.get(lower(p.name)) || []), ...(Array.isArray(p.aliases) ? p.aliases : [])], p.name);
       return {
         id: characterId(p.name),
         name: p.name,
         greet: p.greet || '',
         gender: genders.get(lower(p.name)) || normalizeGender(p.gender),
+        ...(aliases.length ? { aliases } : {}),
         ...(qs.length ? { qs } : {}),
         ...(p.nick ? { nick: true } : {}),
       };
@@ -229,11 +250,13 @@
       if (out.length > MAX_CHARACTERS) return;
       seen.add(item.id);
       const qs = cleanQuestionList(item.qs || item.questions, { narrator: false, limit: 3 });
+      const aliases = cleanAliases(item.aliases, item.name);
       out.push({
         id: item.id,
         name: item.name,
         greet: item.greet || '',
         gender: normalizeGender(item.gender),
+        ...(aliases.length ? { aliases } : {}),
         ...(qs.length ? { qs } : {}),
         ...(item.nick ? { nick: true } : {}),
       });
@@ -259,9 +282,40 @@
   const chapterLine = chapter => chapter ? `\n(Okur şu an "${line(chapter, 80)}" bölümünde.)` : '';
 
   /* ---------- Karşılama, ara tepki ve konuşmayla senkron kelime zamanlaması ---------- */
+  const SENTENCE_ABBR = new Set(['dr', 'prof', 'doç', 'sn', 'av', 'mr', 'mrs', 'ms', 'st', 'vb', 'vs', 'örn']);
+
+  function trimSentence(text, max = 280) {
+    const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    const limit = Math.max(20, Math.floor(Number(max) || 280));
+    if (clean.length <= limit) return clean;
+    const head = clean.slice(0, limit);
+    let lastEnd = -1;
+    for (const m of head.matchAll(/([.!?…]+)["”’')]*?(?=\s|$)/gu)) {
+      if (m[1] === '.') {
+        const prevWord = head.slice(Math.max(0, m.index - 16), m.index).match(/[\p{L}]+$/u)?.[0];
+        if (prevWord && (prevWord.length === 1 || SENTENCE_ABBR.has(lower(prevWord)))) continue;
+      }
+      lastEnd = m.index + m[0].length;
+    }
+    if (lastEnd >= Math.min(24, Math.floor(limit * 0.25))) {
+      return head.slice(0, lastEnd).trim();
+    }
+    // Tam cümle sonu yoksa kelime ortasından koparmadan son tam kelime sınırından kes.
+    const nextChar = clean[limit] || '';
+    let cut = /\s/.test(nextChar) ? head.trimEnd() : head;
+    if (!/\s/.test(nextChar)) {
+      const sp = head.lastIndexOf(' ');
+      if (sp > 0) cut = head.slice(0, sp);
+    }
+    cut = cut.replace(/[\s,;:—–-]+$/, '').trim();
+    if (!cut) cut = head.trim();
+    return /[.!?…]$/.test(cut) ? cut : cut + '…';
+  }
+
   function greetingText(character) {
     if (isNarrator(character)) return NARRATOR_GREETING;
-    const greet = line(character.greet, 200);
+    const greet = trimSentence(character.greet, 280);
     if (greet) return greet;
     const name = line(character.name, 60) || NARRATOR_NAME;
     return `${name} ile konuşuyorsun. Ne sormak istersin?`;
@@ -338,15 +392,172 @@
     return Math.max(1, spoken);
   }
 
-  function buildChatPrompt({ character, question, chapter, history, ...rest }) {
+  function castContextLine(cast) {
+    if (!Array.isArray(cast) || !cast.length) return '';
+    const parts = [];
+    const seen = new Set();
+    for (const p of cast) {
+      if (!p || isNarrator(p)) continue;
+      const name = line(p.name, 60);
+      if (!name || lower(name) === lower(NARRATOR_NAME) || seen.has(lower(name))) continue;
+      seen.add(lower(name));
+      const aliases = cleanAliases(p.aliases, name).slice(0, 3);
+      parts.push(aliases.length ? `${name} (${aliases.join(', ')})` : name);
+      if (parts.length >= MAX_CHARACTERS) break;
+    }
+    if (!parts.length) return '';
+    return `\n(Okunan kısımdaki başlıca kişiler: ${parts.join(', ')}.)`;
+  }
+
+  function buildChatPrompt({ character, question, chapter, history, cast, ...rest }) {
     const req = A.buildRequest({
       ...rest, history, chapter: '', who: '', story: false,
-      question: roleLine(character) + chapterLine(chapter) + '\n' + line(question, MAX_Q),
+      question: roleLine(character) + chapterLine(chapter) + castContextLine(cast) + '\n' + line(question, MAX_Q),
     });
     const system = isNarrator(character) ? NARRATOR_SYSTEM : characterSystem(line(character.name, 60), character.nick);
     if (req.body.messages) req.body.messages[0].content = system;
     else req.body.systemInstruction = { parts: [{ text: system }] };
     return req;
+  }
+
+  /* ---------- Ses algılama ipuçları, n-best seçimi ve Gemini STT istemi ---------- */
+  const MAX_STT_HINTS = 40;
+  const STT_EMPTY_RE = /^(?:[\s.,…!?-]+|\(?(?:sessizlik|boş|konuşma yok|gürültü|nefes|silence|none|empty)\)?|\[(?:sessizlik|boş|konuşma yok|silence|inaudible)\])$/iu;
+
+  function buildSttHints({ title, chapter, cast } = {}) {
+    const out = [];
+    const seen = new Set([lower(NARRATOR_NAME)]);
+    const push = raw => {
+      if (out.length >= MAX_STT_HINTS) return;
+      const clean = line(raw, 60);
+      const key = lower(clean);
+      if (!clean || key.length < 2 || seen.has(key)) return;
+      seen.add(key);
+      out.push(clean);
+    };
+    const pushParts = raw => {
+      const tokens = String(raw || '').replace(/[^\p{L}\p{N}'’.-]+/gu, ' ').split(/\s+/).filter(Boolean);
+      for (const tok of tokens) {
+        const bare = tok.replace(/^['’.-]+|['’.-]+$/g, '');
+        if (bare.length >= 3 && !HONORIFIC.has(lower(bare))) push(bare);
+      }
+    };
+    for (const p of Array.isArray(cast) ? cast : []) {
+      if (!p || isNarrator(p)) continue;
+      const name = typeof p === 'string' ? p : p.name;
+      if (!name || lower(name) === lower(NARRATOR_NAME)) continue;
+      push(name);
+      const aliases = Array.isArray(p.aliases) ? p.aliases : [];
+      for (const alias of aliases) push(alias);
+      pushParts(name);
+      for (const alias of aliases) pushParts(alias);
+    }
+    if (title) push(title);
+    if (chapter && /\p{L}/u.test(String(chapter))) push(chapter);
+    return out;
+  }
+
+  function levenshtein(a, b) {
+    const m = a.length, n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    let prev = new Array(n + 1);
+    let curr = new Array(n + 1);
+    for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) {
+      curr[0] = i;
+      const ca = a.charCodeAt(i - 1);
+      for (let j = 1; j <= n; j++) {
+        const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+        curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      }
+      const tmp = prev; prev = curr; curr = tmp;
+    }
+    return prev[n];
+  }
+
+  function textSimilarity(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    const maxLen = Math.max(a.length, b.length);
+    return maxLen ? Math.max(0, 1 - levenshtein(a, b) / maxLen) : 0;
+  }
+
+  function hintMatchScore(normText, normHints) {
+    if (!normText || !normHints.length) return 0;
+    const padded = ' ' + normText + ' ';
+    const words = normText.split(' ').filter(Boolean);
+    let score = 0;
+    let hits = 0;
+    for (const h of normHints) {
+      let matched = padded.includes(' ' + h + ' ');
+      if (!matched && !h.includes(' ') && h.length >= 4) {
+        matched = words.some(w => w.startsWith(h) && w.length <= h.length + 4);
+      }
+      if (matched) {
+        hits++;
+        if (h.length > score) score = h.length;
+      }
+    }
+    return hits ? score + Math.min(hits - 1, 3) * 0.5 : 0;
+  }
+
+  function pickBestTranscript(results, scores, hints) {
+    const list = (Array.isArray(results) ? results : [])
+      .map((item, idx) => ({
+        text: String(item || '').replace(/\s+/g, ' ').trim(),
+        score: Array.isArray(scores) && Number.isFinite(Number(scores[idx])) ? Number(scores[idx]) : -1,
+        idx,
+      }))
+      .filter(c => c.text);
+    if (!list.length) return '';
+    if (list.length === 1) return list[0].text;
+    const top = list[0];
+    const normHints = [...new Set((Array.isArray(hints) ? hints : [])
+      .map(cmpText)
+      .filter(h => h.length >= 3 && h !== lower(NARRATOR_NAME)))];
+    if (!normHints.length) return top.text;
+
+    const topNorm = cmpText(top.text);
+    const topHint = hintMatchScore(topNorm, normHints);
+    let best = top;
+    let bestRank = topHint;
+
+    for (let i = 1; i < list.length; i++) {
+      const cand = list[i];
+      const candNorm = cmpText(cand.text);
+      const hScore = hintMatchScore(candNorm, normHints);
+      if (hScore <= topHint) continue;
+      // Güven skoru verildiyse aşırı düşük güvenli adayı atla
+      if (top.score > 0 && cand.score > 0 && (cand.score < 0.35 || cand.score < top.score - 0.35)) continue;
+      // Top-1 ile makul yakınlık şartı: alakasız cümleleri seçme
+      const sim = textSimilarity(topNorm, candNorm);
+      if (sim < 0.55) continue;
+      const rank = hScore + sim * 2;
+      if (rank > bestRank) {
+        best = cand;
+        bestRank = rank;
+      }
+    }
+    return best.text;
+  }
+
+  function buildSttPrompt({ title, chapter, character, hints } = {}) {
+    const ctx = [];
+    if (title) ctx.push(`Kitap: "${line(title, 80)}"`);
+    if (chapter && /\p{L}/u.test(String(chapter))) ctx.push(`Bölüm: "${line(chapter, 60)}"`);
+    if (character && !isNarrator(character) && character.name) ctx.push(`Konuşulan kişi: ${line(character.name, 60)}`);
+    const hintList = (Array.isArray(hints) ? hints : []).map(h => line(h, 60)).filter(Boolean).slice(0, MAX_STT_HINTS);
+    if (hintList.length) ctx.push(`Geçebilecek özel adlar ve kavramlar: ${hintList.join(', ')}`);
+    const ctxBlock = ctx.length ? `\nBağlam:\n- ${ctx.join('\n- ')}` : '';
+    return `Bu ses kaydını Türkçe olarak yazıya dök.${ctxBlock}\nYalnızca kullanıcının gerçekten söylediği Türkçe cümleyi harfiyen yaz; kısık veya hafif boğuk konuşmayı bağlamdan dikkatle çöz, tahminle cümle uydurma, tırnak veya açıklama ekleme. Konuşma yoksa boş döndür.`;
+  }
+
+  function cleanSttTranscript(text) {
+    let s = String(text ?? '').replace(/```[\s\S]*?```/g, m => m.replace(/```[a-z]*\s*|\s*```/gi, '')).replace(/\s+/g, ' ').trim();
+    s = s.replace(/^["“”'‘’]+/, '').replace(/["“”'‘’]+$/, '').trim();
+    if (!s || STT_EMPTY_RE.test(s)) return '';
+    return s.slice(0, MAX_Q);
   }
 
   /* ---------- Hazır sorular (Varak'a Sor kalitesi + katı rol/şahıs denetimi) ---------- */
@@ -484,7 +695,7 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
   }
 
   /* ---------- Hata sınıfları ---------- */
-  const CLASSES = new Set(['mic-denied', 'mic-unsupported', 'mic-busy', 'no-speech', 'offline', 'no-config', 'auth', 'quota', 'tts-quota', 'tts-network', 'no-text', 'network']);
+  const CLASSES = new Set(['mic-denied', 'mic-unsupported', 'mic-busy', 'audio-unavailable', 'stt-fallback', 'stt-quota', 'stt-network', 'no-speech', 'offline', 'no-config', 'auth', 'quota', 'tts-quota', 'tts-network', 'no-text', 'network']);
   const MIC_CODES = {
     'not-allowed': 'mic-denied', 'service-not-allowed': 'mic-denied', 'permission-denied': 'mic-denied',
     'audio-capture': 'mic-busy', 'language-not-supported': 'mic-unsupported',
@@ -568,6 +779,7 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
     normalizeGender, voiceMeta, isCasualQuestion, fillerPoolFor, isSecondPersonQuestion,
     clampSpeed, pickCast, mergeCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
     buildChatPrompt, getCharacterStyle, nextState, classifyError, sanitizeThread, searchThreads,
-    greetingText, pickFiller, tokenizeSpeechWords, spokenWordCount, formatJumpNotice,
+    greetingText, trimSentence, pickFiller, tokenizeSpeechWords, spokenWordCount, formatJumpNotice,
+    buildSttHints, pickBestTranscript, buildSttPrompt, cleanSttTranscript,
   };
 });

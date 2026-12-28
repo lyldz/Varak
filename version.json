@@ -1,8 +1,10 @@
 {
-  "version": "107.01",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.01.apk",
+  "version": "107.02",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.02.apk",
   "notes": [
-    "Varak Dinle'de karakter seçerken oluşan \"Sorular yüklenemedi.\" hatası düzeltildi: daha esnek soru ayrıştırma, 5 aday soru ve JSON'a özel sistem talimatı eklendi.",
-    "Kişi değiştirirken oluşan çift soru isteği kaldırıldı ve cast yanıtındaki hazır sorular sıfır ek istekle yedek olarak kullanılıyor."
+    "Varak Dinle'ye hibrit ses algılama eklendi: kısık konuşma ve yabancı karakter adlarında yüksek doğruluk için mevcut AI Studio anahtarlarıyla Gemini ses algılama, çevrimdışı veya kota durumunda güçlendirilmiş telefon mikrofonu yedeği.",
+    "Sohbet menüsüne \"Ses algılama\" (Akıllı / Telefon) seçimi, canlı ses seviyesi tepkisi ve iptal edilebilir \"Çözümleniyor…\" durumu eklendi.",
+    "Telefon mikrofonu artık kitap karakter adları/takma adlarını ipucu olarak kullanıyor ve en iyi adayı seçiyor.",
+    "Karakter karşılama metinlerinin 200. karakterde kelime ortasından kesilmesi giderildi."
   ]
 }

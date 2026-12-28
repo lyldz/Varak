@@ -694,9 +694,14 @@ test('Android mikrofon köprüsü kökeni denetler; izin, tanıma sorgusu ve ark
   const player = read(dir + 'TtsSamplePlayer.java');
   const manifest = read('AndroidManifest.xml');
   assert.match(activity, /"VarakListenMic", trustedOrigins,[\s\S]*?!isMainFrame[\s\S]*?!trustedOrigins\.contains\(origin\)[\s\S]*?!isTrustedUrl\(view\.getUrl\(\)\)/);
+  assert.match(activity, /if \(ttsSample != null\) ttsSample\.stop\(\)/);
   assert.match(activity, /onPause\(\) \{\s*if \(ttsSample != null\) ttsSample\.stop\(\);\s*if \(listenMic != null\) listenMic\.onPause\(\);/);
   assert.match(mic, /"tr-TR"/);
   assert.match(mic, /isRecognitionAvailable/);
+  assert.match(mic, /EXTRA_BIASING_STRINGS/);
+  assert.match(mic, /EXTRA_MAX_RESULTS/);
+  assert.match(mic, /AudioRecord/);
+  assert.match(mic, /VOICE_RECOGNITION/);
   assert.match(mic, /if \(!awaitingPermission && session != 0\) fail\("cancelled"\)/);
   assert.match(player, /AUDIOFOCUS_GAIN_TRANSIENT/);
   assert.doesNotMatch(mic + player, /Log\.[a-z]\(|startForeground/);
@@ -733,4 +738,140 @@ test('v5 veritabanı app.js ya da sw.js hangisi önce açarsa açsın v6 olur, v
     assert.deepEqual([...stores.get('listenThreads').indexes], ['bookId'], file);
     assert.deepEqual([...stores.values()].flatMap(store => store.rows), Array(8).fill('eski'), file);
   }
+});
+
+test('v107.02: Gemini Audio STT doğrudan AI Studio anahtarlarıyla audio/wav gönderir, 1->2 failover yapar, boş/iptal/offline yönetir', async () => {
+  const sent = [];
+  const { net } = world({
+    // Sohbet DeepSeek proxy kullansa bile STT doğrudan Google AI Studio'ya gider!
+    extra: {
+      VarakTts: { getKeys: async () => ({ key1: 'ai-studio-1', key2: 'ai-studio-2' }), getKeysSync: () => ({ key1: 'ai-studio-1', key2: 'ai-studio-2' }) },
+      VarakAskHost: {
+        getFv: () => reader(['Metin']), getCur: () => ({ id: 'k', title: 'Melekler ve Şeytanlar' }), getView: () => ({ cfi: '0:0:5' }),
+        getToc: () => [{ href: '0', label: '86' }], getLocation: () => ({ cfi: '0:0:5', pct: 0.5 }),
+        cfg: () => ({ provider: 'deepseek', key: 'proxy-code', base: 'https://proxy.example.invalid', model: '', warn: false }),
+      },
+    },
+    fetch: async (url, options) => {
+      sent.push({ url, key: options.headers['x-goog-api-key'], body: JSON.parse(options.body) });
+      if (options.headers['x-goog-api-key'] === 'ai-studio-1') {
+        return json(429, { error: { message: 'rate limit per minute' } });
+      }
+      return answer('Vetra ile aran nasıl?');
+    },
+  });
+
+  const res = await net.transcribeAudio({
+    audioBase64: 'UklGRg==',
+    mimeType: 'audio/wav',
+    title: 'Melekler ve Şeytanlar',
+    character: { id: 'c:robert-langdon', name: 'Robert Langdon' },
+    hints: ['Vittoria Vetra', 'Vetra', 'Robert Langdon'],
+  });
+  assert.equal(res.text, 'Vetra ile aran nasıl?');
+  assert.equal(res.fallbackUsed, true);
+  assert.equal(sent.length, 2);
+  assert.match(sent[0].url, /^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
+  assert.doesNotMatch(sent[0].url, /proxy\.example\.invalid/);
+  assert.deepEqual(sent.map(s => s.key), ['ai-studio-1', 'ai-studio-2']);
+  assert.deepEqual(sent[0].body.contents[0].parts[0].inlineData, { mimeType: 'audio/wav', data: 'UklGRg==' });
+  assert.equal(sent[0].body.generationConfig.temperature, 0);
+  assert.equal(sent[0].body.generationConfig.maxOutputTokens, 256);
+
+  // Boş/sessizlik çıktısı -> no-speech
+  const emptyNet = world({
+    extra: { VarakTts: { getKeys: async () => ({ key1: 'ai-studio-1', key2: '' }) } },
+    fetch: async () => answer('(sessizlik)'),
+  }).net;
+  await assert.rejects(emptyNet.transcribeAudio({ audioBase64: 'UklGRg==' }), { code: 'no-speech' });
+
+  // Offline -> offline
+  const offNet = world({
+    extra: { navigator: { onLine: false }, VarakTts: { getKeys: async () => ({ key1: 'ai-studio-1', key2: '' }) } },
+  }).net;
+  await assert.rejects(offNet.transcribeAudio({ audioBase64: 'UklGRg==' }), { code: 'offline' });
+
+  // Kullanıcı iptali -> AbortError
+  const ctrl = new AbortController();
+  const slowNet = world({
+    extra: { VarakTts: { getKeys: async () => ({ key1: 'ai-studio-1', key2: '' }) } },
+    fetch: (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+  }).net;
+  const pending = slowNet.transcribeAudio({ audioBase64: 'UklGRg==', signal: ctrl.signal });
+  await tick();
+  ctrl.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+});
+
+test('v107.02: hibrit startListening audio->Gemini STT, audio-unavailable->device yedeği, n-best seçimi ve web maxAlternatives=5', async () => {
+  const mic = nativeChannel();
+  const events = [];
+  const { net } = world({
+    extra: {
+      VarakListenMic: mic,
+      VarakTts: { getKeys: async () => ({ key1: 'ai-1', key2: '' }), getKeysSync: () => ({ key1: 'ai-1', key2: '' }) },
+    },
+    fetch: async () => answer('Vetra ile aran nasıl?'),
+  });
+  const heard = net.startListening({
+    hints: ['Vittoria Vetra', 'Vetra'],
+    context: { title: 'Melekler ve Şeytanlar', chapter: '86' },
+    onMode: m => events.push(['mode', m]),
+    onRms: l => events.push(['rms', l]),
+    onTranscribing: () => events.push(['transcribing']),
+  });
+  const startMsg = mic.sent.at(-1);
+  assert.equal(startMsg.mode, 'audio');
+  assert.deepEqual(startMsg.hints, ['Vittoria Vetra', 'Vetra']);
+  mic.emit({ id: startMsg.id, type: 'rms', level: 0.42 });
+  mic.emit({ id: startMsg.id, type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' });
+  assert.deepEqual(await heard, { text: 'Vetra ile aran nasıl?' });
+  assert.deepEqual(events, [['mode', 'audio'], ['rms', 0.42], ['transcribing']]);
+
+  // audio-unavailable gelirse sessizce device moduna düşer ve n-best seçimi çalışır
+  const fallbackModes = [];
+  const fallbackHeard = net.startListening({
+    hints: ['Vittoria Vetra', 'Vetra'],
+    onMode: m => fallbackModes.push(m),
+  });
+  const firstAudioId = mic.sent.at(-1).id;
+  mic.emit({ id: firstAudioId, type: 'error', code: 'audio-unavailable' });
+  const deviceStart = mic.sent.at(-1);
+  assert.equal(deviceStart.mode, 'device');
+  mic.emit({ id: deviceStart.id, type: 'result', text: 'metre ile aran nasıl', results: ['metre ile aran nasıl', 'Vetra ile aran nasıl'], scores: [0.8, 0.75] });
+  assert.deepEqual(await fallbackHeard, { text: 'Vetra ile aran nasıl', fallbackUsed: true });
+  assert.deepEqual(fallbackModes, ['audio', 'device']);
+
+  // Çevrimdışı veya anahtarsızken doğrudan device modu açılır
+  const offlineMic = nativeChannel();
+  const offlineNet = world({
+    extra: {
+      navigator: { onLine: false },
+      VarakListenMic: offlineMic,
+      VarakTts: { getKeys: async () => ({ key1: 'ai-1', key2: '' }), getKeysSync: () => ({ key1: 'ai-1', key2: '' }) },
+    },
+  }).net;
+  const offHeard = offlineNet.startListening({ hints: ['Vetra'] });
+  assert.equal(offlineMic.sent.at(-1).mode, 'device');
+  offlineMic.emit({ id: offlineMic.sent.at(-1).id, type: 'result', text: 'Vetra kim' });
+  assert.deepEqual(await offHeard, { text: 'Vetra kim' });
+
+  // Web SpeechRecognition maxAlternatives=5 ve n-best seçimi
+  let webRec;
+  class WebRec {
+    start() { webRec = this; }
+    stop() { this.onend(); }
+    abort() { this.onerror({ error: 'aborted' }); this.onend(); }
+  }
+  const webNet = world({ extra: { webkitSpeechRecognition: WebRec } }).net;
+  const webHeard = webNet.startListening({ hints: ['Vittoria Vetra', 'Vetra'] });
+  assert.equal(webRec.maxAlternatives, 5);
+  webRec.onresult({
+    results: [Object.assign([
+      { transcript: 'metre ile aran nasıl', confidence: 0.8 },
+      { transcript: 'Vetra ile aran nasıl', confidence: 0.76 },
+    ], { isFinal: true })],
+  });
+  webRec.stop();
+  assert.deepEqual(await webHeard, { text: 'Vetra ile aran nasıl' });
 });

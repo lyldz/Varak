@@ -360,6 +360,20 @@
     if (event && playing && event.id === playing.id) playing.finish(event);
   }
 
+  function triggerHaptic() {
+    const bridge = audioBridge();
+    if (bridge) {
+      void nativeCall('haptic');
+      return true;
+    }
+    try {
+      if (typeof root.navigator?.vibrate === 'function') {
+        return !!root.navigator.vibrate(30);
+      }
+    } catch {}
+    return false;
+  }
+
   function wavDurationMs(bytes, speed, fallbackText = '') {
     const rate = Math.max(0.5, Math.min(2, Number(speed) || 1));
     if (bytes && bytes.length >= 44
@@ -813,6 +827,7 @@
   /* ---------- Mikrofon ---------- */
   const nativeMic = () => (typeof root.VarakListenMic?.postMessage === 'function' ? root.VarakListenMic : null);
   const webRecognition = () => root.SpeechRecognition || root.webkitSpeechRecognition;
+  const isNativeMic = () => !!nativeMic();
   const isMicSupported = () => !!(nativeMic() || webRecognition());
   let mic = null; // { stop(), cancel() }
   let micId = 0;
@@ -1055,7 +1070,7 @@
 
   return {
     collectReadContext, confirmJump, fetchCast, fetchQuestions, askCharacter, speakText, preloadClip, getCachedClipTexts, stopSpeaking,
-    transcribeAudio, startListening, stopListening, cancelListening, isMicSupported,
+    triggerHaptic, transcribeAudio, startListening, stopListening, cancelListening, isNativeMic, isMicSupported,
     listThreads, getThread, saveThread, deleteThread, clearBookThreads, onNativeEvent,
   };
 });

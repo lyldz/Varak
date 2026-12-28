@@ -76,6 +76,12 @@ Varak şunlar için uygundur:
 - OPDS / KOSync / BookOrbit kimlik bilgileri `AndroidKeyStore` ile şifrelenerek saklanır.
 - Release (`Varak`) ile yan yana kurulabilen `Varak Deneme` (`.deneme`) test sürümü.
 
+### v107.03 Varak Dinle
+
+- Eller serbest mod ve tıklanabilir küre: alt geniş konuşma tuşu kaldırıldı, `#listenOrb` erişilebilir küre düğmesine çevrildi; karşılama ve cevap sesi bittikten ~300 ms sonra otomatik dinleme başlar, menüden "Otomatik dinleme" açılıp kapatılabilir.
+- Dokunsal titreşim: asıl cevap sesi çalmaya başladığında (yalnız ilk parça) Android `VibrationEffect` (`EFFECT_HEAVY_CLICK` / `createOneShot`) ve web `navigator.vibrate` ile tekil orta güçlükte titreşim; menüden "Titreşim" ile açılıp kapatılabilir.
+- Temiz açılış: Varak Dinle her açılışta temiz soru ekranıyla başlar; önceki sohbetler IndexedDB'de ve Yazılı mod → Geçmiş sekmesinde saklanır.
+
 ### v107.02 Varak Dinle
 
 - Hibrit ses algılama eklendi: `AudioRecord` (16 kHz WAV + uyarlanabilir RMS VAD + 400 ms pre-roll) ve mevcut Google AI Studio anahtarlarıyla Gemini ses algılama, çevrimdışı/hata durumunda `EXTRA_BIASING_STRINGS` + n-best destekli telefon mikrofonu yedeği ve `#listenMenu` içinden "Ses algılama" (Akıllı / Telefon) seçimi.
@@ -212,7 +218,7 @@ npm run test:pwa                      # PWA geçişi ve çevrimdışı açılı�
 
 ### Android
 
-Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.02** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
+Hazır APK: [Releases → `android-latest`](https://github.com/lyldz/Varak/releases/tag/android-latest) (`Varak.apk`). Kaynaktaki güncel `versionName` **107.03** (yayınlanan APK, sürüm numarası artmadan `main`e sonradan giren değişiklikleri de içerebilir).
 
 Kendiniz derlemek için:
 

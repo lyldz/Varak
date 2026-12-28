@@ -7876,7 +7876,7 @@ if ($('#metaSave')) $('#metaSave').onclick = async () => {
   }
 };
 
-const APP_VERSION = '107.02';
+const APP_VERSION = '107.03';
 function installedAppVersion() {
   try {
     const version = window.VarakNative?.getVersionName?.()?.trim();
@@ -8167,12 +8167,20 @@ window.VarakListenHost = {
     else openAskSettings();
   },
   // Dinle tercihleri kitaba özel değildir; her zaman genel ayarlarda durur.
-  getPrefs: () => ({ listenSpeed: gp.listenSpeed, listenVoice: gp.listenVoice, listenSttMode: gp.listenSttMode }),
+  getPrefs: () => ({
+    listenSpeed: gp.listenSpeed,
+    listenVoice: gp.listenVoice,
+    listenSttMode: gp.listenSttMode,
+    listenHaptic: gp.listenHaptic,
+    listenAutoListen: gp.listenAutoListen,
+  }),
   setPrefs: patch => {
     const clean = window.VarakSettings.sanitizePrefs({ ...gp, ...patch }, !!window.VarakNative);
     gp.listenSpeed = clean.listenSpeed;
     gp.listenVoice = clean.listenVoice;
     gp.listenSttMode = clean.listenSttMode;
+    gp.listenHaptic = clean.listenHaptic;
+    gp.listenAutoListen = clean.listenAutoListen;
     localStorage.setItem('varak.prefs', JSON.stringify(gp));
   },
   listThreads: async bookId => {

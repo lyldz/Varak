@@ -5,6 +5,7 @@
   const FALLBACK_VOICES = ['Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe', 'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux', 'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima', 'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel', 'Vindemiatrix', 'Zephyr', 'Zubenelgenubi'];
   const DEFAULT_NARRATOR = 'narrator';
   const FILLER_DELAY_MS = 350;
+  const AUTO_LISTEN_DELAY_MS = 300;
   const MAX_PRELOAD_WARM = 6;
   const STATE_TEXT = { idle: 'Hazır', listening: 'Dinliyor…', thinking: 'Düşünüyor…', speaking: 'Konuşuyor', error: 'Hata' };
   const STATE_EVENT = { idle: 'stop', listening: 'listen', thinking: 'ask', speaking: 'speak', error: 'fail' };
@@ -42,17 +43,18 @@
   };
 
   const state = {
-    open: false, seq: 0, castSeq: 0, qSeq: 0, openSeq: 0, micSeq: 0,
+    open: false, seq: 0, castSeq: 0, qSeq: 0, openSeq: 0, micSeq: 0, sessionSeq: 0,
     who: '', whoLabel: 'Anlatıcı', turns: [], pendingQ: '', pendingFiller: '', threadId: '', threadCreatedAt: 0,
+    sessionThreads: {},
     context: null, readLen: null,
     cast: [], castLoaded: false, castOpen: false, castReadLen: null,
     questionsOpen: true, questionsFor: '',
     subSheet: null, textMode: false, histTab: false, histSelected: null, history: [],
-    voice: 'Kore', speed: 1, sttMode: 'auto', orb: 'idle',
-    listeningActive: false, stoppingMic: false, transcribing: false, micMode: 'device', micPartial: '',
+    voice: 'Kore', speed: 1, sttMode: 'auto', listenHaptic: true, listenAutoListen: true, orb: 'idle',
+    listeningActive: false, stoppingMic: false, transcribing: false, autoListenTriggered: false, micMode: 'device', micPartial: '',
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null, hintText: '',
     pendingJump: null, jumpHadNoSavedText: false, dismissedJumpKey: '',
-    liveTurnIndex: -1, liveSync: null, fillerPlaying: false, fillerTimer: 0, fillerSeed: 0, recentFillers: [],
+    liveTurnIndex: -1, liveSync: null, fillerPlaying: false, fillerTimer: 0, autoListenTimer: 0, fillerSeed: 0, recentFillers: [],
     castAbort: null, qAbort: null, askAbort: null, speakAbort: null, fillerAbort: null, greetAbort: null, preloadAbort: null, micAbort: null,
   };
 
@@ -65,8 +67,12 @@
   function clearFillerTimer() {
     if (state.fillerTimer) { clearTimeout(state.fillerTimer); state.fillerTimer = 0; }
   }
+  function clearAutoListenTimer() {
+    if (state.autoListenTimer) { clearTimeout(state.autoListenTimer); state.autoListenTimer = 0; }
+  }
   function abortAllOps() {
     clearFillerTimer();
+    clearAutoListenTimer();
     for (const key of ['castAbort', 'qAbort', 'askAbort', 'speakAbort', 'fillerAbort', 'greetAbort', 'preloadAbort', 'micAbort']) abortKey(key);
   }
   function clampSpeed(v) {
@@ -115,6 +121,18 @@
     const saved = safeLS.get('varak.listenSttMode');
     return saved === 'device' ? 'device' : 'auto';
   }
+  function readHaptic() {
+    const pref = readHostPrefs().listenHaptic;
+    if (typeof pref === 'boolean') return pref;
+    const saved = safeLS.get('varak.listenHaptic');
+    return saved === 'false' ? false : true;
+  }
+  function readAutoListen() {
+    const pref = readHostPrefs().listenAutoListen;
+    if (typeof pref === 'boolean') return pref;
+    const saved = safeLS.get('varak.listenAutoListen');
+    return saved === 'false' ? false : true;
+  }
   function savePrefs(patch) {
     const H = host();
     if (H && typeof H.setPrefs === 'function') {
@@ -123,6 +141,8 @@
     if (patch.listenVoice != null) safeLS.set('varak.listenVoice', String(patch.listenVoice));
     if (patch.listenSpeed != null) safeLS.set('varak.listenSpeed', String(patch.listenSpeed));
     if (patch.listenSttMode != null) safeLS.set('varak.listenSttMode', String(patch.listenSttMode));
+    if (typeof patch.listenHaptic === 'boolean') safeLS.set('varak.listenHaptic', String(patch.listenHaptic));
+    if (typeof patch.listenAutoListen === 'boolean') safeLS.set('varak.listenAutoListen', String(patch.listenAutoListen));
   }
   function formatSpeed(v) {
     try { return `${Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}×`; } catch { return `${String(v).replace('.', ',')}×`; }
@@ -131,7 +151,32 @@
     if (!ts) return '';
     try { return new Date(ts).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
   }
-  function threadIdFor(bookId, who) { return `${String(bookId || '')}|${String(who || '')}`; }
+  function threadIdFor(bookId, who) {
+    const C = core();
+    if (C && typeof C.createSessionThreadId === 'function') {
+      try { return C.createSessionThreadId(bookId || '', who || narratorId()); } catch {}
+    }
+    return `${String(bookId || '')}|${String(who || narratorId())}|${Date.now()}-${(++state.sessionSeq).toString(36)}`;
+  }
+  function saveSessionSlot() {
+    if (!state.who) return;
+    state.sessionThreads[state.who] = {
+      threadId: state.threadId,
+      threadCreatedAt: state.threadCreatedAt,
+      turns: state.turns.slice(),
+      lastReply: state.lastReply,
+    };
+  }
+  function fireReplyHaptic() {
+    if (!state.listenHaptic) return;
+    const N = net();
+    if (N && typeof N.triggerHaptic === 'function') {
+      try { N.triggerHaptic(); return; } catch {}
+    }
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(30);
+    } catch {}
+  }
 
   function characterStyle(bookId, id, gender) {
     const C = core();
@@ -421,33 +466,40 @@
     if (isAudio) orb.dataset.audio = 'true';
     else delete orb.dataset.audio;
   }
-  function updateMicButton() {
-    const mic = $('listenMic');
-    const hint = $('listenMicHint');
-    let label = 'Konuşmak için dokun';
-    let aria = 'Konuşmak için dokun';
+  function updateOrbControls() {
+    const orb = $('listenOrb');
+    const orbHint = $('listenOrbHint');
+    const voiceHint = $('listenVoiceHint');
+    let aria = 'Dinlemek için dokun';
+    let sub = 'Konuşmak için küreye dokun';
+    let bar = state.listenAutoListen ? 'Eller serbest · Küreye dokun' : 'Konuşmak için küreye dokun';
     let pressed = false;
     if (state.transcribing) {
-      label = 'Çözümleniyor · İptal';
-      aria = 'Çözümleniyor, iptal için dokun';
+      aria = 'Çözümleniyor, iptal etmek için dokun';
+      sub = 'İptal için küreye dokun';
+      bar = 'Çözümleniyor · İptal için dokun';
       pressed = false;
     } else if (state.listeningActive || state.orb === 'listening') {
-      label = state.micPartial || 'Dinliyorum · Bitir';
       aria = 'Dinliyorum, durdurmak için dokun';
+      sub = state.micPartial || 'Bitirmek için küreye dokun';
+      bar = state.micPartial || 'Dinliyorum · Bitirmek için dokun';
       pressed = true;
     } else if (state.orb === 'speaking') {
-      label = 'Konuşuyor · Durdur';
-      aria = 'Konuşuyor, durdurmak için dokun';
+      aria = 'Susturmak için dokun';
+      sub = 'Susturmak için küreye dokun';
+      bar = 'Konuşuyor · Susturmak için dokun';
       pressed = true;
     } else if (state.orb === 'thinking') {
-      label = 'Düşünüyor · İptal';
-      aria = 'Düşünüyor, iptal için dokun';
+      aria = 'Düşünüyor, iptal etmek için dokun';
+      sub = 'İptal için küreye dokun';
+      bar = 'Düşünüyor · İptal için dokun';
       pressed = false;
     }
-    if (hint) hint.textContent = label;
-    if (mic) {
-      mic.setAttribute('aria-pressed', String(pressed));
-      mic.setAttribute('aria-label', aria);
+    if (orbHint) orbHint.textContent = sub;
+    if (voiceHint) voiceHint.textContent = bar;
+    if (orb) {
+      orb.setAttribute('aria-pressed', String(pressed));
+      orb.setAttribute('aria-label', aria);
     }
   }
   function setOrb(next, event) {
@@ -470,7 +522,7 @@
       else if (out === 'listening' && state.micMode === 'audio') txt.textContent = 'Dinliyorum…';
       else txt.textContent = STATE_TEXT[out] || STATE_TEXT.idle;
     }
-    updateMicButton();
+    updateOrbControls();
   }
   function setQuestionsOpen(on, { scroll = false, load = true } = {}) {
     state.questionsOpen = !!on;
@@ -592,8 +644,7 @@
     state.cast = [];
     state.castLoaded = false;
     state.castReadLen = -1;
-    await loadThreadForCurrent();
-    if (!state.open || myOpen !== state.openSeq) return;
+    state.turns = filterSpoilerTurns(state.turns);
     renderThread();
     setQuestionsOpen(true);
     loadQuestionsFor(state.whoLabel, state.who);
@@ -884,6 +935,7 @@
         if (state.greetAbort === ctrl) state.greetAbort = null;
         if (!state.open || seq !== state.seq) return;
         if (state.orb === 'speaking') setOrb('idle', 'done');
+        scheduleAutoListen(seq);
       })
       .catch(() => {
         if (state.greetAbort === ctrl) state.greetAbort = null;
@@ -965,6 +1017,7 @@
   }
   function openCast() {
     if (state.castOpen) return;
+    cancelAutoListenAndMic();
     state.castOpen = true;
     const person = $('listenPerson');
     if (person) person.setAttribute('aria-expanded', 'true');
@@ -993,6 +1046,8 @@
   function selectWho(who, label) {
     const cur = currentBook();
     const nid = narratorId();
+    saveSessionSlot();
+    clearAutoListenTimer();
     state.seq++;
     state.qSeq++;
     abortKey('qAbort');
@@ -1010,8 +1065,18 @@
     state.questionsFor = '';
     const qBox = $('listenQuestions');
     if (qBox) qBox.textContent = '';
-    state.threadId = threadIdFor(cur && cur.id, state.who);
-    state.threadCreatedAt = 0;
+    const slot = state.sessionThreads[state.who];
+    if (slot) {
+      state.threadId = slot.threadId || threadIdFor(cur && cur.id, state.who);
+      state.threadCreatedAt = slot.threadCreatedAt || 0;
+      state.turns = filterSpoilerTurns(Array.isArray(slot.turns) ? slot.turns.slice() : []);
+      state.lastReply = slot.lastReply || (state.turns.length ? state.turns[state.turns.length - 1].a : '');
+    } else {
+      state.threadId = threadIdFor(cur && cur.id, state.who);
+      state.threadCreatedAt = 0;
+      state.turns = [];
+      state.lastReply = '';
+    }
     state.pendingQ = '';
     state.pendingFiller = '';
     state.histSelected = null;
@@ -1024,7 +1089,7 @@
     clearError();
     setOrb('idle');
     setQuestionsOpen(true, { load: false });
-    loadThreadForCurrent().then(() => renderThread());
+    renderThread();
     loadQuestionsFor(state.whoLabel, state.who);
     speakGreeting();
     // Bu ses için henüz hiç önbellekli ara tepki yoksa yalnız 1 tane ısıt; tekrar geçişlerde 0 API.
@@ -1032,34 +1097,13 @@
   }
 
   /* ---------- Thread kaydı ---------- */
-  async function loadThreadForCurrent() {
-    const cur = currentBook();
-    if (!cur) { state.turns = []; state.threadCreatedAt = 0; return; }
-    const id = state.threadId || threadIdFor(cur.id, state.who);
-    state.threadId = id;
-    const H = host();
-    const N = net();
-    let raw = null;
-    try {
-      if (N && typeof N.getThread === 'function') raw = await N.getThread(id);
-      else if (H && typeof H.getThread === 'function') raw = await H.getThread(id);
-      else if (H && typeof H.listThreads === 'function') {
-        const list = await H.listThreads(cur.id);
-        const arr = Array.isArray(list) ? list : (list && Array.isArray(list.threads) ? list.threads : []);
-        raw = arr.find(t => t && (t.id === id || (t.bookId === cur.id && (t.characterId === state.who || t.who === state.who)))) || null;
-      }
-    } catch { raw = null; }
-    const clean = sanitizeThread(raw);
-    state.threadCreatedAt = (clean && clean.createdAt) || 0;
-    state.turns = turnsOf(clean || raw);
-    state.lastReply = state.turns.length ? state.turns[state.turns.length - 1].a : '';
-  }
   async function persistThread() {
     const cur = currentBook();
-    if (!cur || !state.open) return;
+    if (!cur || !state.open || !state.turns.length) return;
     const H = host();
     const N = net();
     const id = state.threadId || threadIdFor(cur.id, state.who);
+    state.threadId = id;
     const now = Date.now();
     const rec = {
       id,
@@ -1070,12 +1114,14 @@
       createdAt: state.threadCreatedAt || now,
       updatedAt: now,
     };
+    saveSessionSlot();
     try {
       let saved = null;
       if (N && typeof N.saveThread === 'function') saved = await N.saveThread(rec);
       else if (H && typeof H.saveThread === 'function') await H.saveThread(rec);
       if (saved && typeof saved === 'object' && saved.createdAt) state.threadCreatedAt = saved.createdAt;
       else if (!state.threadCreatedAt) state.threadCreatedAt = rec.createdAt;
+      saveSessionSlot();
     } catch {}
   }
 
@@ -1116,14 +1162,17 @@
     const cfg = typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
     if (!cfg.key) { showError('no-config'); return; }
     if (!N) { showServiceError(); return; }
+    clearAutoListenTimer();
     abortKey('askAbort');
     abortKey('speakAbort');
     clearFillerTimer();
     abortKey('fillerAbort');
     abortKey('greetAbort');
+    abortKey('micAbort');
+    resetMicUi();
     finishLiveSync();
     state.liveTurnIndex = -1;
-    try { if (typeof N.stopSpeaking === 'function') N.stopSpeaking(); } catch {}
+    stopAudioAndMic();
     hideHintNote();
     hideTtsNote();
     clearError();
@@ -1216,7 +1265,8 @@
     state.speakAbort = ctrl;
     const fallbackMs = Math.max(600, Math.round(text.length * 60 / (state.speed || 1)));
     let startedChunk = false;
-    // Canlı metin vurgusu YALNIZ gerçek ses oynatımı başladığında (onChunk / onStart) 0'dan başlar;
+    let hapticFired = false;
+    // Canlı metin vurgusu ve titreşim YALNIZ gerçek ses oynatımı başladığında (onChunk) tetiklenir;
     // ses gelmeden önce tüm kelimeler sabit --listen-mut tonunda bekler ve asla başa sarmaz.
     Promise.resolve()
       .then(() => N.speakText({
@@ -1235,8 +1285,13 @@
         },
         onChunk: info => {
           if (!state.open || seq !== state.seq) return;
+          const idx = info && Number.isFinite(Number(info.index)) ? Number(info.index) : 0;
+          if (idx === 0 && !hapticFired) {
+            hapticFired = true;
+            fireReplyHaptic();
+          }
           startedChunk = true;
-          startLiveSyncSegment(info && info.text ? info.text : text, info && info.durationMs ? info.durationMs : fallbackMs, info ? info.index : 0);
+          startLiveSyncSegment(info && info.text ? info.text : text, info && info.durationMs ? info.durationMs : fallbackMs, idx);
         },
       }))
       .then(() => {
@@ -1245,6 +1300,7 @@
         if (!state.open || seq !== state.seq) return;
         finishLiveSync();
         if (state.orb === 'speaking') setOrb('idle', 'done');
+        scheduleAutoListen(seq);
       })
       .catch(err => {
         if (state.speakAbort === ctrl) state.speakAbort = null;
@@ -1302,13 +1358,53 @@
     state.listeningActive = false;
     state.stoppingMic = false;
     state.transcribing = false;
+    state.autoListenTriggered = false;
     state.micMode = 'device';
     state.micPartial = '';
     setMicLevel(0);
     setAudioOrbFlag(false);
-    updateMicButton();
+    updateOrbControls();
+  }
+  function isNativeMicActive() {
+    const N = net();
+    if (N && typeof N.isNativeMic === 'function') {
+      try { return !!N.isNativeMic(); } catch {}
+    }
+    return typeof window !== 'undefined' && typeof window.VarakListenMic?.postMessage === 'function';
+  }
+  function canAutoListen() {
+    if (!state.open || !state.listenAutoListen) return false;
+    if (state.textMode || state.subSheet || state.castOpen) return false;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+    if (state.listeningActive || state.stoppingMic || state.transcribing) return false;
+    if (state.askAbort || state.speakAbort || state.greetAbort || state.pendingJump) return false;
+    if (!micSupported()) return false;
+    return true;
+  }
+  function scheduleAutoListen(seq) {
+    clearAutoListenTimer();
+    if (!canAutoListen()) return;
+    const myOpen = state.openSeq;
+    state.autoListenTimer = setTimeout(() => {
+      state.autoListenTimer = 0;
+      if (!state.open || myOpen !== state.openSeq || seq !== state.seq) return;
+      if (!canAutoListen() || state.orb !== 'idle') return;
+      beginListening({ auto: true });
+    }, AUTO_LISTEN_DELAY_MS);
+  }
+  function cancelAutoListenAndMic() {
+    clearAutoListenTimer();
+    if (state.listeningActive || state.stoppingMic || state.transcribing || state.micAbort) {
+      state.micSeq++;
+      abortKey('micAbort');
+      const N = net();
+      try { if (N && typeof N.cancelListening === 'function') N.cancelListening(); } catch {}
+      resetMicUi();
+      if (state.orb === 'listening' || state.orb === 'thinking') setOrb('idle');
+    }
   }
   function handleMicError(err) {
+    const wasAuto = state.autoListenTriggered;
     resetMicUi();
     if (isAbort(err)) {
       if (state.orb === 'listening' || state.orb === 'thinking') setOrb('idle');
@@ -1323,17 +1419,22 @@
       else if (/unsupported|destek/.test(msg)) kind = 'mic-unsupported';
     }
     if (kind === 'no-speech') {
-      showHintNote('Sesini anlayamadım. Tekrar dokunup söyle ya da yazarak sor.');
+      showHintNote('Sesini anlayamadım. Konuşmak için küreye dokun ya da yazarak sor.');
+      return;
+    }
+    // Web PWA'da kullanıcı dokunuşu olmadan başlayan otomatik dinleme engellenirse sessizce idle'a düş.
+    if (wasAuto && !isNativeMicActive() && ['mic-denied', 'mic-busy', 'mic-unsupported'].includes(kind)) {
+      showHintNote('Konuşmak için küreye dokun.');
       return;
     }
     if (kind === 'stt-fallback' || kind === 'stt-quota' || kind === 'stt-network') {
       const H = host();
       if (H && typeof H.toast === 'function') H.toast('Akıllı algılama ulaşılamadı, telefon mikrofonu kullanıldı');
-      showHintNote('Telefon mikrofonu hazır. Tekrar dokunup söyle ya da yazarak sor.');
+      showHintNote('Telefon mikrofonu hazır. Konuşmak için küreye dokun ya da yazarak sor.');
       return;
     }
     if (['mic-denied', 'mic-unsupported', 'mic-busy'].includes(kind)) showError(kind);
-    else showError(kind === 'no-text' ? 'generic' : kind, beginListening);
+    else showError(kind === 'no-text' ? 'generic' : kind, () => beginListening({ auto: false }));
   }
   function finishMicResult(res) {
     resetMicUi();
@@ -1347,7 +1448,7 @@
     const text = normalizeText(res);
     if (!text) {
       setOrb('idle');
-      showHintNote('Sesini anlayamadım. Tekrar dokunup söyle ya da yazarak sor.');
+      showHintNote('Sesini anlayamadım. Konuşmak için küreye dokun ya da yazarak sor.');
       return;
     }
     sendMessage(text);
@@ -1402,7 +1503,7 @@
           const clean = String(partial || '').trim();
           if (clean) {
             state.micPartial = clean.slice(-64);
-            updateMicButton();
+            updateOrbControls();
           }
         },
         onTranscribing: () => {
@@ -1430,12 +1531,14 @@
       if (state.orb === 'listening' || state.listeningActive || state.stoppingMic || state.transcribing) handleMicError(err);
     });
   }
-  function beginListening() {
-    if (!net()) { showServiceError(); return; }
-    if (!micSupported()) { showError('mic-unsupported'); return; }
+  function beginListening({ auto = false } = {}) {
+    clearAutoListenTimer();
+    if (!net()) { if (!auto) showServiceError(); return; }
+    if (!micSupported()) { if (!auto) showError('mic-unsupported'); return; }
     state.listeningActive = true;
     state.stoppingMic = false;
     state.transcribing = false;
+    state.autoListenTriggered = !!auto;
     state.micMode = 'device';
     state.micPartial = '';
     hideHintNote();
@@ -1461,9 +1564,10 @@
       finishMicResult(res);
     }
   }
-  function onMicTap(e) {
+  function onOrbTap(e) {
     if (e && e.preventDefault) e.preventDefault();
     if (!state.open) return;
+    clearAutoListenTimer();
     if (!net()) { showServiceError(); return; }
     if (state.transcribing) {
       state.micSeq++;
@@ -1479,6 +1583,7 @@
       return;
     }
     if (state.orb === 'speaking') {
+      // Manuel susturma: sesi hemen keser ve bu tur için otomatik dinlemeyi tetiklemez.
       state.seq++;
       abortKey('speakAbort');
       abortKey('greetAbort');
@@ -1500,12 +1605,13 @@
       setOrb('idle');
       return;
     }
-    beginListening();
+    beginListening({ auto: false });
   }
 
   /* ---------- Yazılı görünüm ve geçmiş ---------- */
   function setTextMode(on) {
     state.textMode = !!on;
+    if (state.textMode) cancelAutoListenAndMic();
     const voiceBar = $('listenVoiceBar');
     const textBar = $('listenTextBar');
     const pane = $('listenTextPane');
@@ -1638,6 +1744,7 @@
     state.pendingFiller = '';
     state.turns = turnsOf(clean);
     state.lastReply = state.turns.length ? state.turns[state.turns.length - 1].a : '';
+    saveSessionSlot();
     renderThread();
     updatePerson();
     closeCast(false);
@@ -1682,6 +1789,7 @@
     state.liveTurnIndex = -1;
     stopAudioAndMic();
     state.turns = [];
+    state.sessionThreads = {};
     state.pendingQ = '';
     state.pendingFiller = '';
     state.threadCreatedAt = 0;
@@ -1768,16 +1876,41 @@
     savePrefs({ listenSttMode: state.sttMode });
     updateSttUi();
   }
+  function updateAutoListenUi() {
+    const row = $('listenAutoListenRow');
+    const val = $('listenAutoListenVal');
+    if (row) row.setAttribute('aria-pressed', String(!!state.listenAutoListen));
+    if (val) val.textContent = state.listenAutoListen ? 'Açık' : 'Kapalı';
+    updateOrbControls();
+  }
+  function setAutoListen(on) {
+    state.listenAutoListen = !!on;
+    if (!state.listenAutoListen) clearAutoListenTimer();
+    savePrefs({ listenAutoListen: state.listenAutoListen });
+    updateAutoListenUi();
+  }
+  function updateHapticUi() {
+    const row = $('listenHapticRow');
+    const val = $('listenHapticVal');
+    if (row) row.setAttribute('aria-pressed', String(!!state.listenHaptic));
+    if (val) val.textContent = state.listenHaptic ? 'Açık' : 'Kapalı';
+  }
+  function setHaptic(on) {
+    state.listenHaptic = !!on;
+    savePrefs({ listenHaptic: state.listenHaptic });
+    updateHapticUi();
+  }
   function hideSubEls() {
     for (const id of Object.values(SUB)) { const n = $(id); if (n) n.hidden = true; }
   }
   function openSub(name) {
     if (!SUB[name]) return;
+    cancelAutoListenAndMic();
     hideSubEls();
     state.subSheet = name;
     const more = $('listenMore');
     if (more) more.setAttribute('aria-expanded', 'false');
-    if (name === 'menu') { resetClearConfirm(); updateSttUi(); }
+    if (name === 'menu') { resetClearConfirm(); updateSttUi(); updateAutoListenUi(); updateHapticUi(); }
     else if (name === 'voice') renderVoiceList();
     else if (name === 'speed') updateSpeedUi();
     const box = $(SUB[name]);
@@ -1813,6 +1946,7 @@
     state.fillerPlaying = false;
     resetMicUi();
     state.turns = [];
+    state.sessionThreads = {};
     state.pendingQ = '';
     state.pendingFiller = '';
     state.threadCreatedAt = 0;
@@ -1869,7 +2003,7 @@
     if (!N) { showServiceError(); return; }
     clearError();
     state.castLoaded = false;
-    loadThreadForCurrent().then(() => renderThread());
+    renderThread();
     loadQuestionsFor(state.whoLabel, state.who);
   }
   async function open() {
@@ -1890,9 +2024,13 @@
     state.voice = readVoice();
     state.speed = readSpeed();
     state.sttMode = readSttMode();
+    state.listenHaptic = readHaptic();
+    state.listenAutoListen = readAutoListen();
     updatePerson();
     updateSpeedUi();
     updateSttUi();
+    updateAutoListenUi();
+    updateHapticUi();
     setOrb('idle');
     focusEl($('listenPerson'));
     if (myOpen !== state.openSeq) return;
@@ -1934,7 +2072,6 @@
         if (kind === 'no-text') { showError('no-text'); return; }
       }
     }
-    await loadThreadForCurrent();
     if (!state.open || myOpen !== state.openSeq) return;
     renderThread();
     loadQuestionsFor(state.whoLabel, state.who);
@@ -1970,7 +2107,7 @@
   }
   function onBookClose() {
     if (state.open) {
-      persistThread();
+      if (state.turns.length) persistThread();
       stopAudioAndMic();
       const H = host();
       state.open = false;
@@ -2027,14 +2164,18 @@
   const on = (id, ev, fn, o) => { const n = $(id); if (n) n.addEventListener(ev, fn, o); };
   on('listenClose', 'click', close);
   on('listenPerson', 'click', () => { if (state.castOpen) closeCast(true); else openCast(); });
-  on('listenQuestionsToggle', 'click', () => setQuestionsOpen(!state.questionsOpen, { scroll: true }));
+  on('listenQuestionsToggle', 'click', () => {
+    const next = !state.questionsOpen;
+    if (next) cancelAutoListenAndMic();
+    setQuestionsOpen(next, { scroll: true });
+  });
   on('listenCastClose', 'click', () => closeCast(true));
   on('listenCastRefresh', 'click', () => loadCast({ force: true }));
   on('listenCastRetry', 'click', () => { showCastState('loading'); loadCast({ force: true }); });
   on('listenJumpConfirm', 'click', confirmJumpAndRefresh);
   on('listenJumpStay', 'click', stayAtSavedPlace);
   on('listenMore', 'click', () => { if (state.subSheet === 'menu') closeSub(true); else openSub('menu'); });
-  on('listenMic', 'click', onMicTap);
+  on('listenOrb', 'click', onOrbTap);
   on('listenTextToggle', 'click', () => setTextMode(true));
   on('listenVoiceBack', 'click', () => setTextMode(false));
   on('listenForm', 'submit', e => {
@@ -2060,6 +2201,8 @@
   on('listenSpeedRow', 'click', () => { closeSub(false); openSub('speed'); });
   on('listenSttAuto', 'click', () => setSttMode('auto'));
   on('listenSttDevice', 'click', () => setSttMode('device'));
+  on('listenAutoListenRow', 'click', () => setAutoListen(!state.listenAutoListen));
+  on('listenHapticRow', 'click', () => setHaptic(!state.listenHaptic));
   on('listenVoiceClose', 'click', () => closeSub(true));
   on('listenSpeedClose', 'click', () => closeSub(true));
   on('listenSpeedMinus', 'click', () => setSpeed(state.speed - 0.1));
@@ -2069,6 +2212,10 @@
     const node = $(id);
     if (node) node.addEventListener('click', e => e.stopPropagation());
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && state.open) cancelAutoListenAndMic();
+  });
 
   document.addEventListener('click', e => {
     if (!state.open) return;

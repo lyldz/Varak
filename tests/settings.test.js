@@ -9,19 +9,25 @@ const BOOL_KEYS = [
   'publisher', 'bw', 'bwAutoOnOpen', 'showTop', 'showBot', 'fullRead', 'edgeTap', 'swipe', 'textSel',
   'wakeLock', 'autoSync', 'footnotePopup', 'keyNav', 'showEta',
   'showHomeStats', 'autoResume', 'autoOpenImport', 'pdfSendOrbit', 'readingReminderOn', 'backupReminderOn',
-  'ttsAutoFallback',
+  'ttsAutoFallback', 'listenHaptic', 'listenAutoListen',
 ];
 
-test('all 74 settings are present with valid defaults', () => {
+test('all 76 settings are present with valid defaults', () => {
   const def = createDefaults(false);
-  assert.equal(Object.keys(def).length, 74);
+  assert.equal(Object.keys(def).length, 76);
   assert.equal(def.paperTex, 'none');
   assert.equal(def.inkTex, 'none');
   assert.equal(def.inkStrength, 60);
   assert.equal(def.footMode, 'chapter');
   assert.equal(def.listenSttMode, 'auto');
+  assert.equal(def.listenHaptic, true);
+  assert.equal(def.listenAutoListen, true);
   assert.equal(sanitizePrefs({ listenSttMode: 'device' }, false).listenSttMode, 'device');
   assert.equal(sanitizePrefs({ listenSttMode: 'bogus' }, false).listenSttMode, 'auto');
+  assert.equal(sanitizePrefs({ listenHaptic: false, listenAutoListen: false }, false).listenHaptic, false);
+  assert.equal(sanitizePrefs({ listenHaptic: false, listenAutoListen: false }, false).listenAutoListen, false);
+  assert.equal(sanitizePrefs({ listenHaptic: 'yes', listenAutoListen: 0 }, false).listenHaptic, true);
+  assert.equal(sanitizePrefs({ listenHaptic: 'yes', listenAutoListen: 0 }, false).listenAutoListen, true);
   assert.equal(sanitizePrefs({ footMode: 'book' }, false).footMode, 'book');
   assert.equal(sanitizePrefs({ footMode: 'page' }, false).footMode, 'page');
   assert.equal(sanitizePrefs({ footMode: 'bogus' }, false).footMode, 'chapter');

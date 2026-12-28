@@ -875,3 +875,46 @@ test('v107.02: hibrit startListening audio->Gemini STT, audio-unavailable->devic
   webRec.stop();
   assert.deepEqual(await webHeard, { text: 'Vetra ile aran nasıl' });
 });
+
+test('v107.03: triggerHaptic Android VarakTtsNative op:haptic kullanır, web navigator.vibrate(30) yedeğine düşer; Android VIBRATE/VibrationEffect mevcuttur', async () => {
+  // 1. Android native köprüde ayrı op: 'haptic' gönderilir; play() kendi başına haptic göndermez
+  const native = nativeChannel(function (message) { this.emit({ id: message.id, ok: true }); });
+  const { net } = await speaking({ native, fetch: async () => speech() });
+  assert.equal(net.triggerHaptic(), true);
+  assert.equal(native.sent.at(-1).op, 'haptic');
+
+  const chunks = [];
+  const longReply = 'İlk cümle hemen başlasın diye burada bitiyor ve yeterince uzun. İkinci cümle ise devamında ayrı bir parça olarak okunup gidiyor, karakterlerin konuşması burada tamamlanıyor ve detayları aktarıyor.';
+  const done = net.speakText({ text: longReply, onChunk: info => chunks.push(info) });
+  await tick();
+  // İlk parça oynarken play mesajı haptic içermez
+  const firstPlay = native.sent.find(m => m.op === 'play');
+  assert.ok(firstPlay && firstPlay.haptic === undefined);
+  assert.equal(chunks[0]?.index, 0);
+  net.onNativeEvent({ type: 'ended', id: firstPlay.id });
+  await tick();
+  const secondPlay = native.sent.filter(m => m.op === 'play')[1];
+  if (secondPlay) {
+    net.onNativeEvent({ type: 'ended', id: secondPlay.id });
+  }
+  await done;
+  assert.equal(native.sent.filter(m => m.op === 'haptic').length, 1, 'speakText kendi başına ekstra haptic göndermemeli');
+
+  // 2. Web PWA fallback: native köprü yoksa navigator.vibrate(30)
+  const vibrated = [];
+  const webNet = world({ extra: { navigator: { onLine: true, vibrate: ms => { vibrated.push(ms); return true; } } } }).net;
+  assert.equal(webNet.triggerHaptic(), true);
+  assert.deepEqual(vibrated, [30]);
+
+  // 3. Manifest ve TtsSamplePlayer.java statik kontrolü
+  const fs = require('node:fs');
+  const p = require('node:path');
+  const manifest = fs.readFileSync(p.join(__dirname, '..', 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+  const player = fs.readFileSync(p.join(__dirname, '..', 'android/app/src/main/java/io/github/lyldz/varak/TtsSamplePlayer.java'), 'utf8');
+  assert.match(manifest, /android\.permission\.VIBRATE/);
+  assert.match(player, /"haptic"\.equals\(op\)/);
+  assert.match(player, /VibratorManager/);
+  assert.match(player, /EFFECT_HEAVY_CLICK/);
+  assert.match(player, /createOneShot\(30L/);
+  assert.match(player, /hasVibrator\(\)/);
+});

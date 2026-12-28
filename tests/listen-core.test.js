@@ -407,3 +407,33 @@ test('v107.02: pickCast aliases korur, buildChatPrompt aktif kişileri ekler, bu
   assert.equal(L.cleanSttTranscript('(sessizlik)'), '');
   assert.equal(L.cleanSttTranscript('   '), '');
 });
+
+test('v107.03: createSessionThreadId her oturumda benzersiz kimlik üretir ve sanitizeThread ile korunur', () => {
+  const id1 = L.createSessionThreadId('kitap-1', 'narrator', 1700000000000);
+  const id2 = L.createSessionThreadId('kitap-1', 'narrator', 1700000000000);
+  assert.notEqual(id1, id2, 'aynı milisaniyede bile iki oturum kimliği benzersiz olmalı');
+  assert.match(id1, /^kitap-1\|narrator\|1700000000000-/);
+  assert.ok(id1.length <= 240);
+  const clean = L.sanitizeThread({
+    id: id1,
+    bookId: 'kitap-1',
+    characterId: 'narrator',
+    turns: [{ q: 'Kim geldi?', a: 'Langdon geldi.', n: 500, at: 100 }],
+    createdAt: 100,
+    updatedAt: 200,
+  });
+  assert.equal(clean.id, id1);
+  assert.equal(clean.turns.length, 1);
+
+  // Eski sabit bookId|who kayıtları da yeni oturumlarla birlikte searchThreads içinde listelenir
+  const legacy = {
+    id: 'kitap-1|narrator',
+    bookId: 'kitap-1',
+    characterId: 'narrator',
+    turns: [{ q: 'Eski soru', a: 'Eski cevap', n: 200, at: 50 }],
+    createdAt: 50,
+    updatedAt: 90,
+  };
+  const list = L.searchThreads([legacy, clean], '', { bookId: 'kitap-1', readLen: 600 });
+  assert.deepEqual(list.map(t => t.id), [id1, 'kitap-1|narrator']);
+});

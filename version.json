@@ -1,10 +1,9 @@
 {
-  "version": "107.02",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.02.apk",
+  "version": "107.03",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.03.apk",
   "notes": [
-    "Varak Dinle'ye hibrit ses algılama eklendi: kısık konuşma ve yabancı karakter adlarında yüksek doğruluk için mevcut AI Studio anahtarlarıyla Gemini ses algılama, çevrimdışı veya kota durumunda güçlendirilmiş telefon mikrofonu yedeği.",
-    "Sohbet menüsüne \"Ses algılama\" (Akıllı / Telefon) seçimi, canlı ses seviyesi tepkisi ve iptal edilebilir \"Çözümleniyor…\" durumu eklendi.",
-    "Telefon mikrofonu artık kitap karakter adları/takma adlarını ipucu olarak kullanıyor ve en iyi adayı seçiyor.",
-    "Karakter karşılama metinlerinin 200. karakterde kelime ortasından kesilmesi giderildi."
+    "Varak Dinle'ye eller serbest mod ve tıklanabilir küre eklendi: karşılama ve cevap sesi bitince ~300 ms sonra otomatik dinleme başlar, küreye dokunarak susturup dinleyebilir veya menüden \"Otomatik dinleme\"yi kapatabilirsin.",
+    "Gemini asıl cevabı sesli olarak çalmaya başladığı anda anlık, orta güçlükte dokunsal titreşim eklendi (menüden \"Titreşim\" ile açılıp kapatılabilir; ara tepkilerde ve karşılamada titremez).",
+    "Varak Dinle artık her açılışta temiz soru ekranıyla başlar; önceki konuşmalar silinmez, Yazılı mod → Geçmiş sekmesinde saklanır."
   ]
 }

@@ -715,6 +715,15 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
 
   /* ---------- Sohbet kaydı ---------- */
   const count = v => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  let sessionThreadSeq = 0;
+
+  function createSessionThreadId(bookId, characterId, stamp) {
+    const b = line(bookId, 120);
+    const who = line(characterId, 80) || NARRATOR_ID;
+    const ts = Number.isFinite(Number(stamp)) && Number(stamp) > 0 ? Math.floor(Number(stamp)) : Date.now();
+    const seq = (++sessionThreadSeq).toString(36);
+    return `${b}|${who}|${ts}-${seq}`;
+  }
 
   function sanitizeThread(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -778,7 +787,7 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
     NARRATOR_FILLERS, CHARACTER_FILLERS, CASUAL_FILLERS,
     normalizeGender, voiceMeta, isCasualQuestion, fillerPoolFor, isSecondPersonQuestion,
     clampSpeed, pickCast, mergeCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
-    buildChatPrompt, getCharacterStyle, nextState, classifyError, sanitizeThread, searchThreads,
+    buildChatPrompt, getCharacterStyle, nextState, classifyError, createSessionThreadId, sanitizeThread, searchThreads,
     greetingText, trimSentence, pickFiller, tokenizeSpeechWords, spokenWordCount, formatJumpNotice,
     buildSttHints, pickBestTranscript, buildSttPrompt, cleanSttTranscript,
   };

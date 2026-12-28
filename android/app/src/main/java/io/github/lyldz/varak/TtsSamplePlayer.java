@@ -9,6 +9,9 @@ import android.media.PlaybackParams;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.util.Base64;
 
 import androidx.webkit.JavaScriptReplyProxy;
@@ -30,6 +33,7 @@ final class TtsSamplePlayer {
 
     interface EventSink { void send(JSONObject event); }
 
+    private final Context appContext;
     private final File directory;
     private final EventSink events;
     private static final int FOCUS_LINGER_MS = 2000; // parçalar arasında başka sesin araya girmesini önler
@@ -47,6 +51,7 @@ final class TtsSamplePlayer {
     private int playingId;
 
     TtsSamplePlayer(Context context, EventSink events) {
+        this.appContext = context.getApplicationContext();
         this.directory = new File(context.getCacheDir(), "tts");
         this.events = events;
         this.audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
@@ -60,9 +65,36 @@ final class TtsSamplePlayer {
             if (id <= 0) return;
             String op = data.optString("op");
             if ("play".equals(op)) play(id, data.optString("audio"), (float) data.optDouble("rate", 1), reply);
+            else if ("haptic".equals(op)) respond(reply, id, triggerHaptic());
             else respond(reply, id, ("stop".equals(op) || "wipe".equals(op)) && release());
         } catch (JSONException ignored) {
             // Geçersiz girdinin yan etkisi yoktur; içeriği loglanmaz.
+        }
+    }
+
+    /** Varak Dinle asıl cevap sesi başladığında anlık, orta güçlükte dokunsal geri bildirim. */
+    @SuppressWarnings("deprecation")
+    private boolean triggerHaptic() {
+        try {
+            Vibrator vibrator = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) vibrator = vm.getDefaultVibrator();
+            } else {
+                vibrator = (Vibrator) appContext.getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK));
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                int amp = vibrator.hasAmplitudeControl() ? 160 : VibrationEffect.DEFAULT_AMPLITUDE;
+                vibrator.vibrate(VibrationEffect.createOneShot(30L, amp));
+            } else {
+                vibrator.vibrate(30L);
+            }
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
         }
     }
 

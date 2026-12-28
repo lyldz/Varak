@@ -1,6 +1,6 @@
 # Varak — Proje Rehberi & Mimari Dokümantasyonu
 
-> **Son Güncelleme:** 2026-12-28 • **Sürüm:** `v107.02` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
+> **Son Güncelleme:** 2026-12-28 • **Sürüm:** `v107.03` (`versionCode = GITHUB_RUN_NUMBER`) • **Ana Dal:** `main` • **Rolling Etiket:** `android-latest`
 > **Son Birleştirmeler:** PR #119–#131 • **Yedek:** `yedek-2026-12-27-varak-dinle-oncesi`
 
 ---
@@ -13,7 +13,7 @@
 1. **Derleyicisiz Statik PWA + Capacitor 7 Kabuğu:**
    - Kök dizindeki dosyalar (`index.html`, `style.css`, `app.js`, `*.js`, `lib/foliate/`, `fonts/`) doğrudan GitHub Pages üzerinde statik PWA olarak çalışır.
    - Android derlemesi için `npm run www` (`scripts/build-www.js`) açık dosya listesini + `lib/` + `fonts/` klasörlerini `www/` altına kopyalar, `npm run sync` (`npx cap sync android`) bunları Android varlıklarına işler (`capacitor.config.json`: `androidScheme: "https"`, `CapacitorHttp: false`).
-   - Service Worker (`sw.js`, `CACHE = 'varak-v107-02-pwa1'`) kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Web PWA’da yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği, yanıt gövdesi dahil en fazla 3 saniye bekler. Android APK sürümü paket bilgisinden okunur. Android WebView'da kabuk kurulunca worker hemen etkinleşir ve eski Varak önbelleği silindiyse açık sayfayı yeniler.
+   - Service Worker (`sw.js`, `CACHE = 'varak-v107-03-pwa1'`) kabuğu ve katalog fontlarını ağdan tek revizyon olarak kurar. Web PWA’da yeni worker, kurulum tamamlanıp eski worker'ı kullanan son sekme kapanınca etkinleşir. Kabuk kurulumu 60 saniye ile sınırlıdır. Etkin revizyonun dosyaları önbellekten gelir. Eksik bir girdi için ağ isteği, yanıt gövdesi dahil en fazla 3 saniye bekler. Android APK sürümü paket bilgisinden okunur. Android WebView'da kabuk kurulunca worker hemen etkinleşir ve eski Varak önbelleği silindiyse açık sayfayı yeniler.
 2. **Çevrimdışı Depolama & Şifreli Gizli Bilgiler:**
    - **IndexedDB (`varak`, v6):** 9 depo: `books` (kitap üstverisi), `files` (EPUB ikili dosyaları), `saved` (yer imi/vurgular ve kaydedilen Varak'a sor notları), `fonts` (kullanıcı yazı tipleri), `stats` (gün bazlı okuma istatistikleri), `sessions` (oturum bazlı okuma kayıtları), `askThreads` (`bookId` indeksli kitap bazlı kalıcı Varak'a sor sohbet geçmişi; varsayılan JSON yedeğe girmez), `askCatalog` (`bookId` indeksli Varak'a sor katalog kayıtları) ve `listenThreads` (`bookId` indeksli Varak Dinle sohbet geçmişi; yedeğe girmez).
    - **Merkezi Ayarlar (`settings-core.js`):** UMD modülü (`VarakSettings`) varsayılanları, sınır temizlemeyi (`sanitizePrefs`) ve sürüm geçişlerini (ör. kaldırılan `play3d` → `book2`) yönetir.
@@ -50,7 +50,7 @@
 | `motion.js`, `confirm-undo-core.js` | Ortak hareket yardımcıları (anahtarlı güncelleme, FLIP, kayan sekme göstergesi, sayı/çubuk animasyonu) ve uygulama içi onay sheet'i (`#mConfirm` / `askConfirm`) ile 5 sn "Geri al" kuyruğu (`VarakConfirmUndo`); test: `tests/motion.test.js`, `tests/confirm-undo.test.js`. |
 | `sample-book-core.js`, `assets/sample-tr.epub` | İlk açılışta boş kitaplıkta `"Örnek kitapla dene"` akışı, özgün telifsiz Türkçe örnek EPUB (`Kâğıdın Sessizliği`, `< 30 KB`), `"Örnek"` etiketi, kalıcı silmede `varak.sampleDismissed` kaydı ve KOSync/BookOrbit yalıtımı; test: `tests/sample-book.test.js`. |
 | `curl.js`, `curl-gl.js` | 2D Canvas (`book`, `book2`) ve WebGL 3D (`book3`) sayfa çevirme motorları. |
-| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v107-02-pwa1`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
+| `sw.js`, `manifest.json`, `version.json` | PWA Service Worker (`varak-v107-03-pwa1`), manifest (`icon-maskable-512.png` dahil) ve sürüm denetim dosyası. |
 | `icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-badge.png` | Konsept C (koyu espresso + fildişi/terakota yaprak-V) marka ikon seti ve bildirim rozeti. |
 | `fonts/` & `fonts/catalog/` | UI yazı tipleri ve 22 çevrimdışı okuma yazı tipi (`fonts/catalog.css`). |
 
@@ -58,8 +58,8 @@
 | Dosya / Klasör | Görev |
 |---|---|
 | `capacitor.config.json`, `package.json`, `scripts/build-www.js` | Capacitor 7 yapılandırması (`io.github.lyldz.varak`), npm betikleri (`test`, `test:pwa`, `www`, `sync`) ve `www/` paketleyici. |
-| `android/app/build.gradle`, `android/app/proguard-rules.pro`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "107.02"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama, R8 ve kaynak küçültme. |
-| `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
+| `android/app/build.gradle`, `android/app/proguard-rules.pro`, `android/variables.gradle` | SDK 23–35, JDK 21, `versionName "107.03"`, WorkManager 2.9.1, `.deneme` yan yana test build'i (`io.github.lyldz.varak.deneme`), release imzalama, R8 ve kaynak küçültme. |
+| `android/app/src/main/AndroidManifest.xml` | `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, `RECORD_AUDIO`, `VIBRATE`, `.epub`/`.pdf` `VIEW`/`SEND` intent filtreleri ve `FileProvider`. |
 | `android/app/src/main/java/io/github/lyldz/varak/` | `MainActivity` (`VarakNative`, `VarakSecrets`, `VarakTtsNative`, `VarakListenMic` WebView giriş noktaları), `TtsSamplePlayer` (geçici ses odaklı Gemini WAV oynatıcı), `ListenMicBridge` (`tr-TR` Android konuşma tanıma köprüsü), `VarakNotifications` (bildirimler), `UpdateCheckWorker` ve `ReadingReminderWorker` (WorkManager işleri). |
 | `android/app/src/main/res/` | Konsept C Adaptive Icon (`ic_launcher_background.xml` radyal gradyan ve `ic_launcher_foreground.webp`), `drawable/ic_stat_varak.xml` (beyaz vektör bildirim ve monochrome ikonu), kayıpsız WebP açılış görselleri. |
 | `tests/*.test.js` | Node yerleşik test paketi; `npm test` ayarlar, raf, sayfa efektleri, konum koruma, kitapla soru-cevap, PDF işleri, dosya içe aktarma ve diğer saf modülleri çalıştırır. `npm run test:pwa` (`tests/pwa.browser.js`, Playwright Chromium) PWA geçişi ve çevrimdışı açılışı ayrıca sınar; `npm test` içinde değildir. |
@@ -106,6 +106,12 @@
 ---
 
 ## 6. Son Oturum Notları
+
+### v107.03 Varak Dinle titreşim, temiz açılış ve eller serbest küre
+
+- **Anlık dokunsal titreşim (`AndroidManifest.xml`, `TtsSamplePlayer.java`, `listen-io.js`, `listen.js`):** `VIBRATE` normal izni ve `TtsSamplePlayer` içinde ayrı `op: 'haptic'` komutu (`VibratorManager` API 31+ / `EFFECT_HEAVY_CLICK` API 29+ / `createOneShot(30, 160)` API 26–28 / `vibrate(30)` API 23–25; Web PWA `navigator.vibrate(30)` yedeği) eklendi. Yalnızca `speakReply()` asıl cevabının ilk ses parçası (`onChunk`, `index === 0`) gerçekten çalmaya başladığında 1 kez tetiklenir; ara tepki (`playFiller`), karşılama (`speakGreeting`), sonraki parçalar ve Atölye → Örnek Dinle titremez. `#listenMenu` içine **"Titreşim"** (`listenHaptic`, varsayılan açık) eklendi.
+- **Her açılışta temiz ekran + geçmiş koruması (`listen-core.js`, `listen.js`):** `open()` her açılışta temiz soru ekranıyla (`state.turns = []`) ve benzersiz oturum kimliğiyle (`createSessionThreadId`: `bookId|who|<ts>-<seq>`) başlar; `persistThread()` boş kayıt yazmaz, oturum içi kişi geçişlerinde `sessionThreads` ile o oturumdaki konuşmalar korunur, tüm eski kayıtlar (eski `bookId|who` dahil) IndexedDB şeması değişmeden Yazılı mod → Geçmiş'te kalır.
+- **Eller serbest mod ve tıklanabilir küre (`index.html`, `listen.css`, `listen.js`, `settings-core.js`, `app.js`):** Alt geniş `#listenMic` tuşu kaldırıldı; `#listenOrb` erişilebilir `<button>` oldu (`aria-label` duruma göre dinamik) ve `#listenMenu` içine **"Otomatik dinleme"** (`listenAutoListen`, varsayılan açık) eklendi. Karşılama ve asıl cevap sesi bitiminden ~300 ms sonra otomatik dinleme başlar; manuel susturmada tetiklenmez, 7 sn sessizlikte `idle` kalır, menü/kişiler/yazılı mod/sorular/arka plan/kapanışta zamanlayıcı ve mikrofon anında iptal edilir.
 
 ### v107.02 Varak Dinle hibrit ses algılama ve karşılama düzeltmesi
 

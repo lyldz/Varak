@@ -826,8 +826,9 @@
 
     <div id="listenMain" class="listenMain">
       <div id="listenWelcome" class="listenWelcome">
-        <div id="listenOrb" class="listenOrb" data-state="idle" aria-hidden="true"><i class="listenOrbRing"></i><span class="listenOrbDots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+        <button type="button" id="listenOrb" class="listenOrb" data-state="idle" aria-label="Dinlemek için dokun" aria-pressed="false"><i class="listenOrbRing" aria-hidden="true"></i><span class="listenOrbDots" aria-hidden="true"><i></i><i></i><i></i></span></button>
         <div id="listenStateText" class="listenStateText" role="status" aria-live="polite">Hazır</div>
+        <div id="listenOrbHint" class="listenOrbHint" aria-live="polite">Konuşmak için küreye dokun</div>
         <p id="listenHintNote" class="listenHintNote" role="status" hidden></p>
         <div id="listenTtsNote" class="listenTtsNote" role="status" hidden><span id="listenTtsNoteText"></span><button type="button" id="listenTtsRetry">Tekrar dene</button></div>
         <div id="listenJumpCard" class="listenJumpCard" role="region" aria-label="Konum onayı" hidden>
@@ -866,8 +867,8 @@
     </div>
 
     <div id="listenBottom" class="listenBottom">
-      <div id="listenVoiceBar" class="listenBar">
-        <button type="button" id="listenMic" class="listenMainBtn listenMicWide" aria-label="Konuşmak için dokun" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="listenMicHint" class="listenMicLabel">Konuşmak için dokun</span></button>
+      <div id="listenVoiceBar" class="listenBar listenVoiceBar">
+        <span id="listenVoiceHint" class="listenVoiceHint">Eller serbest · Küreye dokun</span>
         <button type="button" id="listenTextToggle" class="listenMainBtn" aria-label="Yazılı sohbet"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-4 4V5Z"/><path d="M8 9h8M8 12h5"/></svg></button>
       </div>
       <div id="listenTextBar" class="listenBar listenTextBar" hidden>
@@ -902,6 +903,8 @@
       </div>
       <button type="button" id="listenVoiceRow" class="listenRowBtn">Ses değiştir</button>
       <button type="button" id="listenSpeedRow" class="listenRowBtn">Konuşma hızı</button>
+      <button type="button" id="listenAutoListenRow" class="listenRowBtn listenToggleRow" aria-pressed="true"><span>Otomatik dinleme</span><span id="listenAutoListenVal" class="listenToggleState">Açık</span></button>
+      <button type="button" id="listenHapticRow" class="listenRowBtn listenToggleRow" aria-pressed="true"><span>Titreşim</span><span id="listenHapticVal" class="listenToggleState">Açık</span></button>
       <div class="listenMenuRow listenSttRow" role="group" aria-label="Ses algılama">
         <span class="listenSttLabel">Ses algılama</span>
         <div class="listenSttSeg">

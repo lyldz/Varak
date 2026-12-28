@@ -100,18 +100,22 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
   for (const id of [
     'listenTop', 'listenPerson', 'listenPersonName', 'listenQuestionsToggle', 'listenMore', 'listenClose',
     'listenCastSheet', 'listenCastRefresh', 'listenCastList', 'listenCastRetry',
-    'listenMain', 'listenWelcome', 'listenOrb', 'listenStateText', 'listenJumpCard', 'listenJumpText', 'listenJumpConfirm', 'listenJumpStay', 'listenGreet', 'listenQuestions',
+    'listenMain', 'listenWelcome', 'listenOrb', 'listenStateText', 'listenOrbHint', 'listenJumpCard', 'listenJumpText', 'listenJumpConfirm', 'listenJumpStay', 'listenGreet', 'listenQuestions',
     'listenThread', 'listenTextPane', 'listenChatTab', 'listenHistTab', 'listenHistSearch', 'listenHistList', 'listenHistEmpty',
     'listenError', 'listenErrPrimary', 'listenErrRetry', 'listenErrSecondary',
-    'listenBottom', 'listenVoiceBar', 'listenMic', 'listenMicHint', 'listenTextToggle',
+    'listenBottom', 'listenVoiceBar', 'listenVoiceHint', 'listenTextToggle',
     'listenTextBar', 'listenVoiceBack', 'listenForm', 'listenIn', 'listenSend',
-    'listenMenu', 'listenClearRow', 'listenClearCancel', 'listenClearConfirm', 'listenVoiceRow', 'listenSpeedRow', 'listenSttAuto', 'listenSttDevice',
+    'listenMenu', 'listenClearRow', 'listenClearCancel', 'listenClearConfirm', 'listenVoiceRow', 'listenSpeedRow', 'listenAutoListenRow', 'listenAutoListenVal', 'listenHapticRow', 'listenHapticVal', 'listenSttAuto', 'listenSttDevice',
     'listenVoicePicker', 'listenVoiceList', 'listenSpeedPicker', 'listenSpeedMinus', 'listenSpeedVal', 'listenSpeedPlus', 'listenSpeedRange',
   ]) {
     assert.ok(modal.includes(`id="${id}"`), `#mListen içinde #${id} bulunmalı`);
   }
+  assert.ok(!modal.includes('id="listenMic"'), '#listenMic alt geniş tuşu kaldırılmış olmalı');
+  assert.ok(!modal.includes('id="listenMicHint"'), '#listenMicHint kaldırılmış olmalı');
+  assert.match(modal, /<button type="button" id="listenOrb" class="listenOrb" data-state="idle" aria-label="Dinlemek için dokun" aria-pressed="false">/);
+  assert.match(modal, /id="listenAutoListenRow"[^>]*aria-pressed="true"[^>]*><span>Otomatik dinleme<\/span>/);
+  assert.match(modal, /id="listenHapticRow"[^>]*aria-pressed="true"[^>]*><span>Titreşim<\/span>/);
   assert.match(modal, /id="listenQuestionsToggle"[^>]*aria-controls="listenQuestions"[^>]*aria-expanded="true"/);
-  assert.match(modal, /id="listenMic"[^>]*aria-label="Konuşmak için dokun"[^>]*aria-pressed="false"/);
   assert.match(modal, /id="listenTextToggle"[^>]*aria-label="Yazılı sohbet"/);
   assert.match(modal, /id="listenVoiceBack"[^>]*aria-label="Sesli sohbete dön"/);
   assert.match(modal, /id="listenSend"[^>]*aria-label="Gönder"/);
@@ -175,9 +179,9 @@ test('dokunma hedefleri: üst bar ≥44 px, ana alt düğmeler 48 px, liste/soru
   assert.match(person, /min-height:44px;min-width:44px/);
   const mainBtns = block('#listenTextToggle,#listenVoiceBack,#listenSend,.listenMainBtn');
   assert.match(mainBtns, /width:48px;height:48px;min-width:48px;min-height:48px/);
-  const micBtn = block('#listenMic');
-  assert.match(micBtn, /flex:1 1 auto/);
-  assert.match(micBtn, /min-width:48px;min-height:48px;height:48px/);
+  assert.ok(!listenCss.includes('#listenMic'), '#listenMic CSS kuralı kaldırılmış olmalı');
+  assert.match(block('.listenOrb'), /cursor:pointer/);
+  assert.match(block('#listenOrb:focus-visible'), /outline:2px solid var\(--fg\)/);
   assert.match(block('.listenWord'), /color:var\(--listen-mut\)/);
   assert.match(block('.listenWord[data-spoken="true"]'), /color:var\(--fg\)/);
   const speedBtns = block('#listenSpeedMinus,#listenSpeedPlus,.listenSpeedBtn');

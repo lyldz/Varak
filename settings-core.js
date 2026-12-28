@@ -82,6 +82,8 @@
       listenSpeed: 1,
       listenVoice: 'Kore',
       listenSttMode: 'auto',
+      listenHaptic: true,
+      listenAutoListen: true,
     };
   }
 
@@ -178,6 +180,8 @@
       listenSpeed: clampNum(src.listenSpeed ?? def.listenSpeed, 0.5, 2, def.listenSpeed),
       listenVoice: pickEnum(src.listenVoice, TTS_VOICE_SET, def.listenVoice),
       listenSttMode: pickEnum(src.listenSttMode, LISTEN_STT_MODES, def.listenSttMode),
+      listenHaptic: typeof src.listenHaptic === 'boolean' ? src.listenHaptic : def.listenHaptic,
+      listenAutoListen: typeof src.listenAutoListen === 'boolean' ? src.listenAutoListen : def.listenAutoListen,
     };
   }
 

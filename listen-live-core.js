@@ -102,9 +102,9 @@
     const maxRecent = clampInt(opts.maxRecentChars, 500, MAX_RECENT_CHARS, MAX_RECENT_CHARS);
     const safeCtx = ctx && typeof ctx === 'object' ? ctx : {};
     const fullText = String(safeCtx.text || '');
-    const readLen = Number.isFinite(safeCtx.readLen) && safeCtx.readLen >= 0
-      ? Math.min(fullText.length, Math.floor(safeCtx.readLen))
-      : fullText.length;
+    const readLen = Number.isFinite(safeCtx.readLen)
+      ? Math.max(0, Math.min(fullText.length, Math.floor(safeCtx.readLen)))
+      : 0;
     // Kesin spoiler kilidi: asla readLen sonrasına taşmaz.
     const allowedText = fullText.slice(0, readLen).trim();
 
@@ -242,13 +242,19 @@
   }
 
   /* ---------- Maliyet tahmini ve durum biçimleme ---------- */
+  const finiteNonNeg = v => {
+    const n = typeof v === 'number' ? v : Number(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const safeUsd = n => (Number.isFinite(n) && n > 0 ? n : 0);
+
   function estimateLiveCost({ elapsedMs = 0, inputBytes = 0, outputBytes = 0, usage = null } = {}) {
     if (usage && typeof usage === 'object') {
-      const promptTokens = Math.max(0, Number(usage.promptTokens || usage.promptTokenCount) || 0);
-      const cachedTokens = Math.max(0, Math.min(promptTokens, Number(usage.cachedTokens || usage.cachedContentTokenCount) || 0));
-      const responseTokens = Math.max(0, Number(usage.responseTokens || usage.responseTokenCount || usage.candidatesTokenCount) || 0);
-      const audioInTokens = Math.max(0, Number(usage.audioInputTokens) || 0);
-      const audioOutTokens = Math.max(0, Number(usage.audioOutputTokens) || 0);
+      const promptTokens = finiteNonNeg(usage.promptTokens || usage.promptTokenCount);
+      const cachedTokens = Math.min(promptTokens, finiteNonNeg(usage.cachedTokens || usage.cachedContentTokenCount));
+      const responseTokens = finiteNonNeg(usage.responseTokens || usage.responseTokenCount || usage.candidatesTokenCount);
+      const audioInTokens = finiteNonNeg(usage.audioInputTokens);
+      const audioOutTokens = finiteNonNeg(usage.audioOutputTokens);
       const uncachedPrompt = Math.max(0, promptTokens - cachedTokens);
       if (promptTokens > 0 || responseTokens > 0) {
         const textInTokens = Math.max(0, uncachedPrompt - audioInTokens);
@@ -260,16 +266,16 @@
           (audioOutTokens > 0
             ? (audioOutTokens / 1e6) * PRICE_AUDIO_OUT_PER_M + (textOutTokens / 1e6) * PRICE_TEXT_OUT_PER_M
             : (responseTokens / 1e6) * PRICE_AUDIO_OUT_PER_M);
-        return { usd: Math.max(0, usd), source: 'usage' };
+        return { usd: safeUsd(usd), source: 'usage' };
       }
     }
-    const inSec = Math.max(0, Number(inputBytes) || 0) / PCM16_IN_BYTES_PER_SEC;
-    const outSec = Math.max(0, Number(outputBytes) || 0) / PCM16_OUT_BYTES_PER_SEC;
-    const fallbackInSec = inSec > 0 ? inSec : Math.max(0, Number(elapsedMs) || 0) / 1000;
+    const inSec = finiteNonNeg(inputBytes) / PCM16_IN_BYTES_PER_SEC;
+    const outSec = finiteNonNeg(outputBytes) / PCM16_OUT_BYTES_PER_SEC;
+    const fallbackInSec = inSec > 0 ? inSec : finiteNonNeg(elapsedMs) / 1000;
     const inTokens = fallbackInSec * AUDIO_TOKENS_PER_SEC;
     const outTokens = outSec * AUDIO_TOKENS_PER_SEC;
     const usd = (inTokens / 1e6) * PRICE_AUDIO_IN_PER_M + (outTokens / 1e6) * PRICE_AUDIO_OUT_PER_M;
-    return { usd: Math.max(0, usd), source: 'estimate' };
+    return { usd: safeUsd(usd), source: 'estimate' };
   }
 
   function formatDuration(elapsedMs) {

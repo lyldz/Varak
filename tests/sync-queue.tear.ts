@@ -1,4 +1,4 @@
-import { assert, choice, expect, host, knownBug, test, type Choice } from "@anomaly/tear/mbt";
+import { assert, choice, expect, host, test, type Choice } from "@anomaly/tear/mbt";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -211,9 +211,6 @@ export default test<Act, State, { q: typeof queueHost }>({
     expect(snap.staleServerOverwrites, "no-stale-server-overwrite").toEqual([]);
 
     // deletedIds aktif hesapla uyumlu olmalı (başka hesabın silme kuyruğu aktif hesaba sızmamalı)
-    if (JSON.stringify(snap.deletedIds) !== JSON.stringify(snap.pendingDeleted)) {
-      knownBug("sync-queue-deleted-ids-cross-account", { issue: "BUG-15" });
-    }
     expect(snap.deletedIds, "deleted-ids-account-scoped").toEqual(snap.pendingDeleted);
 
     // Eğer bu adımda flush yapıldıysa, sunucu 200 idiyse ve hesap değişmediyse/putOnly eklenmediyse kuyruk boşalmalı
@@ -224,9 +221,6 @@ export default test<Act, State, { q: typeof queueHost }>({
       !w.state.roundHadStatusChange &&
       snap.serverStatus === 200
     ) {
-      if (snap.queueSize > 0) {
-        knownBug("sync-queue-flush-busy-race", { issue: "BUG-13" });
-      }
       expect(snap.queueSize, "flush-drains-online-queue").toEqual(0);
     }
   },

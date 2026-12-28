@@ -90,10 +90,26 @@
   }
 
   function clampNum(v, min, max, fallback) {
-    const n = Number(v);
+    let n;
+    if (typeof v === 'number') n = v;
+    else if (typeof v === 'string' && v.trim() !== '') n = Number(v);
+    else return fallback;
     if (!Number.isFinite(n)) return fallback;
     return Math.min(max, Math.max(min, n));
   }
+
+  const round2 = n => {
+    const v = Number(Number(n).toFixed(2));
+    return v === 0 ? 0 : v;
+  };
+  const reminderDay = v => {
+    if (typeof v === 'number') return Number.isInteger(v) ? v : null;
+    if (typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v);
+      return Number.isInteger(n) ? n : null;
+    }
+    return null;
+  };
 
   function pickEnum(v, allowed, fallback) {
     return allowed.has(v) ? v : fallback;
@@ -112,8 +128,8 @@
       legibleText: typeof src.legibleText === 'boolean' ? src.legibleText : def.legibleText,
       kerning: pickEnum(src.kerning, KERNS, def.kerning),
       ligatures: pickEnum(src.ligatures, LIGS, def.ligatures),
-      letter: Number(clampNum(src.letter, -0.05, 0.2, def.letter).toFixed(2)),
-      word: Number(clampNum(src.word, -0.2, 0.6, def.word).toFixed(2)),
+      letter: round2(clampNum(src.letter, -0.05, 0.2, def.letter)),
+      word: round2(clampNum(src.word, -0.2, 0.6, def.word)),
       view: pickEnum(src.view, VIEWS, def.view),
       fx: pickEnum(fxRaw, FXS, def.fx),
       overlap: Math.round(clampNum(src.overlap, 0, 160, def.overlap)),
@@ -156,9 +172,9 @@
       backupReminderOn: typeof src.backupReminderOn === 'boolean' ? src.backupReminderOn : def.backupReminderOn,
       autoOpenImport: typeof src.autoOpenImport === 'boolean' ? src.autoOpenImport : def.autoOpenImport,
       readingReminderOn: typeof src.readingReminderOn === 'boolean' ? src.readingReminderOn : def.readingReminderOn,
-      readingReminderTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(src.readingReminderTime) ? src.readingReminderTime : def.readingReminderTime,
+      readingReminderTime: typeof src.readingReminderTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(src.readingReminderTime) ? src.readingReminderTime : def.readingReminderTime,
       readingReminderDays: Array.isArray(src.readingReminderDays)
-        ? [...new Set(src.readingReminderDays.map(Number).filter(day => Number.isInteger(day) && day >= 1 && day <= 7))].sort((a, b) => a - b)
+        ? [...new Set(src.readingReminderDays.map(reminderDay).filter(day => day !== null && day >= 1 && day <= 7))].sort((a, b) => a - b)
         : def.readingReminderDays,
       hlColor: pickEnum(src.hlColor, HL_COLORS, def.hlColor),
       curlDurationMs: Math.round(clampNum(src.curlDurationMs, 150, 1200, def.curlDurationMs)),

@@ -5,7 +5,6 @@ import { propTest } from '@anomaly/tear/pbt/node';
 
 const require = createRequire(import.meta.url);
 const B = require('../backup-core.js');
-const STRICT = process.env.VARAK_TEAR_STRICT === '1';
 
 const clone = x => JSON.parse(JSON.stringify(x));
 
@@ -190,23 +189,13 @@ propTest(
       }
 
       // 2nd restore: strict idempotency
-      // BUG-2 (backup-core.js:132): yeni eklenen stats kaydı mergeStat'tan geçmeden yazıldığı için
-      // sec < sum(books) veya pages < sum(bookPages) olan kayıtta 2. restore veritabanını değiştiriyor.
-      const hasBug2FreshInconsistentStat = inStats.some(s => {
-        const existed = beforeStats.has(s.day);
-        const sumB = Object.values(s.books || {}).reduce((a, v) => a + v, 0);
-        const sumP = Object.values(s.bookPages || {}).reduce((a, v) => a + v, 0);
-        return !existed && (s.sec < sumB || s.pages < sumP);
-      });
       const snap1 = clone(db.data);
       const writesBefore = db.writes;
       const rep2 = await B.restore(backup, db, { deleted });
       cx.collect(rep1.written > 0 ? 'written' : 'unchanged');
-      if (STRICT || !hasBug2FreshInconsistentStat) {
-        assert.deepEqual(db.data, snap1, 'second restore must not change database');
-        assert.equal(rep2.written, 0, 'second restore must report 0 writes');
-        assert.equal(db.writes, writesBefore, 'second restore must not invoke putMany');
-      }
+      assert.deepEqual(db.data, snap1, 'second restore must not change database');
+      assert.equal(rep2.written, 0, 'second restore must report 0 writes');
+      assert.equal(db.writes, writesBefore, 'second restore must not invoke putMany');
     },
   ),
 );
@@ -225,11 +214,7 @@ propTest(
 
       assert.equal('noFile' in out, false, 'attachFile must clear noFile');
       if (shell.posAt || shell.pct > 0.005) {
-        // BUG-3 (backup-core.js:81): attachFile fillMissing çağrısında 'cfi' alanını atlamadığı için
-        // CFI'siz (yüzde tabanlı KOReader/CrossPoint) konumu olan shell'e imported.cfi kopyalanıyor.
-        if (STRICT || shell.cfi !== '' || !imported.cfi) {
-          assert.equal(out.cfi, shell.cfi, 'shell cfi must be preserved');
-        }
+        assert.equal(out.cfi, shell.cfi, 'shell cfi must be preserved');
         assert.equal(out.pct, shell.pct, 'shell pct must be preserved');
       }
       if (shell.title) assert.equal(out.title, shell.title, 'non-empty shell title must be preserved');

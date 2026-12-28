@@ -19,10 +19,19 @@
   const hasPos = b => !!(b && (b.posAt || num(b.pct) > 0.005));
   const stable = v => JSON.stringify(v, (k, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map(n => [n, x[n]])) : x));
 
+  const daysInMonth = (y, m) => {
+    if (m === 2) return (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28;
+    return [4, 6, 9, 11].includes(m) ? 30 : 31;
+  };
+  const isCalendarDay = s => {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const [y, m, d] = s.split('-').map(Number);
+    return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
+  };
   const CHECKS = {
     books: b => isId(b.id) && optStr(b.cfi) && ['pct', 'last', 'posAt', 'added', 'readSec', 'readPages'].every(k => optNum(b[k])),
     saved: s => isId(s.id) && ['bookId', 'cfi', 'text', 'note', 'type'].every(k => optStr(s[k])) && optNum(s.date) && optNum(s.mod),
-    stats: s => /^\d{4}-\d{2}-\d{2}$/.test(s.day) && optNum(s.sec) && optNum(s.pages)
+    stats: s => isCalendarDay(s.day) && optNum(s.sec) && optNum(s.pages)
       && ['books', 'bookPages', 'bookSpans'].every(k => s[k] === undefined || isObj(s[k])),
     sessions: s => isId(s.id) && optNum(s.secs) && optNum(s.start),
   };
@@ -85,8 +94,14 @@
 
   // Aynı EPUB sonradan eklenince: kayıttaki konum/süre/künye korunur, dosyadan yalnız eksikler gelir
   function attachFile(shell, imported) {
-    const out = fillMissing({ ...shell }, imported);
-    if (!hasPos(shell) && hasPos(imported)) { out.cfi = imported.cfi; out.pct = imported.pct; }
+    const keepPos = hasPos(shell);
+    const out = fillMissing({ ...shell }, imported, keepPos ? ['noFile', 'cfi', 'pct', 'posAt', 'syncBase'] : ['noFile']);
+    if (!keepPos && hasPos(imported)) {
+      out.cfi = imported.cfi || '';
+      out.pct = Math.min(1, Math.max(0, num(imported.pct)));
+      if (imported.posAt) out.posAt = imported.posAt;
+      if (imported.syncBase) out.syncBase = imported.syncBase;
+    }
     delete out.noFile;
     return out;
   }
@@ -111,7 +126,24 @@
     return out;
   };
   const sumOf = m => Object.values(m || {}).reduce((n, v) => n + num(v), 0);
-  const span = (a, b) => (Array.isArray(a) && Array.isArray(b) ? [a[0] < b[0] ? a[0] : b[0], a[1] > b[1] ? a[1] : b[1]] : a);
+  const validSpan = v => Array.isArray(v) && v.length === 2 && v[0] != null && v[1] != null;
+  const span = (a, b) => {
+    if (!validSpan(a)) return validSpan(b) ? [...b] : a;
+    if (!validSpan(b)) return a;
+    return [a[0] < b[0] ? a[0] : b[0], a[1] > b[1] ? a[1] : b[1]];
+  };
+
+  function normalizeStat(rec) {
+    const books = mergeMap({}, rec.books, max);
+    const bookPages = mergeMap({}, rec.bookPages, max);
+    return {
+      ...rec,
+      sec: Math.max(num(rec.sec), sumOf(books)),
+      pages: Math.max(num(rec.pages), sumOf(bookPages)),
+      books, bookPages,
+      bookSpans: mergeMap({}, rec.bookSpans, span),
+    };
+  }
 
   function mergeStat(mine, theirs) {
     const books = mergeMap(mine.books, theirs.books, max);
@@ -146,7 +178,7 @@
         if (store === 'saved' && (deleted.has(id) || deleted.has(rec.remoteId))) continue;
         let next;
         if (!mine) {
-          next = store === 'books' ? shellBook(rec) : { ...rec };
+          next = store === 'books' ? shellBook(rec) : store === 'stats' ? normalizeStat(rec) : { ...rec };
           if (store === 'books') report.booksAdded++;
           if (store === 'saved') report.savedAdded++;
         } else {
@@ -156,7 +188,10 @@
         }
         changed.set(id, next);
       }
-      if (store === 'books') report.noFile = incoming.filter(r => (changed.get(r.id) || have.get(r.id) || {}).noFile).length;
+      if (store === 'books') {
+        const ids = new Set(incoming.map(r => r.id));
+        report.noFile = [...ids].filter(id => (changed.get(id) || have.get(id) || {}).noFile).length;
+      }
       if (changed.size) { ops[store] = [...changed.values()]; report.written += changed.size; }
     }
     for (const [store, list] of Object.entries(extra)) if (list.length) ops[store] = list;

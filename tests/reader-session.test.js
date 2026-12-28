@@ -144,3 +144,33 @@ test('bağlantı hatasında çevrimdışı konum ve oturum verileri kapanışta 
   assert.equal(entries.reading.bookId, 'A');
   assert.equal(entries.destroy, 'A');
 });
+
+test('wait: schedule senkron tetiklense de TDZ hatası vermez ve tamamlanan zamanlayıcı iptal edilmez', async () => {
+  const { reader } = fixture();
+  const session = await reader.open('A');
+  const cancelled = [];
+  const syncValue = await session.wait(done => { done('hemen'); return 7; }, id => cancelled.push(id));
+  assert.equal(syncValue, 'hemen');
+  let fire;
+  const late = session.wait(done => { fire = done; return 11; }, id => cancelled.push(id));
+  fire('sonra');
+  assert.equal(await late, 'sonra');
+  reader.close();
+  assert.deepEqual(cancelled, []);
+});
+
+test('reader.create null döndürünce zombi oturum kapanır, kayıt yapılmaz ve kitap yeniden açılabilir', async () => {
+  let first = true;
+  const { reader, events } = fixture({
+    reader: {
+      create: async (_, session) => {
+        if (first) { first = false; return null; }
+        return { init: async () => {}, destroy: () => events.push(['destroy', session.id]) };
+      },
+    },
+  });
+  assert.equal(await reader.open('A'), undefined);
+  assert.equal(reader.current, null);
+  assert.equal(events.some(([kind]) => kind === 'reading' || kind === 'position'), false);
+  assert.equal((await reader.open('A')).id, 'A');
+});

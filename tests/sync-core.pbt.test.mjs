@@ -5,7 +5,6 @@ import { propTest } from '@anomaly/tear/pbt/node';
 
 const require = createRequire(import.meta.url);
 const S = require('../sync-core.js');
-const STRICT = process.env.VARAK_TEAR_STRICT === '1';
 
 const pctGen = gen.oneOf(
   gen.int({ min: 0, max: 8 }).map(n => Number((n * 0.005).toFixed(4))),
@@ -213,15 +212,6 @@ propTest(
 
       const pendingClips = { deleted: new Set(pDelClips), upsert: new Set(pUpClips) };
       const pendingMarks = { deleted: new Set(pDelMarks), upsert: new Set(pUpMarks) };
-
-      // BUG-1 (sync-core.js:251): yerel bir kaydın id'si başka bir sunucu kaydıyla (remoteId !== id)
-      // çakıştığında mergeRemote byId.has(it.id) kontrolü yapmadan aynı id ile yeni kayıt üretiyor
-      // ve IndexedDB yazımında mevcut yerel kaydı eziyor (idempotency bozuluyor).
-      const hasBug1Collision = local.some(l => l.remoteId && l.remoteId !== l.id && clips.some(c => !c.deleted && c.id === l.id));
-      if (!STRICT && hasBug1Collision) {
-        cx.collect('known-bug-1-id-clobber');
-        return;
-      }
 
       const first = S.mergeRemote({
         bookId: 'b1', local, clips, marks, pendingClips, pendingMarks, now: 1_750_000_050_000,

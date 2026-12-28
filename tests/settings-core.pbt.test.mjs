@@ -5,7 +5,6 @@ import { propTest } from '@anomaly/tear/pbt/node';
 
 const require = createRequire(import.meta.url);
 const Settings = require('../settings-core.js');
-const STRICT = process.env.VARAK_TEAR_STRICT === '1';
 
 const dirtyValGen = gen.oneOf(
   gen.constant(undefined),
@@ -102,10 +101,7 @@ propTest(
     assert.equal(out.volKeys, 'off');
 
     cx.collect('ok');
-    const hasNegZero = Object.is(out.letter, -0) || Object.is(out.word, -0);
-    if (STRICT || !hasNegZero) {
-      assert.deepEqual(Settings.sanitizePrefs(out, isNative), out, 'sanitizePrefs must be idempotent');
-    }
+    assert.deepEqual(Settings.sanitizePrefs(out, isNative), out, 'sanitizePrefs must be idempotent');
   }),
 );
 
@@ -118,11 +114,9 @@ propTest(
       const out = Settings.sanitizePrefs({ letter, word }, false);
       const leaked = Object.is(out.letter, -0) || Object.is(out.word, -0);
       cx.collect(leaked ? 'neg-zero-leaked' : 'clean');
-      if (STRICT) {
-        assert.equal(Object.is(out.letter, -0), false, `letter leaked -0 for input ${letter}`);
-        assert.equal(Object.is(out.word, -0), false, `word leaked -0 for input ${word}`);
-        assert.deepEqual(JSON.parse(JSON.stringify(out)), out, 'strict JSON round-trip mismatch');
-      }
+      assert.equal(Object.is(out.letter, -0), false, `letter leaked -0 for input ${letter}`);
+      assert.equal(Object.is(out.word, -0), false, `word leaked -0 for input ${word}`);
+      assert.deepEqual(JSON.parse(JSON.stringify(out)), out, 'strict JSON round-trip mismatch');
     },
   ),
 );
@@ -136,7 +130,7 @@ propTest(
       const out = Settings.sanitizePrefs({ size: badNum, maxw: badNum }, false);
       const coercedNum = badNum === null || badNum === '' || badNum === false || badNum === true;
       cx.collect(coercedNum ? 'coerced-num' : 'valid');
-      if (STRICT && coercedNum) {
+      if (coercedNum) {
         assert.equal(out.size, def.size, `size=${JSON.stringify(badNum)} must fall back to default ${def.size}, got ${out.size}`);
         assert.equal(out.maxw, def.maxw, `maxw=${JSON.stringify(badNum)} must fall back to default ${def.maxw}, got ${out.maxw}`);
       }
@@ -151,9 +145,7 @@ propTest(
     (badTime, cx) => {
       const out = Settings.sanitizePrefs({ readingReminderTime: badTime }, false);
       cx.collect(Array.isArray(badTime) ? 'array-time' : 'other');
-      if (STRICT) {
-        assert.equal(typeof out.readingReminderTime, 'string', `readingReminderTime must be string, got ${Array.isArray(out.readingReminderTime) ? 'array' : typeof out.readingReminderTime}`);
-      }
+      assert.equal(typeof out.readingReminderTime, 'string', `readingReminderTime must be string, got ${Array.isArray(out.readingReminderTime) ? 'array' : typeof out.readingReminderTime}`);
     },
   ),
 );

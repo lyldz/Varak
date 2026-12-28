@@ -188,3 +188,25 @@ test('E-Ink teması pasifken gizlenir, kayıtlı eink ayarı cream temasına ge�
   const motionSrc = fs.readFileSync(path.join(__dirname, '..', 'motion.js'), 'utf8');
   assert.match(motionSrc, /dataset\.theme === 'eink'/);
 });
+
+test('readingReminderDays boolean ve sayı dışı değerleri kabul etmez, geçerli sayısal günleri tutar', () => {
+  const clean = sanitizePrefs({ readingReminderDays: [true, false, null, '', ' ', '3', 2, 1.5, 'abc', [4], {}, 7] }, false);
+  assert.deepEqual(clean.readingReminderDays, [2, 3, 7]);
+});
+
+test('null/boş/boolean sayılar varsayılana döner, geçerli sayısal dizeler ve güvenli alanlar korunur', () => {
+  const def = createDefaults(false);
+  for (const bad of [null, '', '   ', false, true, [], {}]) {
+    const out = sanitizePrefs({ size: bad, maxw: bad, letter: bad, word: bad }, false);
+    assert.equal(out.size, def.size, JSON.stringify(bad));
+    assert.equal(out.maxw, def.maxw, JSON.stringify(bad));
+    assert.equal(out.letter, def.letter, JSON.stringify(bad));
+    assert.equal(out.word, def.word, JSON.stringify(bad));
+  }
+  assert.equal(sanitizePrefs({ size: '22', maxw: '700' }, false).size, 22);
+  assert.equal(sanitizePrefs({ readingReminderTime: ['20:00'] }, false).readingReminderTime, '20:00');
+  const neg = sanitizePrefs({ letter: -0, word: -0.001 }, false);
+  assert.equal(Object.is(neg.letter, -0), false);
+  assert.equal(Object.is(neg.word, -0), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(neg)), neg);
+});

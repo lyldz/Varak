@@ -1,4 +1,4 @@
-import { assert, choice, expect, host, knownBug, test, type Choice } from "@anomaly/tear/mbt";
+import { assert, choice, expect, host, test, type Choice } from "@anomaly/tear/mbt";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -245,18 +245,12 @@ export default test<Act, Record<string, never>, { app: typeof sessionHost }>({
       expect(snap.liveViews.length, "no-view-when-closed").toEqual(0);
     } else {
       assert(snap.currentActive, "current-session-active", `current session ${snap.currentId} is inactive`);
-      if (!snap.currentHasView) {
-        knownBug("reader-session-zombie-null-view", { issue: "BUG-12" });
-      }
       assert(
         snap.currentHasView,
         "no-zombie-current-without-view",
         `settled session ${snap.currentId} has null view`,
       );
       expect(snap.liveViews, "live-view-matches-current").toEqual([snap.currentId]);
-    }
-    if (snap.prematureSaves.length > 0) {
-      knownBug("reader-session-premature-save-on-close", { issue: "BUG-14" });
     }
     expect(snap.prematureSaves, "no-premature-save-before-ready").toEqual([]);
   },

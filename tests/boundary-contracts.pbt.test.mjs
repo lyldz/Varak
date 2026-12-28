@@ -7,7 +7,6 @@ const require = createRequire(import.meta.url);
 const Sync = require('../sync-core.js');
 const Live = require('../listen-live-core.js');
 const Timeline = require('../timeline-core.js');
-const STRICT = process.env.VARAK_TEAR_STRICT === '1';
 
 /* ---------- 1. VarakSync: geçersiz / NaN / sınır dışı uzak konum ---------- */
 const dirtyPctGen = gen.oneOf(
@@ -36,17 +35,19 @@ propTest(
       cx.collect(badRemote ? 'invalid-remote-pct' : 'valid-remote-pct');
 
       if (!Number.isFinite(remotePct)) {
-        if (STRICT) {
-          assert.notEqual(decision, 'pull', `decide must not pull non-finite remote percentage: ${remotePct}`);
-          assert.notEqual(decision, 'ask', `decide must not ask to pull non-finite remote percentage: ${remotePct}`);
-        }
+        assert.notEqual(decision, 'pull', `decide must not pull non-finite remote percentage: ${remotePct}`);
+        assert.notEqual(decision, 'ask', `decide must not ask to pull non-finite remote percentage: ${remotePct}`);
+      }
+      if (badRemote) {
+        assert.equal(decision, 'none', `invalid remote percentage must be a safe no-op: ${remotePct}`);
+        const copy = { ...book };
+        Sync.applyRemote(copy, remote, 'a1', 5000);
+        assert.deepEqual(copy, book, 'applyRemote must not modify book for invalid remote percentage');
       }
       if (decision === 'pull') {
         const copy = { ...book };
         Sync.applyRemote(copy, remote, 'a1', 5000);
-        if (STRICT) {
-          assert.ok(Number.isFinite(copy.pct) && copy.pct >= 0 && copy.pct <= 1, `applyRemote corrupted book.pct: ${copy.pct}`);
-        }
+        assert.ok(Number.isFinite(copy.pct) && copy.pct >= 0 && copy.pct <= 1, `applyRemote corrupted book.pct: ${copy.pct}`);
       }
     },
   ),
@@ -73,9 +74,7 @@ propTest(
       );
       cx.collect(readLen < 0 ? 'negative-readLen' : readLen === 0 ? 'zero-readLen' : 'positive-readLen');
       assert.ok(out.length <= maxChars, `context length ${out.length} exceeded maxChars ${maxChars}`);
-      if (STRICT || readLen >= 0) {
-        assert.equal(out.includes(SPOILER), false, `spoiler leaked when readLen=${readLen}`);
-      }
+      assert.equal(out.includes(SPOILER), false, `spoiler leaked when readLen=${readLen}`);
     },
   ),
 );
@@ -110,11 +109,7 @@ propTest(
         usage: { promptTokens, cachedTokens, responseTokens },
       });
       cx.collect(est.source);
-      const hasNonFiniteInput = [elapsedMs, inputBytes, outputBytes, promptTokens, cachedTokens, responseTokens]
-        .some(v => typeof v === 'number' && !Number.isFinite(v));
-      if (STRICT || !hasNonFiniteInput) {
-        assert.ok(Number.isFinite(est.usd) && est.usd >= 0 && !Object.is(est.usd, -0), `invalid cost usd: ${est.usd}`);
-      }
+      assert.ok(Number.isFinite(est.usd) && est.usd >= 0 && !Object.is(est.usd, -0), `invalid cost usd: ${est.usd}`);
 
       const next = Live.nextLiveState(state, event);
       assert.ok(Live.LIVE_STATES.includes(next), `nextLiveState returned invalid state: ${next}`);
@@ -135,9 +130,7 @@ propTest(
       const label = Timeline.fmtGap(sec);
       cx.collect(sec < 3600 ? 'under-hour' : sec < 86400 ? 'under-day' : 'days');
       assert.equal(typeof label, 'string');
-      if (STRICT) {
-        assert.doesNotMatch(label, /\b60 dk ara$/, `fmtGap produced 60 dk for sec=${sec}: "${label}"`);
-      }
+      assert.doesNotMatch(label, /\b60 dk ara$/, `fmtGap produced 60 dk for sec=${sec}: "${label}"`);
     },
   ),
 );
@@ -154,10 +147,8 @@ propTest(
       const remote = [{ id: 'sess-dup', bookId: 'b1', start: baseStart + deltaSec, secs: secs2 }];
       const merged = Timeline.mergeSessions(local, remote, [{ id: 'b1', title: 'Kitap' }]);
       cx.collect(deltaSec > Timeline.DEDUPE_WINDOW_SEC ? 'delta-gt-90s' : 'delta-le-90s');
-      if (STRICT || deltaSec <= Timeline.DEDUPE_WINDOW_SEC) {
-        assert.equal(merged.length, 1, `duplicate session id survived merge when deltaSec=${deltaSec}`);
-        assert.equal(merged[0].secs, Math.max(secs1, secs2));
-      }
+      assert.equal(merged.length, 1, `duplicate session id survived merge when deltaSec=${deltaSec}`);
+      assert.equal(merged[0].secs, Math.max(secs1, secs2));
     },
   ),
 );

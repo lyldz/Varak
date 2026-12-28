@@ -57,10 +57,13 @@ test('tek elle alt başparmak erişim çubuğu (#readerDock) 5 temel eylemi net 
     if (spec.extra) assert.match(attrs, spec.extra, `#${spec.id} ARIA durum öznitelikleri eksik`);
   });
 
-  // Üst çubuğun 4 okuyucu ikonu bozulmamalı
+  // Okuyucu üst çubuğunda yalnız geri düğmesi ve başlık/yazar kalır; alt çubuktaki Aa, Yer imi ve Menü üstte yinelenmez
   const barHtml = html.slice(html.indexOf('<header id="bar">'), html.indexOf('</header>') + 9);
-  for (const id of ['btnBackHome', 'btnAa', 'btnMark', 'btnMore']) {
+  for (const id of ['btnBackHome', 'barMid', 'barTitle', 'barAuthor']) {
     assert.ok(barHtml.includes(`id="${id}"`), `üst çubukta #${id} korunmalı`);
+  }
+  for (const id of ['btnAa', 'btnMark', 'btnMore']) {
+    assert.ok(!barHtml.includes(`id="${id}"`), `alt çubuğa taşınan #${id} üst çubukta yinelenmemeli`);
   }
 });
 

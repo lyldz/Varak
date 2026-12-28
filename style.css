@@ -556,7 +556,7 @@ body[data-theme=eink] #selBar{box-shadow:none}
 #undoBtn:focus-visible{outline:2px solid var(--bg);outline-offset:2px}
 
 /* Ana ekran */
-body:not(.hasBook) #reader,body:not(.hasBook) #foot,body:not(.hasBook) #btnBackHome,body:not(.hasBook) #btnMark,body:not(.hasBook) #btnAa,body:not(.hasBook) #btnStats,body:not(.hasBook) #btnMore,body:not(.hasBook) #btnLib{display:none}
+body:not(.hasBook) #reader,body:not(.hasBook) #foot,body:not(.hasBook) #btnBackHome,body:not(.hasBook) #btnStats,body:not(.hasBook) #btnLib{display:none}
 body.hasBook #btnLib,body.hasBook #btnStats,body.hasBook #homeMeta,body.hasBook #homeBrand,body.hasBook #btnUpdBadge{display:none}
 body[data-pane]:not([data-pane="home"]) #homeMeta{display:none}
 #homeBrand{display:flex;align-items:baseline;gap:7px;background:none;border:0;padding:4px 8px 4px 10px;color:var(--fg);cursor:pointer;flex:none}
@@ -1558,7 +1558,7 @@ body[data-theme=eink] .askChapterHead::after{transition:none}
 #sAskDirect,#sAskGemini,#sAskDeepseek{display:flex;flex-direction:column;gap:inherit}
 
 /* ---------- Okuyucu menüleri: üst çubuk, kitap menüsü, Notlar ve Kaydedilenler, okuma ayarları ---------- */
-/* Kitap açıkken üst çubuk: sol başlık + yazar, Aa, yer imi, menü */
+/* Kitap açıkken üst çubuk: geri düğmesi ve sol başlık + yazar (yer imi, Aa ve menü alt hızlı erişim çubuğunda) */
 body.hasBook #bar{
   height:calc(var(--sat) + 66px);
   padding:calc(var(--sat) + 8px) 8px 8px;
@@ -1574,17 +1574,6 @@ body.hasBook #barTitle{
 }
 body.hasBook #barAuthor{display:block;font-size:11.5px;line-height:1.2;color:var(--mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.hasBook #barProg{display:none}
-body.hasBook #btnAa{
-  flex:none;width:40px;height:40px;padding:0;border-radius:11px;
-  border:1px solid color-mix(in srgb,var(--accent) 48%,var(--line));
-  background:color-mix(in srgb,var(--accent) 10%,var(--card));
-  font-family:var(--disp);font-size:21px;font-weight:700;color:var(--fg);
-}
-body.hasBook #btnAa.on{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 34%,var(--card)),color-mix(in srgb,var(--accent) 18%,var(--card)));border-color:var(--accent)}
-body.hasBook #btnMark,body.hasBook #btnMore{flex:none;width:38px;height:40px;padding:0}
-body.hasBook #btnMark[aria-pressed="true"]{background:none;color:var(--accent)}
-body.hasBook #btnMark[aria-pressed="true"] svg.i path{fill:currentColor}
-body.hasBook #btnMore svg.i{width:24px;height:24px}
 
 #mMore,#mSaved,#mAa{
   --menuSurface:color-mix(in srgb,var(--accent) 8%,var(--card));
@@ -1869,8 +1858,6 @@ body[data-theme=eink] #mAa .aaTabs button.on{color:var(--bg)}
 @media (max-width:380px){
   body.hasBook #bar{gap:2px;padding-left:4px;padding-right:4px}
   body.hasBook #btnBackHome{width:34px}
-  body.hasBook #btnAa{width:36px}
-  body.hasBook #btnMark,body.hasBook #btnMore{width:34px}
   #mAa .aaSheet .mBody{padding-left:10px;padding-right:10px}
   #mAa .aaTabs{margin-left:10px;margin-right:10px}
   #mMore .bmBook{padding-left:12px;padding-right:12px}
@@ -2158,10 +2145,10 @@ body.hasBook:not(.chromeOff):not(.focus) #jumpBack,body.hasBook:not(.chromeOff):
 .seg button,button.primary,.hViewSeg.full button,.statsSeg button,.hTabs button,#bnav button,.orbSubActBtn,.orbPrimaryBtn{min-height:44px}
 #mSaved .savedEntryAct{min-height:44px;min-width:44px;padding:6px 6px}
 #mAsk .askTabBtn,#mAsk #askSugs button,#mAsk .askSubAcc,.askChapterHead{min-height:44px}
-body.hasBook #btnBackHome,body.hasBook #btnAa,body.hasBook #btnMark,body.hasBook #btnMore{position:relative;width:44px;height:44px}
+body.hasBook #btnBackHome{position:relative;width:44px;height:44px}
 @media (max-width:380px){
-  body.hasBook #btnBackHome,body.hasBook #btnAa,body.hasBook #btnMark,body.hasBook #btnMore{width:42px;height:44px}
-  body.hasBook #btnBackHome::after,body.hasBook #btnAa::after,body.hasBook #btnMark::after,body.hasBook #btnMore::after{content:'';position:absolute;left:50%;top:50%;min-width:44px;min-height:44px;width:100%;height:100%;transform:translate(-50%,-50%)}
+  body.hasBook #btnBackHome{width:42px;height:44px}
+  body.hasBook #btnBackHome::after{content:'';position:absolute;left:50%;top:50%;min-width:44px;min-height:44px;width:100%;height:100%;transform:translate(-50%,-50%)}
 }
 
 /* Yedek hatırlatması, not araması, Veri ve gizlilik */

@@ -1700,7 +1700,7 @@ test('v107.03: titreşim yalnız speakReply ilk ses parçasında (onChunk 0) 1 k
   await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
   assert.equal(await page.evaluate(() => window.__listenMock.hapticCalls), 1, '3 parçalı asıl cevapta tam 1 kez (index 0) titremeli');
 
-  // 4. Menüden Titreşim kapatılınca sonraki cevapta hiç titremez
+  // 4. Menüden Titreşim kapatılınca (açık -> kapalı) test titreşimi olmaz ve sonraki cevapta hiç titremez
   await page.locator('#listenMore').click();
   await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
   assert.equal(await page.locator('#listenHapticRow').getAttribute('aria-pressed'), 'true');
@@ -1709,6 +1709,7 @@ test('v107.03: titreşim yalnız speakReply ilk ses parçasında (onChunk 0) 1 k
   assert.equal(await page.locator('#listenHapticRow').getAttribute('aria-pressed'), 'false');
   assert.equal(await page.locator('#listenHapticVal').textContent(), 'Kapalı');
   assert.equal(await page.evaluate(() => window.__listenMock.prefs.listenHaptic), false);
+  assert.equal(await page.evaluate(() => window.__listenMock.hapticCalls), 1, 'Titreşim kapatılırken test titreşimi tetiklenmemeli');
   await page.keyboard.press('Escape');
 
   await page.evaluate(() => { window.__listenMock.askDelay = 0; window.__listenMock.speakChunks = 2; });
@@ -1718,6 +1719,15 @@ test('v107.03: titreşim yalnız speakReply ilk ses parçasında (onChunk 0) 1 k
   await page.waitForFunction(() => document.querySelector('#listenThread').textContent.includes('Titreşimsiz soru'));
   await page.waitForFunction(() => document.querySelector('#listenOrb').dataset.state === 'idle');
   assert.equal(await page.evaluate(() => window.__listenMock.hapticCalls), 1, 'listenHaptic kapalıyken titrememeli');
+
+  // 5. Menüden Titreşim tekrar açılınca (kapalı -> açık) anında 1 kez test titreşimi tetiklenir
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  await page.locator('#listenHapticRow').click();
+  assert.equal(await page.locator('#listenHapticRow').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#listenHapticVal').textContent(), 'Açık');
+  assert.equal(await page.evaluate(() => window.__listenMock.prefs.listenHaptic), true);
+  assert.equal(await page.evaluate(() => window.__listenMock.hapticCalls), 2, 'Titreşim açıldığında anında 1 test titreşimi tetiklenmeli');
   assert.deepEqual(pageErrors, []);
 });
 

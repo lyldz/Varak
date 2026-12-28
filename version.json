@@ -1,9 +1,9 @@
 {
-  "version": "107.03",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.03.apk",
+  "version": "107.04",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v107.04.apk",
   "notes": [
-    "Varak Dinle'ye eller serbest mod ve tıklanabilir küre eklendi: karşılama ve cevap sesi bitince ~300 ms sonra otomatik dinleme başlar, küreye dokunarak susturup dinleyebilir veya menüden \"Otomatik dinleme\"yi kapatabilirsin.",
-    "Gemini asıl cevabı sesli olarak çalmaya başladığı anda anlık, orta güçlükte dokunsal titreşim eklendi (menüden \"Titreşim\" ile açılıp kapatılabilir; ara tepkilerde ve karşılamada titremez).",
-    "Varak Dinle artık her açılışta temiz soru ekranıyla başlar; önceki konuşmalar silinmez, Yazılı mod → Geçmiş sekmesinde saklanır."
+    "Varak Dinle'de Android 13–15 ve Xiaomi/HyperOS cihazlarda çalışmayan dokunsal titreşim düzeltildi (VibrationAttributes + tek vuruşlu titreşim).",
+    "Varak Dinle menüsünde \"Titreşim\" anahtarı açıldığında ayarın çalıştığını anında doğrulayan tek test titreşimi eklendi.",
+    "Okuyucu üst çubuğunda alt menüyle yinelenen Aa, Yer imi ve ⋯ düğmeleri kaldırıldı; üstte yalnız geri düğmesi ve kitap adı/yazarı kaldı."
   ]
 }

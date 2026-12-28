@@ -360,18 +360,24 @@
     if (event && playing && event.id === playing.id) playing.finish(event);
   }
 
-  function triggerHaptic() {
-    const bridge = audioBridge();
-    if (bridge) {
-      void nativeCall('haptic');
-      return true;
-    }
+  function fallbackWebHaptic() {
     try {
       if (typeof root.navigator?.vibrate === 'function') {
-        return !!root.navigator.vibrate(30);
+        return !!root.navigator.vibrate(45);
       }
     } catch {}
     return false;
+  }
+
+  function triggerHaptic() {
+    const bridge = audioBridge();
+    if (bridge) {
+      return nativeCall('haptic').then(
+        ok => (ok ? true : fallbackWebHaptic()),
+        () => fallbackWebHaptic(),
+      );
+    }
+    return fallbackWebHaptic();
   }
 
   function wavDurationMs(bytes, speed, fallbackText = '') {

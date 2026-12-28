@@ -826,6 +826,7 @@
         <button type="button" id="listenOrb" class="listenOrb" data-state="idle" aria-label="Dinlemek için dokun" aria-pressed="false"><i class="listenOrbRing" aria-hidden="true"></i><span class="listenOrbDots" aria-hidden="true"><i></i><i></i><i></i></span></button>
         <div id="listenStateText" class="listenStateText" role="status" aria-live="polite">Hazır</div>
         <div id="listenOrbHint" class="listenOrbHint" aria-live="polite">Konuşmak için küreye dokun</div>
+        <p id="listenLiveBar" class="listenLiveBar" aria-live="polite" hidden></p>
         <p id="listenHintNote" class="listenHintNote" role="status" hidden></p>
         <div id="listenTtsNote" class="listenTtsNote" role="status" hidden><span id="listenTtsNoteText"></span><button type="button" id="listenTtsRetry">Tekrar dene</button></div>
         <div id="listenJumpCard" class="listenJumpCard" role="region" aria-label="Konum onayı" hidden>
@@ -903,7 +904,15 @@
       <button type="button" id="listenAutoListenRow" class="listenRowBtn listenToggleRow" aria-pressed="true"><span>Otomatik dinleme</span><span id="listenAutoListenVal" class="listenToggleState">Açık</span></button>
       <button type="button" id="listenHapticRow" class="listenRowBtn listenToggleRow" aria-pressed="true"><span>Titreşim</span><span id="listenHapticVal" class="listenToggleState">Açık</span></button>
       <p id="listenHapticDiag" class="listenHapticDiag" aria-live="polite">Köprü: yok · Web</p>
-      <div class="listenMenuRow listenSttRow" role="group" aria-label="Ses algılama">
+      <div class="listenMenuRow listenModeRow" role="group" aria-label="Konuşma modu">
+        <span class="listenSttLabel">Konuşma modu</span>
+        <div class="listenSttSeg">
+          <button type="button" id="listenModeEcon" class="listenSttBtn" aria-pressed="true">Ekonomik</button>
+          <button type="button" id="listenModeLive" class="listenSttBtn" aria-pressed="false">Canlı</button>
+        </div>
+        <p id="listenModeNote" class="listenModeNote" hidden></p>
+      </div>
+      <div id="listenSttRow" class="listenMenuRow listenSttRow" role="group" aria-label="Ses algılama">
         <span class="listenSttLabel">Ses algılama</span>
         <div class="listenSttSeg">
           <button type="button" id="listenSttAuto" class="listenSttBtn" aria-pressed="true">Akıllı (Gemini)</button>
@@ -1168,6 +1177,7 @@
 <script src="ask-registry.js?v=1"></script>
 <script src="ask-core.js?v=2"></script>
 <script src="listen-core.js?v=1"></script>
+<script src="listen-live-core.js?v=1"></script>
 <script src="ask-catalog-core.js?v=1"></script>
 <script src="pdf-jobs-core.js?v=1"></script>
 <script src="file-import-core.js?v=1"></script>
@@ -1189,6 +1199,7 @@
 <script src="ask.js?v=2"></script>
 <script type="module" src="tts.js?v=1"></script>
 <script src="listen-io.js?v=1"></script>
+<script src="listen-live.js?v=1"></script>
 <script src="listen.js?v=1"></script>
 </body>
 </html>

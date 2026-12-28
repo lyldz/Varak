@@ -50,13 +50,28 @@
     cast: [], castLoaded: false, castOpen: false, castReadLen: null,
     questionsOpen: true, questionsFor: '',
     subSheet: null, textMode: false, histTab: false, histSelected: null, history: [],
-    voice: 'Kore', speed: 1, sttMode: 'auto', listenHaptic: true, listenAutoListen: true, hapticDiagFallback: null, orb: 'idle',
+    voice: 'Kore', speed: 1, listenMode: 'economic', sttMode: 'auto', listenHaptic: true, listenAutoListen: true, hapticDiagFallback: null, orb: 'idle',
+    liveState: 'idle', liveUserText: '', liveModelText: '', liveMetricsText: '', liveSleepNotice: false,
     listeningActive: false, stoppingMic: false, transcribing: false, autoListenTriggered: false, micMode: 'device', micPartial: '',
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null, hintText: '',
     pendingJump: null, jumpHadNoSavedText: false, dismissedJumpKey: '',
     liveTurnIndex: -1, liveSync: null, fillerPlaying: false, fillerTimer: 0, autoListenTimer: 0, fillerSeed: 0, recentFillers: [],
     castAbort: null, qAbort: null, askAbort: null, speakAbort: null, fillerAbort: null, greetAbort: null, preloadAbort: null, micAbort: null,
   };
+  const liveClient = () => (typeof window !== 'undefined' && window.VarakListenLiveClient ? window.VarakListenLiveClient : null);
+  const hasLiveBridge = () => {
+    const L = liveClient();
+    return !!(L && typeof L.isSupported === 'function' && L.isSupported());
+  };
+  const hasGeminiTtsKeys = () => {
+    if (typeof window === 'undefined' || !window.VarakTts) return false;
+    if (typeof window.VarakTts.getKeysSync === 'function') {
+      const k = window.VarakTts.getKeysSync();
+      if (k !== null && k !== undefined) return !!(String(k.key1 || '').trim() || String(k.key2 || '').trim());
+    }
+    return true;
+  };
+  const isLiveEffective = () => state.listenMode === 'live' && hasLiveBridge() && hasGeminiTtsKeys();
 
   function abortKey(key) {
     if (state[key]) {
@@ -115,6 +130,12 @@
     const def = C && Number.isFinite(Number(C.DEFAULT_SPEED)) ? Number(C.DEFAULT_SPEED) : 1;
     return clampSpeed(Number.isFinite(n) ? n : def);
   }
+  function readListenMode() {
+    const pref = readHostPrefs().listenMode;
+    if (pref === 'live' || pref === 'economic') return pref;
+    const saved = safeLS.get('varak.listenMode');
+    return saved === 'live' ? 'live' : 'economic';
+  }
   function readSttMode() {
     const pref = readHostPrefs().listenSttMode;
     if (pref === 'auto' || pref === 'device') return pref;
@@ -140,6 +161,7 @@
     }
     if (patch.listenVoice != null) safeLS.set('varak.listenVoice', String(patch.listenVoice));
     if (patch.listenSpeed != null) safeLS.set('varak.listenSpeed', String(patch.listenSpeed));
+    if (patch.listenMode != null) safeLS.set('varak.listenMode', String(patch.listenMode));
     if (patch.listenSttMode != null) safeLS.set('varak.listenSttMode', String(patch.listenSttMode));
     if (typeof patch.listenHaptic === 'boolean') safeLS.set('varak.listenHaptic', String(patch.listenHaptic));
     if (typeof patch.listenAutoListen === 'boolean') safeLS.set('varak.listenAutoListen', String(patch.listenAutoListen));
@@ -532,6 +554,13 @@
     if (isAudio) orb.dataset.audio = 'true';
     else delete orb.dataset.audio;
   }
+  function updateLiveBarUi() {
+    const bar = $('listenLiveBar');
+    if (!bar) return;
+    const show = isLiveEffective() && state.liveState !== 'idle' && !!state.liveMetricsText;
+    bar.textContent = show ? state.liveMetricsText : '';
+    bar.hidden = !show;
+  }
   function updateOrbControls() {
     const orb = $('listenOrb');
     const orbHint = $('listenOrbHint');
@@ -540,7 +569,29 @@
     let sub = 'Konuşmak için küreye dokun';
     let bar = state.listenAutoListen ? 'Eller serbest · Küreye dokun' : 'Konuşmak için küreye dokun';
     let pressed = false;
-    if (state.transcribing) {
+    if (isLiveEffective()) {
+      if (state.liveState === 'connecting' || state.liveState === 'reconnecting') {
+        aria = 'Bağlanıyor, iptal etmek için dokun';
+        sub = 'İptal için küreye dokun';
+        bar = 'Canlı bağlanıyor · İptal için dokun';
+        pressed = false;
+      } else if (state.liveState === 'listening') {
+        aria = 'Canlı dinliyorum, beklemeye almak için dokun';
+        sub = 'Doğal konuş · Duraklatmak için küreye dokun';
+        bar = 'Canlı · Duraklatmak için küreye dokun';
+        pressed = true;
+      } else if (state.liveState === 'speaking') {
+        aria = 'Konuşuyor, sözünü kesmek için dokun';
+        sub = 'Sözünü kesmek için konuş ya da küreye dokun';
+        bar = 'Canlı konuşuyor · Kesmek için dokun';
+        pressed = true;
+      } else {
+        aria = 'Canlı sohbeti başlatmak için dokun';
+        sub = state.liveSleepNotice ? 'Beklemede · Devam için küreye dokun' : 'Canlı sohbet için küreye dokun';
+        bar = state.liveSleepNotice ? 'Beklemede · Devam için küreye dokun' : 'Canlı mod · Küreye dokun';
+        pressed = false;
+      }
+    } else if (state.transcribing) {
       aria = 'Çözümleniyor, iptal etmek için dokun';
       sub = 'İptal için küreye dokun';
       bar = 'Çözümleniyor · İptal için dokun';
@@ -584,10 +635,14 @@
     if (orbSmall) orbSmall.dataset.state = out;
     const txt = $('listenStateText');
     if (txt) {
-      if (state.transcribing && out === 'thinking') txt.textContent = 'Çözümleniyor…';
+      if (isLiveEffective() && state.liveState === 'connecting') txt.textContent = 'Bağlanıyor…';
+      else if (isLiveEffective() && state.liveState === 'reconnecting') txt.textContent = 'Yeniden bağlanıyor…';
+      else if (isLiveEffective() && state.liveState === 'idle' && state.liveSleepNotice) txt.textContent = 'Beklemede';
+      else if (state.transcribing && out === 'thinking') txt.textContent = 'Çözümleniyor…';
       else if (out === 'listening' && state.micMode === 'audio') txt.textContent = 'Dinliyorum…';
       else txt.textContent = STATE_TEXT[out] || STATE_TEXT.idle;
     }
+    updateLiveBarUi();
     updateOrbControls();
   }
   function setQuestionsOpen(on, { scroll = false, load = true } = {}) {
@@ -760,6 +815,14 @@
         clearError();
         setOrb('idle');
         beginListening();
+      } else if (action === 'switch-economic') {
+        clearError();
+        setListenMode('economic');
+        setOrb('idle');
+      } else if (action === 'live-retry') {
+        clearError();
+        setOrb('idle');
+        startLiveSession();
       }
     };
   }
@@ -873,6 +936,18 @@
       f.className = 'listenMsg listenA listenFiller';
       f.textContent = state.pendingFiller;
       box.appendChild(f);
+    }
+    if (state.liveUserText) {
+      const lu = document.createElement('div');
+      lu.className = 'listenMsg listenUser';
+      lu.textContent = state.liveUserText;
+      box.appendChild(lu);
+    }
+    if (state.liveModelText) {
+      const la = document.createElement('div');
+      la.className = 'listenMsg listenA';
+      la.textContent = state.liveModelText;
+      box.appendChild(la);
     }
     const main = $('listenMain');
     if (main) main.scrollTop = main.scrollHeight;
@@ -1157,6 +1232,10 @@
     setQuestionsOpen(true, { load: false });
     renderThread();
     loadQuestionsFor(state.whoLabel, state.who);
+    if (isLiveEffective()) {
+      if (state.listenAutoListen && !state.textMode && !state.pendingJump) startLiveSession();
+      return;
+    }
     speakGreeting();
     // Bu ses için henüz hiç önbellekli ara tepki yoksa yalnız 1 tane ısıt; tekrar geçişlerde 0 API.
     if (!cachedFillersFor(speakerVoice()).length) preloadActiveFiller();
@@ -1221,6 +1300,18 @@
   async function sendMessage(text) {
     const clean = String(text == null ? '' : text).trim();
     if (!clean || !state.open) return;
+    if (isLiveEffective() && !state.textMode) {
+      clearError();
+      hideHintNote();
+      setQuestionsOpen(false);
+      const L = liveClient();
+      if (L && L.isActive()) {
+        L.sendText(clean);
+      } else {
+        startLiveSession({ initialText: clean });
+      }
+      return;
+    }
     const H = host();
     const N = net();
     const cur = currentBook();
@@ -1458,8 +1549,169 @@
       beginListening({ auto: true });
     }, AUTO_LISTEN_DELAY_MS);
   }
+  function stopLiveSession(reason = 'user') {
+    const L = liveClient();
+    if (L && typeof L.disconnect === 'function') {
+      try { L.disconnect(reason); } catch {}
+    }
+    const wasActive = state.liveState !== 'idle' || !!state.liveUserText || !!state.liveModelText;
+    state.liveState = 'idle';
+    state.liveUserText = '';
+    state.liveModelText = '';
+    state.liveMetricsText = '';
+    if (reason !== 'silence') state.liveSleepNotice = false;
+    state.listeningActive = false;
+    setMicLevel(0);
+    setAudioOrbFlag(false);
+    updateLiveBarUi();
+    if (wasActive) {
+      renderThread();
+      if (state.orb !== 'error') setOrb('idle');
+    } else {
+      updateOrbControls();
+    }
+  }
+  function startLiveSession({ initialText = '', refresh = false } = {}) {
+    if (!state.open || !isLiveEffective() || state.textMode || state.pendingJump) return;
+    const L = liveClient();
+    if (!L || typeof L.connect !== 'function') return;
+    clearAutoListenTimer();
+    clearFillerTimer();
+    abortKey('greetAbort');
+    abortKey('speakAbort');
+    abortKey('fillerAbort');
+    abortKey('askAbort');
+    abortKey('micAbort');
+    const N = net();
+    try { if (N && typeof N.stopSpeaking === 'function') N.stopSpeaking(); } catch {}
+    try { if (N && typeof N.cancelListening === 'function') N.cancelListening(); } catch {}
+    resetMicUi();
+    clearError();
+    hideTtsNote();
+    if (!refresh) hideHintNote();
+    state.liveSleepNotice = false;
+    state.liveState = refresh ? 'reconnecting' : 'connecting';
+    state.liveUserText = initialText ? String(initialText).trim() : '';
+    state.liveModelText = '';
+    if (state.liveUserText) renderThread();
+    setOrb('thinking', 'ask');
+    const myOpen = state.openSeq;
+    const mySeq = ++state.seq;
+    const prefs = readHostPrefs();
+    L.connect({
+      context: state.context,
+      cast: state.cast,
+      character: currentCharacter(),
+      who: state.who,
+      voice: speakerVoice(),
+      turns: state.turns.slice(),
+      initialText,
+      autoFallback: prefs.ttsAutoFallback !== false,
+      callbacks: {
+        onState(st, reason) {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
+          state.liveState = st;
+          if (st === 'listening') {
+            state.listeningActive = true;
+            state.micMode = 'audio';
+            setAudioOrbFlag(true);
+            setOrb('listening', 'listen');
+          } else if (st === 'speaking') {
+            state.listeningActive = false;
+            setAudioOrbFlag(false);
+            setOrb('speaking', 'speak');
+          } else if (st === 'connecting' || st === 'reconnecting') {
+            state.listeningActive = false;
+            setOrb('thinking', 'ask');
+          } else {
+            state.listeningActive = false;
+            state.liveUserText = '';
+            state.liveModelText = '';
+            state.liveMetricsText = '';
+            state.liveSleepNotice = reason === 'silence';
+            setMicLevel(0);
+            setAudioOrbFlag(false);
+            updateLiveBarUi();
+            setOrb('idle');
+            renderThread();
+            if (reason === 'silence') showHintNote('40 sn sessizlik nedeniyle beklemeye alındı.');
+          }
+        },
+        onRms(level) {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
+          if (state.liveState === 'listening') setMicLevel(level);
+        },
+        onSpeakingStart() {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
+          fireReplyHaptic();
+        },
+        onTranscript(ev) {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq || !ev) return;
+          if (ev.role === 'user') state.liveUserText = ev.text || '';
+          else state.liveModelText = ev.text || '';
+          renderThread();
+        },
+        onInterrupted() {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
+          state.liveModelText = '';
+          renderThread();
+        },
+        onTurnComplete(ev) {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq || !ev) return;
+          const q = String(ev.q || '').trim();
+          const a = String(ev.a || '').trim();
+          state.liveUserText = '';
+          state.liveModelText = '';
+          if (a) {
+            const readLen = Number.isFinite(state.readLen) ? state.readLen : 0;
+            state.lastReply = a;
+            state.turns.push({ q: q || '(Sesli soru)', a, n: readLen, at: Date.now() });
+            state.liveTurnIndex = -1;
+            persistThread();
+          }
+          renderThread();
+        },
+        onMetrics(info) {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
+          state.liveMetricsText = (info && info.label) || '';
+          updateLiveBarUi();
+        },
+        onKeySlot(info) {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
+          if (info && info.fallbackUsed) showHintNote('Yedek Gemini anahtarıyla devam ediliyor.');
+        },
+        onRefreshNeeded() {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
+          startLiveSession({ refresh: true });
+        },
+        onError(code) {
+          if (!state.open || myOpen !== state.openSeq || mySeq !== state.seq) return;
+          state.liveState = 'idle';
+          state.listeningActive = false;
+          state.liveUserText = '';
+          state.liveModelText = '';
+          state.liveMetricsText = '';
+          setMicLevel(0);
+          setAudioOrbFlag(false);
+          updateLiveBarUi();
+          renderThread();
+          if (code === 'quota') {
+            showErrorSpec({
+              title: 'Canlı mod kotası doldu',
+              text: 'Gemini Live kotası doldu. Ekonomik moda geçerek sohbete devam edebilirsin.',
+              primary: { label: 'Ekonomik moda geç', act: 'switch-economic' },
+              secondary: { label: 'Tekrar dene', act: 'live-retry' },
+            });
+            return;
+          }
+          showError(code || 'network', () => startLiveSession());
+        },
+      },
+    });
+  }
   function cancelAutoListenAndMic() {
     clearAutoListenTimer();
+    if (state.liveState !== 'idle') stopLiveSession('paused');
     if (state.listeningActive || state.stoppingMic || state.transcribing || state.micAbort) {
       state.micSeq++;
       abortKey('micAbort');
@@ -1634,6 +1886,20 @@
     if (e && e.preventDefault) e.preventDefault();
     if (!state.open) return;
     clearAutoListenTimer();
+    if (isLiveEffective()) {
+      const L = liveClient();
+      if (state.liveState === 'speaking') {
+        if (L && typeof L.interrupt === 'function') L.interrupt();
+        return;
+      }
+      if (state.liveState === 'listening' || state.liveState === 'connecting' || state.liveState === 'reconnecting') {
+        stopLiveSession('user');
+        return;
+      }
+      clearError();
+      startLiveSession();
+      return;
+    }
     if (!net()) { showServiceError(); return; }
     if (state.transcribing) {
       state.micSeq++;
@@ -1931,6 +2197,39 @@
     savePrefs({ listenSpeed: state.speed });
     updateSpeedUi();
   }
+  function updateModeUi() {
+    const econBtn = $('listenModeEcon');
+    const liveBtn = $('listenModeLive');
+    const note = $('listenModeNote');
+    const sttRow = $('listenSttRow');
+    const isLivePref = state.listenMode === 'live';
+    const effectiveLive = isLiveEffective();
+    if (econBtn) econBtn.setAttribute('aria-pressed', String(!isLivePref));
+    if (liveBtn) liveBtn.setAttribute('aria-pressed', String(isLivePref));
+    if (sttRow) sttRow.hidden = effectiveLive;
+    if (note) {
+      let msg = '';
+      if (isLivePref && !hasLiveBridge()) msg = 'Canlı mod Android uygulamasında Gemini anahtarıyla çalışır.';
+      else if (isLivePref && !hasGeminiTtsKeys()) msg = 'Canlı mod için Atölye bölümünden Gemini anahtarı ekle.';
+      else if (effectiveLive) msg = '40 sn sessizlikte otomatik beklemeye geçer.';
+      note.textContent = msg;
+      note.hidden = !msg;
+    }
+    updateLiveBarUi();
+    updateOrbControls();
+  }
+  function setListenMode(mode) {
+    const next = mode === 'live' ? 'live' : 'economic';
+    if (state.listenMode === next) { updateModeUi(); return; }
+    state.listenMode = next;
+    state.liveSleepNotice = false;
+    savePrefs({ listenMode: next });
+    stopLiveSession('mode-switch');
+    stopAudioAndMic();
+    clearError();
+    hideHintNote();
+    updateModeUi();
+  }
   function updateSttUi() {
     const autoBtn = $('listenSttAuto');
     const devBtn = $('listenSttDevice');
@@ -1980,7 +2279,7 @@
     state.subSheet = name;
     const more = $('listenMore');
     if (more) more.setAttribute('aria-expanded', 'false');
-    if (name === 'menu') { resetClearConfirm(); updateSttUi(); updateAutoListenUi(); updateHapticUi(); }
+    if (name === 'menu') { resetClearConfirm(); updateModeUi(); updateSttUi(); updateAutoListenUi(); updateHapticUi(); }
     else if (name === 'voice') renderVoiceList();
     else if (name === 'speed') updateSpeedUi();
     const box = $(SUB[name]);
@@ -2013,7 +2312,13 @@
     cancelLiveSyncTimer();
     state.liveSync = null;
     state.liveTurnIndex = -1;
+    state.liveState = 'idle';
+    state.liveUserText = '';
+    state.liveModelText = '';
+    state.liveMetricsText = '';
+    state.liveSleepNotice = false;
     state.fillerPlaying = false;
+    updateLiveBarUi();
     resetMicUi();
     state.turns = [];
     state.sessionThreads = {};
@@ -2093,11 +2398,13 @@
     state.threadId = threadIdFor(cur.id, state.who);
     state.voice = readVoice();
     state.speed = readSpeed();
+    state.listenMode = readListenMode();
     state.sttMode = readSttMode();
     state.listenHaptic = readHaptic();
     state.listenAutoListen = readAutoListen();
     updatePerson();
     updateSpeedUi();
+    updateModeUi();
     updateSttUi();
     updateAutoListenUi();
     updateHapticUi();
@@ -2105,7 +2412,7 @@
     focusEl($('listenPerson'));
     if (myOpen !== state.openSeq) return;
     const cfg = typeof H.cfg === 'function' ? (H.cfg() || {}) : {};
-    if (!cfg.key) { showError('no-config'); return; }
+    if (!cfg.key && !isLiveEffective()) { showError('no-config'); return; }
     const N = net();
     if (!N) { showServiceError(); return; }
     if (typeof N.collectReadContext === 'function') {
@@ -2145,10 +2452,15 @@
     if (!state.open || myOpen !== state.openSeq) return;
     renderThread();
     loadQuestionsFor(state.whoLabel, state.who);
+    if (isLiveEffective()) {
+      if (state.listenAutoListen && !state.pendingJump) startLiveSession();
+      return;
+    }
     speakGreeting();
     preloadActiveFiller();
   }
   function stopAudioAndMic() {
+    if (state.liveState !== 'idle') stopLiveSession('stop');
     const N = net();
     if (!N) return;
     try { if (typeof N.stopSpeaking === 'function') N.stopSpeaking(); } catch {}
@@ -2269,6 +2581,8 @@
   on('listenClearConfirm', 'click', clearThreads);
   on('listenVoiceRow', 'click', () => { closeSub(false); openSub('voice'); });
   on('listenSpeedRow', 'click', () => { closeSub(false); openSub('speed'); });
+  on('listenModeEcon', 'click', () => setListenMode('economic'));
+  on('listenModeLive', 'click', () => setListenMode('live'));
   on('listenSttAuto', 'click', () => setSttMode('auto'));
   on('listenSttDevice', 'click', () => setSttMode('device'));
   on('listenAutoListenRow', 'click', () => setAutoListen(!state.listenAutoListen));

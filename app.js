@@ -8167,14 +8167,17 @@ window.VarakListenHost = {
   getPrefs: () => ({
     listenSpeed: gp.listenSpeed,
     listenVoice: gp.listenVoice,
+    listenMode: gp.listenMode,
     listenSttMode: gp.listenSttMode,
     listenHaptic: gp.listenHaptic,
     listenAutoListen: gp.listenAutoListen,
+    ttsAutoFallback: gp.ttsAutoFallback,
   }),
   setPrefs: patch => {
     const clean = window.VarakSettings.sanitizePrefs({ ...gp, ...patch }, !!window.VarakNative);
     gp.listenSpeed = clean.listenSpeed;
     gp.listenVoice = clean.listenVoice;
+    gp.listenMode = clean.listenMode;
     gp.listenSttMode = clean.listenSttMode;
     gp.listenHaptic = clean.listenHaptic;
     gp.listenAutoListen = clean.listenAutoListen;

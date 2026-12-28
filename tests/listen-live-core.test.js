@@ -1,0 +1,129 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Live = require('../listen-live-core.js');
+const Settings = require('../settings-core.js');
+
+test('varsayılan konuşma modu Ekonomik ve listenMode sadece economic|live kabul eder', () => {
+  const def = Settings.createDefaults(true);
+  assert.equal(def.listenMode, 'economic');
+  assert.equal(Settings.sanitizePrefs({}).listenMode, 'economic');
+  assert.equal(Settings.sanitizePrefs({ listenMode: 'live' }).listenMode, 'live');
+  assert.equal(Settings.sanitizePrefs({ listenMode: 'invalid' }).listenMode, 'economic');
+});
+
+test('buildLiveSetup: gemini-live-1, 30 ses, transcription, VAD, compression ve thinkingLevel MINIMAL', () => {
+  const { setup } = Live.buildLiveSetup({
+    voice: 'Aoede',
+    systemPrompt: 'Anlatıcı talimatı',
+  });
+  assert.equal(setup.model, 'models/gemini-live-1');
+  assert.deepEqual(setup.generationConfig.responseModalities, ['AUDIO']);
+  assert.equal(setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Aoede');
+  assert.deepEqual(setup.generationConfig.thinkingConfig, { thinkingLevel: 'MINIMAL' });
+  assert.deepEqual(setup.inputAudioTranscription, {});
+  assert.deepEqual(setup.outputAudioTranscription, {});
+  assert.equal(setup.realtimeInputConfig.automaticActivityDetection.disabled, false);
+  assert.equal(setup.realtimeInputConfig.automaticActivityDetection.prefixPaddingMs, 240);
+  assert.equal(setup.realtimeInputConfig.automaticActivityDetection.silenceDurationMs, 750);
+  assert.equal(setup.contextWindowCompression.triggerTokens, 20000);
+  assert.equal(setup.contextWindowCompression.slidingWindow.targetTokens, 12000);
+  assert.deepEqual(setup.sessionResumption, {});
+  assert.equal(setup.systemInstruction.parts[0].text, 'Anlatıcı talimatı');
+
+  // Geçersiz ses varsayılan Kore'ye düşer; includeThinking=false thinkingConfig çıkarır.
+  const noThink = Live.buildLiveSetup({ voice: 'BilinmeyenSes', includeThinking: false, resumptionHandle: 'h-123' });
+  assert.equal(noThink.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, 'Kore');
+  assert.equal('thinkingConfig' in noThink.setup.generationConfig, false);
+  assert.deepEqual(noThink.setup.sessionResumption, { handle: 'h-123' });
+});
+
+test('buildLiveContext: 16.000 karakter tavanı ve katı readLen spoiler kilidi', () => {
+  const secretSpoiler = 'SPOILER_SON_BOLUM_KATIL_X';
+  const readPart = 'Başlangıç bölümü metni. '.repeat(250) + 'Aktif sahne metni. '.repeat(900);
+  const fullText = readPart + ' ' + secretSpoiler;
+  const ctx = {
+    title: 'Melekler ve Şeytanlar',
+    chapter: '42. Bölüm',
+    pct: 0.48,
+    text: fullText,
+    readLen: readPart.length,
+  };
+  const cast = [
+    { id: 'narrator', name: 'Anlatıcı' },
+    { id: 'c:langdon', name: 'Robert Langdon', aliases: ['Langdon'] },
+    { id: 'c:vetra', name: 'Vittoria Vetra', aliases: ['Vetra'] },
+  ];
+
+  const out = Live.buildLiveContext(ctx, cast);
+  assert.ok(out.length <= Live.MAX_CONTEXT_CHARS, `Bağlam 16000 karakteri aşmamalı: ${out.length}`);
+  assert.ok(!out.includes(secretSpoiler), 'readLen sonrasındaki spoiler metni asla sızmamalı');
+  assert.ok(out.includes('Melekler ve Şeytanlar'));
+  assert.ok(out.includes('Robert Langdon (Langdon)'));
+  assert.ok(out.includes('Vittoria Vetra (Vetra)'));
+  assert.ok(out.includes('Aktif sahne metni.'));
+});
+
+test('buildLiveSystemPrompt: Anlatıcı 3. şahıs ve karakter 1. şahıs/lakap kuralları', () => {
+  const narr = Live.buildLiveSystemPrompt({
+    bookTitle: 'Körlük',
+    who: 'narrator',
+    character: { id: 'narrator', name: 'Anlatıcı' },
+    contextText: 'Okunan parça.',
+  });
+  assert.match(narr, /3\. şahıs/);
+  assert.match(narr, /SONRASI KESİNLİKLE YASAK/);
+
+  const ch = Live.buildLiveSystemPrompt({
+    bookTitle: 'Körlük',
+    who: 'c:gizli',
+    character: { id: 'c:gizli', name: 'Gölge', nick: true },
+    contextText: 'Okunan parça.',
+  });
+  assert.match(ch, /"Gölge" kişisisin/);
+  assert.match(ch, /Gerçek adın ve kimliğin henüz açıklanmadı/);
+});
+
+test('estimateLiveCost ve formatLiveStatus: usageMetadata ve PCM tahmini doğru hesaplanır', () => {
+  const fromUsage = Live.estimateLiveCost({
+    usage: { promptTokens: 20000, cachedTokens: 15000, responseTokens: 1000 },
+  });
+  assert.equal(fromUsage.source, 'usage');
+  assert.ok(fromUsage.usd > 0.01 && fromUsage.usd < 0.03);
+
+  const fromBytes = Live.estimateLiveCost({
+    elapsedMs: 102000,
+    inputBytes: 32000 * 60,
+    outputBytes: 48000 * 40,
+  });
+  assert.equal(fromBytes.source, 'estimate');
+  assert.ok(fromBytes.usd > 0.01 && fromBytes.usd < 0.04);
+
+  assert.equal(Live.formatLiveStatus({ elapsedMs: 102000, costUsd: 0.04, state: 'listening' }), 'Canlı · 01:42 · ~$0,04');
+  assert.equal(Live.formatLiveStatus({ elapsedMs: 5000, costUsd: 0, state: 'connecting' }), 'Bağlanıyor… · 00:05 · ~$0,00');
+  assert.equal(Live.SILENCE_SLEEP_MS, 40000);
+});
+
+test('classifyLiveCloseCode ve nextLiveState: kota, yetki, normal kapanış ve durum geçişleri', () => {
+  assert.equal(Live.classifyLiveCloseCode(1000, 'normal'), '');
+  assert.equal(Live.classifyLiveCloseCode(401, 'API_KEY_INVALID'), 'auth');
+  assert.equal(Live.classifyLiveCloseCode(1011, 'RESOURCE_EXHAUSTED'), 'quota');
+  assert.equal(Live.classifyLiveCloseCode(429, 'rate limit'), 'quota');
+  assert.equal(Live.classifyLiveCloseCode(1006, 'eof'), 'network');
+
+  assert.equal(Live.nextLiveState('idle', 'connect'), 'connecting');
+  assert.equal(Live.nextLiveState('connecting', 'ready'), 'listening');
+  assert.equal(Live.nextLiveState('listening', 'speak'), 'speaking');
+  assert.equal(Live.nextLiveState('speaking', 'interrupt'), 'listening');
+  assert.equal(Live.nextLiveState('listening', 'sleep'), 'idle');
+  assert.equal(Live.nextLiveState('speaking', 'fail'), 'error');
+});
+
+test('buildRefreshRecap: 8 dk tazeleme için son 4 turu özetler', () => {
+  const turns = Array.from({ length: 6 }, (_, i) => ({ q: `Soru ${i + 1}`, a: `Yanıt ${i + 1}` }));
+  const recap = Live.buildRefreshRecap(turns, 4);
+  assert.ok(!recap.includes('Soru 1'));
+  assert.ok(recap.includes('Soru 3'));
+  assert.ok(recap.includes('Yanıt 6'));
+});

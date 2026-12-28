@@ -101,6 +101,8 @@ body:is([data-theme=dark],[data-theme=black],[data-theme=navy],[data-theme=fores
 .listenWelcome{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
 #listenStateText{margin-top:6px;font-size:13px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
 .listenOrbHint{margin:0;font-size:12.5px;line-height:1.35;color:var(--listen-mut);max-width:360px;overflow-wrap:anywhere}
+.listenLiveBar{margin:0;font-size:12.5px;line-height:1.3;color:var(--listen-mut);font-variant-numeric:tabular-nums;white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}
+.listenLiveBar[hidden]{display:none!important}
 .listenHintNote{margin:0;font-size:12.5px;line-height:1.4;color:var(--listen-mut);max-width:360px}
 .listenTtsNote{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:420px;padding:6px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--err-text);font-size:12.5px;line-height:1.4}
 .listenTtsNote button{min-height:44px;padding:6px 12px;font-size:12.5px;font-weight:700;background:var(--soft);border:1px solid var(--line);color:var(--fg)}
@@ -190,7 +192,11 @@ body:is([data-theme=dark],[data-theme=black],[data-theme=navy],[data-theme=fores
 .listenToggleState{flex:none;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--soft);color:var(--listen-mut);font-size:12.5px;font-weight:700;line-height:1.2}
 .listenToggleRow[aria-pressed="true"] .listenToggleState{background:color-mix(in srgb,var(--accentSoft) 65%,var(--card));border-color:var(--accent);color:var(--fg)}
 .listenHapticDiag{margin:-2px 0 2px;padding:0 12px 4px;font-size:12px;line-height:1.3;color:var(--listen-mut);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.listenModeRow{gap:6px;padding:8px 12px;border-top:1px solid var(--line);margin-top:4px}
+.listenModeNote{margin:2px 0 0;font-size:12px;line-height:1.35;color:var(--listen-mut);overflow-wrap:anywhere}
+.listenModeNote[hidden]{display:none!important}
 .listenSttRow{gap:6px;padding:8px 12px;border-top:1px solid var(--line);margin-top:4px}
+.listenSttRow[hidden]{display:none!important}
 .listenSttLabel{font-size:13px;font-weight:700;color:var(--fg)}
 .listenSttSeg{display:grid;grid-template-columns:1fr 1fr;gap:6px;min-width:0}
 .listenSttBtn{min-height:44px;min-width:44px;padding:8px 10px;font-size:13px;font-weight:700;background:var(--soft);border:1px solid var(--line);border-radius:12px;color:var(--fg);cursor:pointer;overflow-wrap:anywhere}

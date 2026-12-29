@@ -557,3 +557,9 @@ test('Canlı mod kesilen yanıt turns kaydına (kesildi) işareti ekler ve teşh
   cb.callbacks.onMetrics({ label: 'Canlı · live-1 · 00:05 · <$0,01', interrupted: 2, activeModel: 'gemini-live-1' });
   assert.equal(env.el('listenMenu').dataset.liveInterrupted, '2');
 });
+
+test('v108.08: açılışta cast bekleme süresi 5500 ms ve zaman aşımı güvenli iptal/fallback akışı korunur', () => {
+  assert.match(listenJs, /const CAST_OPEN_WAIT_MS = 5500;/);
+  assert.match(listenJs, /if \(timedOut\) \{\s*state\.castSeq\+\+;\s*abortKey\('castAbort'\);/);
+  assert.match(listenJs, /setCastSearching\(false\);\s*showCastState\(''\);/);
+});

@@ -437,9 +437,17 @@
         : ((leadProfile && (leadProfile.gender === 'f' || leadProfile.gender === 'm')) ? leadProfile.gender : leadCharGender);
       const ownProfile = sanitizeVoiceProfile(narratorMeta.voiceProfile) || {};
       let effective = { ...ownProfile };
-      let desiredGender = narratorMeta.gender === 'f' || narratorMeta.gender === 'm' ? narratorMeta.gender : (ownProfile.gender || 'u');
+      const explicitGender = narratorMeta.gender === 'f' || narratorMeta.gender === 'm' ? narratorMeta.gender : '';
+      const profileGender = ownProfile.gender === 'f' || ownProfile.gender === 'm' ? ownProfile.gender : '';
+      let desiredGender = explicitGender || profileGender || 'u';
       if (pov === 'first' || pov === 'third-limited') {
         if (leadProfile) effective = { ...leadProfile, ...effective };
+        const leadPick = [narratorMeta.leadGender, leadProfile && leadProfile.gender, leadCharGender, narratorMeta.gender]
+          .find(g => g === 'f' || g === 'm');
+        desiredGender = leadPick || 'u';
+        if (leadGender === 'f' || leadGender === 'm') desiredGender = leadGender;
+      } else if (desiredGender !== 'f' && desiredGender !== 'm') {
+        // third-omniscient / varsayılan: narrator.gender ve profil cinsiyeti belirsizse ana kahramanın cinsiyetini izle.
         const leadPick = [narratorMeta.leadGender, leadProfile && leadProfile.gender, leadCharGender, narratorMeta.gender]
           .find(g => g === 'f' || g === 'm');
         desiredGender = leadPick || 'u';
@@ -497,18 +505,36 @@
   const GENDER_HINT = `
 Ses eşleştirmesi için gizli bir ses profili ekle; bu alanlar okura gösterilmez, yalnız konuşma tonunu eşleştirmek için kullanılır. Yalnız okunan metne dayan; olay, gelecek, kimlik veya spoiler bilgisi yazma.
 Her kişi nesnesine metinden anlaşılan "gender": "f" (kadın), "m" (erkek) veya "u" (belirsiz) ve "voiceProfile": {"gender":"f|m|u","age":"cocuk|genc|orta|olgun|yasli","pitch":"ince|orta|kalin","tone":"sakin|sicak|enerjik|net|bilgilendirici|neseli","style":"akici|dogal|resmi|hikayeci"} alanlarını ekle.
-Yanıtın üst düzeyine kitap düzeyi "narrator": {"pov":"first|third-limited|third-omniscient","gender":"f|m|u","leadGender":"f|m|u","voiceProfile":{...}} ekle. pov: anlatım 1. tekil şahıs ("ben") ise "first", ana kahramanın gözünden 3. şahıs ise "third-limited", her şeyi bilen/genel 3. şahıs ise "third-omniscient" olsun. leadGender ana kahramanın cinsiyetidir. narrator.voiceProfile anlatıcının sakin/dengeli ses tarifidir; olay veya kimlik bilgisi içermez.
-Yanıt {"list":[...],"narrator":{...}} biçiminde geçerli bir JSON olabilir; eski dizi biçimi de kabul edilir. "greet" 1-2 kısa tam cümle ve en çok 160 karakter olsun.`;
+Varak Dinle yanıtı YALNIZCA tek bir JSON nesnesi olmalıdır: {"list":[...],"narrator":{...}}. Önceki JSON dizi biçimi talimatı bu istek için geçersizdir; düz dizi veya başka bir üst düzey biçim döndürme.
+"narrator" nesnesi kitap düzeyinde anlatıcıyı tanımlar:
+- "pov": "first" (1. tekil şahıs, "ben" anlatımı), "third-limited" (3. tekil şahıs, ana kahramanın gözünden) veya "third-omniscient" (3. tekil şahıs, her şeyi bilen/genel anlatım).
+- "leadGender": ana kahramanın cinsiyeti ("f", "m" veya belirsizse "u"); birden çok ana karakter varsa hikâyeyi taşıyan asıl lideri seç.
+- "gender": anlatıcının kendi sesi metinde açıkça belirgin bir cinsiyet taşıyorsa "f" veya "m"; belirsizse "u". Ana kahramanın cinsiyetini buraya kopyalama; o yalnızca "leadGender" alanındadır.
+- "voiceProfile": anlatıcının sakin/dengeli ses tarifi; aynı enumlarla (gender, age, pitch, tone, style) doldur; olay veya kimlik bilgisi içermez.
+Düz dizi biçimi yalnız istemci ayrıştırıcısında geriye uyum için desteklenir; model yanıtı her zaman {"list":[...],"narrator":{...}} nesnesi olmalıdır. "list" içindeki her öğe yukarıdaki kişi alanlarını taşır. "greet" 1-2 kısa tam cümle ve en çok 160 karakter olsun.`;
+
+  function castPromptText(text) {
+    if (typeof text !== 'string') return text;
+    let out = text.replace(
+      'JSON dizi döndür; sırayla önce',
+      'Yanıtı tek bir JSON nesnesi olarak döndür: {"list":[...],"narrator":{...}}. "list" içinde sırayla önce',
+    );
+    out = out.replace(
+      'Yanıtı {"list": [...]} biçiminde geçerli bir JSON nesnesi olarak döndür.',
+      'Yanıtı {"list":[...],"narrator":{...}} biçiminde geçerli bir JSON nesnesi olarak döndür.',
+    );
+    return out + GENDER_HINT;
+  }
 
   function buildCastPrompt(opts) {
     const req = A.buildCastRequest(opts);
     if (req?.body?.messages?.length) {
       const last = req.body.messages[req.body.messages.length - 1];
-      if (typeof last?.content === 'string') last.content += GENDER_HINT;
+      if (typeof last?.content === 'string') last.content = castPromptText(last.content);
     } else if (req?.body?.contents?.length) {
       const last = req.body.contents[req.body.contents.length - 1];
       const part = last?.parts?.[last.parts.length - 1];
-      if (typeof part?.text === 'string') part.text += GENDER_HINT;
+      if (typeof part?.text === 'string') part.text = castPromptText(part.text);
     }
     return req;
   }

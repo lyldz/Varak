@@ -1989,7 +1989,7 @@ test('v108.04: gerçek listen-io cfg.key yokken/reddedilirken kişileri VarakTts
       if (speech) {
         return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] }), { status: 200 });
       }
-      const isCast = /JSON dizi döndür/.test(prompt);
+      const isCast = /voiceProfile/.test(prompt) && /Varak Dinle yanıtı/.test(prompt);
       const isQuestions = /soru yaz/.test(prompt);
       state.sent.push({ key, isCast, isQuestions, thinking: body.generationConfig?.thinkingConfig?.thinkingLevel, mime: body.generationConfig?.responseMimeType });
       const unauthorized = () => new Response(JSON.stringify({ error: { message: 'API key not valid' } }), { status: 401 });
@@ -2547,13 +2547,13 @@ test('v108.08: Aşama 2 açılışta Kişiler aranıyor; okunan yere kadar tek p
   assert.deepEqual(pageErrors, []);
 });
 
-test('v108.08: Aşama 2 cast araması zaman aşımında akış donmaz; not sessizce gizlenir; 320/360/430 taşmaz', async t => {
+test('v108.08: açılış cast araması 5,5 sn zaman aşımında akış donmaz; not sessizce gizlenir; 320/360/430 taşmaz', async t => {
   const { page } = await setup(t, { width: 320, height: 720 });
   const pageErrors = [];
   page.on('pageerror', err => pageErrors.push(err.message));
   await page.evaluate(() => {
     window.__listenMock.prefs.listenAutoListen = false;
-    window.__listenMock.castDelay = 5000;
+    window.__listenMock.castGate = new Promise(() => {});
   });
   await page.locator('#footListen').click();
   await page.waitForFunction(() => !document.querySelector('#listenCastSearchNote').hidden);
@@ -2569,8 +2569,8 @@ test('v108.08: Aşama 2 cast araması zaman aşımında akış donmaz; not sessi
     assert.equal(m.overflow, false, `${width}px'te sheet yatay taşmamalı`);
     assert.ok(m.noteRight <= m.inner + 1 && m.noteW > 0, `${width}px'te arama notu görünür ve taşmasız olmalı: ${JSON.stringify(m)}`);
   }
-  // Kısa güvenli zaman aşımı sonrası selamlama varsayılan sesle başlar, arama notu gizlenir
-  await page.waitForFunction(() => window.__listenMock.speakLog.some(x => x.cacheKey?.kind === 'greet'), null, { timeout: 8000 });
+  // 5,5 sn güvenli zaman aşımı sonrası selamlama varsayılan sesle başlar, arama notu gizlenir
+  await page.waitForFunction(() => window.__listenMock.speakLog.some(x => x.cacheKey?.kind === 'greet'), null, { timeout: 10000 });
   const greet = await page.evaluate(() => window.__listenMock.speakLog.find(x => x.cacheKey?.kind === 'greet'));
   assert.equal(greet.voice, 'Kore');
   await page.waitForFunction(() => document.querySelector('#listenCastSearchNote').hidden);

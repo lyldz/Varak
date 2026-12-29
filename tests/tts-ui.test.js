@@ -221,10 +221,11 @@ test('TTS alanları bağlantı açılışında, geri yüklemede ve yedek dışa 
   const handler = app.slice(app.indexOf("$('#btnBackup').onclick"), app.indexOf('/* ---------- Son yedek,'));
   const buttons = {};
   new Function('$', 'conn', '_stripTtsSecrets', 'allBooks', 'allSaved', 'gp', 'DB', 'window', 'localStorage',
-    'exportTextFile', 'dayKey', 'markBackup', handler)(
+    'exportTextFile', 'dayKey', 'markBackup', 'collectListenVoiceStores', handler)(
     () => buttons, state.conn, state._stripTtsSecrets, async () => [], async () => [], {},
     { all: async store => store === 'stats' ? [{ day: '2026-12-27', listenBooks: { kitap: 12.5 } }] : [] },
     { VarakAskCore: { askBackup: () => ({}) } }, local, (_, __, body) => { exported = body; }, () => '2026-12-27', () => {},
+    () => ({}),
   );
   await buttons.onclick();
   assert.doesNotMatch(exported, /sır-a|sır-b|geminiTtsKey/);
@@ -357,5 +358,4 @@ test('seçim menüsü, dokunuşlar ve diğer seçim düğmeleri korunur', () => 
   assert.match(read('ask.js'), /\$\('#btnAskSel'\)\.onclick/);
   assert.match(css, /#selBar button:not\(\.hlDot\)\{[^}]*min-height:44px/);
 });
-
 

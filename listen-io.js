@@ -250,12 +250,121 @@
     }
   }
 
-  const styled = (bookId, character) => ({
-    ...character,
-    ...core().getCharacterStyle(bookId, character.id, { narratorVoice: prefs().listenVoice, gender: character.gender }),
-  });
-
+  const VOICE_STORE_PREFIX = 'varak.listenVoices.';
   const CAST_CACHE_PREFIX = 'varak.listenCast.';
+
+  function voicePool() {
+    const S = root.VarakSettings;
+    if (S && Array.isArray(S.TTS_VOICES) && S.TTS_VOICES.length) return S.TTS_VOICES;
+    const C = core();
+    if (C && Array.isArray(C.FEMALE_VOICES) && Array.isArray(C.MALE_VOICES)) return [...C.FEMALE_VOICES, ...C.MALE_VOICES];
+    return [];
+  }
+
+  function sanitizeVoiceStore(raw, allowed = voicePool()) {
+    const C = core();
+    if (C && typeof C.sanitizeVoiceStore === 'function') return C.sanitizeVoiceStore(raw, allowed);
+    return { v: 1, voices: {} };
+  }
+
+  function resolveVoiceEntry(store, id) {
+    const C = core();
+    if (C && typeof C.resolveVoiceEntry === 'function') return C.resolveVoiceEntry(store, id, voicePool());
+    const key = typeof id === 'string' ? id.trim() : '';
+    const entry = store && store.voices ? store.voices[key] : null;
+    return entry && typeof entry.voice === 'string' && voicePool().includes(entry.voice) ? { ...entry } : null;
+  }
+
+  function readVoiceStore(bookId) {
+    const id = typeof bookId === 'string' ? bookId.trim() : '';
+    if (!id) return sanitizeVoiceStore(null);
+    return sanitizeVoiceStore(stored(VOICE_STORE_PREFIX + id));
+  }
+
+  function writeVoiceStore(bookId, raw) {
+    const id = typeof bookId === 'string' ? bookId.trim() : '';
+    const clean = sanitizeVoiceStore(raw);
+    if (!id) return clean;
+    try {
+      if (Object.keys(clean.voices).length) root.localStorage?.setItem(VOICE_STORE_PREFIX + id, JSON.stringify(clean));
+      else root.localStorage?.removeItem?.(VOICE_STORE_PREFIX + id);
+    } catch {}
+    return clean;
+  }
+
+  function setLockedVoice(bookId, characterId, voice, options = {}) {
+    const id = typeof bookId === 'string' ? bookId.trim() : '';
+    const who = typeof characterId === 'string' ? characterId.trim() : '';
+    const name = typeof voice === 'string' ? voice.trim() : '';
+    const pool = voicePool();
+    const store = readVoiceStore(id);
+    if (!id || !who || !name || !pool.includes(name)) return store;
+    const previous = store.voices[who] || {};
+    const src = ['manual', 'auto', 'legacy'].includes(options.src) ? options.src : 'manual';
+    const updatedAt = Number.isFinite(options.updatedAt) && options.updatedAt > 0 ? Math.floor(options.updatedAt) : Date.now();
+    const entry = {
+      voice: name, src, updatedAt,
+      ...(previous.gender ? { gender: previous.gender } : {}),
+      ...(previous.profile ? { profile: previous.profile } : {}),
+    };
+    if (options.gender !== undefined && options.gender !== null && options.gender !== '') {
+      const C = core();
+      entry.gender = C && typeof C.normalizeGender === 'function' ? C.normalizeGender(options.gender) : String(options.gender);
+    }
+    if (options.profile && typeof options.profile === 'object') entry.profile = options.profile;
+    const clean = sanitizeVoiceStore({ v: 1, voices: { ...store.voices, [who]: entry } });
+    return writeVoiceStore(id, clean);
+  }
+
+  function resetLockedVoice(bookId, characterId) {
+    const id = typeof bookId === 'string' ? bookId.trim() : '';
+    const who = typeof characterId === 'string' ? characterId.trim() : '';
+    if (!id || !who) return readVoiceStore(id);
+    const store = readVoiceStore(id);
+    if (Object.prototype.hasOwnProperty.call(store.voices, who)) delete store.voices[who];
+    return writeVoiceStore(id, store);
+  }
+
+  // Aşama 1: eksik kalan her kişi için eski deterministik sesi src:'legacy' olarak tohumla.
+  // Store'u yazmadan hemen önce yeniden okur; mevcut kilitleri (özellikle manual) asla ezmez.
+  function ensureLegacyLocks(bookId, characters, now = Date.now()) {
+    const id = typeof bookId === 'string' ? bookId.trim() : '';
+    if (!id || !Array.isArray(characters)) return readVoiceStore(id);
+    const store = readVoiceStore(id);
+    const pool = voicePool();
+    let changed = false;
+    for (const character of characters) {
+      if (!character || !character.id) continue;
+      const who = String(character.id).trim();
+      if (!who || Object.prototype.hasOwnProperty.call(store.voices, who)) continue;
+      const C = core();
+      let voice = '';
+      if (who === (C && C.NARRATOR_ID ? C.NARRATOR_ID : 'narrator')) {
+        const pref = prefs().listenVoice;
+        voice = typeof pref === 'string' && pool.includes(pref) ? pref : '';
+        if (!voice && C && typeof C.getCharacterStyle === 'function') voice = C.getCharacterStyle(id, who, {}).voice || '';
+      } else if (C && typeof C.getCharacterStyle === 'function') {
+        voice = C.getCharacterStyle(id, who, { gender: character.gender }).voice || '';
+      }
+      if (!voice || !pool.includes(voice)) continue;
+      const entry = { voice, src: 'legacy', updatedAt: now };
+      if (typeof character.gender === 'string' && character.gender) {
+        entry.gender = C && typeof C.normalizeGender === 'function' ? C.normalizeGender(character.gender) : character.gender;
+      }
+      store.voices[who] = entry;
+      changed = true;
+    }
+    return changed ? writeVoiceStore(id, store) : store;
+  }
+
+  const styled = (bookId, character) => {
+    const locked = resolveVoiceEntry(readVoiceStore(bookId), character.id);
+    const style = core().getCharacterStyle(bookId, character.id, {
+      narratorVoice: locked ? locked.voice : prefs().listenVoice,
+      gender: character.gender,
+    });
+    return { ...character, ...style, ...(locked ? { voice: locked.voice } : {}) };
+  };
 
   function readCastCacheEntry(bookId) {
     const raw = stored(CAST_CACHE_PREFIX + bookId);
@@ -301,6 +410,7 @@
     if (!force && prev && (result.context.readLen || 0) >= (prev.n || 0) && typeof core().mergeCast === 'function') {
       characters = core().mergeCast(prev.characters, characters);
     }
+    ensureLegacyLocks(bookId, characters);
     writeCastCache(bookId, result.context, characters);
     return { characters: characters.map(c => styled(bookId, c)), context: result.context };
   }
@@ -309,6 +419,7 @@
     const ctx = (!force && context) ? context : await collectReadContext();
     const prev = readCastCacheEntry(ctx.bookId);
     if (!force && prev && isCastCacheFresh(prev, ctx)) {
+      ensureLegacyLocks(ctx.bookId, prev.characters);
       return { characters: prev.characters.map(c => styled(ctx.bookId, c)), context: ctx, cached: true };
     }
     const cfg = root.VarakAskHost?.cfg?.() || {};
@@ -1297,6 +1408,7 @@
 
   return {
     collectReadContext, confirmJump, fetchCast, fetchQuestions, askCharacter, speakText, preloadClip, getCachedClipTexts, stopSpeaking,
+    readVoiceStore, writeVoiceStore, setLockedVoice, resetLockedVoice,
     triggerHaptic, getHapticDiag, transcribeAudio, startListening, stopListening, cancelListening, isNativeMic, isMicSupported,
     listThreads, getThread, saveThread, deleteThread, clearBookThreads, onNativeEvent,
   };

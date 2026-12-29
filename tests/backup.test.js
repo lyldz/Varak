@@ -201,3 +201,123 @@ test('attachFile CFI’siz yüzde konumunu korur; yeni stats normalize edilir ve
   assert.deepEqual(db.data, snap);
   assert.equal(rep2.written, 0);
 });
+
+test('Aşama 1: yedekte listenVoices doğrulaması, sanitizasyonu ve eski yedek uyumu', () => {
+  const S = require('../settings-core.js');
+  const old = full();
+  assert.equal(B.validate(old), '', 'listenVoices alanı olmayan eski yedek geçerli kalmalı');
+
+  const good = full();
+  good.listenVoices = {
+    h1: {
+      v: 1,
+      voices: {
+        narrator: { voice: 'Charon', src: 'manual', updatedAt: 50, gender: 'm', profile: { tone: 'sakin' } },
+        'c:a': { voice: 'Leda', src: 'legacy', updatedAt: 10, gender: 'f' },
+      },
+    },
+  };
+  assert.equal(B.validate(good), '');
+  for (const bad of [
+    null, [], 'x', { h1: null }, { h1: { voices: [] } }, { h1: { v: 2, voices: {} } },
+    { h1: { voices: { x: { voice: 5 } } } }, { h1: { voices: { x: { voice: 'Puck', src: 'bad' } } } },
+    { h1: { voices: { x: { voice: 'Puck', gender: 'x' } } } }, { h1: { voices: { x: { voice: 'Puck', updatedAt: 'x' } } } },
+    { h1: { voices: { x: { voice: 'Puck', profile: [] } } } }, { '': { voices: {} } }, { ['a'.repeat(201)]: { voices: {} } },
+  ]) {
+    const d = full();
+    d.listenVoices = bad;
+    assert.ok(B.validate(d), `geçersiz listenVoices reddedilmeli: ${JSON.stringify(bad)}`);
+  }
+
+  const sanitized = B.sanitizeListenVoices({
+    h1: { v: 1, voices: { narrator: { voice: 'Puck', src: 'manual' }, x: { voice: 'OlmayanSes', src: 'manual' } } },
+    boş: { v: 1, voices: { x: { voice: 'OlmayanSes', src: 'manual' } } },
+  }, S.TTS_VOICES);
+  assert.deepEqual(Object.keys(sanitized), ['h1']);
+  assert.deepEqual(Object.keys(sanitized.h1.voices), ['narrator']);
+});
+
+test('Aşama 1: mergeListenVoices çakışma birleştirmesi (manual > auto > legacy, yeni manual) idempotent ve yedek yereli ezmez', () => {
+  const S = require('../settings-core.js');
+  const local = {
+    b1: {
+      v: 1,
+      voices: {
+        narrator: { voice: 'Charon', src: 'manual', updatedAt: 100 },
+        'c:a': { voice: 'Leda', src: 'legacy', updatedAt: 5, gender: 'f' },
+        'c:c': { voice: 'Kore', src: 'auto', updatedAt: 9 },
+      },
+    },
+  };
+  const incoming = {
+    b1: {
+      v: 1,
+      voices: {
+        narrator: { voice: 'Puck', src: 'manual', updatedAt: 50 },
+        'c:a': { voice: 'Fenrir', src: 'auto', updatedAt: 99 },
+        'c:b': { voice: 'Orus', src: 'manual', updatedAt: 1 },
+        'c:c': { voice: 'Aoede', src: 'legacy', updatedAt: 2 },
+        'c:bad': { voice: 'OlmayanSes', src: 'manual', updatedAt: 2 },
+      },
+    },
+    b2: { v: 1, voices: { narrator: { voice: 'Schedar', src: 'legacy', updatedAt: 3 } } },
+  };
+  const merged = B.mergeListenVoices(local, incoming, S.TTS_VOICES);
+  assert.equal(merged.b1.voices.narrator.voice, 'Charon', 'yereldeki daha yeni manual korunmalı');
+  assert.equal(merged.b1.voices['c:a'].voice, 'Fenrir', 'auto, legacy kaydı ezmeli');
+  assert.equal(merged.b1.voices['c:a'].gender, 'f');
+  assert.equal(merged.b1.voices['c:b'].voice, 'Orus');
+  assert.equal(merged.b1.voices['c:c'].voice, 'Kore', 'yereldeki auto, yedekteki legacy ile ezilmemeli');
+  assert.equal(merged.b1.voices['c:bad'], undefined);
+  assert.equal(merged.b2.voices.narrator.voice, 'Schedar');
+  assert.deepEqual(B.mergeListenVoices(merged, incoming, S.TTS_VOICES), merged, 'aynı yedek ikinci kez uygulanınca değişmemeli');
+
+  const newer = {
+    b1: { v: 1, voices: { narrator: { voice: 'Fenrir', src: 'manual', updatedAt: 200 } } },
+  };
+  const next = B.mergeListenVoices(merged, newer, S.TTS_VOICES);
+  assert.equal(next.b1.voices.narrator.voice, 'Fenrir', 'daha yeni manual yedek kazanmalı');
+  assert.equal(next.b1.voices['c:a'].voice, 'Fenrir', 'diğer yerel kilitler korunmalı');
+});
+
+test('Aşama 1: yedek dışa aktarımı listenVoices içerir, listenThreads içermez; geri yükleme mergeListenVoices kullanır', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const backupClick = app.match(/\$\('#btnBackup'\)\.onclick = async \(\) => \{[\s\S]*?\n\};/);
+  assert.ok(backupClick, '#btnBackup bloğu bulunmalı');
+  assert.match(backupClick[0], /listenVoices: collectListenVoiceStores\(\)/);
+  assert.doesNotMatch(backupClick[0], /listenThreads/, 'Dinle sohbetleri yedeğe girmemeli');
+  assert.match(app, /function collectListenVoiceStores\(\) \{[\s\S]*?varak\.listenVoices\./);
+  const restoreBlock = app.slice(app.indexOf("$('#backupFile').onchange"), app.indexOf("window.addEventListener('beforeinstallprompt'"));
+  assert.match(restoreBlock, /mergeListenVoices\(collectListenVoiceStores\(\), d\.listenVoices/);
+  assert.match(restoreBlock, /d\.listenVoices/);
+});
+
+test('Aşama 1: deleteBookNow kalıcı silmede listen ses/cast/okuma localStorage anahtarlarını temizler', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  const start = app.indexOf('async function deleteBookNow(');
+  const end = app.indexOf('\nasync function removeBook(', start);
+  assert.ok(start > 0 && end > start, 'deleteBookNow gövdesi bulunmalı');
+  const src = app.slice(start, end).trim();
+  const removed = [];
+  const localStorage = { removeItem: k => removed.push(k), setItem() {} };
+  const env = {
+    pendingSampleDeletes: new Set(),
+    DB: { del: async () => {}, all: async () => [], byIndex: async () => [] },
+    coverCache: new Map(),
+    window: { Pace: { onBookDeleted() {} }, VarakAsk: { onBookDeleted() {} }, VarakListen: { onBookClose() {} } },
+    Pace: { onBookDeleted() {} },
+    VarakAsk: { onBookDeleted() {} }, VarakListen: { onBookClose() {} },
+    localStorage, isSampleBook: () => false, cur: null, refreshBooks() {}, console, Set, Map, Boolean, JSON,
+  };
+  vm.createContext(env);
+  vm.runInContext(`${src}\nglobalThis.__deleteBookNow = deleteBookNow;`, env);
+  await env.__deleteBookNow('kitap-x', { wasSample: true });
+  for (const prefix of ['varak.listenVoices.', 'varak.listenCast.', 'varak.listenRead.', 'varak.listenStoryRead.']) {
+    assert.ok(removed.includes(prefix + 'kitap-x'), `${prefix}kitap-x temizlenmeli: ${JSON.stringify(removed)}`);
+  }
+});

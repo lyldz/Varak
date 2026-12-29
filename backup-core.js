@@ -2,13 +2,14 @@
    eldeki veriyle birleştirilip TEK işlemde yazılır. Eski yedek yeni veriyi ezmez; aynı yedek
    ikinci kez yüklenince hiçbir şey değişmez. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.VarakBackup = factory();
-})(typeof self !== 'undefined' ? self : globalThis, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./listen-core.js'));
+  else root.VarakBackup = factory(root.VarakListenCore);
+})(typeof self !== 'undefined' ? self : globalThis, function (LC) {
   'use strict';
 
   const CONFLICT_TAG = '[Yedekteki not] ';
   const STORES = ['books', 'saved', 'stats', 'sessions'];
+  const MAX_LISTEN_BOOKS = 500;
 
   const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const isId = v => typeof v === 'string' && !!v;
@@ -53,12 +54,68 @@
     return false;
   }
 
+  /* ---------- Dinleme ses kilitleri (varak.listenVoices.<bookId>) ---------- */
+  const unsafeKey = k => k === '__proto__' || k === 'prototype' || k === 'constructor';
+  const VOICE_SOURCES = ['manual', 'auto', 'legacy'];
+
+  function validListenVoiceStore(store) {
+    if (!isObj(store) || (store.v !== undefined && store.v !== 1) || !isObj(store.voices)) return false;
+    for (const [id, entry] of Object.entries(store.voices)) {
+      if (typeof id !== 'string' || !id.trim() || id.length > 100 || unsafeKey(id)) return false;
+      if (!isObj(entry) || typeof entry.voice !== 'string' || !entry.voice.trim() || entry.voice.length > 80) return false;
+      if (entry.src !== undefined && !VOICE_SOURCES.includes(entry.src)) return false;
+      if (entry.updatedAt !== undefined && (!Number.isFinite(entry.updatedAt) || entry.updatedAt < 0)) return false;
+      if (entry.gender !== undefined && !['f', 'm', 'u'].includes(entry.gender)) return false;
+      if (entry.profile !== undefined && !isObj(entry.profile)) return false;
+    }
+    return true;
+  }
+
+  function validListenVoices(raw) {
+    if (!isObj(raw)) return false;
+    for (const [bookId, store] of Object.entries(raw)) {
+      if (typeof bookId !== 'string' || !bookId.trim() || bookId.length > 200 || unsafeKey(bookId)) return false;
+      if (!validListenVoiceStore(store)) return false;
+    }
+    return true;
+  }
+
+  function sanitizeListenVoices(raw, allowedVoices) {
+    const out = {};
+    if (!isObj(raw) || !LC || typeof LC.sanitizeVoiceStore !== 'function') return out;
+    let count = 0;
+    for (const rawBookId of Object.keys(raw)) {
+      if (count >= MAX_LISTEN_BOOKS) break;
+      const bookId = typeof rawBookId === 'string' ? rawBookId.trim() : '';
+      if (!bookId || bookId.length > 200 || unsafeKey(bookId)) continue;
+      const store = LC.sanitizeVoiceStore(raw[rawBookId], allowedVoices);
+      if (store && Object.keys(store.voices).length) { out[bookId] = store; count++; }
+    }
+    return out;
+  }
+
+  function mergeListenVoices(localRaw, incomingRaw, allowedVoices) {
+    const local = sanitizeListenVoices(localRaw, allowedVoices);
+    const incoming = sanitizeListenVoices(incomingRaw, allowedVoices);
+    const out = {};
+    const ids = new Set([...Object.keys(local), ...Object.keys(incoming)]);
+    for (const bookId of ids) {
+      if (local[bookId] && incoming[bookId] && LC && typeof LC.mergeVoiceStores === 'function') {
+        out[bookId] = LC.mergeVoiceStores(local[bookId], incoming[bookId], allowedVoices);
+      } else if (local[bookId] || incoming[bookId]) {
+        out[bookId] = local[bookId] || incoming[bookId];
+      }
+    }
+    return out;
+  }
+
   // '' = geçerli; değilse kullanıcıya gösterilecek neden
   function validate(d) {
     if (!isObj(d)) return 'Geçersiz yedek dosyası';
     if (d.v !== undefined && d.v !== 1) return 'Bu yedek daha yeni bir Varak sürümüyle alınmış';
     if (!['prefs', ...STORES].some(k => d[k] !== undefined)) return 'Bu dosya bir Varak yedeği değil';
     for (const k of ['prefs', 'conn', 'ask']) if (d[k] !== undefined && d[k] !== null && !isObj(d[k])) return 'Yedek bozuk: ' + k;
+    if (d.listenVoices !== undefined && !validListenVoices(d.listenVoices)) return 'Yedek bozuk: dinleme sesleri';
     for (const k of STORES) {
       if (d[k] === undefined) continue;
       if (!Array.isArray(d[k]) || !d[k].every(r => isObj(r) && CHECKS[k](r))) return 'Yedek bozuk: ' + NAMES[k];
@@ -231,5 +288,5 @@
     return days >= STALE_DAYS ? `Son yedeğin ${days} gün önce.` : '';
   }
 
-  return { validate, restore, restoreMessage, attachFile, reminder, lastBackupText };
+  return { validate, restore, restoreMessage, attachFile, reminder, lastBackupText, sanitizeListenVoices, mergeListenVoices };
 });

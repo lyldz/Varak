@@ -2037,3 +2037,284 @@ test('v108.04: gerçek listen-io cfg.key yokken/reddedilirken kişileri VarakTts
   assert.match(await page.locator('#listenCastList').textContent(), /Mehmet/);
   assert.deepEqual(pageErrors, []);
 });
+
+test('v108.07: Aşama 1 hedef bazlı ses kilidi: karakter ve Anlatıcı seçimi kalıcı, Yenile sonrası korunur, sıfırlama varsayılana döner', async t => {
+  const server = await serveVarak(ROOT, {
+    transform(name, data) {
+      if (name !== 'index.html') return data;
+      const keep = new Set(['settings-core.js', 'ask-registry.js', 'ask-core.js', 'listen-core.js', 'listen-io.js', 'listen.js']);
+      return data.toString().replace(/<script\b[^>]*src="([^"?]+)(?:\?[^"]*)?"[^>]*><\/script>\s*/g, (m, src) => keep.has(src) ? m : '');
+    },
+  });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 360, height: 720 } });
+  await context.addInitScript(() => {
+    const bookText = 'Ayşe bahçede yürüdü. Mehmet kapıyı açtı. '.repeat(20);
+    const threads = new Map();
+    let prefs = { listenVoice: 'Kore', listenSpeed: 1, listenHaptic: false, listenAutoListen: false, listenMode: 'economic' };
+    const speechVoices = [];
+    window.__sesTest = {
+      castRound: 0, castCalls: 0, speechVoices,
+      setPref: (k, v) => { prefs = { ...prefs, [k]: v }; },
+    };
+    const reader = {
+      sectionLinear: i => i === 0,
+      cfiSectionIndex: () => 0,
+      resolveHref: () => ({ index: 0, anchor: null }),
+      async askSection() {
+        return { text: bookText, offsetOfCfi: (_, end) => (end ? bookText.length : 0), offsetOfAnchor: () => 0 };
+      },
+    };
+    const hostBase = {
+      getFv: () => reader,
+      getCur: () => ({ id: 'book-ses', title: 'Ses Romanı' }),
+      getView: () => ({ cfi: '0:0:' + bookText.length }),
+      getToc: () => [{ href: '0', label: 'Bölüm 1' }],
+      getLocation: () => ({ cfi: '0:0:' + bookText.length, pct: 0.4 }),
+      noteSection: () => -1,
+      cfg: () => ({ provider: 'gemini', key: 'ask-key', base: '', model: '', warn: false }),
+    };
+    window.VarakAskHost = hostBase;
+    window.VarakListenHost = {
+      ...hostBase,
+      openModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = false; },
+      hideModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = true; },
+      toast: () => {},
+      openSettings: () => {},
+      getPrefs: () => ({ ...prefs }),
+      setPrefs: patch => { prefs = { ...prefs, ...patch }; localStorage.setItem('varak.prefs', JSON.stringify(prefs)); },
+      listThreads: async () => [...threads.values()],
+      getThread: async id => threads.get(id) || null,
+      saveThread: async rec => { threads.set(rec.id, rec); return true; },
+      deleteThread: async id => threads.delete(id),
+      clearBookThreads: async () => { threads.clear(); return true; },
+    };
+    window.VarakTts = { getKeys: async () => ({ key1: 'tts-key', key2: '' }), getKeysSync: () => ({ key1: 'tts-key', key2: '' }) };
+    class FakeAudio {
+      constructor() { this.playbackRate = 1; }
+      async play() { setTimeout(() => { if (this.onended) this.onended(); }, 15); }
+      pause() {}
+    }
+    window.Audio = FakeAudio;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (url, options = {}) => {
+      const u = String(url);
+      if (!u.includes('generativelanguage.googleapis.com')) return origFetch(url, options);
+      const body = JSON.parse(options.body || '{}');
+      if (body.generationConfig?.speechConfig) {
+        speechVoices.push(body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName);
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] }), { status: 200 });
+      }
+      const prompt = JSON.stringify(body);
+      if (/soru yaz/.test(prompt)) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: ['Ayşe ne gördü?', 'Mehmet neden geldi?', 'Kapı neden açıktı?'] }) }] } }] }), { status: 200 });
+      }
+      if (body.generationConfig?.responseMimeType === 'application/json') {
+        window.__sesTest.castCalls++;
+        const list = window.__sesTest.castRound === 0
+          ? [{ name: 'Ayşe', gender: 'f', greet: 'Merhaba, ben Ayşe.' }, { name: 'Mehmet', gender: 'm' }]
+          : [{ name: 'Ayşe', gender: 'm', greet: 'Merhaba, ben Ayşe.' }, { name: 'Mehmet', gender: 'f' }];
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ list }) }] } }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Bahçede eski bir anahtar vardı.' }] } }] }), { status: 200 });
+    };
+  });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  page.setDefaultTimeout(10000);
+  await page.goto(server.url);
+  await page.evaluate(() => document.body.classList.add('hasBook'));
+
+  const store = () => page.evaluate(() => JSON.parse(localStorage.getItem('varak.listenVoices.book-ses') || 'null'));
+  const pickVoice = name => page.evaluate(n => {
+    const row = [...document.querySelectorAll('#listenVoiceList .listenVoiceRow')]
+      .find(r => r.querySelector('.listenVoiceName')?.textContent === n);
+    if (!row) throw new Error('ses satırı yok: ' + n);
+    row.click();
+  }, name);
+
+  await page.locator('#footListen').click();
+  await page.waitForSelector('.listenQ');
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+
+  // 1. İlk cast çekimi eski deterministik sesleri src:'legacy' olarak kilitler
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  let st = await store();
+  assert.equal(st.v, 1);
+  assert.deepEqual([st.voices.narrator.voice, st.voices.narrator.src], ['Kore', 'legacy']);
+  assert.equal(st.voices['c:ayşe'].src, 'legacy');
+  assert.equal(st.voices['c:ayşe'].gender, 'f');
+  const legacyAyse = st.voices['c:ayşe'].voice;
+  const legacyMehmet = st.voices['c:mehmet'].voice;
+
+  // 2. Hedef Ayşe: seçici başlığı, kilitli satır ve sıfırlama düğmesi
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Ayşe' }).click();
+  await page.waitForFunction(() => document.querySelector('#listenPersonName').textContent === 'Ayşe');
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  await page.locator('#listenVoiceRow').click();
+  await page.waitForFunction(() => !document.querySelector('#listenVoicePicker').hidden);
+  assert.equal(await page.locator('#listenVoiceTitle').textContent(), 'Ayşe sesi');
+  assert.equal(await page.locator('#listenVoiceReset').isVisible(), true);
+  assert.equal(await page.locator('#listenVoiceList .listenVoiceRow[aria-selected="true"] .listenVoiceName').textContent(), legacyAyse);
+  const pickedAyse = legacyAyse === 'Leda' ? 'Puck' : 'Leda';
+  await pickVoice(pickedAyse);
+  st = await store();
+  assert.deepEqual([st.voices['c:ayşe'].voice, st.voices['c:ayşe'].src], [pickedAyse, 'manual']);
+  assert.ok(st.voices['c:ayşe'].updatedAt > 0);
+  assert.equal(await page.locator('#listenVoiceList .listenVoiceRow[aria-selected="true"] .listenVoiceName').textContent(), pickedAyse);
+  await page.waitForFunction(name => window.__sesTest.speechVoices.includes(name), pickedAyse);
+  await page.locator('#listenVoiceClose').click();
+  await page.waitForFunction(() => document.querySelector('#listenVoicePicker').hidden);
+
+  // 3. Kapatıp yeniden açınca elle seçilen ses korunur (karşılama yeni sesle üretilir)
+  await closeListen(page);
+  await page.locator('#footListen').click();
+  await page.waitForSelector('.listenQ');
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Ayşe' }).click();
+  await page.waitForFunction(() => document.querySelector('#listenPersonName').textContent === 'Ayşe');
+  await page.waitForFunction(name => window.__sesTest.speechVoices.at(-1) === name, pickedAyse);
+
+  // 4. Yenile (force): cinsiyetler ters dönse de manual ve legacy kilitler değişmez
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  const callsBefore = await page.evaluate(() => window.__sesTest.castCalls);
+  await page.evaluate(() => { window.__sesTest.castRound = 1; });
+  await page.locator('#listenCastRefresh').click();
+  await page.waitForFunction(c => window.__sesTest.castCalls > c, callsBefore);
+  await page.waitForFunction(() => document.querySelector('#listenCastList').textContent.includes('Ayşe'));
+  st = await store();
+  assert.equal(st.voices['c:ayşe'].voice, pickedAyse);
+  assert.equal(st.voices['c:ayşe'].src, 'manual');
+  assert.equal(st.voices['c:mehmet'].voice, legacyMehmet);
+  assert.equal(st.voices['c:mehmet'].src, 'legacy');
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Ayşe' }).click();
+  await page.waitForFunction(() => document.querySelector('#listenPersonName').textContent === 'Ayşe');
+  await page.waitForFunction(name => window.__sesTest.speechVoices.at(-1) === name, pickedAyse);
+
+  // 5. Karakter için sıfırlama: manual kilit kalkar, deterministik legacy sese döner
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  await page.locator('#listenVoiceRow').click();
+  await page.waitForFunction(() => !document.querySelector('#listenVoicePicker').hidden);
+  await page.locator('#listenVoiceReset').click();
+  st = await store();
+  assert.equal(st.voices['c:ayşe'], undefined);
+  assert.equal(await page.locator('#listenVoiceReset').isHidden(), true);
+  const fallbackAyse = await page.evaluate(() => window.VarakListenCore.getCharacterStyle('book-ses', 'c:ayşe', { gender: 'm' }).voice);
+  assert.equal(await page.locator('#listenVoiceList .listenVoiceRow[aria-selected="true"] .listenVoiceName').textContent(), fallbackAyse);
+  await page.locator('#listenVoiceClose').click();
+  await page.waitForFunction(() => document.querySelector('#listenVoicePicker').hidden);
+
+  // 6. Anlatıcı hedefi: kitap bazlı kilit; genel listenVoice değişse bile kilitli kitap kilitli kalır; reset genel varsayılana döner
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  await page.locator('#listenCastList .listenCastNarrator').click();
+  await page.waitForFunction(() => document.querySelector('#listenPersonName').textContent === 'Anlatıcı');
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  await page.locator('#listenVoiceRow').click();
+  await page.waitForFunction(() => !document.querySelector('#listenVoicePicker').hidden);
+  assert.equal(await page.locator('#listenVoiceTitle').textContent(), 'Anlatıcı sesi');
+  assert.equal(await page.locator('#listenVoiceReset').isVisible(), true);
+  await pickVoice('Charon');
+  st = await store();
+  assert.deepEqual([st.voices.narrator.voice, st.voices.narrator.src], ['Charon', 'manual']);
+  assert.equal(await page.evaluate(() => window.VarakListenHost.getPrefs().listenVoice), 'Charon');
+  // Başka kitaptaki varsayılan değişimi bu kitabın manual kilidini ezmez
+  await page.evaluate(() => window.VarakListenHost.setPrefs({ listenVoice: 'Kore' }));
+  assert.equal((await store()).voices.narrator.voice, 'Charon');
+  // 320/360/430 px: başlık + sıfırlama + kapat taşmaz, dokunma hedefleri >=44px
+  for (const width of [320, 360, 430]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.waitForTimeout(30);
+    const m = await page.evaluate(() => {
+      const picker = document.querySelector('#listenVoicePicker');
+      const reset = document.querySelector('#listenVoiceReset').getBoundingClientRect();
+      const close = document.querySelector('#listenVoiceClose').getBoundingClientRect();
+      const title = document.querySelector('#listenVoiceTitle');
+      return {
+        overflow: picker.scrollWidth > picker.clientWidth + 1,
+        resetW: reset.width, resetH: reset.height, closeW: close.width, closeH: close.height,
+        title: title.textContent,
+      };
+    });
+    assert.equal(m.overflow, false, `${width}px'te ses seçici yatay taşmamalı`);
+    assert.equal(m.title, 'Anlatıcı sesi');
+    assert.ok(m.resetW >= 44 && m.resetH >= 44 && m.closeW >= 44 && m.closeH >= 44, `${width}px'te düğmeler >=44px olmalı: ${JSON.stringify(m)}`);
+  }
+  await page.locator('#listenVoiceReset').click();
+  st = await store();
+  assert.equal(st.voices.narrator, undefined);
+  assert.equal(await page.locator('#listenVoiceReset').isHidden(), true);
+  assert.equal(await page.locator('#listenVoiceList .listenVoiceRow[aria-selected="true"] .listenVoiceName').textContent(), 'Kore');
+  assert.deepEqual(pageErrors, []);
+});
+
+test('v108.07: Aşama 1 Canlı modda aktif oturumda ses değişince state.turns korunarak yeni sesle reconnect yapılır', async t => {
+  const { page } = await setup(t, { width: 360, height: 720 });
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  await page.evaluate(() => {
+    window.__listenMock.prefs.listenMode = 'live';
+    window.__listenMock.prefs.listenAutoListen = false;
+    window.VarakTts = { getKeys: async () => ({ key1: 'tts-key', key2: '' }), getKeysSync: () => ({ key1: 'tts-key', key2: '' }) };
+    window.__liveTest = { connects: [], active: false, ready: null };
+    window.VarakListenLiveClient = {
+      isSupported: () => true,
+      isActive: () => window.__liveTest.active,
+      getState: () => (window.__liveTest.active ? 'listening' : 'idle'),
+      connect(opts) {
+        window.__liveTest.connects.push({ voice: opts.voice, who: opts.who, turns: Array.isArray(opts.turns) ? opts.turns.length : 0 });
+        window.__liveTest.active = true;
+        window.__liveTest.ready = opts.callbacks;
+        return true;
+      },
+      disconnect() { window.__liveTest.active = false; },
+      sendText: () => true,
+      interrupt: () => true,
+    };
+  });
+  await openListen(page);
+  await page.waitForSelector('.listenQ');
+
+  // 1. Oturum başlat; ilk ses Anlatıcı varsayılanı (Kore)
+  await page.locator('#listenOrb').click();
+  await page.waitForFunction(() => window.__liveTest.connects.length === 1);
+  let live = await page.evaluate(() => window.__liveTest.connects[0]);
+  assert.deepEqual([live.voice, live.who], ['Kore', 'narrator']);
+  await page.evaluate(() => window.__liveTest.ready.onState('listening', ''));
+  await page.waitForFunction(() => document.querySelector('#listenOrbHint').textContent === 'Doğal konuş · Duraklatmak için küreye dokun');
+  // Bir tur tamamlanmış olsun; reconnect recap için korunmalı
+  await page.evaluate(() => window.__liveTest.ready.onTurnComplete({ q: 'Merhaba', a: 'Merhaba, dinliyorum.', interrupted: false }));
+
+  // 2. Menü ve ses seçici açık oturumu kesmez; Anlatıcı sesi değişince yeni sesle reconnect edilir
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  assert.equal(await page.evaluate(() => window.__liveTest.active), true, 'menü açılınca canlı oturum kesilmemeli');
+  await page.locator('#listenVoiceRow').click();
+  await page.waitForFunction(() => !document.querySelector('#listenVoicePicker').hidden);
+  assert.equal(await page.locator('#listenVoiceTitle').textContent(), 'Anlatıcı sesi');
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll('#listenVoiceList .listenVoiceRow')]
+      .find(r => r.querySelector('.listenVoiceName')?.textContent === 'Charon');
+    row.click();
+  });
+  await page.waitForFunction(() => window.__liveTest.connects.length === 2);
+  assert.equal(await page.locator('#listenStateText').textContent(), 'Yeniden bağlanıyor…');
+  const second = await page.evaluate(() => window.__liveTest.connects[1]);
+  assert.deepEqual([second.voice, second.who, second.turns], ['Charon', 'narrator', 1]);
+  await page.evaluate(() => window.__liveTest.ready.onState('listening', ''));
+  await page.waitForFunction(() => document.querySelector('#listenOrbHint').textContent === 'Doğal konuş · Duraklatmak için küreye dokun');
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('varak.listenVoices.book-1')));
+  assert.deepEqual([stored.voices.narrator.voice, stored.voices.narrator.src], ['Charon', 'manual']);
+  assert.deepEqual(pageErrors, []);
+});

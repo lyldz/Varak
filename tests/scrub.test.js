@@ -255,8 +255,10 @@ test('yazı boyutları, kart boyutu, mini sayfa önizlemesi ve su damlası toast
   assert.match(css, /@keyframes toastDrop\{[\s\S]*?transform:translateY\(-52px\) scale\(/);
   assert.match(css, /#toast\.drop\{animation:toastDrop 680ms/);
   assert.match(css, /body\[data-theme=eink\] #toast\.drop/);
-  // app.js 500ms duraksama + drop: true
+  // Eski güncelleme toast'ı kaldırıldı: durum artık Kitaplık'ta sayfa akışındaki bantta
   const app = read('app.js');
   assert.match(app, /SCRUB_PREVIEW_MS = 500/);
-  assert.match(app, /toast\(`Varak güncel \(v\$\{INSTALLED_VERSION\}\) ✓`, 2800, \{ drop: true \}\)/);
+  assert.match(app, /UpdateCore\.buildUpdateView\(/);
+  assert.match(read('index.html'), /id="updBand"/);
+  assert.doesNotMatch(app, /toast\(`Varak güncel \(v\$\{INSTALLED_VERSION\}\) ✓`/);
 });

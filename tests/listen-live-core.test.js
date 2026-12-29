@@ -75,6 +75,14 @@ test('buildLiveSystemPrompt: Anlatıcı 3. şahıs ve karakter 1. şahıs/lakap 
   });
   assert.match(narr, /3\. şahıs/);
   assert.match(narr, /SONRASI KESİNLİKLE YASAK/);
+  assert.match(narr, /sorulan soruya doğrudan ve somut cevap ver/);
+  assert.match(narr, /slogan, genel geçer edebiyat veya boş dolgu cümleleriyle dolanma/);
+  assert.match(narr, /Görevin\/rolün\/fonksiyonun nedir/);
+  assert.match(narr, /Anlatıcı'da 3\. şahısla/);
+  assert.match(narr, /somut unvanını, görevini, aldığı sorumluluğu ve şu anki eylemini açıkça söyle/);
+  assert.match(narr, /ses benzerliğinden dolayı hafif bozuk ya da anlamsız gelirse/);
+  assert.match(narr, /asıl soruyu çıkarıp doğrudan ona cevap ver/);
+  assert.match(narr, /tek kısa cümleyle soruyu tekrar etmesini iste, asla uydurma yapma/);
 
   const ch = Live.buildLiveSystemPrompt({
     bookTitle: 'Körlük',
@@ -84,6 +92,10 @@ test('buildLiveSystemPrompt: Anlatıcı 3. şahıs ve karakter 1. şahıs/lakap 
   });
   assert.match(ch, /"Gölge" kişisisin/);
   assert.match(ch, /Gerçek adın ve kimliğin henüz açıklanmadı/);
+  assert.match(ch, /sorulan soruya doğrudan ve somut cevap ver/);
+  assert.match(ch, /Görevin\/rolün\/fonksiyonun nedir/);
+  assert.match(ch, /Anlatıcı'da 3\. şahısla/);
+  assert.match(ch, /ses benzerliğinden dolayı hafif bozuk ya da anlamsız gelirse/);
 });
 
 test('estimateLiveCost ve formatLiveStatus: usageMetadata ve PCM tahmini doğru hesaplanır', () => {

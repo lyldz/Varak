@@ -14,7 +14,7 @@ test('kişi listesi üstte Anlatıcı, altında en çok altı, cinsiyetli ve yal
   const cast = L.pickCast(L.parseCast(castJson), BOOK);
   assert.deepEqual(cast[0], { id: 'narrator', name: 'Anlatıcı', greet: '', gender: 'u' });
   assert.equal(L.NARRATOR_ID, 'narrator');
-  assert.equal(L.CAST_VERSION, 3);
+  assert.equal(L.CAST_VERSION, 4);
   assert.deepEqual(cast.slice(1).map(c => c.name), NAMES.slice(0, 6));
   assert.equal(cast[1].id, 'c:ayşe');
   assert.equal(cast[1].gender, 'f');
@@ -22,8 +22,13 @@ test('kişi listesi üstte Anlatıcı, altında en çok altı, cinsiyetli ve yal
   assert.equal(L.pickCast(L.parseCast(castJson), 'Boş metin.').length, 1);
   const promptGemini = L.buildCastPrompt({ provider: 'gemini', bookText: BOOK });
   assert.match(promptGemini.body.contents.at(-1).parts.at(-1).text, /"gender": "f"/);
+  assert.match(promptGemini.body.contents.at(-1).parts.at(-1).text, /"voiceProfile"/);
+  assert.match(promptGemini.body.contents.at(-1).parts.at(-1).text, /"narrator"/);
+  assert.match(promptGemini.body.contents.at(-1).parts.at(-1).text, /spoiler/i);
   const promptDeepseek = L.buildCastPrompt({ provider: 'deepseek', bookText: BOOK });
   assert.match(promptDeepseek.body.messages.at(-1).content, /"gender": "f"/);
+  assert.match(promptDeepseek.body.messages.at(-1).content, /"voiceProfile"/);
+  assert.match(promptDeepseek.body.messages.at(-1).content, /"narrator"/);
 });
 
 test('hız 0.5-2.0 arasına alınır, geçersiz değer 1.0 olur', () => {
@@ -465,7 +470,7 @@ test('Aşama 1: ses kilidi store şeması, geçersiz ses düşürme ve gizli pro
   assert.deepEqual(store.voices.narrator, { voice: 'Puck', src: 'manual', updatedAt: 123 });
   assert.deepEqual(store.voices['c:mehmet'], {
     voice: 'Leda', src: 'auto', updatedAt: 0, gender: 'f',
-    profile: { gender: 'f', age: 'genc', long: 'a'.repeat(40) },
+    profile: { gender: 'f', age: 'genc' },
   });
   assert.equal(L.resolveVoiceEntry(store, 'narrator', S.TTS_VOICES).voice, 'Puck');
   assert.equal(L.resolveVoiceEntry(store, 'c:yok', S.TTS_VOICES), null);
@@ -512,4 +517,235 @@ test('Aşama 1: mergeVoiceStores önceliği manual > auto > legacy; yeni manual 
   const reverse = L.mergeVoiceStores(incoming, local, S.TTS_VOICES);
   assert.equal(reverse.voices['c:a'].voice, 'Fenrir', 'yereldeki yeni manual (300) korunmalı');
   assert.equal(reverse.voices['c:b'].voice, 'Fenrir', 'eşitlikte bu çağrının yereli korunur');
+});
+
+test('Aşama 2: VOICE_CATALOG 30/30 sesi kapsar; cinsiyet havuzları ve profil enumları tutarlıdır', () => {
+  const names = Object.keys(L.VOICE_CATALOG);
+  assert.equal(names.length, 30);
+  assert.deepEqual([...names].sort(), [...S.TTS_VOICES].sort());
+  assert.equal(names.filter(n => L.VOICE_CATALOG[n].gender === 'f').length, 14);
+  assert.equal(names.filter(n => L.VOICE_CATALOG[n].gender === 'm').length, 16);
+  for (const name of S.TTS_VOICES) {
+    const info = L.VOICE_CATALOG[name];
+    assert.equal(info.gender, L.FEMALE_VOICES.includes(name) ? 'f' : 'm', name);
+    assert.ok(L.PROFILE_VALUES.age.includes(info.age), `${name} age`);
+    assert.ok(L.PROFILE_VALUES.pitch.includes(info.pitch), `${name} pitch`);
+    assert.ok(L.PROFILE_VALUES.tone.includes(info.tone), `${name} tone`);
+    assert.ok(L.PROFILE_VALUES.style.includes(info.style), `${name} style`);
+    assert.ok(L.voiceMeta(name).label.endsWith(L.voiceMeta(name).tone), `${name} etiket tonu korunmalı`);
+  }
+});
+
+test('Aşama 2: parseCastMeta dizi ve {list,narrator} biçimini okur; bozuk enumları temizler; parseCast profili taşır', () => {
+  const arr = JSON.stringify([{ name: 'Ayşe', gender: 'f', lead: true, voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal', extra: 'x' } }]);
+  let meta = L.parseCastMeta(arr);
+  assert.deepEqual(meta.profiles.ayşe, { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' });
+  assert.equal(meta.narrator, null);
+  assert.equal(meta.leadKey, 'ayşe');
+
+  const obj = JSON.stringify({
+    list: [
+      { name: 'Ayşe', gender: 'f', lead: true, voiceProfile: { gender: 'f', age: 'genc' } },
+      { name: 'Mehmet', gender: 'm', voiceProfile: { gender: 'm', age: 'çok', tone: 'enerjik' } },
+    ],
+    narrator: { pov: 'first', gender: 'f', leadGender: 'm', voiceProfile: { gender: 'm', age: 'orta', pitch: 'kalin', tone: 'sakin', style: 'hikayeci', bad: 1 } },
+  });
+  meta = L.parseCastMeta(obj);
+  assert.deepEqual(meta.profiles.ayşe, { gender: 'f', age: 'genc' });
+  assert.deepEqual(meta.profiles.mehmet, { gender: 'm', tone: 'enerjik' });
+  assert.deepEqual(meta.narrator, { pov: 'first', gender: 'f', leadGender: 'm', voiceProfile: { gender: 'm', age: 'orta', pitch: 'kalin', tone: 'sakin', style: 'hikayeci' } });
+  assert.equal(meta.leadKey, 'ayşe');
+
+  const bad = JSON.stringify({
+    list: [{ name: 'Ayşe', voiceProfile: { gender: 'x', age: 'uzun', pitch: 'cok', tone: 'yok', style: 'serbest' } }],
+    narrator: { pov: 'second', gender: 'x', leadGender: 'y', voiceProfile: { tone: 'bad' } },
+  });
+  const badMeta = L.parseCastMeta(bad);
+  assert.deepEqual(badMeta.profiles, {});
+  assert.equal(badMeta.narrator, null);
+  assert.equal(L.parseCastMeta('bozuk json').narrator, null);
+
+  const parsed = L.parseCast(obj);
+  assert.deepEqual(parsed[0].voiceProfile, { gender: 'f', age: 'genc' });
+  assert.equal(parsed[0].voiceProfile.extra, undefined);
+  const picked = L.pickCast(parsed, 'Ayşe bahçede yürüdü. '.repeat(20));
+  assert.deepEqual(picked.find(c => c.id === 'c:ayşe').voiceProfile, { gender: 'f', age: 'genc' });
+  // mergeCast: yeni yanıtta cinsiyet u/profil yoksa önceki bilgi korunur
+  const merged = L.mergeCast(
+    [{ id: 'narrator', name: 'Anlatıcı', gender: 'u' }, { id: 'c:ayşe', name: 'Ayşe', gender: 'f', voiceProfile: { gender: 'f', age: 'genc', tone: 'sicak' } }],
+    [{ id: 'narrator', name: 'Anlatıcı', gender: 'u' }, { id: 'c:ayşe', name: 'Ayşe', gender: 'u' }],
+  );
+  const ayse = merged.find(c => c.id === 'c:ayşe');
+  assert.equal(ayse.gender, 'f');
+  assert.deepEqual(ayse.voiceProfile, { gender: 'f', age: 'genc', tone: 'sicak' });
+});
+
+test('Aşama 2: matchVoice deterministik, cinsiyet havuzuna sadık, kullanılmış sesleri cezalandırır ve en az kullanılanı seçer', () => {
+  const profile = { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' };
+  const a = L.matchVoice(profile, { bookId: 'b', id: 'c:a' });
+  assert.equal(L.matchVoice(profile, { bookId: 'b', id: 'c:a' }), a);
+  assert.ok(L.FEMALE_VOICES.includes(a));
+  assert.ok(L.MALE_VOICES.includes(L.matchVoice({ ...profile, gender: 'm' }, { bookId: 'b', id: 'c:m', gender: 'm' })));
+  assert.ok(S.TTS_VOICES.includes(L.matchVoice({}, { bookId: 'b', id: 'c:u' })));
+
+  const used = [];
+  const picked = [];
+  for (let i = 0; i < 14; i++) {
+    const voice = L.matchVoice(profile, { used, bookId: 'b', id: 'c:' + i, gender: 'f' });
+    picked.push(voice);
+    used.push(voice);
+  }
+  assert.equal(new Set(picked).size, 14, '14 kadın sesi tükenene kadar benzersiz seçilmeli');
+  const extra = L.matchVoice(profile, { used, bookId: 'b', id: 'c:extra', gender: 'f' });
+  assert.ok(L.FEMALE_VOICES.includes(extra));
+
+  const counts = new Map();
+  for (const voice of L.FEMALE_VOICES) counts.set(voice, 1);
+  counts.set(a, 2);
+  const least = L.matchVoice(profile, { used: counts, bookId: 'b', id: 'x', gender: 'f' });
+  assert.notEqual(least, a, 'iki kez kullanılan ses yerine az kullanılan seçilmeli');
+  assert.ok(L.FEMALE_VOICES.includes(least));
+
+  const energetic = { gender: 'm', age: 'genc', pitch: 'orta', tone: 'enerjik', style: 'dogal' };
+  const normal = L.matchVoice(energetic, { bookId: 'b', id: 'n', gender: 'm' });
+  const calm = L.matchVoice(energetic, { bookId: 'b', id: 'n', gender: 'm', preferCalm: true });
+  assert.ok(L.MALE_VOICES.includes(calm));
+  assert.ok(['sakin', 'bilgilendirici', 'net'].includes(L.VOICE_CATALOG[calm].tone) || L.VOICE_CATALOG[calm].style === 'hikayeci');
+  assert.notEqual(normal, calm);
+});
+
+test('Aşama 2: resolveCastVoices manual/auto korur, legacy yalnız profille bir kez auto olur, profilsiz legacy bozulmaz', () => {
+  const chars = [
+    { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+    { id: 'c:ayşe', name: 'Ayşe', gender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' } },
+    { id: 'c:mehmet', name: 'Mehmet', gender: 'm' },
+  ];
+  const store = {
+    v: 1,
+    voices: {
+      narrator: { voice: 'Kore', src: 'legacy', updatedAt: 1 },
+      'c:ayşe': { voice: 'Zephyr', src: 'legacy', updatedAt: 1, gender: 'f' },
+      'c:mehmet': { voice: 'Puck', src: 'legacy', updatedAt: 1, gender: 'm' },
+    },
+  };
+  const meta = { narrator: null, profiles: { ayşe: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' } }, leadKey: '' };
+  const resolved = L.resolveCastVoices('b', chars, meta, store, 'Kore', S.TTS_VOICES);
+  assert.equal(resolved.voices['c:ayşe'].src, 'auto');
+  assert.deepEqual(resolved.voices['c:ayşe'].profile, meta.profiles.ayşe);
+  assert.ok(L.FEMALE_VOICES.includes(resolved.voices['c:ayşe'].voice));
+  assert.equal(resolved.voices['c:mehmet'].voice, 'Puck');
+  assert.equal(resolved.voices['c:mehmet'].src, 'legacy');
+  assert.equal(resolved.voices['c:mehmet'].profile, undefined);
+  assert.deepEqual([resolved.voices.narrator.voice, resolved.voices.narrator.src], ['Kore', 'legacy']);
+
+  const meta2 = { narrator: null, profiles: { ayşe: { gender: 'f', age: 'olgun', pitch: 'kalin', tone: 'net', style: 'resmi' } }, leadKey: '' };
+  const again = L.resolveCastVoices('b', chars, meta2, resolved, 'Kore', S.TTS_VOICES);
+  assert.equal(again.voices['c:ayşe'].voice, resolved.voices['c:ayşe'].voice, 'auto bir kez atanınca değişmemeli');
+  assert.equal(again.voices['c:ayşe'].src, 'auto');
+  assert.deepEqual(again.voices['c:ayşe'].profile, meta.profiles.ayşe);
+
+  const manual = {
+    v: 1,
+    voices: {
+      narrator: { voice: 'Puck', src: 'manual', updatedAt: 9 },
+      'c:ayşe': { voice: 'Kore', src: 'manual', updatedAt: 9, gender: 'f', profile: { gender: 'f', age: 'genc' } },
+      'c:mehmet': { voice: 'Puck', src: 'manual', updatedAt: 9, gender: 'm' },
+    },
+  };
+  const withManual = L.resolveCastVoices('b', chars, { ...meta, narrator: { pov: 'first', leadGender: 'f', gender: 'f' } }, manual, 'Kore', S.TTS_VOICES);
+  assert.deepEqual([withManual.voices['c:ayşe'].voice, withManual.voices['c:ayşe'].src], ['Kore', 'manual']);
+  assert.deepEqual(withManual.voices['c:ayşe'].profile, { gender: 'f', age: 'genc' });
+  assert.deepEqual([withManual.voices.narrator.voice, withManual.voices.narrator.src], ['Puck', 'manual']);
+
+  // Eksik kayıtlar: profilli auto, profilsiz legacy; mevcut auto korunur
+  const auto = { v: 1, voices: { 'c:mehmet': { voice: 'Orus', src: 'auto', updatedAt: 5, gender: 'm' } } };
+  const filled = L.resolveCastVoices('b', chars, meta, auto, 'Kore', S.TTS_VOICES);
+  assert.equal(filled.voices['c:ayşe'].src, 'auto');
+  assert.deepEqual([filled.voices['c:mehmet'].voice, filled.voices['c:mehmet'].src], ['Orus', 'auto']);
+  assert.equal(filled.voices.narrator.voice, 'Kore');
+  assert.equal(filled.voices.narrator.src, 'legacy');
+});
+
+test('Aşama 2: Anlatıcı POV kuralı (1. şahıs / 3. şahıs sınırlı / her şeyi bilen), ana kahramandan farklı ses ve ilk atamada kilit', () => {
+  const firstChars = [
+    { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+    { id: 'c:robert', name: 'Robert', gender: 'm', voiceProfile: { gender: 'm', age: 'genc', pitch: 'orta', tone: 'enerjik', style: 'dogal' } },
+  ];
+  const firstMeta = {
+    narrator: { pov: 'first', gender: 'f', leadGender: 'm', voiceProfile: { gender: 'm', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'hikayeci' } },
+    profiles: { robert: { gender: 'm', age: 'genc', pitch: 'orta', tone: 'enerjik', style: 'dogal' } },
+    leadKey: 'robert',
+  };
+  const first = L.resolveCastVoices('b', firstChars, firstMeta, {
+    v: 1, voices: {
+      'c:robert': { voice: 'Fenrir', src: 'legacy', updatedAt: 1, gender: 'm' },
+      narrator: { voice: 'Kore', src: 'legacy', updatedAt: 1 },
+    },
+  }, 'Kore', S.TTS_VOICES);
+  assert.equal(first.voices.narrator.src, 'auto');
+  assert.ok(L.MALE_VOICES.includes(first.voices.narrator.voice), '1. şahıs leadGender m → erkek anlatıcı');
+  assert.notEqual(first.voices.narrator.voice, first.voices['c:robert'].voice, 'ana kahramanla aynı ses olmamalı');
+  assert.equal(first.voices['c:robert'].src, 'auto');
+
+  const limChars = [
+    { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+    { id: 'c:ayşe', name: 'Ayşe', gender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'enerjik', style: 'dogal' } },
+  ];
+  const limMeta = {
+    narrator: { pov: 'third-limited', gender: 'u', leadGender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'hikayeci' } },
+    profiles: { ayşe: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'enerjik', style: 'dogal' } },
+    leadKey: 'ayşe',
+  };
+  const lim = L.resolveCastVoices('b', limChars, limMeta, {
+    v: 1, voices: {
+      'c:ayşe': { voice: 'Aoede', src: 'manual', updatedAt: 1, gender: 'f' },
+      narrator: { voice: 'Kore', src: 'legacy', updatedAt: 1 },
+    },
+  }, 'Kore', S.TTS_VOICES);
+  assert.ok(L.FEMALE_VOICES.includes(lim.voices.narrator.voice));
+  assert.notEqual(lim.voices.narrator.voice, 'Aoede');
+  assert.deepEqual([lim.voices['c:ayşe'].voice, lim.voices['c:ayşe'].src], ['Aoede', 'manual']);
+
+  const omniChars = [
+    { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+    { id: 'c:ayşe', name: 'Ayşe', gender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'neseli', style: 'dogal' } },
+  ];
+  const omniMeta = {
+    narrator: { pov: 'third-omniscient', gender: 'm', leadGender: 'f', voiceProfile: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'sakin', style: 'hikayeci' } },
+    profiles: { ayşe: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'neseli', style: 'dogal' } },
+    leadKey: 'ayşe',
+  };
+  const omniStore = { v: 1, voices: { narrator: { voice: 'Kore', src: 'legacy', updatedAt: 1 } } };
+  const omni = L.resolveCastVoices('b', omniChars, omniMeta, omniStore, 'Kore', S.TTS_VOICES);
+  assert.ok(L.MALE_VOICES.includes(omni.voices.narrator.voice), 'her şeyi bilen anlatıcı model profilini izler');
+  assert.ok(L.FEMALE_VOICES.includes(omni.voices['c:ayşe'].voice));
+  assert.notEqual(omni.voices.narrator.voice, omni.voices['c:ayşe'].voice);
+
+  const omniAgain = L.resolveCastVoices('b', omniChars, {
+    ...omniMeta,
+    narrator: { pov: 'first', gender: 'f', leadGender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' } },
+  }, omni, 'Kore', S.TTS_VOICES);
+  assert.equal(omniAgain.voices.narrator.voice, omni.voices.narrator.voice, 'ilk atamadan sonra değişmemeli');
+  assert.equal(omniAgain.voices.narrator.src, 'auto');
+
+  const noMeta = L.resolveCastVoices('b', omniChars, { narrator: null, profiles: {}, leadKey: '' }, omniStore, 'Kore', S.TTS_VOICES);
+  assert.deepEqual([noMeta.voices.narrator.voice, noMeta.voices.narrator.src], ['Kore', 'legacy'], 'narrator meta yoksa legacy bozulmaz');
+});
+
+test('Aşama 2: gizli voiceProfile/narrator meta arayüz, karşılama ve formatCastBlock çıktılarına sızmaz', () => {
+  const Live = require('../listen-live-core.js');
+  const cast = [
+    { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+    {
+      id: 'c:ayşe', name: 'Ayşe', aliases: ['A'], gender: 'f', greet: 'Merhaba.',
+      voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal', secret: 'GİZLİPROFİL' },
+    },
+  ];
+  assert.equal(L.greetingText(cast[1]), 'Merhaba.');
+  const liveContext = Live.buildLiveContext({ title: 'Kitap', text: 'Metin.', readLen: 6 }, cast);
+  assert.match(liveContext, /Okunan kısımdaki başlıca kişiler: Ayşe \(A\)\./);
+  assert.doesNotMatch(liveContext, /voiceProfile|GİZLİPROFİL|genc|sicak/);
+  const req = L.buildChatPrompt({ bookText: 'Metin.', question: 'Kim?', character: cast[1], cast, chapter: '' });
+  assert.doesNotMatch(JSON.stringify(req.body), /voiceProfile|GİZLİPROFİL/);
+  assert.deepEqual(L.sanitizeVoiceProfile({ gender: 'f', age: 'genc', secret: 'GİZLİPROFİL', tone: 'sakin' }), { gender: 'f', age: 'genc', tone: 'sakin' });
 });

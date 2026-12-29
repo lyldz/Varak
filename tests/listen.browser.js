@@ -15,6 +15,7 @@ function initMocks() {
     cast: ['Alice', 'Bob'],
     castError: null,
     castDelay: 0,
+    castGate: null,
     castCalls: 0,
     questions: ['Soru 1', 'Soru 2', 'Soru 3', 'Soru 4', 'Soru 5'],
     qError: null,
@@ -159,6 +160,7 @@ function initMocks() {
       window.__listenMock.castCalls++;
       window.__listenMock.log('fetchCast', ctx);
       if (window.__listenMock.castDelay) await delay(window.__listenMock.castDelay);
+      if (window.__listenMock.castGate) await window.__listenMock.castGate;
       if (window.__listenMock.castError) throw window.__listenMock.castError;
       const people = window.__listenMock.cast.map((name, i) => typeof name === 'string'
         ? { id: `c:${name.toLowerCase()}`, name, greet: '', color: (i % 7) + 1, voice: 'Puck' }
@@ -325,7 +327,7 @@ async function closeListen(page) {
 async function resetMock(page, patch = {}) {
   await page.evaluate(u => {
     window.__listenMock = Object.assign(window.__listenMock, u, {
-      castError: null, castDelay: 0, cast: u.cast !== undefined ? u.cast : ['Alice', 'Bob'],
+      castError: null, castDelay: 0, castGate: null, cast: u.cast !== undefined ? u.cast : ['Alice', 'Bob'],
       questions: u.questions !== undefined ? u.questions : ['Soru 1', 'Soru 2', 'Soru 3', 'Soru 4', 'Soru 5'], qError: null,
       askError: null, askDelay: 0, askReply: u.askReply !== undefined ? u.askReply : 'Cevap metni.',
       speakError: null, speakDelay: 0, speakSynthesizeDelay: 0, speakChunks: 1, speakCalls: 0, speakLog: [], hapticCalls: 0,
@@ -569,9 +571,13 @@ test('prefers-reduced-motion: küre animasyonu ve geçişler kapanır, statik du
 
 test('kişi listesi: yükleniyor iskeleti, boş durum ve hata + Tekrar dene', async t => {
   const { page } = await setup(t);
+  await page.evaluate(() => {
+    window.__listenMock.castGate = new Promise(resolve => { window.__listenMock.__releaseCast = resolve; });
+  });
   await openListen(page);
-  await page.waitForSelector('.listenQ');
-  await page.evaluate(() => { window.__listenMock.castDelay = 250; });
+  await page.waitForFunction(() => !document.querySelector('#listenCastSearchNote').hidden);
+  assert.equal(await page.locator('#listenCastSearchNote').textContent(), 'Kişiler aranıyor…');
+  await page.waitForFunction(() => window.__listenMock.castCalls === 1);
   await page.locator('#listenPerson').click();
   const loading = await page.evaluate(() => ({
     hidden: document.querySelector('#listenCastLoading').hidden,
@@ -580,17 +586,24 @@ test('kişi listesi: yükleniyor iskeleti, boş durum ve hata + Tekrar dene', as
     role: document.querySelector('#listenCastLoading').getAttribute('role'),
   }));
   assert.equal(loading.hidden, false);
-  assert.match(loading.text, /Kişiler hazırlanıyor…/);
+  assert.match(loading.text, /Kişiler aranıyor…/);
   assert.equal(loading.skel, 3);
   assert.equal(loading.role, 'status');
+  assert.equal(await page.evaluate(() => window.__listenMock.castCalls), 1, 'panel açılınca ikinci cast isteği atılmamalı');
+  await page.evaluate(() => {
+    const release = window.__listenMock.__releaseCast;
+    window.__listenMock.__releaseCast = null;
+    window.__listenMock.castGate = null;
+    if (release) release();
+  });
   await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  await page.waitForFunction(() => document.querySelector('#listenCastSearchNote').hidden);
   const narrator = await page.locator('#listenCastList .listenCastRow').first().textContent();
   assert.equal(narrator, 'Anlatıcı');
 
   await closeListen(page);
   await resetMock(page, { cast: [] });
   await openListen(page);
-  await page.evaluate(() => { window.__listenMock.castLoaded = false; });
   await page.locator('#listenPerson').click();
   await page.waitForFunction(() => !document.querySelector('#listenCastEmpty').hidden);
   assert.equal(await page.locator('#listenCastEmpty').textContent(), 'Henüz karakter çıkmadı. Anlatıcı ile konuşabilirsin.');
@@ -600,8 +613,10 @@ test('kişi listesi: yükleniyor iskeleti, boş durum ve hata + Tekrar dene', as
 
   await closeListen(page);
   await resetMock(page);
-  await openListen(page);
   await page.evaluate(() => { window.__listenMock.castError = { status: 500 }; });
+  await openListen(page);
+  await page.waitForFunction(() => window.__listenMock.speakLog.some(x => x.cacheKey?.kind === 'greet'));
+  await page.waitForFunction(() => document.querySelector('#listenCastSearchNote').hidden);
   await page.locator('#listenPerson').click();
   await page.waitForFunction(() => !document.querySelector('#listenCastError').hidden);
   assert.match(await page.locator('#listenCastError').textContent(), /Kişiler yüklenemedi\./);
@@ -1844,7 +1859,7 @@ test('v107.03: eller serbest otomatik dinleme (~300 ms), manuel susturma, no-spe
   assert.equal(await page.locator('#listenOrb').getAttribute('data-state'), 'idle');
 
   // 7. Yazılı moda geçiş bekleyen 300 ms otomatik dinleme zamanlayıcısını anında iptal eder
-  await page.evaluate(() => { window.__listenMock.isNativeMic = true; window.__listenMock.startError = null; window.__listenMock.speakDelay = 180; });
+  await page.evaluate(() => { window.__listenMock.isNativeMic = true; window.__listenMock.startError = null; window.__listenMock.speakDelay = 600; });
   const startsBeforeText = await page.evaluate(() => window.__listenMock.calls.filter(c => c.name === 'startListening').length);
   await page.locator('#listenQuestionsToggle').click();
   await page.locator('.listenQ').first().click();
@@ -1863,6 +1878,7 @@ test('v107.03: eller serbest otomatik dinleme (~300 ms), manuel susturma, no-spe
   await page.waitForTimeout(450);
   assert.equal(await page.evaluate(() => window.__listenMock.calls.filter(c => c.name === 'startListening').length), startsBeforeText, 'yazılı moda geçince bekleyen otomatik dinleme iptal edilmeli');
   await page.locator('#listenVoiceBack').click();
+  await page.evaluate(() => { window.__listenMock.speakDelay = 300; });
 
   // 8. Menüden "Otomatik dinleme" kapatılınca cevap sonrası idle kalır, küre elle hâlâ çalışır
   await page.locator('#listenMore').click();
@@ -2200,16 +2216,16 @@ test('v108.07: Aşama 1 hedef bazlı ses kilidi: karakter ve Anlatıcı seçimi 
   await page.waitForFunction(() => document.querySelector('#listenPersonName').textContent === 'Ayşe');
   await page.waitForFunction(name => window.__sesTest.speechVoices.at(-1) === name, pickedAyse);
 
-  // 5. Karakter için sıfırlama: manual kilit kalkar, deterministik legacy sese döner
+  // 5. Karakter için sıfırlama: manual kilit kalkar; profil yoksa deterministik legacy kilidi olur
   await page.locator('#listenMore').click();
   await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
   await page.locator('#listenVoiceRow').click();
   await page.waitForFunction(() => !document.querySelector('#listenVoicePicker').hidden);
   await page.locator('#listenVoiceReset').click();
   st = await store();
-  assert.equal(st.voices['c:ayşe'], undefined);
-  assert.equal(await page.locator('#listenVoiceReset').isHidden(), true);
   const fallbackAyse = await page.evaluate(() => window.VarakListenCore.getCharacterStyle('book-ses', 'c:ayşe', { gender: 'm' }).voice);
+  assert.deepEqual([st.voices['c:ayşe'].voice, st.voices['c:ayşe'].src], [fallbackAyse, 'legacy']);
+  assert.equal(await page.locator('#listenVoiceReset').isVisible(), true);
   assert.equal(await page.locator('#listenVoiceList .listenVoiceRow[aria-selected="true"] .listenVoiceName').textContent(), fallbackAyse);
   await page.locator('#listenVoiceClose').click();
   await page.waitForFunction(() => document.querySelector('#listenVoicePicker').hidden);
@@ -2253,8 +2269,8 @@ test('v108.07: Aşama 1 hedef bazlı ses kilidi: karakter ve Anlatıcı seçimi 
   }
   await page.locator('#listenVoiceReset').click();
   st = await store();
-  assert.equal(st.voices.narrator, undefined);
-  assert.equal(await page.locator('#listenVoiceReset').isHidden(), true);
+  assert.deepEqual([st.voices.narrator.voice, st.voices.narrator.src], ['Kore', 'legacy']);
+  assert.equal(await page.locator('#listenVoiceReset').isVisible(), true);
   assert.equal(await page.locator('#listenVoiceList .listenVoiceRow[aria-selected="true"] .listenVoiceName').textContent(), 'Kore');
   assert.deepEqual(pageErrors, []);
 });
@@ -2316,5 +2332,249 @@ test('v108.07: Aşama 1 Canlı modda aktif oturumda ses değişince state.turns 
   await page.waitForFunction(() => document.querySelector('#listenOrbHint').textContent === 'Doğal konuş · Duraklatmak için küreye dokun');
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('varak.listenVoices.book-1')));
   assert.deepEqual([stored.voices.narrator.voice, stored.voices.narrator.src], ['Charon', 'manual']);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('v108.08: Aşama 2 açılışta Kişiler aranıyor; okunan yere kadar tek paylaşılan cast isteği, gizli profil eşleştirmesi ve kalıcı auto kilit', async t => {
+  const server = await serveVarak(ROOT, {
+    transform(name, data) {
+      if (name !== 'index.html') return data;
+      const keep = new Set(['settings-core.js', 'ask-registry.js', 'ask-core.js', 'listen-core.js', 'listen-io.js', 'listen.js']);
+      return data.toString().replace(/<script\b[^>]*src="([^"?]+)(?:\?[^"]*)?"[^>]*><\/script>\s*/g, (m, src) => keep.has(src) ? m : '');
+    },
+  });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 360, height: 720 } });
+  await context.addInitScript(() => {
+    const early = 'Ayşe bahçede yürüdü. Mehmet kapıyı açtı. '.repeat(14);
+    const bookText = early + 'GİZLİ GELECEK SPOILER '.repeat(12);
+    const threads = new Map();
+    let prefs = { listenVoice: 'Kore', listenSpeed: 1, listenHaptic: false, listenAutoListen: false, listenMode: 'economic' };
+    window.__profilTest = { castRound: 0, castCalls: 0, castDelay: 0, castGate: null, castPrompts: [], speechVoices: [] };
+    const reader = {
+      sectionLinear: i => i === 0,
+      cfiSectionIndex: () => 0,
+      resolveHref: () => ({ index: 0, anchor: null }),
+      async askSection() {
+        return {
+          text: bookText,
+          offsetOfCfi: (cfi, end) => Number(String(cfi).split(':')[end ? 2 : 1]),
+          offsetOfAnchor: () => 0,
+        };
+      },
+    };
+    const currentCfi = '0:0:' + early.length;
+    const hostBase = {
+      getFv: () => reader,
+      getCur: () => ({ id: 'book-profil', title: 'Profil Romanı' }),
+      getView: () => ({ cfi: currentCfi }),
+      getToc: () => [{ href: '0', label: 'Bölüm 1' }],
+      getLocation: () => ({ cfi: currentCfi, pct: 0.4 }),
+      noteSection: () => -1,
+      cfg: () => ({ provider: 'gemini', key: 'ask-key', base: '', model: '', warn: true }),
+    };
+    window.VarakAskHost = hostBase;
+    window.VarakListenHost = {
+      ...hostBase,
+      openModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = false; },
+      hideModal: sel => { const n = document.querySelector(sel); if (n) n.hidden = true; },
+      toast: () => {},
+      openSettings: () => {},
+      getPrefs: () => ({ ...prefs }),
+      setPrefs: patch => { prefs = { ...prefs, ...patch }; localStorage.setItem('varak.prefs', JSON.stringify(prefs)); },
+      listThreads: async () => [...threads.values()],
+      getThread: async id => threads.get(id) || null,
+      saveThread: async rec => { threads.set(rec.id, rec); return true; },
+      deleteThread: async id => threads.delete(id),
+      clearBookThreads: async () => { threads.clear(); return true; },
+    };
+    window.VarakTts = { getKeys: async () => ({ key1: 'tts-key', key2: '' }), getKeysSync: () => ({ key1: 'tts-key', key2: '' }) };
+    class FakeAudio {
+      constructor() { this.playbackRate = 1; }
+      async play() { setTimeout(() => { if (this.onended) this.onended(); }, 10); }
+      pause() {}
+    }
+    window.Audio = FakeAudio;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (url, options = {}) => {
+      const u = String(url);
+      if (!u.includes('generativelanguage.googleapis.com')) return origFetch(url, options);
+      const body = JSON.parse(options.body || '{}');
+      if (body.generationConfig?.speechConfig) {
+        window.__profilTest.speechVoices.push(body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName);
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16', data: 'AAAAAA==' } }] } }] }), { status: 200 });
+      }
+      const prompt = JSON.stringify(body);
+      if (/soru yaz/.test(prompt)) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: ['Ayşe ne gördü?', 'Mehmet neden geldi?', 'Kapı neden açıktı?'] }) }] } }] }), { status: 200 });
+      }
+      if (body.generationConfig?.responseMimeType === 'application/json') {
+        const test = window.__profilTest;
+        test.castCalls++;
+        test.castPrompts.push(prompt);
+        if (test.castDelay) await new Promise(resolve => setTimeout(resolve, test.castDelay));
+        if (test.castGate) await test.castGate;
+        const round = test.castRound;
+        const list = round === 0
+          ? [
+              { name: 'Ayşe', gender: 'f', lead: true, greet: 'Merhaba, ben Ayşe.', voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'enerjik', style: 'dogal' } },
+              { name: 'Mehmet', gender: 'm', voiceProfile: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'net', style: 'resmi' } },
+            ]
+          : [
+              { name: 'Ayşe', gender: 'f', lead: true, greet: 'Merhaba, ben Ayşe.', voiceProfile: { gender: 'f', age: 'orta', pitch: 'orta', tone: 'sakin', style: 'resmi' } },
+              { name: 'Mehmet', gender: 'm', voiceProfile: { gender: 'm', age: 'genc', pitch: 'orta', tone: 'enerjik', style: 'dogal' } },
+            ];
+        const narrator = round === 0
+          ? { pov: 'third-limited', gender: 'f', leadGender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'hikayeci' } }
+          : { pov: 'first', gender: 'm', leadGender: 'm', voiceProfile: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'enerjik', style: 'resmi' } };
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ list, narrator }) }] } }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Bahçede eski bir anahtar vardı.' }] } }] }), { status: 200 });
+    };
+  });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  page.setDefaultTimeout(12000);
+  await page.goto(server.url);
+  await page.evaluate(() => {
+    document.body.classList.add('hasBook');
+    // Aşama 1'in eski hash sesleri: ilk açılışta profil gelince bir kez auto'ya yükselmeli
+    localStorage.setItem('varak.listenVoices.book-profil', JSON.stringify({
+      v: 1,
+      voices: {
+        narrator: { voice: 'Kore', src: 'legacy', updatedAt: 1 },
+        'c:ayşe': { voice: 'Zephyr', src: 'legacy', updatedAt: 1, gender: 'f' },
+        'c:mehmet': { voice: 'Puck', src: 'legacy', updatedAt: 1, gender: 'm' },
+      },
+    }));
+  });
+  await page.evaluate(() => {
+    window.__profilTest.castGate = new Promise(resolve => { window.__profilTest.__releaseCast = resolve; });
+  });
+  await page.locator('#footListen').click();
+  await page.waitForFunction(() => !document.querySelector('#listenCastSearchNote').hidden);
+  assert.equal(await page.locator('#listenCastSearchNote').textContent(), 'Kişiler aranıyor…');
+  await page.waitForFunction(() => window.__profilTest.castCalls === 1);
+  // Arama sürerken kişi paneli açılırsa aynı uçuşan istek paylaşılır (ikinci istek yok)
+  await page.locator('#listenPerson').click();
+  assert.equal(await page.locator('#listenCastLoading').isVisible(), true);
+  await page.evaluate(() => {
+    const release = window.__profilTest.__releaseCast;
+    window.__profilTest.__releaseCast = null;
+    window.__profilTest.castGate = null;
+    if (release) release();
+  });
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  await page.waitForFunction(() => document.querySelector('#listenCastSearchNote').hidden);
+  assert.equal(await page.evaluate(() => window.__profilTest.castCalls), 1, 'tek paylaşılan cast isteği atılmalı');
+
+  const prompt = await page.evaluate(() => window.__profilTest.castPrompts[0]);
+  assert.match(prompt, /voiceProfile/);
+  assert.match(prompt, /narrator/);
+  assert.match(prompt, /Ayşe bahçede yürüdü/);
+  assert.doesNotMatch(prompt, /GİZLİ GELECEK SPOILER/, 'okunan yerin sonrası modele sızmamalı');
+
+  let st = await page.evaluate(() => JSON.parse(localStorage.getItem('varak.listenVoices.book-profil')));
+  const cache = await page.evaluate(() => JSON.parse(localStorage.getItem('varak.listenCast.book-profil')));
+  assert.equal(cache.v, 4);
+  assert.equal(cache.narrator.pov, 'third-limited');
+  assert.deepEqual(cache.characters.find(c => c.id === 'c:ayşe').voiceProfile, { gender: 'f', age: 'genc', pitch: 'ince', tone: 'enerjik', style: 'dogal' });
+  assert.equal(st.voices.narrator.src, 'auto');
+  assert.equal(st.voices['c:ayşe'].src, 'auto');
+  assert.equal(st.voices['c:mehmet'].src, 'auto');
+  assert.deepEqual(st.voices.narrator.profile, { gender: 'f', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'hikayeci' });
+  assert.deepEqual(st.voices['c:ayşe'].profile, { gender: 'f', age: 'genc', pitch: 'ince', tone: 'enerjik', style: 'dogal' });
+  const narratorVoice = st.voices.narrator.voice;
+  const ayseVoice = st.voices['c:ayşe'].voice;
+  const mehmetVoice = st.voices['c:mehmet'].voice;
+  assert.ok(await page.evaluate(v => window.VarakListenCore.FEMALE_VOICES.includes(v), narratorVoice), '3. şahıs sınırlı kadın kahraman → kadın anlatıcı');
+  assert.notEqual(narratorVoice, ayseVoice, 'anlatıcı ana kahramanla aynı ses olmamalı');
+  assert.equal(new Set([narratorVoice, ayseVoice, mehmetVoice]).size, 3);
+
+  // Gizli profil DOM'a sızmamalı; kişi satırları yalnız adları göstermeli
+  const rowTexts = await page.locator('#listenCastList .listenCastRow').allTextContents();
+  assert.deepEqual(rowTexts, ['Anlatıcı', 'Ayşe', 'Mehmet']);
+  const greetText = await page.locator('#listenGreet').textContent();
+  assert.doesNotMatch(greetText, /voiceProfile|genc|sakin|hikayeci|enerjik|sicak/i);
+  await page.waitForFunction(v => window.__profilTest.speechVoices.includes(v), narratorVoice);
+  await page.locator('#listenCastClose').click();
+  await page.waitForFunction(() => document.querySelector('#listenCastSheet').hidden);
+
+  // Kapatıp yeniden aç: v4 önbellek 0 ek cast isteği; Anlatıcı ilk selamlaması kilitli auto sesle
+  await closeListen(page);
+  const callsBeforeReopen = await page.evaluate(() => window.__profilTest.castCalls);
+  const speechBeforeReopen = await page.evaluate(() => window.__profilTest.speechVoices.length);
+  await page.locator('#footListen').click();
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
+  await page.waitForFunction(([v, n]) => window.__profilTest.speechVoices.length > n && window.__profilTest.speechVoices.slice(n).every(x => x === v), [narratorVoice, speechBeforeReopen]);
+  assert.equal(await page.evaluate(() => window.__profilTest.castCalls), callsBeforeReopen, 'taze v4 önbellek ek istek yapmamalı');
+
+  // force Yenile: model farklı profil/POV döndürse bile auto kilitler değişmez
+  await page.locator('#listenPerson').click();
+  await page.waitForSelector('#listenCastList .listenCastRow:not(.listenCastNarrator)');
+  await page.evaluate(() => { window.__profilTest.castRound = 1; window.__profilTest.castDelay = 60; });
+  const callsBeforeRefresh = await page.evaluate(() => window.__profilTest.castCalls);
+  await page.locator('#listenCastRefresh').click();
+  await page.waitForFunction(c => window.__profilTest.castCalls > c, callsBeforeRefresh);
+  await page.waitForFunction(() => document.querySelector('#listenCastLoading').hidden);
+  await page.waitForFunction(() => document.querySelector('#listenCastList').textContent.includes('Ayşe'));
+  st = await page.evaluate(() => JSON.parse(localStorage.getItem('varak.listenVoices.book-profil')));
+  assert.deepEqual([st.voices.narrator.voice, st.voices.narrator.src], [narratorVoice, 'auto']);
+  assert.deepEqual([st.voices['c:ayşe'].voice, st.voices['c:ayşe'].src], [ayseVoice, 'auto']);
+  assert.deepEqual([st.voices['c:mehmet'].voice, st.voices['c:mehmet'].src], [mehmetVoice, 'auto']);
+  assert.deepEqual(st.voices['c:ayşe'].profile, { gender: 'f', age: 'genc', pitch: 'ince', tone: 'enerjik', style: 'dogal' });
+
+  // Sıfırlama (auto → auto): kayıtlı güncel profille deterministik eşleştirme, src auto kalır
+  await page.locator('#listenCastList .listenCastRow', { hasText: 'Ayşe' }).click();
+  await page.waitForFunction(() => document.querySelector('#listenPersonName').textContent === 'Ayşe');
+  await page.locator('#listenMore').click();
+  await page.waitForFunction(() => !document.querySelector('#listenMenu').hidden);
+  await page.locator('#listenVoiceRow').click();
+  await page.waitForFunction(() => !document.querySelector('#listenVoicePicker').hidden);
+  assert.equal(await page.locator('#listenVoiceTitle').textContent(), 'Ayşe sesi');
+  await page.locator('#listenVoiceReset').click();
+  st = await page.evaluate(() => JSON.parse(localStorage.getItem('varak.listenVoices.book-profil')));
+  const expected = await page.evaluate(([used, profile]) => window.VarakListenCore.matchVoice(profile, {
+    used, gender: 'f', bookId: 'book-profil', id: 'c:ayşe',
+  }), [[narratorVoice, mehmetVoice], { gender: 'f', age: 'orta', pitch: 'orta', tone: 'sakin', style: 'resmi' }]);
+  assert.equal(st.voices['c:ayşe'].src, 'auto');
+  assert.equal(st.voices['c:ayşe'].voice, expected);
+  assert.deepEqual(st.voices['c:ayşe'].profile, { gender: 'f', age: 'orta', pitch: 'orta', tone: 'sakin', style: 'resmi' });
+  assert.deepEqual(pageErrors, []);
+});
+
+test('v108.08: Aşama 2 cast araması zaman aşımında akış donmaz; not sessizce gizlenir; 320/360/430 taşmaz', async t => {
+  const { page } = await setup(t, { width: 320, height: 720 });
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  await page.evaluate(() => {
+    window.__listenMock.prefs.listenAutoListen = false;
+    window.__listenMock.castDelay = 5000;
+  });
+  await page.locator('#footListen').click();
+  await page.waitForFunction(() => !document.querySelector('#listenCastSearchNote').hidden);
+  assert.equal(await page.locator('#listenCastSearchNote').textContent(), 'Kişiler aranıyor…');
+  for (const width of [320, 360, 430]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.waitForTimeout(30);
+    const m = await page.evaluate(() => {
+      const sheet = document.querySelector('.listenSheet');
+      const note = document.querySelector('#listenCastSearchNote').getBoundingClientRect();
+      return { overflow: sheet.scrollWidth > sheet.clientWidth + 1, noteRight: note.right, noteW: note.width, inner: window.innerWidth };
+    });
+    assert.equal(m.overflow, false, `${width}px'te sheet yatay taşmamalı`);
+    assert.ok(m.noteRight <= m.inner + 1 && m.noteW > 0, `${width}px'te arama notu görünür ve taşmasız olmalı: ${JSON.stringify(m)}`);
+  }
+  // Kısa güvenli zaman aşımı sonrası selamlama varsayılan sesle başlar, arama notu gizlenir
+  await page.waitForFunction(() => window.__listenMock.speakLog.some(x => x.cacheKey?.kind === 'greet'), null, { timeout: 8000 });
+  const greet = await page.evaluate(() => window.__listenMock.speakLog.find(x => x.cacheKey?.kind === 'greet'));
+  assert.equal(greet.voice, 'Kore');
+  await page.waitForFunction(() => document.querySelector('#listenCastSearchNote').hidden);
+  assert.equal(await page.evaluate(() => window.__listenMock.castCalls), 1, 'zaman aşımı ek cast isteği tetiklememeli');
+  await page.waitForFunction(() => document.querySelector('#listenStateText').textContent === 'Hazır');
   assert.deepEqual(pageErrors, []);
 });

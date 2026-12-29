@@ -114,6 +114,8 @@ body:is([data-theme=dark],[data-theme=black],[data-theme=navy],[data-theme=fores
 .listenJumpConfirm{background:var(--fg);border:1px solid var(--fg);color:var(--bg)}
 .listenJumpStay{background:var(--card);border:1px solid var(--line);color:var(--fg)}
 .listenGreet{margin:4px 0 0;max-width:420px;font-size:14px;line-height:1.45;color:var(--fg)}
+.listenCastSearchNote{margin:0;max-width:360px;font-size:12.5px;line-height:1.35;color:var(--listen-mut)}
+.listenCastSearchNote[hidden]{display:none!important}
 .listenQuestions{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:4px}
 .listenQ{width:100%;min-height:44px;padding:10px 14px;text-align:left;font-size:14px;line-height:1.35;color:var(--fg);background:color-mix(in srgb,var(--soft) 82%,var(--card));border:1px solid var(--line);border-radius:14px;overflow-wrap:anywhere;transition:background-color 160ms var(--ease-out),border-color 160ms var(--ease-out)}
 .listenQ:active{background:var(--soft)}

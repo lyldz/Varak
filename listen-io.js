@@ -275,6 +275,19 @@
     return entry && typeof entry.voice === 'string' && voicePool().includes(entry.voice) ? { ...entry } : null;
   }
 
+  function normalizeGenderValue(value) {
+    const C = core();
+    if (C && typeof C.normalizeGender === 'function') return C.normalizeGender(value);
+    const g = String(value || '').toLocaleLowerCase('tr');
+    return g === 'f' || g === 'female' || g === 'kadın' || g === 'kadin' ? 'f' : (g === 'm' || g === 'male' || g === 'erkek' ? 'm' : 'u');
+  }
+
+  function sanitizeProfileValue(raw) {
+    const C = core();
+    if (C && typeof C.sanitizeVoiceProfile === 'function') return C.sanitizeVoiceProfile(raw);
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : undefined;
+  }
+
   function readVoiceStore(bookId) {
     const id = typeof bookId === 'string' ? bookId.trim() : '';
     if (!id) return sanitizeVoiceStore(null);
@@ -320,9 +333,75 @@
     const id = typeof bookId === 'string' ? bookId.trim() : '';
     const who = typeof characterId === 'string' ? characterId.trim() : '';
     if (!id || !who) return readVoiceStore(id);
+    const C = core();
+    const pool = voicePool();
     const store = readVoiceStore(id);
-    if (Object.prototype.hasOwnProperty.call(store.voices, who)) delete store.voices[who];
-    return writeVoiceStore(id, store);
+    const previous = store.voices[who] || null;
+    const cache = readCastCacheEntry(id);
+    const cacheChars = cache && Array.isArray(cache.characters) ? cache.characters : [];
+    const meta = cache ? castCacheMeta(cache) : { narrator: null, profiles: {}, leadKey: '' };
+    const next = sanitizeVoiceStore({
+      v: 1,
+      voices: Object.fromEntries(Object.entries(store.voices).filter(([key]) => key !== who)),
+    });
+    const narratorId = C && C.NARRATOR_ID ? C.NARRATOR_ID : 'narrator';
+    const previousProfile = sanitizeProfileValue(previous && previous.profile);
+    const targetChar = cacheChars.find(c => c && c.id === who) || null;
+
+    if (who === narratorId) {
+      const hasMeta = !!(meta.narrator && Object.keys(meta.narrator).length);
+      if (hasMeta && C && typeof C.resolveCastVoices === 'function') {
+        const characters = cacheChars.some(c => c && c.id === narratorId)
+          ? cacheChars
+          : [{ id: narratorId, name: (C && C.NARRATOR_NAME) || 'Anlatıcı', gender: 'u' }, ...cacheChars];
+        const resolved = C.resolveCastVoices(id, characters, meta, next, prefs().listenVoice, pool);
+        if (resolved && resolved.voices && resolved.voices[who]) return writeVoiceStore(id, resolved);
+      }
+      if (previousProfile && C && typeof C.matchVoice === 'function') {
+        const used = [];
+        for (const [key, entry] of Object.entries(next.voices)) if (key !== who) used.push(entry.voice);
+        const gender = previousProfile.gender === 'f' || previousProfile.gender === 'm' ? previousProfile.gender : 'u';
+        const voice = C.matchVoice(previousProfile, { used, gender, bookId: id, id: who, preferCalm: true });
+        next.voices[who] = {
+          voice, src: 'auto', updatedAt: Date.now(),
+          ...(gender ? { gender } : {}), profile: previousProfile,
+        };
+        return writeVoiceStore(id, next);
+      }
+      const pref = prefs().listenVoice;
+      const fallback = typeof pref === 'string' && pool.includes(pref)
+        ? pref
+        : (pool.includes('Kore') ? 'Kore' : pool[0]);
+      if (fallback) next.voices[who] = {
+        voice: fallback, src: 'legacy', updatedAt: Date.now(),
+        ...(previous && previous.gender ? { gender: previous.gender } : {}),
+      };
+      return writeVoiceStore(id, next);
+    }
+
+    const targetProfile = sanitizeProfileValue(targetChar && targetChar.voiceProfile) || previousProfile;
+    if (targetProfile && C && typeof C.matchVoice === 'function') {
+      const used = [];
+      for (const [key, entry] of Object.entries(next.voices)) if (key !== who) used.push(entry.voice);
+      const charGender = normalizeGenderValue(targetChar ? targetChar.gender : (previous && previous.gender));
+      const gender = targetProfile.gender === 'f' || targetProfile.gender === 'm'
+        ? targetProfile.gender
+        : (charGender === 'f' || charGender === 'm' ? charGender : 'u');
+      const voice = C.matchVoice(targetProfile, { used, gender, bookId: id, id: who, preferCalm: false });
+      next.voices[who] = {
+        voice, src: 'auto', updatedAt: Date.now(),
+        ...(gender ? { gender } : {}), profile: targetProfile,
+      };
+      return writeVoiceStore(id, next);
+    }
+
+    const gender = normalizeGenderValue(targetChar ? targetChar.gender : (previous && previous.gender));
+    let fallback = '';
+    if (C && typeof C.getCharacterStyle === 'function') fallback = C.getCharacterStyle(id, who, { gender }).voice || '';
+    if (fallback && pool.includes(fallback)) {
+      next.voices[who] = { voice: fallback, src: 'legacy', updatedAt: Date.now(), ...(gender ? { gender } : {}) };
+    }
+    return writeVoiceStore(id, next);
   }
 
   // Aşama 1: eksik kalan her kişi için eski deterministik sesi src:'legacy' olarak tohumla.
@@ -358,19 +437,45 @@
   }
 
   const styled = (bookId, character) => {
+    const { voiceProfile, ...publicCharacter } = character || {};
     const locked = resolveVoiceEntry(readVoiceStore(bookId), character.id);
     const style = core().getCharacterStyle(bookId, character.id, {
       narratorVoice: locked ? locked.voice : prefs().listenVoice,
       gender: character.gender,
     });
-    return { ...character, ...style, ...(locked ? { voice: locked.voice } : {}) };
+    return { ...publicCharacter, ...style, ...(locked ? { voice: locked.voice } : {}) };
   };
 
   function readCastCacheEntry(bookId) {
     const raw = stored(CAST_CACHE_PREFIX + bookId);
-    const ver = core().CAST_VERSION || 3;
+    const ver = core().CAST_VERSION || 4;
     if (!raw || raw.v !== ver || !Array.isArray(raw.characters) || !raw.characters.length) return null;
     return raw;
+  }
+
+  function castCacheMeta(raw) {
+    const characters = raw && Array.isArray(raw.characters) ? raw.characters : [];
+    const profiles = {};
+    for (const character of characters) {
+      if (!character || !character.name) continue;
+      const profile = sanitizeProfileValue(character.voiceProfile);
+      if (profile) profiles[String(character.name).toLocaleLowerCase('tr')] = profile;
+    }
+    return {
+      narrator: raw && raw.narrator ? raw.narrator : null,
+      leadKey: raw && typeof raw.leadKey === 'string' ? raw.leadKey : '',
+      profiles,
+    };
+  }
+
+  function applyVoiceResolution(bookId, characters, meta) {
+    const C = core();
+    const current = readVoiceStore(bookId);
+    if (C && typeof C.resolveCastVoices === 'function') {
+      const resolved = C.resolveCastVoices(bookId, characters, meta, current, prefs().listenVoice, voicePool());
+      return writeVoiceStore(bookId, resolved);
+    }
+    return ensureLegacyLocks(bookId, characters);
   }
 
   function isCastCacheFresh(raw, ctx) {
@@ -384,18 +489,23 @@
     return true;
   }
 
-  function writeCastCache(bookId, ctx, characters) {
+  function writeCastCache(bookId, ctx, characters, meta) {
     try {
+      const narratorMeta = meta && meta.narrator ? meta.narrator : null;
+      const leadKey = meta && typeof meta.leadKey === 'string' ? meta.leadKey : '';
       root.localStorage?.setItem(CAST_CACHE_PREFIX + bookId, JSON.stringify({
-        v: core().CAST_VERSION || 3,
+        v: core().CAST_VERSION || 4,
         n: ctx.readLen || 0,
         pct: Number.isFinite(ctx.pct) ? ctx.pct : 0,
         chapter: ctx.chapter || '',
-        characters: characters.map(({ id, name, greet, gender, nick, qs, aliases }) => ({
+        ...(narratorMeta ? { narrator: narratorMeta } : {}),
+        ...(leadKey ? { leadKey } : {}),
+        characters: characters.map(({ id, name, greet, gender, nick, qs, aliases, voiceProfile }) => ({
           id, name, greet: greet || '', gender: gender || 'u',
           ...(Array.isArray(aliases) && aliases.length ? { aliases: aliases.slice(0, 6) } : {}),
           ...(Array.isArray(qs) && qs.length ? { qs: qs.slice(0, 3) } : {}),
           ...(nick ? { nick: true } : {}),
+          ...(sanitizeProfileValue(voiceProfile) ? { voiceProfile: sanitizeProfileValue(voiceProfile) } : {}),
         })),
       }));
     } catch {}
@@ -406,12 +516,20 @@
     let characters;
     try { characters = core().pickCast(core().parseCast(result.text), text); }
     catch { throw failure('network', 'Kişiler çıkarılamadı. Tekrar dene.'); }
+    const parsedMeta = typeof core().parseCastMeta === 'function'
+      ? core().parseCastMeta(result.text)
+      : { narrator: null, profiles: {}, leadKey: '' };
     // İleri okuma sırasında mevcut bilinen karakterleri koruyarak yenilerle birleştir (geriye dönünce ileri spoiler sızmasın).
     if (!force && prev && (result.context.readLen || 0) >= (prev.n || 0) && typeof core().mergeCast === 'function') {
       characters = core().mergeCast(prev.characters, characters);
     }
-    ensureLegacyLocks(bookId, characters);
-    writeCastCache(bookId, result.context, characters);
+    const meta = {
+      narrator: parsedMeta.narrator || (prev && prev.narrator) || null,
+      leadKey: parsedMeta.leadKey || (prev && prev.leadKey) || '',
+      profiles: { ...(prev ? castCacheMeta(prev).profiles : {}), ...(parsedMeta.profiles || {}) },
+    };
+    writeCastCache(bookId, result.context, characters, meta);
+    applyVoiceResolution(bookId, characters, meta);
     return { characters: characters.map(c => styled(bookId, c)), context: result.context };
   }
 
@@ -419,7 +537,7 @@
     const ctx = (!force && context) ? context : await collectReadContext();
     const prev = readCastCacheEntry(ctx.bookId);
     if (!force && prev && isCastCacheFresh(prev, ctx)) {
-      ensureLegacyLocks(ctx.bookId, prev.characters);
+      applyVoiceResolution(ctx.bookId, prev.characters, castCacheMeta(prev));
       return { characters: prev.characters.map(c => styled(ctx.bookId, c)), context: ctx, cached: true };
     }
     const cfg = root.VarakAskHost?.cfg?.() || {};

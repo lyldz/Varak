@@ -1,9 +1,10 @@
 {
-  "version": "108.06",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.06.apk",
+  "version": "108.07",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.07.apk",
   "notes": [
-    "Kitaplara 0,5-5 yıldız puan verebilir, puanı temizleyebilir ve puanları destekleyen CrossPoint Sync sunucularında iki yönlü eşitleyebilirsin.",
-    "Puanlar yedekleme ve geri yüklemeye dahildir; sunucu puanlamayı henüz desteklemiyorsa puan bu cihazda saklanır.",
-    "Yer imleri CrossPoint Sync sözleşmesine uygun kimlik ve sınırlarla eşitlenir; BookOrbit'te değişen yer imi başlıkları Varak'a yansır."
+    "Varak Dinle'de sesler artık kitap boyunca kilitli: bir karakterin veya Anlatıcı'nın sesi otomatik yenilemelerde ve Yenile'de değişmez.",
+    "Her karakter ve Anlatıcı için 30 Gemini sesi içinden elle ses seçebilir, Otomatik sese dön ile sıfırlayabilirsin; Canlı modda yeni sesle yeniden bağlanır.",
+    "Varak Dinle açıldığında okuduğun yere kadar kişiler aranır; cümle tonuna göre en yakın Gemini sesi otomatik eşleştirilip kilitlenir.",
+    "Anlatıcı sesi anlatım kişisine ve ana kahramanın cinsiyetine göre seçilir; elle seçimler ve yedekteki ses kilitleri korunur."
   ]
 }

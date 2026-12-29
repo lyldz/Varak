@@ -21,14 +21,23 @@ test('kişi listesi üstte Anlatıcı, altında en çok altı, cinsiyetli ve yal
   assert.equal(cast[2].gender, 'm');
   assert.equal(L.pickCast(L.parseCast(castJson), 'Boş metin.').length, 1);
   const promptGemini = L.buildCastPrompt({ provider: 'gemini', bookText: BOOK });
-  assert.match(promptGemini.body.contents.at(-1).parts.at(-1).text, /"gender": "f"/);
-  assert.match(promptGemini.body.contents.at(-1).parts.at(-1).text, /"voiceProfile"/);
-  assert.match(promptGemini.body.contents.at(-1).parts.at(-1).text, /"narrator"/);
-  assert.match(promptGemini.body.contents.at(-1).parts.at(-1).text, /spoiler/i);
+  const geminiPrompt = promptGemini.body.contents.at(-1).parts.at(-1).text;
+  assert.match(geminiPrompt, /"gender": "f"/);
+  assert.match(geminiPrompt, /"voiceProfile"/);
+  assert.match(geminiPrompt, /"narrator"/);
+  assert.match(geminiPrompt, /spoiler/i);
+  assert.doesNotMatch(geminiPrompt, /JSON dizi döndür/, 'ask-core dizi talimatı Varak Dinle isteminde geçersiz kılınmalı');
+  assert.match(geminiPrompt, /\{"list":\[\.\.\.\],"narrator":\{\.\.\.\}\}/);
+  assert.match(geminiPrompt, /"leadGender": ana kahramanın cinsiyeti/i);
+  assert.match(geminiPrompt, /Ana kahramanın cinsiyetini buraya kopyalama/);
   const promptDeepseek = L.buildCastPrompt({ provider: 'deepseek', bookText: BOOK });
-  assert.match(promptDeepseek.body.messages.at(-1).content, /"gender": "f"/);
-  assert.match(promptDeepseek.body.messages.at(-1).content, /"voiceProfile"/);
-  assert.match(promptDeepseek.body.messages.at(-1).content, /"narrator"/);
+  const deepseekPrompt = promptDeepseek.body.messages.at(-1).content;
+  assert.match(deepseekPrompt, /"gender": "f"/);
+  assert.match(deepseekPrompt, /"voiceProfile"/);
+  assert.match(deepseekPrompt, /"narrator"/);
+  assert.doesNotMatch(deepseekPrompt, /JSON dizi döndür/);
+  assert.match(deepseekPrompt, /\{"list":\[\.\.\.\],"narrator":\{\.\.\.\}\}/);
+  assert.doesNotMatch(deepseekPrompt, /"list": \[\.\.\.\]\}/, 'DeepSeek yanıt biçimi narrator alanını da içermeli');
 });
 
 test('hız 0.5-2.0 arasına alınır, geçersiz değer 1.0 olur', () => {
@@ -748,4 +757,140 @@ test('Aşama 2: gizli voiceProfile/narrator meta arayüz, karşılama ve formatC
   const req = L.buildChatPrompt({ bookText: 'Metin.', question: 'Kim?', character: cast[1], cast, chapter: '' });
   assert.doesNotMatch(JSON.stringify(req.body), /voiceProfile|GİZLİPROFİL/);
   assert.deepEqual(L.sanitizeVoiceProfile({ gender: 'f', age: 'genc', secret: 'GİZLİPROFİL', tone: 'sakin' }), { gender: 'f', age: 'genc', tone: 'sakin' });
+});
+
+test('v108.08: buildCastPrompt {list, narrator} nesnesini çelişkisiz ister; parseCast/parseCastMeta eski dizi yanıtını okumaya devam eder', () => {
+  const BOOK2 = '"Gel," dedi Ayşe.\n'.repeat(8);
+  for (const provider of ['gemini', 'deepseek']) {
+    const req = L.buildCastPrompt({ provider, bookText: BOOK2 });
+    const text = provider === 'deepseek'
+      ? req.body.messages.at(-1).content
+      : req.body.contents.at(-1).parts.at(-1).text;
+    assert.match(text, /YALNIZCA tek bir JSON nesnesi/);
+    assert.match(text, /Önceki JSON dizi biçimi talimatı bu istek için geçersizdir/);
+    assert.doesNotMatch(text, /JSON dizi döndür;/);
+    assert.match(text, /"pov": "first" .* "third-limited" .* "third-omniscient"/);
+    assert.match(text, /"gender": anlatıcının kendi sesi/);
+    assert.match(text, /"voiceProfile": anlatıcının sakin\/dengeli ses tarifi/);
+  }
+  // Geriye uyum: eski düz dizi yanıtı hem parseCast hem parseCastMeta tarafından güvenle okunur
+  const legacyArray = JSON.stringify([{ name: 'Ayşe', gender: 'f', lead: true, voiceProfile: { gender: 'f', age: 'genc' } }]);
+  assert.equal(L.parseCast(legacyArray)[0].name, 'Ayşe');
+  assert.equal(L.parseCastMeta(legacyArray).narrator, null);
+  assert.equal(L.parseCastMeta(legacyArray).leadKey, 'ayşe');
+});
+
+test('v108.08: third-omniscient + narrator.gender u + leadGender m → erkek havuzundan sakin/hikâyeci ve liderden farklı anlatıcı', () => {
+  const leadProfile = { gender: 'm', age: 'genc', pitch: 'orta', tone: 'enerjik', style: 'dogal' };
+  const chars = [
+    { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+    { id: 'c:robert', name: 'Robert', gender: 'm', voiceProfile: leadProfile },
+  ];
+  const meta = {
+    narrator: { pov: 'third-omniscient', gender: 'u', leadGender: 'm' },
+    profiles: { robert: leadProfile },
+    leadKey: 'robert',
+  };
+  const store = {
+    v: 1,
+    voices: {
+      narrator: { voice: 'Kore', src: 'legacy', updatedAt: 1 },
+      'c:robert': { voice: 'Fenrir', src: 'manual', updatedAt: 1, gender: 'm' },
+    },
+  };
+  const res = L.resolveCastVoices('b', chars, meta, store, 'Kore', S.TTS_VOICES);
+  const voice = res.voices.narrator.voice;
+  assert.equal(res.voices.narrator.src, 'auto');
+  assert.ok(L.MALE_VOICES.includes(voice), `erkek havuzunda olmalı: ${voice}`);
+  assert.notEqual(voice, 'Fenrir', 'ana kahramanın sesiyle çakışmamalı');
+  const info = L.VOICE_CATALOG[voice];
+  assert.ok(info.tone === 'sakin' || info.style === 'hikayeci', `sakin/hikâyecı olmalı: ${JSON.stringify(info)}`);
+  assert.equal(res.voices['c:robert'].voice, 'Fenrir', 'lider manual sesi korunmalı');
+  assert.equal(res.voices['c:robert'].src, 'manual');
+});
+
+test('v108.08: third-omniscient + narrator.gender u + leadGender f → kadın havuzundan sakin/hikâyeci ve liderden farklı anlatıcı', () => {
+  const leadProfile = { gender: 'f', age: 'genc', pitch: 'ince', tone: 'enerjik', style: 'dogal' };
+  const chars = [
+    { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+    { id: 'c:ayşe', name: 'Ayşe', gender: 'f', voiceProfile: leadProfile },
+  ];
+  const meta = {
+    narrator: { pov: 'third-omniscient', gender: 'u', leadGender: 'f' },
+    profiles: { ayşe: leadProfile },
+    leadKey: 'ayşe',
+  };
+  const store = {
+    v: 1,
+    voices: {
+      narrator: { voice: 'Puck', src: 'legacy', updatedAt: 1 },
+      'c:ayşe': { voice: 'Aoede', src: 'manual', updatedAt: 1, gender: 'f' },
+    },
+  };
+  const res = L.resolveCastVoices('b', chars, meta, store, 'Puck', S.TTS_VOICES);
+  const voice = res.voices.narrator.voice;
+  assert.equal(res.voices.narrator.src, 'auto');
+  assert.ok(L.FEMALE_VOICES.includes(voice), `kadın havuzunda olmalı: ${voice}`);
+  assert.notEqual(voice, 'Aoede', 'ana kahramanın sesiyle çakışmamalı');
+  const info = L.VOICE_CATALOG[voice];
+  assert.ok(info.tone === 'sakin' || info.style === 'hikayeci', `sakin/hikâyecı olmalı: ${JSON.stringify(info)}`);
+  assert.deepEqual([res.voices['c:ayşe'].voice, res.voices['c:ayşe'].src], ['Aoede', 'manual']);
+});
+
+test('v108.08: third-omniscient açık narrator.gender (veya profile.gender) leadGender’dan önce gelir; manual/auto kilit asla değişmez', () => {
+  const leadProfile = { gender: 'm', age: 'genc', pitch: 'orta', tone: 'enerjik', style: 'dogal' };
+  const chars = [
+    { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+    { id: 'c:robert', name: 'Robert', gender: 'm', voiceProfile: leadProfile },
+  ];
+  const metaGenderF = {
+    narrator: { pov: 'third-omniscient', gender: 'f', leadGender: 'm' },
+    profiles: { robert: leadProfile },
+    leadKey: 'robert',
+  };
+  const base = {
+    v: 1, voices: {
+      narrator: { voice: 'Kore', src: 'legacy', updatedAt: 1 },
+      'c:robert': { voice: 'Fenrir', src: 'manual', updatedAt: 1, gender: 'm' },
+    },
+  };
+  const explicit = L.resolveCastVoices('b', chars, metaGenderF, base, 'Kore', S.TTS_VOICES);
+  assert.ok(L.FEMALE_VOICES.includes(explicit.voices.narrator.voice), 'açık narrator.gender f korunmalı');
+  assert.equal(explicit.voices.narrator.src, 'auto');
+
+  const metaProfileF = {
+    narrator: { pov: 'third-omniscient', gender: 'u', leadGender: 'm', voiceProfile: { gender: 'f', tone: 'sakin', style: 'hikayeci' } },
+    profiles: { robert: leadProfile },
+    leadKey: 'robert',
+  };
+  const profiled = L.resolveCastVoices('b', chars, metaProfileF, base, 'Kore', S.TTS_VOICES);
+  assert.ok(L.FEMALE_VOICES.includes(profiled.voices.narrator.voice), 'açık profil.gender f leadGender m’ye tercih edilmeli');
+
+  const manual = {
+    v: 1, voices: {
+      narrator: { voice: 'Puck', src: 'manual', updatedAt: 9 },
+      'c:robert': { voice: 'Fenrir', src: 'manual', updatedAt: 9, gender: 'm' },
+    },
+  };
+  const keptManual = L.resolveCastVoices('b', chars, metaGenderF, manual, 'Kore', S.TTS_VOICES);
+  assert.deepEqual([keptManual.voices.narrator.voice, keptManual.voices.narrator.src], ['Puck', 'manual']);
+
+  const auto = {
+    v: 1, voices: {
+      narrator: { voice: 'Charon', src: 'auto', updatedAt: 9 },
+      'c:robert': { voice: 'Fenrir', src: 'manual', updatedAt: 9, gender: 'm' },
+    },
+  };
+  const keptAuto = L.resolveCastVoices('b', chars, metaGenderF, auto, 'Kore', S.TTS_VOICES);
+  assert.deepEqual([keptAuto.voices.narrator.voice, keptAuto.voices.narrator.src], ['Charon', 'auto']);
+
+  // narrator.gender ve leadGender ikisi de u ise 30 ses havuzu korunur ve deterministik kalır
+  const metaUnknown = { narrator: { pov: 'third-omniscient', gender: 'u', leadGender: 'u' }, profiles: {}, leadKey: '' };
+  const unknownChars = [{ id: 'narrator', name: 'Anlatıcı', gender: 'u' }];
+  const unknown = L.resolveCastVoices('b', unknownChars, metaUnknown, { v: 1, voices: {} }, 'Kore', S.TTS_VOICES);
+  assert.ok(S.TTS_VOICES.includes(unknown.voices.narrator.voice));
+  assert.equal(unknown.voices.narrator.src, 'auto');
+  const unknownAgain = L.resolveCastVoices('b', unknownChars, metaUnknown, unknown, 'Kore', S.TTS_VOICES);
+  assert.equal(unknownAgain.voices.narrator.voice, unknown.voices.narrator.voice);
+  assert.equal(unknownAgain.voices.narrator.src, 'auto');
 });

@@ -878,7 +878,9 @@ test('v108.04: fetchCast, cfg.key yokken ya da reddedilirken VarakTts 1->2 failo
   assert.equal(w1.sent[0].body.generationConfig.responseMimeType, 'application/json');
   assert.equal(w1.sent[0].body.generationConfig.maxOutputTokens, 8192);
   assert.deepEqual(w1.sent[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'MINIMAL' });
-  assert.ok(w1.sent[0].body.contents[0].parts.some(p => /JSON dizi döndür/.test(p?.text || '')));
+  const castPrompt = w1.sent[0].body.contents[0].parts.map(p => p?.text || '').join('\n');
+  assert.doesNotMatch(castPrompt, /JSON dizi döndür/, 'çelişkili yalnız dizi talimatı kalmamalı');
+  assert.match(castPrompt, /\{"list":\[\.\.\.\],"narrator":\{\.\.\.\}\}/);
 
   // 2. Önbellek 0 ek API; Yenile (force: true) yeniden çeker ve listeyi günceller
   const cached = await w1.net.fetchCast({ context: first.context });

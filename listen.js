@@ -6,7 +6,7 @@
   const DEFAULT_NARRATOR = 'narrator';
   const FILLER_DELAY_MS = 350;
   const AUTO_LISTEN_DELAY_MS = 300;
-  const CAST_OPEN_WAIT_MS = 2500;
+  const CAST_OPEN_WAIT_MS = 5500;
   const MAX_PRELOAD_WARM = 6;
   const STATE_TEXT = { idle: 'Hazır', listening: 'Dinliyor…', thinking: 'Düşünüyor…', speaking: 'Konuşuyor', error: 'Hata' };
   const STATE_EVENT = { idle: 'stop', listening: 'listen', thinking: 'ask', speaking: 'speak', error: 'fail' };

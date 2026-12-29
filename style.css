@@ -936,6 +936,22 @@ body[data-theme=eink] #jumpCard{box-shadow:none;border:2px solid var(--fg)}
 .baDesc{font-size:13.5px;line-height:1.52;color:var(--fg)}
 .baDesc.clamped{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .baDescToggle{align-self:flex-start;background:transparent;border:0;padding:2px 0;font-size:12.5px;font-weight:700;color:var(--accent);cursor:pointer}
+.baRating{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.baRatingHead{display:flex;align-items:center;gap:8px;min-height:44px}
+.baRatingLab{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+.baRatingVal{margin-left:auto;font-size:12.5px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
+.baRatingClear{min-height:44px;padding:0 8px;border:0;background:transparent;color:var(--accent);font-size:12px;font-weight:700;cursor:pointer;border-radius:10px}
+.baRatingClear:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.baStars{display:flex;align-items:center;gap:2px}
+.baStar{width:44px;height:44px;padding:0;border:0;border-radius:10px;background:transparent;display:grid;place-items:center;cursor:pointer;color:var(--mute)}
+.baStar:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.baStarBox{position:relative;display:block;width:26px;height:26px}
+.baStarBox>span{position:absolute;top:0;left:0;height:100%;display:grid;place-items:center}
+.baStarBox svg.i{width:26px;height:26px;flex:none}
+.baStarEmpty{width:100%;color:var(--mute);opacity:.55}
+.baStarOn{width:var(--f,0%);overflow:hidden;color:var(--accent)}
+.baStarOn svg.i{color:var(--accent)}
+.baRatingNote{font-size:11.5px;line-height:1.35;color:var(--mute)}
 .baQuickGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .baQuickBtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:11px 4px;border-radius:13px;background:var(--soft);border:1px solid var(--line);color:var(--fg);font-size:11.5px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s}
 .baQuickBtn svg.i{width:18px;height:18px;color:var(--accent)}

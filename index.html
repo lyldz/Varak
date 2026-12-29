@@ -601,12 +601,12 @@
     <div class="mBody privBody">
       <div class="bkGroup">
         <div class="t">Bu cihazda saklananlar</div>
-        <p>Kitap dosyaları, kapak ve künyeler, okuma yeri, notlar, vurgular, yer işaretleri, okuma istatistikleri, Varak'a Sor sohbetleri, ayarlar ve sunucu adresleri. Parolalar Android'de şifreli güvenli depoda, tarayıcıda tarayıcının yerel deposunda durur.</p>
+        <p>Kitap dosyaları, kapak ve künyeler, okuma yeri, notlar, vurgular, yer işaretleri, puanlar, okuma istatistikleri, Varak'a Sor sohbetleri, ayarlar ve sunucu adresleri. Parolalar Android'de şifreli güvenli depoda, tarayıcıda tarayıcının yerel deposunda durur.</p>
       </div>
       <div class="bkGroup">
         <div class="t">Sunucuya gidenler (yalnız sen bağlarsan)</div>
         <p><b>BookOrbit:</b> giriş bilgileri, arama ve indirme istekleri; "BookOrbit'e gönder" dersen kitap dosyası.</p>
-        <p><b>KOSync / CrossPoint:</b> kitap kimliği, adı, yazarı, dosya adı, okuma yeri, cihaz adı ve kimliği, vurgu metinleri, notlar, yer işaretleri, okuma oturumları.</p>
+        <p><b>KOSync / CrossPoint:</b> kitap kimliği, adı, yazarı, dosya adı, okuma yeri, cihaz adı ve kimliği, vurgu metinleri, notlar, yer işaretleri, puanlar, okuma oturumları.</p>
         <p><b>PDF çevirici:</b> seçtiğin dosya; künye aramasında kitap adı, yazar ve ISBN.</p>
         <p><b>Varak'a Sor:</b> sorun ve kitabın okuduğun (ya da onayladığın) kısmı Google, DeepSeek ya da kendi sunucuna.</p>
         <p>Güncelleme denetimi yalnız sürüm dosyasını indirir.</p>
@@ -1050,6 +1050,22 @@
       </div>
 
       <div id="baChips" class="metaChips"></div>
+
+      <div id="baRating" class="baRating" role="group" aria-label="Kitap puanı" hidden>
+        <div class="baRatingHead">
+          <span class="baRatingLab" id="baRatingLab">Puan ver</span>
+          <span class="baRatingVal" id="baRatingVal"></span>
+          <button type="button" id="baRatingClear" class="baRatingClear" aria-label="Puanı temizle" hidden>Temizle</button>
+        </div>
+        <div class="baStars" id="baStars" role="group" aria-label="Yıldız puanı">
+          <button type="button" class="baStar" data-star="1" aria-label="1 yıldız"><span class="baStarBox" aria-hidden="true"><span class="baStarEmpty" data-ic="star"></span><span class="baStarOn" data-ic="star"></span></span></button>
+          <button type="button" class="baStar" data-star="2" aria-label="2 yıldız"><span class="baStarBox" aria-hidden="true"><span class="baStarEmpty" data-ic="star"></span><span class="baStarOn" data-ic="star"></span></span></button>
+          <button type="button" class="baStar" data-star="3" aria-label="3 yıldız"><span class="baStarBox" aria-hidden="true"><span class="baStarEmpty" data-ic="star"></span><span class="baStarOn" data-ic="star"></span></span></button>
+          <button type="button" class="baStar" data-star="4" aria-label="4 yıldız"><span class="baStarBox" aria-hidden="true"><span class="baStarEmpty" data-ic="star"></span><span class="baStarOn" data-ic="star"></span></span></button>
+          <button type="button" class="baStar" data-star="5" aria-label="5 yıldız"><span class="baStarBox" aria-hidden="true"><span class="baStarEmpty" data-ic="star"></span><span class="baStarOn" data-ic="star"></span></span></button>
+        </div>
+        <small id="baRatingNote" class="baRatingNote" hidden></small>
+      </div>
 
       <div class="baQuickGrid">
         <button type="button" id="baEdit" class="baQuickBtn"><span data-ic="file"></span><span>Künye</span></button>

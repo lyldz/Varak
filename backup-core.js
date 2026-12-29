@@ -12,6 +12,7 @@
 
   const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const isId = v => typeof v === 'string' && !!v;
+  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const optNum = v => v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v));
   const optStr = v => v === undefined || v === null || typeof v === 'string';
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -29,7 +30,7 @@
     return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
   };
   const CHECKS = {
-    books: b => isId(b.id) && optStr(b.cfi) && ['pct', 'last', 'posAt', 'added', 'readSec', 'readPages'].every(k => optNum(b[k])),
+    books: b => isId(b.id) && optStr(b.cfi) && ['pct', 'last', 'posAt', 'added', 'readSec', 'readPages', 'rating', 'ratingAt'].every(k => optNum(b[k])),
     saved: s => isId(s.id) && ['bookId', 'cfi', 'text', 'note', 'type'].every(k => optStr(s[k])) && optNum(s.date) && optNum(s.mod),
     stats: s => isCalendarDay(s.day) && optNum(s.sec) && optNum(s.pages)
       && ['books', 'bookPages', 'bookSpans'].every(k => s[k] === undefined || isObj(s[k])),
@@ -82,8 +83,21 @@
       if (theirs.posAt) out.posAt = theirs.posAt;
       if (theirs.syncBase) out.syncBase = theirs.syncBase;
     }
+    // Puan: değişim zamanı (ratingAt) yeni olan; iki tarafta da yoksa dolu olan korunur
+    if (theirs.rating !== undefined || theirs.ratingAt !== undefined) {
+      const mt = num(mine.ratingAt), tt = num(theirs.ratingAt);
+      const newer = tt || mt
+        ? tt > mt
+        : (mine.rating === undefined || mine.rating === null) && theirs.rating !== undefined && theirs.rating !== null;
+      if (newer) {
+        if (hasOwn(theirs, 'rating')) out.rating = theirs.rating;
+        if (hasOwn(theirs, 'ratingAt')) out.ratingAt = theirs.ratingAt;
+        if (hasOwn(theirs, 'ratingBase')) out.ratingBase = theirs.ratingBase;
+        else delete out.ratingBase;
+      }
+    }
     for (const k of ['last', 'readSec', 'readPages']) if (max(mine[k], theirs[k]) > num(mine[k])) out[k] = max(mine[k], theirs[k]);
-    return fillMissing(out, theirs, ['noFile', 'cfi', 'pct', 'posAt', 'syncBase', 'cover']);
+    return fillMissing(out, theirs, ['noFile', 'cfi', 'pct', 'posAt', 'syncBase', 'cover', 'rating', 'ratingAt', 'ratingBase']);
   }
 
   // Yedekten kurulan, EPUB dosyası henüz eklenmemiş kitap kaydı

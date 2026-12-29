@@ -43,6 +43,7 @@ on:
       - 'wipe.js'
       - 'foliate-bridge.js'
       - 'reader-session.js'
+      - 'update-core.js'
       - 'app.js'
       - 'curl.js'
       - 'curl-gl.js'
@@ -139,8 +140,20 @@ jobs:
         if: github.ref == 'refs/heads/main'
         id: ver
         run: |
-          VER=$(grep -oE 'versionName\s+"[^"]+"' android/app/build.gradle | head -1 | sed -E 's/.*"([^"]+)"/\1/')
-          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          META=android/app/build/outputs/apk/release/output-metadata.json
+          VER=$(node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));const e=m.elements&&m.elements[0];if(!e||typeof e.versionName!=='string'||!e.versionName.trim())process.exit(1);process.stdout.write(e.versionName.trim())" "$META")
+          CODE=$(node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));const e=m.elements&&m.elements[0];if(!e||!Number.isInteger(e.versionCode)||e.versionCode<=0)process.exit(1);process.stdout.write(String(e.versionCode))" "$META")
+          GRADLE_VER=$(grep -oE 'versionName\s+"[^"]+"' android/app/build.gradle | head -1 | sed -E 's/.*"([^"]+)"/\1/')
+          if [ "$VER" != "$GRADLE_VER" ]; then
+            echo "::error::APK versionName ($VER) build.gradle ($GRADLE_VER) ile uyuşmuyor."
+            exit 1
+          fi
+          APK_URL="https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v${VER}.apk"
+          {
+            echo "ver=$VER"
+            echo "code=$CODE"
+            echo "apk_url=$APK_URL"
+          } >> "$GITHUB_OUTPUT"
           cp android/app/build/outputs/apk/release/app-release.apk "Varak-v${VER}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk Varak.apk
           node <<'NODE' > "$RUNNER_TEMP/varak-release-notes.md"
@@ -166,6 +179,69 @@ jobs:
             Varak-v${{ steps.ver.outputs.ver }}.apk
             Varak.apk
           overwrite_files: true
+      - name: APK erişilebilirliğini doğrula
+        if: github.ref == 'refs/heads/main'
+        env:
+          APK_URL: ${{ steps.ver.outputs.apk_url }}
+          VER: ${{ steps.ver.outputs.ver }}
+        run: |
+          ok=0
+          for i in 1 2 3 4 5 6 7 8; do
+            if curl -fsSL --range 0-0 -o /dev/null "$APK_URL"; then ok=1; break; fi
+            sleep $((i * 2))
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error::Varak-v${VER}.apk yayın adresinden erişilebilir değil: $APK_URL"
+            exit 1
+          fi
+          curl -fsSL --range 0-0 -o /dev/null "https://github.com/lyldz/Varak/releases/download/android-latest/Varak.apk" \
+            || { echo "::error::Varak.apk erişilebilir değil"; exit 1; }
+          echo "Varak-v${VER}.apk ve Varak.apk erişilebilir."
+      - name: version.json manifestini güncelle
+        if: github.ref == 'refs/heads/main'
+        env:
+          APK_URL: ${{ steps.ver.outputs.apk_url }}
+          VER: ${{ steps.ver.outputs.ver }}
+          CODE: ${{ steps.ver.outputs.code }}
+          MANIFEST_OUT: ${{ runner.temp }}/release-version.json
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const meta = JSON.parse(fs.readFileSync('android/app/build/outputs/apk/release/output-metadata.json', 'utf8'));
+          const el = Array.isArray(meta.elements) ? meta.elements[0] : null;
+          if (!el || !Number.isInteger(el.versionCode) || el.versionCode <= 0) throw new Error('APK versionCode okunamadı');
+          if (typeof el.versionName !== 'string' || !el.versionName.trim()) throw new Error('APK versionName okunamadı');
+          const versionName = el.versionName.trim();
+          if (versionName !== process.env.VER) throw new Error(`versionName uyuşmuyor: ${versionName} != ${process.env.VER}`);
+          if (el.versionCode !== Number(process.env.CODE)) throw new Error(`versionCode uyuşmuyor: ${el.versionCode} != ${process.env.CODE}`);
+          const apkUrl = process.env.APK_URL || '';
+          if (!apkUrl.startsWith('https://github.com/lyldz/Varak/releases/download/') || !apkUrl.endsWith(`/Varak-v${versionName}.apk`)) {
+            throw new Error('APK adresi sürüme özgü değil');
+          }
+          const old = JSON.parse(fs.readFileSync('version.json', 'utf8'));
+          const notes = Array.isArray(old.notes) ? old.notes.filter(n => typeof n === 'string' && n.trim()) : [];
+          const manifest = {
+            versionCode: el.versionCode,
+            versionName,
+            version: versionName,
+            apkUrl,
+            releasedAt: new Date().toISOString(),
+            notes,
+          };
+          fs.writeFileSync(process.env.MANIFEST_OUT, JSON.stringify(manifest, null, 2) + '\n');
+          NODE
+          git fetch origin main
+          git checkout -B release-manifest FETCH_HEAD
+          cp "$RUNNER_TEMP/release-version.json" version.json
+          git add version.json
+          if git diff --cached --quiet; then
+            echo "version.json güncel, commit gerekmedi."
+          else
+            git config user.name "github-actions"
+            git config user.email "actions@users.noreply.github.com"
+            git commit -m "chore: release manifest v${VER} [skip ci]"
+            git push origin HEAD:main
+          fi
       # Eski Varak-v*.apk assetlerini sil; yalnız güncel sürüm ve Varak.apk kalır (#19)
       - name: Eski APK assetlerini temizle
         if: github.ref == 'refs/heads/main'

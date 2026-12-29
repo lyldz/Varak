@@ -91,6 +91,14 @@
           <button type="button" id="btnLibAdd" class="libAddPill"><span data-ic="plus"></span>Ekle</button>
         </div>
       </div>
+      <div id="updBand" class="updBand" data-state="" hidden>
+        <span class="updBandIc" id="updBandIc" aria-hidden="true"></span>
+        <div class="updBandTxt" role="status" aria-live="polite">
+          <b id="updBandTitle"></b>
+          <small id="updBandDetail"></small>
+        </div>
+        <button type="button" id="updBandAct" class="updBandAct" hidden>Denetle</button>
+      </div>
       <div id="libLoad" class="statePanel" role="status" aria-live="polite" hidden>
         <div class="stateSkel" aria-hidden="true"><i></i><i></i><i></i></div>
         <p class="stateText">Kitaplık hazırlanıyor…</p>
@@ -1162,11 +1170,18 @@
       <div class="updBrand">
         <img src="icon.svg" alt="" width="38" height="38">
         <div>
-          <div id="updTitle" class="updTitle">Varak Güncellemesi</div>
-          <div class="updVerRow"><span id="updCurVer"></span><i>→</i><b id="updVer"></b></div>
+          <div id="updTitle" class="updTitle">Güncelleme Denetimi</div>
+          <div class="updVerRow"><span id="updCurVer"></span><i id="updArrow" hidden>→</i><b id="updVer" hidden></b></div>
         </div>
       </div>
-      <span class="updBadge">Yeni</span>
+      <span id="updBadge" class="updBadge" data-state="" hidden>Yeni</span>
+    </div>
+    <div id="updState" class="updState" data-state="checking">
+      <span class="updStateIc" id="updStateIc" aria-hidden="true"></span>
+      <div class="updStateTxt" role="status" aria-live="polite">
+        <b id="updStateTitle"></b>
+        <small id="updStateDetail"></small>
+      </div>
     </div>
     <ul id="updNotes" class="updNotes"></ul>
     <div id="updProg" class="updProg" hidden>
@@ -1174,7 +1189,7 @@
       <div class="pbar"><i id="updFill"></i></div>
     </div>
     <div class="updActs">
-      <button type="button" id="updClose" class="updLater">Sonra</button>
+      <button type="button" id="updClose" class="updLater">Kapat</button>
       <button type="button" id="updGo" class="updNow">Şimdi Güncelle</button>
     </div>
   </div>
@@ -1211,6 +1226,7 @@
 <script src="curl.js?v=6"></script>
 <script src="curl-gl.js?v=3"></script>
 <script src="reader-session.js"></script>
+<script src="update-core.js?v=1"></script>
 <script src="app.js?v=100"></script>
 <script src="pace.js?v=4"></script>
 <script src="ask.js?v=2"></script>

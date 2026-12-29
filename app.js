@@ -3151,9 +3151,12 @@ if ($('#homeBrand')) {
     if (e.target && e.target.closest && e.target.closest('.ver')) {
       if (latestUpdate) {
         const bn = $('#updBanner');
-        if (Mo.isOpen(bn)) Mo.hide(bn);
+        if (Mo.isOpen(bn)) dismissUpdateSheet();
         else showUpdateBanner(latestUpdate);
-      } else checkAppUpdate(true);
+      } else {
+        openUpdateSheet();
+        checkAppUpdate(true);
+      }
       return;
     }
     switchHomePane('home');
@@ -7620,7 +7623,7 @@ function renderOrbitSubBackup(testNote = '') {
         <span class="orbMiniTag ${updNotifOn && hasPerm ? 'on' : (!updNotifOn ? '' : 'warn')}">${!updNotifOn ? 'Kapalı' : (hasPerm ? 'Açık' : 'İzin Ver')}</span>
       </button>
       <button type="button" class="orbLrow" id="orbBkUpd">
-        <div class="orbLrowL"><span class="icTile violet">${ic('sync')}</span><div class="txt"><b>Sürüm Kontrolü</b><small>Mevcut sürüm: v${INSTALLED_VERSION}</small></div></div>
+        <div class="orbLrowL"><span class="icTile violet">${ic('sync')}</span><div class="txt"><b>Sürüm Kontrolü</b><small id="orbUpdMeta">Mevcut sürüm: v${INSTALLED_VERSION}</small></div></div>
         <span class="orbLinkTxt">Kontrol Et</span>
       </button>
       <div class="orbLrow orbLrowClick" id="orbBkTest" role="button" tabindex="0">
@@ -7655,8 +7658,9 @@ function renderOrbitSubBackup(testNote = '') {
     toast(next ? 'Güncelleme bildirimleri açıldı' : 'Güncelleme bildirimleri kapatıldı');
     renderOrbitSubBackup(testNote);
   };
-  $('#orbBkUpd').onclick = () => checkAppUpdate(true);
+  $('#orbBkUpd').onclick = () => { openUpdateSheet(); checkAppUpdate(true); };
   $('#orbBkTest').onclick = testOrbitServices;
+  updateOrbitMeta();
 }
 async function testOrbitServices() {
   const btn = $('#orbBkTest');
@@ -8140,24 +8144,90 @@ function installedAppVersion() {
   } catch {}
   return APP_VERSION;
 }
+function installedAppVersionCode() {
+  try {
+    const code = Number(window.VarakNative?.getVersionCode?.());
+    if (Number.isInteger(code) && code > 0) return code;
+  } catch {}
+  return null;
+}
 const INSTALLED_VERSION = installedAppVersion();
+const INSTALLED_VERSION_CODE = installedAppVersionCode();
 if ($('#appVerTxt')) $('#appVerTxt').textContent = 'v' + INSTALLED_VERSION;
-const UPD_URL = 'https://raw.githubusercontent.com/lyldz/Varak/main/version.json';
+const UpdateCore = window.VarakUpdateCore;
+const UPD_URL = UpdateCore.UPD_URL;
 const UPD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 let latestUpdate = null, updDownloading = false, lastUpdCheckAt = 0;
-let updateCheckInFlight = null, updateCheckManual = false;
-function cmpVer(a, b) {
-  const parts = version => String(version || '').trim().replace(/^v/i, '').split('-', 1)[0]
-    .split('.').map(n => parseInt(n, 10) || 0);
-  const pa = parts(a), pb = parts(b);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
-  }
-  return 0;
+let updateCheckInFlight = null, updateCheckInFlightManual = false, updateCheckSeq = 0;
+let updatePhase = 'idle';
+let updateResult = null;
+let updateViewState = 'idle';
+let updLastFocus = null;
+
+function installedUpdateInfo() {
+  return { versionCode: INSTALLED_VERSION_CODE, versionName: INSTALLED_VERSION };
+}
+function updStorageGet(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function updStorageSet(key, value) {
+  try { localStorage.setItem(key, String(value)); return true; } catch { return false; }
 }
 function setUpdateIndicators(hasUpd) {
   if ($('#updDot')) $('#updDot').hidden = !hasUpd;
   if ($('#btnUpdBadge')) $('#btnUpdBadge').hidden = !hasUpd;
+}
+function loadCachedManifest() {
+  const raw = updStorageGet(UpdateCore.STORAGE.cache);
+  if (!raw) return null;
+  try {
+    const obj = JSON.parse(raw);
+    const manifest = UpdateCore.normalizeManifest(obj && obj.manifest);
+    if (!manifest) return null;
+    return {
+      manifest,
+      etag: typeof obj.etag === 'string' ? obj.etag : '',
+      storedAt: Number(obj.storedAt) || 0,
+    };
+  } catch { return null; }
+}
+function saveCachedManifest(manifest, etag) {
+  updStorageSet(UpdateCore.STORAGE.cache, JSON.stringify({
+    manifest,
+    etag: etag || '',
+    storedAt: Date.now(),
+  }));
+}
+function loadStoredResult() {
+  return UpdateCore.parseStoredResult(updStorageGet(UpdateCore.STORAGE.result));
+}
+function persistUpdateResult(result) {
+  updStorageSet(UpdateCore.STORAGE.result, JSON.stringify(result));
+  try { window.VarakNative?.saveUpdateResult?.(JSON.stringify(result)); } catch {}
+}
+function clearInstalledUpdateNotification() {
+  try { window.VarakNative?.clearInstalledUpdateNotification?.(); } catch {}
+}
+function applyLoadedUpdateResult(result) {
+  const parsed = UpdateCore.parseStoredResult(result);
+  if (!parsed) return;
+  updateResult = parsed;
+  if (parsed.outcome === 'update' || (parsed.outcome === 'error' && parsed.staleOutcome === 'update')) {
+    const m = UpdateCore.manifestFromResult(parsed);
+    latestUpdate = m && UpdateCore.compareManifest(m, installedUpdateInfo()).hasUpdate ? m : null;
+  } else {
+    latestUpdate = null;
+  }
+}
+function hydrateUpdateState() {
+  let stored = loadStoredResult();
+  try {
+    const raw = window.VarakNative?.getUpdateResult?.();
+    const nativeResult = UpdateCore.parseStoredResult(raw);
+    if (nativeResult && (!stored || (nativeResult.attemptedAt || 0) > (stored.attemptedAt || 0))) stored = nativeResult;
+  } catch {}
+  if (stored) applyLoadedUpdateResult(stored);
+  renderUpdateUi();
 }
 window.varakUpdateProgress = (pct, state, msg) => {
   const prog = $('#updProg'), fill = $('#updFill'), txt = $('#updMsg'), pctEl = $('#updPct'), btn = $('#updGo');
@@ -8188,38 +8258,163 @@ window.varakUpdateProgress = (pct, state, msg) => {
     toast(msg || 'Güncelleme indirilemedi', 3500);
   }
 };
-let updLastFocus = null;
-function showUpdateBanner(info) {
-  if (!info || cmpVer(info.version, INSTALLED_VERSION) <= 0) return;
+function openUpdateSheet() {
   const bn = $('#updBanner'); if (!bn) return;
-  if (!Mo.isOpen(bn) && document.activeElement instanceof Element && !bn.contains(document.activeElement)) {
-    updLastFocus = document.activeElement;
+  if (!Mo.isOpen(bn)) {
+    const active = document.activeElement;
+    if (active && active !== document.body && typeof active.focus === 'function') updLastFocus = active;
+    Mo.show(bn);
+    focusDialog(bn);
   }
+  renderUpdateUi();
+}
+function showUpdateBanner(info) {
+  const m = UpdateCore.normalizeManifest(info);
+  if (m && UpdateCore.compareManifest(m, installedUpdateInfo()).hasUpdate) {
+    latestUpdate = m;
+    if (!updateResult || updateResult.outcome !== 'error') {
+      if (!updateResult || updateResult.outcome !== 'update' || updateResult.remoteVersionCode !== m.versionCode) {
+        updateResult = UpdateCore.buildSuccessResult({
+          manifest: m,
+          installed: installedUpdateInfo(),
+          now: Date.now(),
+          source: 'app',
+        });
+      }
+    }
+  }
+  openUpdateSheet();
+}
+function startUpdateDownload(info) {
+  const m = UpdateCore.normalizeManifest(info);
+  if (!m) { toast('Güncelleme adresi geçersiz', 3500); return; }
+  if (window.VarakNative && window.VarakNative.downloadAndInstallApk) {
+    window.VarakNative.downloadAndInstallApk(m.apkUrl);
+  } else if (window.VarakNative && window.VarakNative.openUrl) {
+    window.VarakNative.openUrl(m.apkUrl);
+  } else if (typeof window.open === 'function') {
+    window.open(m.apkUrl, '_blank', 'noopener');
+  }
+}
+function updateOrbitMeta() {
+  const meta = $('#orbUpdMeta');
+  if (!meta) return;
+  const view = UpdateCore.buildUpdateView({ phase: updatePhase, result: updateResult, installed: installedUpdateInfo() });
+  const base = `Mevcut sürüm: v${INSTALLED_VERSION}`;
+  if (view.state === 'checking') meta.textContent = `${base} · Denetleniyor…`;
+  else if (view.state === 'update') meta.textContent = `${base} · v${view.remoteVersionName} hazır`;
+  else if (view.state === 'error') meta.textContent = `${base} · ${view.title}`;
+  else if (view.state === 'current') meta.textContent = `${base} · Güncel`;
+  else meta.textContent = base;
+}
+function renderUpdateSheet(view) {
+  const bn = $('#updBanner');
+  if (!bn || !Mo.isOpen(bn)) return;
+  if ($('#updTitle')) $('#updTitle').textContent = view.state === 'update' ? 'Varak Güncellemesi' : 'Güncelleme Denetimi';
   if ($('#updCurVer')) $('#updCurVer').textContent = 'v' + INSTALLED_VERSION;
-  $('#updVer').textContent = 'v' + String(info.version || '').replace(/^v/i, '');
-  const ul = $('#updNotes'); ul.innerHTML = '';
-  const notes = Array.isArray(info.notes) && info.notes.length ? info.notes : ['Yeni sürüm indirilebilir durumda.'];
-  for (const n of notes.slice(0, 6)) { const li = document.createElement('li'); li.textContent = n; ul.append(li); }
+  const target = view.state === 'update'
+    ? view.remoteVersionName
+    : (view.state === 'error' && view.stale && view.stale.outcome === 'update' ? view.stale.versionName : '');
+  const showTarget = !!target && target !== INSTALLED_VERSION;
+  if ($('#updArrow')) $('#updArrow').hidden = !showTarget;
+  if ($('#updVer')) {
+    $('#updVer').hidden = !showTarget;
+    $('#updVer').textContent = showTarget ? 'v' + target : '';
+  }
+  const badge = $('#updBadge');
+  if (badge) {
+    badge.hidden = !view.badge;
+    badge.textContent = view.badge || '';
+    badge.dataset.state = view.state;
+  }
+  if ($('#updState')) $('#updState').dataset.state = view.state;
+  if ($('#updStateIc')) $('#updStateIc').innerHTML = view.state === 'checking' ? '<span class="spin sm" aria-hidden="true"></span>' : ic(view.icon || 'info');
+  if ($('#updStateTitle')) $('#updStateTitle').textContent = view.title || '';
+  const detail = $('#updStateDetail');
+  if (detail) {
+    detail.textContent = view.detail || '';
+    detail.hidden = !view.detail;
+  }
+  const ul = $('#updNotes');
+  if (ul) {
+    ul.innerHTML = '';
+    const notes = view.state === 'update' ? (latestUpdate?.notes || updateResult?.notes || []) : [];
+    const list = notes.length ? notes : (view.state === 'update' ? ['Yeni sürüm indirilebilir durumda.'] : []);
+    ul.hidden = !list.length;
+    for (const n of list.slice(0, 6)) {
+      const li = document.createElement('li');
+      li.textContent = n;
+      ul.append(li);
+    }
+  }
   if (!updDownloading) {
     if ($('#updProg')) $('#updProg').hidden = true;
     if ($('#updPct')) $('#updPct').textContent = '%0';
     if ($('#updFill')) Mo.bar($('#updFill'), 0);
-    if ($('#updGo')) { $('#updGo').disabled = false; $('#updGo').textContent = 'Şimdi Güncelle'; }
   }
-  $('#updGo').onclick = () => {
-    const fallbackUrl = `https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v${encodeURIComponent(String(info.version || '').replace(/^v/i, ''))}.apk`;
-    const allowedPrefix = 'https://github.com/lyldz/Varak/releases/download/';
-    const u = (typeof info.apkUrl === 'string' && info.apkUrl.startsWith(allowedPrefix)) ? info.apkUrl : fallbackUrl;
-    if (window.VarakNative && window.VarakNative.downloadAndInstallApk) {
-      window.VarakNative.downloadAndInstallApk(u);
-    } else if (window.VarakNative && window.VarakNative.openUrl) {
-      window.VarakNative.openUrl(u);
+  const close = $('#updClose'), go = $('#updGo');
+  if (close) close.textContent = view.state === 'update' ? 'Sonra' : 'Kapat';
+  if (go) {
+    if (view.state === 'checking') {
+      go.hidden = true;
+    } else if (view.state === 'update') {
+      go.hidden = false;
+      if (!updDownloading) { go.disabled = false; go.textContent = 'Şimdi Güncelle'; }
+    } else if (view.state === 'current') {
+      go.hidden = false;
+      if (!updDownloading) { go.disabled = false; go.textContent = 'Yeniden denetle'; }
+    } else if (view.state === 'error') {
+      go.hidden = false;
+      if (!updDownloading) { go.disabled = false; go.textContent = 'Tekrar dene'; }
     } else {
-      window.open(u, '_blank', 'noopener');
+      go.hidden = true;
     }
-  };
-  Mo.show(bn);
-  focusDialog(bn);
+    go.onclick = () => {
+      if (updDownloading) return;
+      if (view.state === 'update') startUpdateDownload(latestUpdate);
+      else if (view.state === 'current' || view.state === 'error') checkAppUpdate(true);
+    };
+  }
+}
+function renderUpdateUi() {
+  const view = UpdateCore.buildUpdateView({ phase: updatePhase, result: updateResult, installed: installedUpdateInfo() });
+  updateViewState = view.state;
+  const band = $('#updBand');
+  if (band) {
+    if (view.state === 'idle') {
+      band.hidden = true;
+      band.dataset.state = '';
+    } else {
+      band.hidden = false;
+      band.dataset.state = view.state;
+      if ($('#updBandIc')) $('#updBandIc').innerHTML = view.state === 'checking' ? '<span class="spin sm" aria-hidden="true"></span>' : ic(view.icon || 'info');
+      if ($('#updBandTitle')) $('#updBandTitle').textContent = view.title || '';
+      const detail = $('#updBandDetail');
+      if (detail) {
+        detail.textContent = view.detail || '';
+        detail.hidden = !view.detail;
+      }
+      const act = $('#updBandAct');
+      if (act) {
+        if (view.action) {
+          act.hidden = false;
+          act.textContent = view.action.label;
+          act.onclick = () => onUpdateBandAction(view.state);
+        } else {
+          act.hidden = true;
+          act.onclick = null;
+        }
+      }
+    }
+  }
+  const hasUpd = view.state === 'update' && !!(latestUpdate && UpdateCore.compareManifest(latestUpdate, installedUpdateInfo()).hasUpdate);
+  setUpdateIndicators(hasUpd);
+  renderUpdateSheet(view);
+  updateOrbitMeta();
+}
+function onUpdateBandAction(state) {
+  if (state === 'update') openUpdateSheet();
+  else if (state === 'current' || state === 'error') checkAppUpdate(true);
 }
 function dismissUpdateSheet() {
   if (updDownloading) return;
@@ -8227,80 +8422,112 @@ function dismissUpdateSheet() {
   updLastFocus = null;
   Mo.hide($('#updBanner'));
   restoreDialogFocus(prev);
-  if (latestUpdate && latestUpdate.version) {
-    localStorage.setItem('varak.updDismissVer', String(latestUpdate.version));
-    localStorage.setItem('varak.updDismissAt', String(Date.now()));
+  if (updateResult?.outcome === 'update' && latestUpdate) {
+    updStorageSet(UpdateCore.STORAGE.dismissCode, latestUpdate.versionCode);
+    updStorageSet(UpdateCore.STORAGE.dismissVer, latestUpdate.versionName);
+    updStorageSet(UpdateCore.STORAGE.dismissAt, Date.now());
     setUpdateIndicators(true);
   }
 }
-function clearInstalledUpdateNotification() {
-  try { window.VarakNative?.clearInstalledUpdateNotification?.(); } catch {}
-}
-function maybeNotifyUpdate(info) {
-  if (!info || !info.version) return;
-  const ver = String(info.version).trim().replace(/^v/i, '');
-  if (cmpVer(ver, INSTALLED_VERSION) <= 0) {
-    clearInstalledUpdateNotification();
-    return;
-  }
-  const notesText = Array.isArray(info.notes) && info.notes.length
-    ? info.notes.slice(0, 4).map(n => '• ' + n).join('\n')
-    : 'Yeni sürüm indirilebilir durumda.';
-  if (window.VarakNative && window.VarakNative.notifyUpdateAvailable) {
-    try { window.VarakNative.notifyUpdateAvailable(ver, notesText); } catch {}
-    return;
-  }
-  if (localStorage.getItem('varak.updNotif') === '0') return;
-  const lastNotif = localStorage.getItem('varak.updNotifVer') || '';
-  if (cmpVer(ver, lastNotif) <= 0) return;
-  if ('Notification' in window && Notification.permission === 'granted') {
-    try {
-      new Notification(`Varak v${ver} hazır`, {
-        body: Array.isArray(info.notes) && info.notes[0] ? info.notes[0] : 'Yeni sürüm indirilebilir durumda.',
-        icon: 'icon-192.png',
-        badge: 'icon-badge.png'
-      });
-      localStorage.setItem('varak.updNotifVer', ver);
-    } catch {}
-  }
-}
-function checkAppUpdate(manual = false) {
-  updateCheckManual ||= manual;
-  if (updateCheckInFlight) return updateCheckInFlight;
-  lastUpdCheckAt = Date.now();
-  updateCheckInFlight = runAppUpdateCheck().finally(() => {
-    updateCheckInFlight = null;
-    updateCheckManual = false;
-  });
-  return updateCheckInFlight;
-}
-async function runAppUpdateCheck() {
+async function requestManifest() {
+  const cached = loadCachedManifest();
+  let r;
   try {
-    const r = await fetch(UPD_URL + '?t=' + Date.now(), { cache: 'no-store' });
-    if (!r.ok) { if (updateCheckManual) toast('Güncelleme kontrol edilemedi'); return; }
-    const d = await r.json();
-    if (!d || !d.version) return;
-    if (cmpVer(d.version, INSTALLED_VERSION) > 0) {
-      latestUpdate = d;
-      setUpdateIndicators(true);
-      maybeNotifyUpdate(d);
-      const disVer = localStorage.getItem('varak.updDismissVer') || localStorage.getItem('varak.updDismiss') || '';
-      const disAt = parseInt(localStorage.getItem('varak.updDismissAt') || '0', 10) || 0;
-      const newerDrop = !disVer || cmpVer(d.version, disVer) > 0;
-      const snoozeOver = !disAt || (Date.now() - disAt >= UPD_SNOOZE_MS);
-      if (updateCheckManual || newerDrop || snoozeOver) showUpdateBanner(d);
+    // cache: 'no-cache' tarayıcı/WebView HTTP önbelleğini ETag ile koşullu ağ doğrulamasına zorlar.
+    r = await fetch(UPD_URL, { cache: 'no-cache' });
+  } catch {
+    const err = new Error('network'); err.kind = 'offline'; throw err;
+  }
+  if (r.status === 304) {
+    if (!cached || !cached.manifest) {
+      const err = new Error('304 without cache'); err.kind = 'http'; throw err;
+    }
+    const headerEtag = r.headers && typeof r.headers.get === 'function' ? r.headers.get('etag') : '';
+    return { manifest: cached.manifest, etag: headerEtag || cached.etag || '' };
+  }
+  if (!r.ok) {
+    const err = new Error('HTTP ' + (r.status || '')); err.kind = 'http'; throw err;
+  }
+  let data;
+  try { data = await r.json(); } catch { const err = new Error('invalid json'); err.kind = 'invalid'; throw err; }
+  const manifest = UpdateCore.parseManifest(data);
+  if (!manifest) { const err = new Error('invalid manifest'); err.kind = 'invalid'; throw err; }
+  const headerEtag = r.headers && typeof r.headers.get === 'function' ? r.headers.get('etag') : '';
+  return { manifest, etag: headerEtag || '' };
+}
+async function runUpdateCheck(manual, seq) {
+  try {
+    const { manifest, etag } = await requestManifest();
+    if (seq !== updateCheckSeq) return;
+    const now = Date.now();
+    saveCachedManifest(manifest, etag);
+    const result = UpdateCore.buildSuccessResult({ manifest, installed: installedUpdateInfo(), now, source: 'app' });
+    updateResult = result;
+    persistUpdateResult(result);
+    updatePhase = 'idle';
+    if (result.outcome === 'update') {
+      latestUpdate = manifest;
+      const disCode = UpdateCore.parseVersionCode(updStorageGet(UpdateCore.STORAGE.dismissCode));
+      const disVer = updStorageGet(UpdateCore.STORAGE.dismissVer) || '';
+      const disAt = parseInt(updStorageGet(UpdateCore.STORAGE.dismissAt) || '0', 10) || 0;
+      const newerDrop = disCode > 0
+        ? manifest.versionCode > disCode
+        : (!disVer || UpdateCore.cmpVersionNames(manifest.versionName, disVer) > 0);
+      const snoozeOver = !disAt || (now - disAt >= UPD_SNOOZE_MS);
+      renderUpdateUi();
+      if (!manual && (newerDrop || snoozeOver)) showUpdateBanner(manifest);
     } else {
       latestUpdate = null;
-      setUpdateIndicators(false);
-      Mo.hide($('#updBanner'));
       clearInstalledUpdateNotification();
-      if (updateCheckManual) toast(`Varak güncel (v${INSTALLED_VERSION}) ✓`, 2800, { drop: true });
+      renderUpdateUi();
     }
-  } catch { if (updateCheckManual) toast('Güncelleme sunucusuna ulaşılamadı'); }
+  } catch (e) {
+    if (seq !== updateCheckSeq) return;
+    const kind = e && e.kind ? e.kind : 'offline';
+    const result = UpdateCore.buildErrorResult({
+      error: kind,
+      installed: installedUpdateInfo(),
+      previous: updateResult,
+      now: Date.now(),
+      source: 'app',
+    });
+    updateResult = result;
+    persistUpdateResult(result);
+    updatePhase = 'idle';
+    renderUpdateUi();
+  }
 }
+function startUpdateCheck(manual) {
+  const seq = ++updateCheckSeq;
+  lastUpdCheckAt = Date.now();
+  updatePhase = 'checking';
+  renderUpdateUi();
+  const p = runUpdateCheck(manual, seq).finally(() => {
+    if (seq === updateCheckSeq) {
+      updateCheckInFlight = null;
+      updateCheckInFlightManual = false;
+      if (updatePhase !== 'idle') { updatePhase = 'idle'; renderUpdateUi(); }
+    }
+  });
+  updateCheckInFlight = p;
+  updateCheckInFlightManual = !!manual;
+  return p;
+}
+function checkAppUpdate(manual = false) {
+  if (manual) {
+    if (updateCheckInFlight && updateCheckInFlightManual) return updateCheckInFlight;
+    return startUpdateCheck(true);
+  }
+  if (updateCheckInFlight) return updateCheckInFlight;
+  return startUpdateCheck(false);
+}
+hydrateUpdateState();
 if ($('#updClose')) $('#updClose').onclick = dismissUpdateSheet;
 if ($('#updBanner')) $('#updBanner').addEventListener('click', e => { if (e.target === $('#updBanner')) dismissUpdateSheet(); });
-if ($('#btnUpdBadge')) $('#btnUpdBadge').onclick = () => { if (latestUpdate) showUpdateBanner(latestUpdate); else checkAppUpdate(true); };
+if ($('#btnUpdBadge')) $('#btnUpdBadge').onclick = () => {
+  if (latestUpdate) showUpdateBanner(latestUpdate);
+  else { openUpdateSheet(); checkAppUpdate(true); }
+};
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && Date.now() - lastUpdCheckAt >= 60 * 60 * 1000) checkAppUpdate(false);
 });
@@ -8310,8 +8537,8 @@ window.varakCheckAction = async () => {
   const act = window.VarakNative.pollPendingAction();
   if (act.startsWith('ask:') && window.varakAskLink) return window.varakAskLink(act.slice(4));
   if (act === 'open_update') {
-    if (latestUpdate) showUpdateBanner(latestUpdate);
-    else await checkAppUpdate(true);
+    openUpdateSheet();
+    if (!latestUpdate) await checkAppUpdate(true);
   }
 };
 

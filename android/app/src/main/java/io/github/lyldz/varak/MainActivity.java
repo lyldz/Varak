@@ -337,25 +337,24 @@ public class MainActivity extends BridgeActivity {
             return UpdateCheckWorker.getInstalledVersion(MainActivity.this);
         }
 
+        @JavascriptInterface public int getVersionCode() {
+            if (!isMainFrameTrusted()) return 0;
+            return UpdateCheckWorker.getInstalledVersionCode(MainActivity.this);
+        }
+
+        @JavascriptInterface public String getUpdateResult() {
+            if (!isMainFrameTrusted()) return "";
+            return UpdateCheckWorker.getLastResultJson(MainActivity.this);
+        }
+
+        @JavascriptInterface public boolean saveUpdateResult(String json) {
+            if (!isMainFrameTrusted()) return false;
+            return UpdateCheckWorker.saveLastResultJson(MainActivity.this, json);
+        }
+
         @JavascriptInterface public void clearInstalledUpdateNotification() {
             if (!isMainFrameTrusted()) return;
             UpdateCheckWorker.clearInstalledUpdateNotification(MainActivity.this);
-        }
-
-        @JavascriptInterface public void notifyUpdateAvailable(String version, String notesText) {
-            if (!isMainFrameTrusted()) return;
-            if (version == null || version.trim().isEmpty()) return;
-            String installed = UpdateCheckWorker.getInstalledVersion(MainActivity.this);
-            if (UpdateCheckWorker.cmpVer(version, installed) <= 0) {
-                UpdateCheckWorker.clearInstalledUpdateNotification(MainActivity.this);
-                return;
-            }
-            SharedPreferences sp = getSharedPreferences(UpdateCheckWorker.PREFS_NAME, MODE_PRIVATE);
-            if (!sp.getBoolean(UpdateCheckWorker.KEY_ENABLED, true)) return;
-            String last = sp.getString(UpdateCheckWorker.KEY_LAST_NOTIFIED, "");
-            if (UpdateCheckWorker.cmpVer(version, last) <= 0) return;
-            VarakNotifications.showUpdateAvailable(MainActivity.this, version, notesText);
-            sp.edit().putString(UpdateCheckWorker.KEY_LAST_NOTIFIED, version.trim()).apply();
         }
 
         @JavascriptInterface public void notifyLibrary(String title, String body) {

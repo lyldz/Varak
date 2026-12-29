@@ -1,6 +1,9 @@
 {
+  "versionCode": 310,
+  "versionName": "108.08",
   "version": "108.08",
   "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.08.apk",
+  "releasedAt": "2026-12-29T13:56:14Z",
   "notes": [
     "Varak Dinle açılışında kişi araması artık 5,5 saniyeye kadar bekleniyor; yavaş bağlantıda Anlatıcı sesi ve kişi listesi daha güvenli eşleşiyor.",
     "Üçüncü şahıs her şeyi bilen anlatımda anlatıcı cinsiyeti belirsizse ana kahramanın cinsiyetine göre erkek veya kadın havuzundan sakin bir anlatıcı sesi seçiliyor.",

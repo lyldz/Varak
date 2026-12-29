@@ -13,13 +13,16 @@ const catalog = read('fonts/catalog.css').toString();
 vm.runInContext(sw, context);
 context.catalog = catalog;
 const { cache, assets } = vm.runInContext('({ cache: CACHE, assets: [...SHELL, ...catalogFonts(catalog)] })', context);
-const { version, apkUrl } = JSON.parse(read('version.json'));
+const versionManifest = JSON.parse(read('version.json'));
+const { version, versionName, versionCode, apkUrl } = versionManifest;
 const cacheVersion = `varak-v${version.replace('.', '-')}`;
 
 assert.match(cache, /^varak-v\d+-\d+-pwa[1-9]\d*$/);
 assert.equal(cache.replace(/-pwa\d+$/, ''), cacheVersion);
 assert.equal(/const APP_VERSION = '([^']+)'/.exec(read('app.js'))?.[1], version);
 assert.equal(/versionName "([^"]+)"/.exec(read('android/app/build.gradle'))?.[1], version);
+assert.equal(versionName, version);
+assert.ok(Number.isInteger(versionCode) && versionCode > 0, 'version.json sayısal versionCode taşımalı');
 assert.equal(path.basename(new URL(apkUrl).pathname), `Varak-v${version}.apk`);
 assert.equal(new Set(assets).size, assets.length, 'Tekrarlı kabuk dosyası');
 

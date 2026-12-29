@@ -1,8 +1,9 @@
 {
-  "version": "108.04",
-  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.04.apk",
+  "version": "108.05",
+  "apkUrl": "https://github.com/lyldz/Varak/releases/download/android-latest/Varak-v108.05.apk",
   "notes": [
-    "Varak Dinle'de kişiler listesi (Anlatıcı dışı karakterler) artık Canlı modda ya da Varak'a Sor anahtarı yokken/reddedildiğinde Atölye'deki iki Gemini anahtarıyla 1→2 yedekleme üzerinden yüklenir.",
-    "Hazır sorular, kişiler ve karakter sohbeti aynı iki anahtarlı yedek yolu kullanır; kişi listesindeki Yenile ve Tekrar dene çalışır."
+    "Karakter ve Anlatıcı artık sorulan soruya doğrudan ve somut cevap verir; slogan ve boş dolgu cümleleriyle dolanmaz.",
+    "Rol, görev ve 'fonksiyonun nedir?' sorularında kitaptaki somut unvan, sorumluluk ve o anki eylem açıkça söylenir (Anlatıcı'da 3. şahısla).",
+    "Sesli algıda hafif bozuk ya da anlamsız gelen sözler bağlamdan çıkarılıp doğrudan yanıtlanır; gerçekten anlaşılmazsa tek kısa cümleyle sorunun tekrarı istenir."
   ]
 }

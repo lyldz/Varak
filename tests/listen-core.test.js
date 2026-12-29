@@ -79,12 +79,21 @@ test('sohbet isteği rol talimatını iki sağlayıcıda da değiştirir ve soru
   assert.match(system, /dışı sorulara da/);
   assert.match(system, /telaffuz veya yazım farkları/);
   assert.match(system, /Sonrasını anlatma/);
+  assert.match(system, /sorulan soruya doğrudan ve somut cevap ver/);
+  assert.match(system, /slogan, genel geçer edebiyat veya boş dolgu cümleleriyle dolanma/);
+  assert.match(system, /Görevin\/rolün\/fonksiyonun nedir/);
+  assert.match(system, /Anlatıcı'da 3\. şahısla/);
+  assert.match(system, /ses benzerliğinden dolayı hafif bozuk ya da anlamsız gelirse/);
+  assert.match(system, /tek kısa cümleyle soruyu tekrar etmesini iste, asla uydurma yapma/);
   assert.match(gemini.body.contents[0].parts[0].text, /Okunan metin\./);
   assert.match(gemini.body.contents.at(-1).parts[0].text, /Ayşe[\s\S]*"İki"[\s\S]*Hava nasıl\?$/);
   const deepseek = L.buildChatPrompt({ ...base, provider: 'deepseek', character: { id: 'narrator' } });
   assert.match(deepseek.body.messages[0].content, /dışarıdan bakan Anlatıcı/);
   assert.match(deepseek.body.messages[0].content, /3\. şahısla anlat/);
   assert.match(deepseek.body.messages[0].content, /asla bir karakterin ağzından "ben"/);
+  assert.match(deepseek.body.messages[0].content, /sorulan soruya doğrudan ve somut cevap ver/);
+  assert.match(deepseek.body.messages[0].content, /Görevin\/rolün\/fonksiyonun nedir/);
+  assert.match(deepseek.body.messages[0].content, /ses benzerliğinden dolayı hafif bozuk ya da anlamsız gelirse/);
   assert.match(deepseek.body.messages.at(-1).content, /3\. şahısla cevap ver/);
   assert.match(L.buildChatPrompt({ ...base, character: { id: 'c:x', name: 'Gölge', nick: true } })
     .body.systemInstruction.parts[0].text, /asla söyleme/);

@@ -101,7 +101,7 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
   for (const id of [
     'listenTop', 'listenPerson', 'listenPersonName', 'listenQuestionsToggle', 'listenMore', 'listenClose',
     'listenCastSheet', 'listenCastRefresh', 'listenCastList', 'listenCastRetry',
-    'listenMain', 'listenWelcome', 'listenOrb', 'listenStateText', 'listenOrbHint', 'listenJumpCard', 'listenJumpText', 'listenJumpConfirm', 'listenJumpStay', 'listenGreet', 'listenQuestions',
+    'listenMain', 'listenWelcome', 'listenOrb', 'listenStateText', 'listenOrbHint', 'listenJumpCard', 'listenJumpText', 'listenJumpConfirm', 'listenJumpStay', 'listenGreet', 'listenCastSearchNote', 'listenQuestions',
     'listenThread', 'listenTextPane', 'listenChatTab', 'listenHistTab', 'listenHistSearch', 'listenHistList', 'listenHistEmpty',
     'listenError', 'listenErrPrimary', 'listenErrRetry', 'listenErrSecondary',
     'listenBottom', 'listenVoiceBar', 'listenVoiceHint', 'listenTextToggle',
@@ -122,6 +122,8 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
   assert.match(modal, /id="listenVoiceBack"[^>]*aria-label="Sesli sohbete dön"/);
   assert.match(modal, /id="listenSend"[^>]*aria-label="Gönder"/);
   assert.match(modal, /id="listenCastList"[^>]*role="listbox"/);
+  assert.match(modal, /id="listenCastSearchNote"[^>]*role="status"[^>]*hidden>Kişiler aranıyor…<\/p>/);
+  assert.match(modal, /<p>Kişiler aranıyor…<\/p>/);
   assert.match(modal, /id="listenError"[^>]*role="alert"/);
   assert.match(modal, /id="listenVoiceReset"[^>]*hidden[^>]*>Otomatik sese dön<\/button>/);
   assert.match(modal, /id="listenVoiceTitle">Ses seç<\/b>/);

@@ -1155,8 +1155,8 @@ test('Aşama 1: kişi ve Anlatıcı sesleri legacy kilitlenir; force, cinsiyet d
   assert.equal(kept.voices['c:krista-mars'].src, 'manual');
   assert.equal(kept.voices.narrator.voice, 'Kore');
 
-  // CAST_VERSION sabit kalır (Aşama 2 işi); önbellek v3 kabul edilir, ses store sürümü ayrıdır
-  assert.equal(L.CAST_VERSION, 3);
+  // Aşama 2: yalnız listen-core CAST_VERSION 4 olur; ses store sürümü ayrı kalır
+  assert.equal(L.CAST_VERSION, 4);
   assert.equal(L.VOICE_STORE_VERSION, 1);
   assert.equal(round, 2);
 });
@@ -1189,14 +1189,14 @@ test('Aşama 1: setLockedVoice/resetLockedVoice, geçersiz ses reddi, Anlatıcı
   store = net.readVoiceStore('kitap');
   assert.deepEqual([store.voices['c:krista-mars'].voice, store.voices['c:krista-mars'].src], ['Leda', 'manual']);
 
-  // Reset: yalnız hedef kaydı silinir, diğer kilitler korunur
+  // Reset (profil/meta yok): manual kalkar, Anlatıcı genel listenVoice varsayılanına legacy olarak döner
   net.resetLockedVoice('kitap', 'narrator');
   store = net.readVoiceStore('kitap');
-  assert.equal(store.voices.narrator, undefined);
+  assert.deepEqual([store.voices.narrator.voice, store.voices.narrator.src], ['Kore', 'legacy']);
   assert.equal(store.voices['c:krista-mars'].voice, 'Leda');
   assert.equal(store.voices['c:krista-mars'].src, 'manual');
 
-  // Yeni fetchCast eksik Anlatıcı kilidini legacy olarak yeniden tohumlar, manual'e dokunmaz
+  // Yeni fetchCast legacy Anlatıcı yanıtını (meta yok) korur, manual'e dokunmaz
   const again = await net.fetchCast({ context: { bookId: 'kitap', readLen: 999, text: book, chapter: 'Bölüm 1', pct: 0.5 }, force: true });
   assert.equal(castCalls, 2);
   store = JSON.parse(local['varak.listenVoices.kitap']);
@@ -1279,7 +1279,7 @@ test('Aşama 1: store içindeki bozuk/geçersiz ses kaydı yok sayılır ve lega
 test('Aşama 1: CAST_VERSION uyuşmazlığı ve otomatik (force olmayan) yenileme kilitli sesi değiştirmez', async () => {
   const book = '"Gel," dedi Krista Mars.\n'.repeat(12);
   const local = {
-    // Eski cast önbelleği (v1): CAST_VERSION=3 ile geçersiz sayılır → yeniden çekim yapılır
+    // Eski cast önbelleği (v1): CAST_VERSION=4 ile geçersiz sayılır → yeniden çekim yapılır
     'varak.listenCast.kitap': JSON.stringify({ v: 1, n: 999999, characters: [{ id: 'c:krista-mars', name: 'Krista Mars', voice: 'Charon' }] }),
     'varak.listenVoices.kitap': JSON.stringify({
       v: 1,
@@ -1308,4 +1308,258 @@ test('Aşama 1: CAST_VERSION uyuşmazlığı ve otomatik (force olmayan) yenilem
   const store = JSON.parse(local['varak.listenVoices.kitap']);
   assert.equal(store.voices['c:krista-mars'].src, 'manual');
   assert.equal(store.voices['c:krista-mars'].voice, 'Zephyr');
+});
+
+test('Aşama 2: fetchCast voiceProfile/narrator meta ile otomatik kilitler; cache v4 saklar, dışarıya profil sızmaz', async () => {
+  const book = '"Gel," dedi Krista Mars.\n"Olur," dedi Blake Porter.\n"Stacie!" dedi Stacie.\n'.repeat(8);
+  const local = {};
+  let round = 0;
+  let castCalls = 0;
+  const fetchCastReply = () => {
+    round++;
+    const list = [
+      {
+        name: 'Krista Mars', gender: 'f', lead: true, greet: 'Merhaba.',
+        voiceProfile: round === 1
+          ? { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' }
+          : { gender: 'f', age: 'olgun', pitch: 'kalin', tone: 'net', style: 'resmi' },
+      },
+      {
+        name: 'Blake Porter', gender: 'm',
+        voiceProfile: round === 1
+          ? { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'net', style: 'resmi' }
+          : { gender: 'm', age: 'genc', pitch: 'orta', tone: 'enerjik', style: 'dogal' },
+      },
+    ];
+    if (round === 3) list.push({ name: 'Stacie', gender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'neseli', style: 'dogal' } });
+    const narrator = round === 1
+      ? { pov: 'third-limited', gender: 'f', leadGender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'hikayeci' } }
+      : { pov: 'first', gender: 'm', leadGender: 'm', voiceProfile: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'enerjik', style: 'resmi' } };
+    return answer(JSON.stringify({ list, narrator }));
+  };
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async () => { castCalls++; return fetchCastReply(); },
+  });
+  const first = await net.fetchCast();
+  assert.equal(castCalls, 1);
+  const cache = JSON.parse(local['varak.listenCast.kitap']);
+  assert.equal(cache.v, 4);
+  assert.deepEqual(cache.narrator, { pov: 'third-limited', gender: 'f', leadGender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'hikayeci' } });
+  assert.equal(cache.leadKey, 'krista mars');
+  assert.deepEqual(cache.characters.find(c => c.id === 'c:krista-mars').voiceProfile, { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' });
+  const store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(store.voices.narrator.src, 'auto');
+  assert.deepEqual(store.voices.narrator.profile, { gender: 'f', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'hikayeci' });
+  assert.equal(store.voices['c:krista-mars'].src, 'auto');
+  assert.deepEqual(store.voices['c:krista-mars'].profile, { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' });
+  assert.equal(store.voices['c:blake-porter'].src, 'auto');
+  assert.ok(L.FEMALE_VOICES.includes(store.voices.narrator.voice));
+  assert.ok(L.FEMALE_VOICES.includes(store.voices['c:krista-mars'].voice));
+  assert.ok(L.MALE_VOICES.includes(store.voices['c:blake-porter'].voice));
+  const voices = new Set([store.voices.narrator.voice, store.voices['c:krista-mars'].voice, store.voices['c:blake-porter'].voice]);
+  assert.equal(voices.size, 3, 'Anlatıcı ve kişiler çakışmamalı');
+  for (const character of first.characters) {
+    assert.equal('voiceProfile' in character, false, 'gizli profil dışarıya dönmemeli');
+  }
+  assert.equal(first.characters.find(c => c.id === 'c:krista-mars').voice, store.voices['c:krista-mars'].voice);
+
+  // Taze v4 önbellek 0 API çağrısı ve aynı kilitlerle döner
+  const cached = await net.fetchCast({ context: first.context });
+  assert.equal(castCalls, 1);
+  assert.equal(cached.cached, true);
+  assert.equal(cached.characters.find(c => c.id === 'c:krista-mars').voice, store.voices['c:krista-mars'].voice);
+
+  // force Yenile farklı profil/POV ile gelse bile auto kilitler değişmez; yeni karakter auto eklenir
+  const forced = await net.fetchCast({ context: first.context, force: true });
+  assert.equal(castCalls, 2);
+  const after = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(after.voices.narrator.voice, store.voices.narrator.voice);
+  assert.equal(after.voices.narrator.src, 'auto');
+  assert.deepEqual(after.voices.narrator.profile, store.voices.narrator.profile);
+  assert.equal(after.voices['c:krista-mars'].voice, store.voices['c:krista-mars'].voice);
+  assert.deepEqual(after.voices['c:krista-mars'].profile, store.voices['c:krista-mars'].profile);
+  assert.equal(forced.characters.find(c => c.id === 'c:krista-mars').voice, store.voices['c:krista-mars'].voice);
+
+  const withNew = await net.fetchCast({ context: first.context, force: true });
+  assert.equal(castCalls, 3);
+  const finalStore = JSON.parse(local['varak.listenVoices.kitap']);
+  const stacie = withNew.characters.find(c => c.id === 'c:stacie');
+  assert.ok(stacie, 'yeni karakter listede olmalı');
+  assert.equal(finalStore.voices['c:stacie'].src, 'auto');
+  assert.equal(finalStore.voices['c:stacie'].voice, stacie.voice);
+  assert.ok(L.FEMALE_VOICES.includes(stacie.voice));
+  assert.equal('voiceProfile' in stacie, false);
+});
+
+test('Aşama 2: legacy→auto yalnız profil gelince bir kez olur; profilsiz legacy ve manual kayıtlar korunur', async () => {
+  const book = '"Gel," dedi Krista Mars.\n"Olur," dedi Blake Porter.\n'.repeat(8);
+  const local = {
+    'varak.listenVoices.kitap': JSON.stringify({
+      v: 1,
+      voices: {
+        narrator: { voice: 'Kore', src: 'legacy', updatedAt: 1 },
+        'c:krista-mars': { voice: 'Zephyr', src: 'legacy', updatedAt: 1, gender: 'f' },
+        'c:blake-porter': { voice: 'Puck', src: 'legacy', updatedAt: 1, gender: 'm' },
+      },
+    }),
+  };
+  let round = 0;
+  let castCalls = 0;
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async () => {
+      castCalls++;
+      round++;
+      if (round === 1) {
+        return answer(JSON.stringify({
+          list: [
+            { name: 'Krista Mars', gender: 'f', lead: true, voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' } },
+            { name: 'Blake Porter', gender: 'm' },
+          ],
+        }));
+      }
+      return answer(JSON.stringify({
+        list: [
+          { name: 'Krista Mars', gender: 'f', lead: true, voiceProfile: { gender: 'f', age: 'olgun', pitch: 'kalin', tone: 'net', style: 'resmi' } },
+          { name: 'Blake Porter', gender: 'm', voiceProfile: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'bilgilendirici', style: 'hikayeci' } },
+        ],
+        narrator: { pov: 'third-omniscient', gender: 'm', leadGender: 'f', voiceProfile: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'sakin', style: 'hikayeci' } },
+      }));
+    },
+  });
+  await net.fetchCast();
+  let store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(store.voices['c:krista-mars'].src, 'auto');
+  assert.deepEqual(store.voices['c:krista-mars'].profile, { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' });
+  const kristaFirst = store.voices['c:krista-mars'].voice;
+  assert.deepEqual([store.voices['c:blake-porter'].voice, store.voices['c:blake-porter'].src], ['Puck', 'legacy']);
+  assert.deepEqual([store.voices.narrator.voice, store.voices.narrator.src], ['Kore', 'legacy']);
+
+  // İkinci yanıt: Krista auto olduğu için yeni profille değişmez; Blake ve Anlatıcı legacy profille auto olur
+  await net.fetchCast({ context: undefined, force: true });
+  assert.equal(castCalls, 2);
+  store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(store.voices['c:krista-mars'].voice, kristaFirst);
+  assert.deepEqual(store.voices['c:krista-mars'].profile, { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' });
+  assert.equal(store.voices['c:blake-porter'].src, 'auto');
+  assert.deepEqual(store.voices['c:blake-porter'].profile, { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'bilgilendirici', style: 'hikayeci' });
+  assert.ok(L.MALE_VOICES.includes(store.voices['c:blake-porter'].voice));
+  assert.equal(store.voices.narrator.src, 'auto');
+  assert.ok(L.MALE_VOICES.includes(store.voices.narrator.voice), 'her şeyi bilen anlatıcı model profilini izler');
+  assert.notEqual(store.voices.narrator.voice, store.voices['c:blake-porter'].voice);
+  const narratorFirst = store.voices.narrator.voice;
+
+  // Elle seçim (manual) asla ezilmez; sonraki force yanıtı farklı profil gelse bile korunur
+  net.setLockedVoice('kitap', 'c:krista-mars', 'Leda', { updatedAt: 500 });
+  net.setLockedVoice('kitap', 'narrator', 'Charon', { updatedAt: 500 });
+  await net.fetchCast({ context: undefined, force: true });
+  store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.deepEqual([store.voices['c:krista-mars'].voice, store.voices['c:krista-mars'].src], ['Leda', 'manual']);
+  assert.deepEqual([store.voices.narrator.voice, store.voices.narrator.src], ['Charon', 'manual']);
+  assert.ok(typeof narratorFirst === 'string');
+});
+
+test('Aşama 2: v3 cast önbelleği CAST_VERSION=4 ile yenilenir; varak.listenVoices kilitleri ve ask-core CAST_VERSION korunur', async () => {
+  const book = '"Gel," dedi Krista Mars.\n'.repeat(12);
+  const local = {
+    'varak.listenCast.kitap': JSON.stringify({
+      v: 3, n: 350, pct: 0.5, chapter: 'Bölüm 1',
+      characters: [
+        { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+        { id: 'c:krista-mars', name: 'Krista Mars', gender: 'f' },
+      ],
+    }),
+    'varak.listenVoices.kitap': JSON.stringify({
+      v: 1,
+      voices: {
+        narrator: { voice: 'Puck', src: 'manual', updatedAt: 10 },
+        'c:krista-mars': { voice: 'Zephyr', src: 'manual', updatedAt: 10, gender: 'f' },
+      },
+    }),
+  };
+  let castCalls = 0;
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async () => {
+      castCalls++;
+      return answer(JSON.stringify({
+        list: [{ name: 'Krista Mars', gender: 'f', lead: true, voiceProfile: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'neseli', style: 'dogal' } }],
+        narrator: { pov: 'first', gender: 'f', leadGender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'hikayeci' } },
+      }));
+    },
+  });
+  const res = await net.fetchCast({ context: { bookId: 'kitap', readLen: 350, text: book, chapter: 'Bölüm 1', pct: 0.5 } });
+  assert.equal(castCalls, 1, 'v3 önbellek kullanılmamalı');
+  assert.equal(res.cached, undefined);
+  assert.equal(JSON.parse(local['varak.listenCast.kitap']).v, 4);
+  assert.equal(res.characters.find(c => c.id === 'c:krista-mars').voice, 'Zephyr', 'manual kilit korunmalı');
+  assert.equal(res.characters.find(c => c.id === 'narrator').voice, 'Puck', 'manual Anlatıcı kilidi korunmalı');
+  const store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.deepEqual([store.voices['c:krista-mars'].voice, store.voices['c:krista-mars'].src], ['Zephyr', 'manual']);
+  assert.deepEqual([store.voices.narrator.voice, store.voices.narrator.src], ['Puck', 'manual']);
+  assert.equal(L.CAST_VERSION, 4);
+  assert.equal(A.CAST_VERSION, 3, 'ask-core CAST_VERSION değişmemeli');
+});
+
+test('Aşama 2: resetLockedVoice profil/meta varsa deterministik auto eşleştirmeye, yoksa legacy varsayılana döner', async () => {
+  const book = '"Gel," dedi Krista Mars.\n"Olur," dedi Blake Porter.\n'.repeat(8);
+  const local = {};
+  const profile = { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' };
+  const blakeProfile = { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'net', style: 'resmi' };
+  const narratorMeta = { pov: 'third-limited', gender: 'f', leadGender: 'f', voiceProfile: { gender: 'f', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'hikayeci' } };
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async () => answer(JSON.stringify({
+      list: [
+        { name: 'Krista Mars', gender: 'f', lead: true, voiceProfile: profile },
+        { name: 'Blake Porter', gender: 'm', voiceProfile: blakeProfile },
+      ],
+      narrator: narratorMeta,
+    })),
+  });
+  await net.fetchCast();
+  const initial = JSON.parse(local['varak.listenVoices.kitap']);
+  const expectedKristaAuto = L.matchVoice(profile, {
+    used: [initial.voices.narrator.voice, initial.voices['c:blake-porter'].voice],
+    gender: 'f', bookId: 'kitap', id: 'c:krista-mars',
+  });
+  net.setLockedVoice('kitap', 'c:krista-mars', 'Leda', { updatedAt: 500 });
+  let store = net.resetLockedVoice('kitap', 'c:krista-mars');
+  assert.equal(store.voices['c:krista-mars'].src, 'auto');
+  assert.deepEqual(store.voices['c:krista-mars'].profile, profile);
+  assert.equal(store.voices['c:krista-mars'].voice, expectedKristaAuto);
+  assert.deepEqual([store.voices['c:blake-porter'].voice, store.voices['c:blake-porter'].src], [initial.voices['c:blake-porter'].voice, 'auto']);
+  // Tekrar reset aynı deterministik auto sonucu verir
+  const again = net.resetLockedVoice('kitap', 'c:krista-mars');
+  assert.equal(again.voices['c:krista-mars'].voice, expectedKristaAuto);
+  const expectedNarratorAuto = L.matchVoice(narratorMeta.voiceProfile, {
+    used: [again.voices['c:krista-mars'].voice, again.voices['c:blake-porter'].voice],
+    gender: 'f', bookId: 'kitap', id: 'narrator', preferCalm: true,
+  });
+
+  net.setLockedVoice('kitap', 'narrator', 'Charon', { updatedAt: 500 });
+  store = net.resetLockedVoice('kitap', 'narrator');
+  assert.equal(store.voices.narrator.src, 'auto');
+  assert.equal(store.voices.narrator.voice, expectedNarratorAuto);
+  assert.deepEqual(store.voices.narrator.profile, narratorMeta.voiceProfile);
+  assert.ok(L.FEMALE_VOICES.includes(store.voices.narrator.voice));
+  assert.notEqual(store.voices.narrator.voice, expectedKristaAuto);
+  const narratorAgain = net.resetLockedVoice('kitap', 'narrator');
+  assert.equal(narratorAgain.voices.narrator.voice, expectedNarratorAuto);
+
+  // Cast önbelleği/profil yoksa: manual kalkar, deterministik legacy / genel listenVoice varsayılanına döner
+  delete local['varak.listenCast.kitap'];
+  net.writeVoiceStore('kitap', {
+    v: 1,
+    voices: {
+      narrator: { voice: 'Charon', src: 'manual', updatedAt: 600 },
+      'c:krista-mars': { voice: 'Leda', src: 'manual', updatedAt: 600, gender: 'f' },
+    },
+  });
+  store = net.resetLockedVoice('kitap', 'c:krista-mars');
+  assert.equal(store.voices['c:krista-mars'].src, 'legacy');
+  assert.equal(store.voices['c:krista-mars'].voice, L.getCharacterStyle('kitap', 'c:krista-mars', { gender: 'f' }).voice);
+  store = net.resetLockedVoice('kitap', 'narrator');
+  assert.deepEqual([store.voices.narrator.voice, store.voices.narrator.src], ['Kore', 'legacy']);
 });

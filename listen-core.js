@@ -49,7 +49,7 @@
     'güzel', 'harika', 'süper', 'süpersin', 'mükemmel', 'vay', 'vay be', 'aferin',
     'görüşürüz', 'hoşça kal', 'hoşçakal', 'bay bay', 'bye',
   ]);
-  const CAST_VERSION = 3;
+  const CAST_VERSION = 4;
   const DEFAULT_SPEED = 1;
   const DEFAULT_VOICE = 'Kore';
   const VOICE_STORE_VERSION = 1;
@@ -57,7 +57,6 @@
   const VOICE_SOURCE_RANK = Object.freeze({ legacy: 1, auto: 2, manual: 3 });
   const MAX_VOICE_STORE_ENTRIES = 200;
   const MAX_VOICE_ID_LEN = 100;
-  const MAX_VOICE_PROFILE_KEYS = 12;
   const MAX_CHARACTERS = 6;
   const COLOR_COUNT = 8; // 0 Anlatıcı'ya ayrılmış
   const ENOUGH_CHARS = 4000; // bundan kısa metinde Anlatıcı için 5 yerine 3 soru
@@ -85,6 +84,50 @@
   });
   const FEMALE_SET = new Set(FEMALE_VOICES);
   const MALE_SET = new Set(MALE_VOICES);
+  const PROFILE_VALUES = Object.freeze({
+    gender: ['f', 'm', 'u'],
+    age: ['cocuk', 'genc', 'orta', 'olgun', 'yasli'],
+    pitch: ['ince', 'orta', 'kalin'],
+    tone: ['sakin', 'sicak', 'enerjik', 'net', 'bilgilendirici', 'neseli'],
+    style: ['akici', 'dogal', 'resmi', 'hikayeci'],
+  });
+  const POV_VALUES = Object.freeze(['first', 'third-limited', 'third-omniscient']);
+  const AGE_ORDER = PROFILE_VALUES.age;
+  const PITCH_ORDER = PROFILE_VALUES.pitch;
+
+  // 30 resmi Gemini sesi: cinsiyet resmi havuzlardan, diğer alanlar VOICE_TONES etiketleriyle tutarlı sabit profildir.
+  const VOICE_CATALOG = Object.freeze({
+    Achernar: { gender: 'f', age: 'genc', pitch: 'orta', tone: 'sicak', style: 'akici' },
+    Achird: { gender: 'm', age: 'orta', pitch: 'orta', tone: 'sicak', style: 'dogal' },
+    Algenib: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'net', style: 'resmi' },
+    Algieba: { gender: 'm', age: 'orta', pitch: 'orta', tone: 'sakin', style: 'akici' },
+    Alnilam: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'net', style: 'resmi' },
+    Aoede: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'neseli', style: 'akici' },
+    Autonoe: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'enerjik', style: 'dogal' },
+    Callirrhoe: { gender: 'f', age: 'orta', pitch: 'orta', tone: 'sakin', style: 'dogal' },
+    Charon: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'bilgilendirici', style: 'hikayeci' },
+    Despina: { gender: 'f', age: 'orta', pitch: 'orta', tone: 'sakin', style: 'akici' },
+    Enceladus: { gender: 'm', age: 'genc', pitch: 'orta', tone: 'sicak', style: 'hikayeci' },
+    Erinome: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'net', style: 'akici' },
+    Fenrir: { gender: 'm', age: 'genc', pitch: 'orta', tone: 'enerjik', style: 'dogal' },
+    Gacrux: { gender: 'f', age: 'olgun', pitch: 'orta', tone: 'sakin', style: 'hikayeci' },
+    Iapetus: { gender: 'm', age: 'orta', pitch: 'orta', tone: 'net', style: 'akici' },
+    Kore: { gender: 'f', age: 'orta', pitch: 'orta', tone: 'net', style: 'resmi' },
+    Laomedeia: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'neseli', style: 'dogal' },
+    Leda: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'sicak', style: 'dogal' },
+    Orus: { gender: 'm', age: 'orta', pitch: 'kalin', tone: 'net', style: 'resmi' },
+    Puck: { gender: 'm', age: 'genc', pitch: 'orta', tone: 'neseli', style: 'dogal' },
+    Pulcherrima: { gender: 'f', age: 'orta', pitch: 'orta', tone: 'net', style: 'resmi' },
+    Rasalgethi: { gender: 'm', age: 'orta', pitch: 'orta', tone: 'bilgilendirici', style: 'akici' },
+    Sadachbia: { gender: 'm', age: 'genc', pitch: 'orta', tone: 'enerjik', style: 'dogal' },
+    Sadaltager: { gender: 'm', age: 'olgun', pitch: 'kalin', tone: 'bilgilendirici', style: 'resmi' },
+    Schedar: { gender: 'm', age: 'orta', pitch: 'orta', tone: 'sakin', style: 'hikayeci' },
+    Sulafat: { gender: 'f', age: 'orta', pitch: 'orta', tone: 'sicak', style: 'hikayeci' },
+    Umbriel: { gender: 'm', age: 'genc', pitch: 'orta', tone: 'sakin', style: 'dogal' },
+    Vindemiatrix: { gender: 'f', age: 'orta', pitch: 'orta', tone: 'sicak', style: 'akici' },
+    Zephyr: { gender: 'f', age: 'genc', pitch: 'ince', tone: 'enerjik', style: 'akici' },
+    Zubenelgenubi: { gender: 'm', age: 'orta', pitch: 'orta', tone: 'sicak', style: 'dogal' },
+  });
 
   function normalizeGender(value) {
     const g = String(value ?? '').trim().toLocaleLowerCase('tr');
@@ -128,25 +171,46 @@
     return new Set(list);
   }
 
-  // Aşama 2 ses profili için ayrılmış gizli alan: sınırlı boyutta saklanır, arayüze/LLM'e geri gönderilmez.
+  function strictGender(value) {
+    if (typeof value !== 'string') return '';
+    const raw = lower(value).trim();
+    if (!raw) return '';
+    if (raw === 'u' || raw === 'belirsiz' || raw === 'unknown') return 'u';
+    const g = normalizeGender(raw);
+    return g === 'f' || g === 'm' ? g : '';
+  }
+
+  // Aşama 2 gizli ses profili: yalnız bilinen enum alanları korunur; arayüze/LLM'e geri gönderilmez.
   function sanitizeVoiceProfile(raw) {
     if (!isPlainObject(raw)) return undefined;
     const out = {};
-    let count = 0;
-    for (const key of Object.keys(raw)) {
-      if (count >= MAX_VOICE_PROFILE_KEYS) break;
-      if (!/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(key)) continue;
+    for (const key of Object.keys(PROFILE_VALUES)) {
+      if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
       const value = raw[key];
-      if (typeof value === 'string') {
-        const clean = line(value, 40);
-        if (clean) { out[key] = clean; count++; }
-      } else if (typeof value === 'boolean') {
-        out[key] = value; count++;
-      } else if (typeof value === 'number' && Number.isFinite(value)) {
-        out[key] = value; count++;
+      if (typeof value !== 'string') continue;
+      if (key === 'gender') {
+        const gender = strictGender(value);
+        if (gender) out.gender = gender;
+        continue;
       }
+      const clean = lower(value).trim();
+      if (PROFILE_VALUES[key].includes(clean)) out[key] = clean;
     }
-    return count ? out : undefined;
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  function sanitizeNarratorMeta(raw) {
+    if (!isPlainObject(raw)) return null;
+    const out = {};
+    const pov = typeof raw.pov === 'string' ? lower(raw.pov).trim() : '';
+    if (POV_VALUES.includes(pov)) out.pov = pov;
+    const gender = strictGender(raw.gender);
+    if (gender) out.gender = gender;
+    const leadGender = strictGender(raw.leadGender);
+    if (leadGender) out.leadGender = leadGender;
+    const profile = sanitizeVoiceProfile(raw.voiceProfile);
+    if (profile) out.voiceProfile = profile;
+    return Object.keys(out).length ? out : null;
   }
 
   function sanitizeVoiceEntry(raw, allowed) {
@@ -222,6 +286,204 @@
     return { v: VOICE_STORE_VERSION, voices };
   }
 
+  function voiceUseCounts(used) {
+    const counts = new Map();
+    const add = voice => {
+      if (typeof voice !== 'string') return;
+      const name = voice.trim();
+      if (!name) return;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    };
+    if (used instanceof Map) for (const [voice, count] of used.entries()) {
+      if (Number.isFinite(count) && count > 0) counts.set(voice, count);
+    } else if (used instanceof Set) for (const voice of used) add(voice);
+    else if (Array.isArray(used)) for (const voice of used) add(voice);
+    else if (isPlainObject(used)) for (const [voice, count] of Object.entries(used)) {
+      if (Number.isFinite(count) && count > 0) counts.set(voice, count);
+    }
+    return counts;
+  }
+
+  function voiceDistance(profile, info, preferCalm) {
+    const p = profile || {};
+    const v = info || {};
+    let cost = 0;
+    if (p.age && v.age) cost += Math.abs(AGE_ORDER.indexOf(p.age) - AGE_ORDER.indexOf(v.age)) * 2;
+    if (p.pitch && v.pitch) cost += Math.abs(PITCH_ORDER.indexOf(p.pitch) - PITCH_ORDER.indexOf(v.pitch)) * 2;
+    if (p.tone && v.tone) cost += p.tone === v.tone ? 0 : 2;
+    if (p.style && v.style) cost += p.style === v.style ? 0 : 1;
+    if (preferCalm) {
+      if (v.tone === 'sakin') cost -= 2;
+      else if (v.tone === 'bilgilendirici' || v.tone === 'net') cost -= 0.5;
+      else if (v.tone === 'enerjik' || v.tone === 'neseli') cost += 1.5;
+      if (v.style === 'hikayeci') cost -= 1.5;
+      else if (v.style === 'resmi' || v.style === 'akici') cost -= 0.5;
+    }
+    return cost;
+  }
+
+  // Deterministik ses eşleştirme: cinsiyet havuzu sabit, kullanılmış seslere büyük ceza,
+  // eşitlikte hash(bookId + '|' + id) ile döndürülmüş havuz sırası belirleyicidir.
+  function matchVoice(profile, { used = [], gender, bookId = '', id = '', preferCalm = false } = {}) {
+    const clean = sanitizeVoiceProfile(profile) || {};
+    const poolGender = gender !== undefined && gender !== null && gender !== ''
+      ? strictGender(gender)
+      : (clean.gender || 'u');
+    const g = poolGender === 'f' || poolGender === 'm' ? poolGender : 'u';
+    const pool = g === 'f' ? FEMALE_VOICES : g === 'm' ? MALE_VOICES : [...FEMALE_VOICES, ...MALE_VOICES];
+    const counts = voiceUseCounts(used);
+    const start = hash(String(bookId || '') + '|' + String(id || '')) % pool.length;
+    let bestName = pool[start];
+    let bestCost = Infinity;
+    for (let step = 0; step < pool.length; step++) {
+      const name = pool[(start + step) % pool.length];
+      const reuse = counts.get(name) || 0;
+      const cost = voiceDistance(clean, VOICE_CATALOG[name], !!preferCalm) + reuse * 100;
+      if (cost < bestCost) { bestCost = cost; bestName = name; }
+    }
+    return bestName;
+  }
+
+  function castProfileFor(character, meta) {
+    if (!character) return undefined;
+    const direct = sanitizeVoiceProfile(character.voiceProfile);
+    if (direct) return direct;
+    const profiles = meta && isPlainObject(meta.profiles) ? meta.profiles : null;
+    if (!profiles) return undefined;
+    const name = String(character.name || '');
+    return sanitizeVoiceProfile(profiles[lower(name)]) || sanitizeVoiceProfile(profiles[name]);
+  }
+
+  function fallbackLegacyVoice(bookId, id, gender, allowed) {
+    const style = getCharacterStyle(bookId, id, { gender });
+    return style && style.voice && allowed.has(style.voice) ? style.voice : '';
+  }
+
+  // Var olan kilitleri (manual/auto) ve profilsiz legacy kayıtları korur; yalnız eksikleri veya
+  // geçerli profili gelen legacy kayıtları bir kez src:'auto' olarak eşleştirir.
+  function resolveCastVoices(bookId, characters, meta, store, fallbackNarratorVoice, allowedVoices) {
+    const allowed = allowedVoiceSet(allowedVoices);
+    const cleanStore = sanitizeVoiceStore(store, allowed);
+    const voices = {};
+    for (const [id, entry] of Object.entries(cleanStore.voices)) voices[id] = cloneVoiceEntry(entry);
+    const rawCharacters = Array.isArray(characters) ? characters.filter(c => c && typeof c === 'object' && c.id) : [];
+    const narratorChar = rawCharacters.find(c => String(c.id) === NARRATOR_ID) || { id: NARRATOR_ID, name: NARRATOR_NAME, gender: 'u' };
+    const otherCharacters = rawCharacters.filter(c => String(c.id) !== NARRATOR_ID);
+    const narratorMeta = meta && isPlainObject(meta.narrator) ? sanitizeNarratorMeta(meta.narrator) : null;
+    const now = Date.now();
+    const used = [];
+    const profilesById = new Map();
+    const charsById = new Map();
+    for (const character of otherCharacters) {
+      const id = String(character.id).trim();
+      if (!id || id === NARRATOR_ID) continue;
+      if (charsById.has(id)) continue;
+      charsById.set(id, character);
+      profilesById.set(id, castProfileFor(character, meta));
+    }
+    const leadKey = meta && typeof meta.leadKey === 'string' ? lower(meta.leadKey).trim() : '';
+    const leadChar = leadKey ? [...charsById.values()].find(c => lower(c.name || '') === leadKey) : null;
+    const leadId = leadChar ? String(leadChar.id).trim() : '';
+    const pendingAuto = [];
+
+    // 1) Diğer kişiler: kalıcı kilitleri ve profilsiz legacy kayıtları hemen rezerve et.
+    for (const [id, character] of charsById.entries()) {
+      const profile = profilesById.get(id);
+      const existing = voices[id];
+      if (existing && (existing.src === 'manual' || existing.src === 'auto')) {
+        used.push(existing.voice);
+        continue;
+      }
+      if (existing && existing.src === 'legacy') {
+        if (profile) pendingAuto.push({ id, character, profile, existing });
+        else used.push(existing.voice);
+        continue;
+      }
+      if (profile) {
+        pendingAuto.push({ id, character, profile, existing: null });
+        continue;
+      }
+      const gender = normalizeGender(character.gender);
+      const voice = fallbackLegacyVoice(String(bookId || ''), id, character.gender, allowed);
+      if (!voice) continue;
+      voices[id] = { voice, src: 'legacy', updatedAt: now, ...(gender ? { gender } : {}) };
+      used.push(voice);
+    }
+
+    // 2) Anlatıcı diğer eşleşmelerden önce çözülür/rezerve edilir.
+    const narratorExisting = voices[NARRATOR_ID];
+    let narratorNeedsMatch = false;
+    if (narratorExisting && (narratorExisting.src === 'manual' || narratorExisting.src === 'auto')) {
+      used.push(narratorExisting.voice);
+    } else if (narratorExisting && narratorExisting.src === 'legacy') {
+      if (narratorMeta) narratorNeedsMatch = true;
+      else used.push(narratorExisting.voice);
+    } else if (narratorMeta) {
+      narratorNeedsMatch = true;
+    } else {
+      const fallback = typeof fallbackNarratorVoice === 'string' && allowed.has(fallbackNarratorVoice)
+        ? fallbackNarratorVoice
+        : (allowed.has(DEFAULT_VOICE) ? DEFAULT_VOICE : [...allowed][0] || DEFAULT_VOICE);
+      voices[NARRATOR_ID] = { voice: fallback, src: 'legacy', updatedAt: now };
+      used.push(fallback);
+    }
+
+    if (narratorNeedsMatch && narratorMeta) {
+      const pov = narratorMeta.pov || 'third-omniscient';
+      const leadProfile = leadChar ? profilesById.get(leadId) : null;
+      const leadCharGender = leadChar ? normalizeGender(leadChar.gender) : 'u';
+      const leadGender = narratorMeta.leadGender === 'f' || narratorMeta.leadGender === 'm'
+        ? narratorMeta.leadGender
+        : ((leadProfile && (leadProfile.gender === 'f' || leadProfile.gender === 'm')) ? leadProfile.gender : leadCharGender);
+      const ownProfile = sanitizeVoiceProfile(narratorMeta.voiceProfile) || {};
+      let effective = { ...ownProfile };
+      let desiredGender = narratorMeta.gender === 'f' || narratorMeta.gender === 'm' ? narratorMeta.gender : (ownProfile.gender || 'u');
+      if (pov === 'first' || pov === 'third-limited') {
+        if (leadProfile) effective = { ...leadProfile, ...effective };
+        const leadPick = [narratorMeta.leadGender, leadProfile && leadProfile.gender, leadCharGender, narratorMeta.gender]
+          .find(g => g === 'f' || g === 'm');
+        desiredGender = leadPick || 'u';
+        if (leadGender === 'f' || leadGender === 'm') desiredGender = leadGender;
+      }
+      effective = { ...effective, ...(desiredGender === 'f' || desiredGender === 'm' ? { gender: desiredGender } : {}) };
+      const assigned = matchVoice(effective, {
+        used, gender: desiredGender, bookId: String(bookId || ''), id: NARRATOR_ID, preferCalm: true,
+      });
+      const storedProfile = sanitizeVoiceProfile(effective);
+      voices[NARRATOR_ID] = {
+        voice: assigned,
+        src: 'auto',
+        updatedAt: now,
+        ...(desiredGender ? { gender: desiredGender } : {}),
+        ...(storedProfile ? { profile: storedProfile } : {}),
+      };
+      used.push(assigned);
+    }
+
+    // 3) Profile sahip legacy/yeni kişiler Anlatıcı'dan sonra eşleştirilir; Anlatıcı sesi artık kullanılmış sayılır.
+    for (const item of pendingAuto) {
+      const profile = sanitizeVoiceProfile(item.profile) || {};
+      const charGender = normalizeGender(item.character.gender);
+      const desiredGender = profile.gender === 'f' || profile.gender === 'm'
+        ? profile.gender
+        : (charGender === 'f' || charGender === 'm' ? charGender : 'u');
+      const assigned = matchVoice(profile, {
+        used, gender: desiredGender, bookId: String(bookId || ''), id: item.id, preferCalm: false,
+      });
+      const storedProfile = sanitizeVoiceProfile(profile);
+      voices[item.id] = {
+        voice: assigned,
+        src: 'auto',
+        updatedAt: now,
+        ...(desiredGender ? { gender: desiredGender } : {}),
+        ...(storedProfile ? { profile: storedProfile } : {}),
+      };
+      used.push(assigned);
+    }
+
+    return sanitizeVoiceStore({ v: VOICE_STORE_VERSION, voices }, allowed);
+  }
+
   function getCharacterStyle(bookId, id, { narratorVoice, gender } = {}) {
     const voices = S.TTS_VOICES;
     if (id === NARRATOR_ID) return { color: 0, voice: voices.includes(narratorVoice) ? narratorVoice : DEFAULT_VOICE };
@@ -232,7 +494,11 @@
   }
 
   /* ---------- Kişiler ---------- */
-  const GENDER_HINT = '\nHer kişi nesnesine metinden anlaşılan cinsiyet alanını ekle: "gender": "f" (kadın), "m" (erkek) veya "u" (belirsiz). "greet" 1-2 kısa tam cümle ve en çok 160 karakter olsun.';
+  const GENDER_HINT = `
+Ses eşleştirmesi için gizli bir ses profili ekle; bu alanlar okura gösterilmez, yalnız konuşma tonunu eşleştirmek için kullanılır. Yalnız okunan metne dayan; olay, gelecek, kimlik veya spoiler bilgisi yazma.
+Her kişi nesnesine metinden anlaşılan "gender": "f" (kadın), "m" (erkek) veya "u" (belirsiz) ve "voiceProfile": {"gender":"f|m|u","age":"cocuk|genc|orta|olgun|yasli","pitch":"ince|orta|kalin","tone":"sakin|sicak|enerjik|net|bilgilendirici|neseli","style":"akici|dogal|resmi|hikayeci"} alanlarını ekle.
+Yanıtın üst düzeyine kitap düzeyi "narrator": {"pov":"first|third-limited|third-omniscient","gender":"f|m|u","leadGender":"f|m|u","voiceProfile":{...}} ekle. pov: anlatım 1. tekil şahıs ("ben") ise "first", ana kahramanın gözünden 3. şahıs ise "third-limited", her şeyi bilen/genel 3. şahıs ise "third-omniscient" olsun. leadGender ana kahramanın cinsiyetidir. narrator.voiceProfile anlatıcının sakin/dengeli ses tarifidir; olay veya kimlik bilgisi içermez.
+Yanıt {"list":[...],"narrator":{...}} biçiminde geçerli bir JSON olabilir; eski dizi biçimi de kabul edilir. "greet" 1-2 kısa tam cümle ve en çok 160 karakter olsun.`;
 
   function buildCastPrompt(opts) {
     const req = A.buildCastRequest(opts);
@@ -250,16 +516,46 @@
   function parseCast(text) {
     const base = A.parseCast(text);
     const genders = new Map();
+    const profiles = new Map();
     try {
       const raw = JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, ''));
       const arr = Array.isArray(raw) ? raw : (Array.isArray(raw?.list) ? raw.list : []);
       for (const item of arr) {
         if (!item || typeof item !== 'object') continue;
         const key = lower(item.name || '');
-        if (key && !genders.has(key)) genders.set(key, normalizeGender(item.gender));
+        if (!key) continue;
+        if (!genders.has(key)) genders.set(key, normalizeGender(item.gender));
+        const profile = sanitizeVoiceProfile(item.voiceProfile);
+        if (profile && !profiles.has(key)) profiles.set(key, profile);
       }
     } catch {}
-    return base.map(p => ({ ...p, gender: genders.get(lower(p.name)) || normalizeGender(p.gender) }));
+    return base.map(p => {
+      const key = lower(p.name);
+      const profile = profiles.get(key);
+      return { ...p, gender: genders.get(key) || normalizeGender(p.gender), ...(profile ? { voiceProfile: profile } : {}) };
+    });
+  }
+
+  function parseCastMeta(text) {
+    const out = { narrator: null, profiles: {}, leadKey: '' };
+    let raw;
+    try { raw = JSON.parse(String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); }
+    catch { return out; }
+    const list = Array.isArray(raw)
+      ? raw
+      : (isPlainObject(raw) && Array.isArray(raw.list)
+        ? raw.list
+        : (isPlainObject(raw) ? Object.values(raw).find(Array.isArray) || [] : []));
+    for (const item of Array.isArray(list) ? list : []) {
+      if (!isPlainObject(item)) continue;
+      const key = lower(item.name || '');
+      if (!key) continue;
+      const profile = sanitizeVoiceProfile(item.voiceProfile);
+      if (profile && !out.profiles[key]) out.profiles[key] = profile;
+      if (!out.leadKey && item.lead === true) out.leadKey = key;
+    }
+    if (isPlainObject(raw) && isPlainObject(raw.narrator)) out.narrator = sanitizeNarratorMeta(raw.narrator);
+    return out;
   }
 
   const HONORIFIC = new Set(['bay', 'bayan', 'sayın', 'doktor', 'dr', 'profesör', 'prof', 'mr', 'mrs', 'miss', 'sir', 'peder', 'rahip', 'rahibe', 'kardinal', 'komutan', 'yüzbaşı', 'teğmen', 'albay']);
@@ -304,9 +600,14 @@
     const items = Array.isArray(list) ? list.filter(p => p && typeof p === 'object' && p.name) : [];
     const genders = new Map();
     const aliasesMap = new Map();
+    const profilesMap = new Map();
     for (const item of items) {
       const key = lower(item.name);
       if (!genders.has(key)) genders.set(key, normalizeGender(item.gender));
+      if (!profilesMap.has(key)) {
+        const profile = sanitizeVoiceProfile(item.voiceProfile);
+        if (profile) profilesMap.set(key, profile);
+      }
       const existing = aliasesMap.get(key) || [];
       const merged = cleanAliases([...existing, ...(Array.isArray(item.aliases) ? item.aliases : [])], item.name);
       if (merged.length) aliasesMap.set(key, merged);
@@ -314,14 +615,17 @@
     const mapPerson = p => {
       const qs = cleanQuestionList(p.qs || p.questions, { narrator: false, limit: 3 });
       const aliases = cleanAliases([...(aliasesMap.get(lower(p.name)) || []), ...(Array.isArray(p.aliases) ? p.aliases : [])], p.name);
+      const key = lower(p.name);
+      const profile = sanitizeVoiceProfile(p.voiceProfile) || profilesMap.get(key);
       return {
         id: characterId(p.name),
         name: p.name,
         greet: p.greet || '',
-        gender: genders.get(lower(p.name)) || normalizeGender(p.gender),
+        gender: genders.get(key) || normalizeGender(p.gender),
         ...(aliases.length ? { aliases } : {}),
         ...(qs.length ? { qs } : {}),
         ...(p.nick ? { nick: true } : {}),
+        ...(profile ? { voiceProfile: profile } : {}),
       };
     };
     const strict = A.pickCast(items, bookText).slice(0, MAX_CHARACTERS).map(mapPerson);
@@ -354,24 +658,33 @@
   function mergeCast(prev, next) {
     const out = [{ id: NARRATOR_ID, name: NARRATOR_NAME, greet: '', gender: 'u' }];
     const seen = new Set([NARRATOR_ID]);
-    const pushItem = item => {
+    const previousById = new Map();
+    for (const item of Array.isArray(prev) ? prev : []) {
+      if (item && item.id && item.id !== NARRATOR_ID && !previousById.has(item.id)) previousById.set(item.id, item);
+    }
+    const pushItem = (item, fromPrevious = false) => {
       if (!item || !item.id || item.id === NARRATOR_ID || seen.has(item.id)) return;
+      const previous = fromPrevious ? null : previousById.get(item.id);
       if (out.length > MAX_CHARACTERS) return;
       seen.add(item.id);
       const qs = cleanQuestionList(item.qs || item.questions, { narrator: false, limit: 3 });
       const aliases = cleanAliases(item.aliases, item.name);
+      const newGender = normalizeGender(item.gender);
+      const gender = newGender !== 'u' ? newGender : (previous ? normalizeGender(previous.gender) : 'u');
+      const profile = sanitizeVoiceProfile(item.voiceProfile) || (previous ? sanitizeVoiceProfile(previous.voiceProfile) : undefined);
       out.push({
         id: item.id,
         name: item.name,
         greet: item.greet || '',
-        gender: normalizeGender(item.gender),
+        gender,
         ...(aliases.length ? { aliases } : {}),
         ...(qs.length ? { qs } : {}),
         ...(item.nick ? { nick: true } : {}),
+        ...(profile ? { voiceProfile: profile } : {}),
       });
     };
     for (const item of Array.isArray(next) ? next : []) pushItem(item);
-    for (const item of Array.isArray(prev) ? prev : []) pushItem(item);
+    for (const item of Array.isArray(prev) ? prev : []) pushItem(item, true);
     return out;
   }
 
@@ -896,10 +1209,12 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
 
   return {
     NARRATOR_ID, CAST_VERSION, DEFAULT_SPEED, FEMALE_VOICES, MALE_VOICES, VOICE_STORE_VERSION,
+    PROFILE_VALUES, POV_VALUES, VOICE_CATALOG,
     NARRATOR_FILLERS, CHARACTER_FILLERS, CASUAL_FILLERS,
-    normalizeGender, voiceMeta, sanitizeVoiceProfile, sanitizeVoiceStore, resolveVoiceEntry, mergeVoiceStores,
+    normalizeGender, voiceMeta, sanitizeVoiceProfile, sanitizeNarratorMeta, sanitizeVoiceStore, resolveVoiceEntry, mergeVoiceStores,
+    matchVoice, resolveCastVoices,
     isCasualQuestion, fillerPoolFor, isSecondPersonQuestion,
-    clampSpeed, pickCast, mergeCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
+    clampSpeed, pickCast, mergeCast, buildCastPrompt, parseCast, parseCastMeta, buildQuestionsPrompt, parseQuestions,
     buildChatPrompt, getCharacterStyle, nextState, classifyError, createSessionThreadId, sanitizeThread, searchThreads,
     greetingText, trimSentence, pickFiller, tokenizeSpeechWords, spokenWordCount, formatJumpNotice,
     buildSttHints, pickBestTranscript, buildSttPrompt, cleanSttTranscript,

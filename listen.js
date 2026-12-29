@@ -6,6 +6,7 @@
   const DEFAULT_NARRATOR = 'narrator';
   const FILLER_DELAY_MS = 350;
   const AUTO_LISTEN_DELAY_MS = 300;
+  const CAST_OPEN_WAIT_MS = 2500;
   const MAX_PRELOAD_WARM = 6;
   const STATE_TEXT = { idle: 'Hazır', listening: 'Dinliyor…', thinking: 'Düşünüyor…', speaking: 'Konuşuyor', error: 'Hata' };
   const STATE_EVENT = { idle: 'stop', listening: 'listen', thinking: 'ask', speaking: 'speak', error: 'fail' };
@@ -47,7 +48,7 @@
     who: '', whoLabel: 'Anlatıcı', turns: [], pendingQ: '', pendingFiller: '', threadId: '', threadCreatedAt: 0,
     sessionThreads: {},
     context: null, readLen: null,
-    cast: [], castLoaded: false, castOpen: false, castReadLen: null,
+    cast: [], castLoaded: false, castLoading: false, castSearching: false, castOpen: false, castReadLen: null, castChapter: '', castPromise: null, castWaitTimer: 0, castWaitResolve: null,
     questionsOpen: true, questionsFor: '',
     subSheet: null, textMode: false, histTab: false, histSelected: null, history: [],
     voice: 'Kore', voiceTarget: '', speed: 1, listenMode: 'economic', sttMode: 'auto', listenHaptic: true, listenAutoListen: true, hapticDiagFallback: null, orb: 'idle',
@@ -856,7 +857,9 @@
     if (newCtx) cacheContext(newCtx);
     state.cast = [];
     state.castLoaded = false;
+    state.castPromise = null;
     state.castReadLen = -1;
+    state.castChapter = '';
     state.turns = filterSpoilerTurns(state.turns);
     renderThread();
     setQuestionsOpen(true);
@@ -1221,42 +1224,75 @@
       if (n) n.hidden = which !== key;
     }
   }
-  async function loadCast({ force = false } = {}) {
+  function setCastSearching(on) {
+    state.castSearching = !!on;
+    const note = $('listenCastSearchNote');
+    if (note) note.hidden = !state.castSearching;
+  }
+  function shouldRefreshCastOnMove() {
+    if (!state.castLoaded) return false;
+    const prevLen = Number.isFinite(state.castReadLen) ? state.castReadLen : 0;
+    const nextLen = Number.isFinite(state.readLen) ? state.readLen : 0;
+    const delta = Math.abs(nextLen - prevLen);
+    const chapterChanged = !!(state.castChapter && state.context && state.context.chapter && state.castChapter !== state.context.chapter);
+    return delta > Math.max(2500, prevLen * 0.05) || chapterChanged;
+  }
+  function loadCast({ force = false, silent = false } = {}) {
+    if (!force && state.castPromise) return state.castPromise;
     const seq = ++state.castSeq;
     abortKey('castAbort');
     state.castLoaded = false;
+    state.castLoading = true;
     showCastState('loading');
     renderCastList();
-    const N = net();
-    const cur = currentBook();
-    if (!N || !cur) {
-      if (seq === state.castSeq) showCastState('error');
-      return;
-    }
-    const ctrl = new AbortController();
-    state.castAbort = ctrl;
-    try {
-      const raw = typeof N.fetchCast === 'function' ? await N.fetchCast({ context: force ? null : state.context, signal: ctrl.signal, force }) : [];
-      if (seq !== state.castSeq || !state.open) return;
-      if (raw && typeof raw === 'object' && raw.context) cacheContext(raw.context);
-      const nid = narratorId();
-      const normalized = extractCastArray(raw)
-        .map(item => normalizeCastItem(item, cur.id))
-        .filter(item => item && item.id !== nid);
-      state.cast = normalized;
-      state.castLoaded = true;
-      state.castReadLen = state.readLen;
-      renderCastList();
-      showCastState(normalized.length ? '' : 'empty');
-      if (state.who !== nid && !normalized.some(c => c.id === state.who)) selectWho(nid, 'Anlatıcı');
-    } catch (err) {
-      if (seq !== state.castSeq || !state.open || isAbort(err)) return;
-      state.cast = [];
-      renderCastList();
-      showCastState('error');
-    } finally {
-      if (state.castAbort === ctrl) state.castAbort = null;
-    }
+    setCastSearching(!state.castOpen && !silent);
+    const run = (async () => {
+      const N = net();
+      const cur = currentBook();
+      if (!N || !cur) {
+        if (seq === state.castSeq) {
+          showCastState('error');
+          state.castLoading = false;
+          setCastSearching(false);
+        }
+        return;
+      }
+      const ctrl = new AbortController();
+      state.castAbort = ctrl;
+      try {
+        const raw = typeof N.fetchCast === 'function' ? await N.fetchCast({ context: force ? null : state.context, signal: ctrl.signal, force }) : [];
+        if (seq !== state.castSeq || !state.open) return;
+        if (raw && typeof raw === 'object' && raw.context) cacheContext(raw.context);
+        const nid = narratorId();
+        const normalized = extractCastArray(raw)
+          .map(item => normalizeCastItem(item, cur.id))
+          .filter(item => item && item.id !== nid);
+        state.cast = normalized;
+        state.castLoaded = true;
+        state.castReadLen = state.readLen;
+        state.castChapter = (state.context && state.context.chapter) || '';
+        const lockedNarrator = lockedVoiceEntry(cur.id, nid);
+        if (lockedNarrator && lockedNarrator.voice) state.voice = lockedNarrator.voice;
+        renderCastList();
+        showCastState(normalized.length ? '' : 'empty');
+        if (state.who !== nid && !normalized.some(c => c.id === state.who)) selectWho(nid, 'Anlatıcı');
+      } catch (err) {
+        if (seq !== state.castSeq || !state.open || isAbort(err)) return;
+        state.cast = [];
+        renderCastList();
+        showCastState('error');
+      } finally {
+        if (state.castAbort === ctrl) state.castAbort = null;
+        if (seq === state.castSeq) {
+          state.castLoading = false;
+          setCastSearching(false);
+        }
+      }
+    })();
+    state.castPromise = run;
+    const clear = () => { if (state.castPromise === run) state.castPromise = null; };
+    run.then(clear, clear);
+    return run;
   }
   function openCast() {
     if (state.castOpen) return;
@@ -1268,7 +1304,10 @@
     if (sheet) sheet.hidden = false;
     const stalePos = state.castLoaded && state.castReadLen !== state.readLen;
     if (state.castLoaded && !stalePos) { renderCastList(); showCastState(state.cast.length ? '' : 'empty'); }
-    else loadCast();
+    else {
+      setCastSearching(false);
+      loadCast();
+    }
     requestAnimationFrame(() => {
       const root = $('listenCastSheet');
       if (!root) return;
@@ -1284,6 +1323,7 @@
     const sheet = $('listenCastSheet');
     if (sheet) sheet.hidden = true;
     showCastState('');
+    if (state.castLoading) setCastSearching(true);
     if (restore !== false) focusEl(person);
   }
   function selectWho(who, label) {
@@ -2397,7 +2437,14 @@
     const target = voiceTargetId();
     const nid = narratorId();
     clearLockedVoice(bookId, target);
-    if (target === nid) {
+    const locked = lockedVoiceEntry(bookId, target);
+    if (locked && locked.voice) {
+      if (target === nid) state.voice = locked.voice;
+      else {
+        const item = state.cast.find(c => c && c.id === target);
+        if (item) item.voice = locked.voice;
+      }
+    } else if (target === nid) {
       state.voice = readVoice();
     } else {
       const item = state.cast.find(c => c && c.id === target);
@@ -2532,6 +2579,8 @@
     state.qSeq++;
     state.castSeq++;
     state.micSeq++;
+    if (state.castWaitTimer) { clearTimeout(state.castWaitTimer); state.castWaitTimer = 0; }
+    if (state.castWaitResolve) { const resolve = state.castWaitResolve; state.castWaitResolve = null; resolve(); }
     abortAllOps();
     cancelLiveSyncTimer();
     state.liveSync = null;
@@ -2553,7 +2602,12 @@
     state.readLen = null;
     state.cast = [];
     state.castLoaded = false;
+    state.castLoading = false;
     state.castOpen = false;
+    state.castReadLen = null;
+    state.castChapter = '';
+    state.castPromise = null;
+    setCastSearching(false);
     state.questionsOpen = true;
     state.subSheet = null;
     state.voiceTarget = '';
@@ -2675,8 +2729,42 @@
       }
     }
     if (!state.open || myOpen !== state.openSeq) return;
+    const flowSeq = state.seq;
     renderThread();
     loadQuestionsFor(state.whoLabel, state.who);
+    const canAutoSearch = !state.pendingJump && !!state.context && state.open && myOpen === state.openSeq;
+    if (canAutoSearch) {
+      const castTask = loadCast();
+      let timedOut = false;
+      await Promise.race([
+        castTask,
+        new Promise(resolve => {
+          if (state.castWaitTimer) clearTimeout(state.castWaitTimer);
+          state.castWaitResolve = resolve;
+          state.castWaitTimer = setTimeout(() => {
+            state.castWaitTimer = 0;
+            state.castWaitResolve = null;
+            timedOut = true;
+            resolve();
+          }, CAST_OPEN_WAIT_MS);
+        }),
+      ]);
+      if (state.castWaitTimer) { clearTimeout(state.castWaitTimer); state.castWaitTimer = 0; }
+      state.castWaitResolve = null;
+      if (!state.open || myOpen !== state.openSeq || state.seq !== flowSeq) return;
+      if (timedOut) {
+        state.castSeq++;
+        abortKey('castAbort');
+        state.castPromise = null;
+        state.castLoading = false;
+        setCastSearching(false);
+        showCastState('');
+      } else {
+        const lockedNarrator = lockedVoiceEntry(cur.id, narratorId());
+        if (lockedNarrator && lockedNarrator.voice) state.voice = lockedNarrator.voice;
+      }
+    }
+    if (!state.open || myOpen !== state.openSeq || state.seq !== flowSeq) return;
     if (isLiveEffective()) {
       if (state.listenAutoListen && !state.pendingJump) startLiveSession();
       return;
@@ -2744,7 +2832,7 @@
         } else {
           hideJumpCard();
         }
-        if (state.castLoaded || state.castOpen) loadCast();
+        if (state.castOpen || shouldRefreshCastOnMove()) loadCast();
         if (state.who === narratorId() || state.questionsFor === state.who) loadQuestionsFor(state.whoLabel, state.who);
       }).catch(err => {
         if (!state.open || myOpen !== state.openSeq || isAbort(err)) return;
@@ -2752,7 +2840,7 @@
       });
       return;
     }
-    if (state.castLoaded || state.castOpen) loadCast();
+    if (state.castOpen || shouldRefreshCastOnMove()) loadCast();
     if (state.who === narratorId() || state.questionsFor === state.who) loadQuestionsFor(state.whoLabel, state.who);
   }
 

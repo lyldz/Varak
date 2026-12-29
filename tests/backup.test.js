@@ -245,7 +245,7 @@ test('Aşama 1: mergeListenVoices çakışma birleştirmesi (manual > auto > leg
       voices: {
         narrator: { voice: 'Charon', src: 'manual', updatedAt: 100 },
         'c:a': { voice: 'Leda', src: 'legacy', updatedAt: 5, gender: 'f' },
-        'c:c': { voice: 'Kore', src: 'auto', updatedAt: 9 },
+        'c:c': { voice: 'Kore', src: 'auto', updatedAt: 9, profile: { gender: 'f', age: 'orta', tone: 'sakin' } },
       },
     },
   };
@@ -254,7 +254,7 @@ test('Aşama 1: mergeListenVoices çakışma birleştirmesi (manual > auto > leg
       v: 1,
       voices: {
         narrator: { voice: 'Puck', src: 'manual', updatedAt: 50 },
-        'c:a': { voice: 'Fenrir', src: 'auto', updatedAt: 99 },
+        'c:a': { voice: 'Fenrir', src: 'auto', updatedAt: 99, profile: { gender: 'f', age: 'genc', tone: 'sicak', bad: 'x' } },
         'c:b': { voice: 'Orus', src: 'manual', updatedAt: 1 },
         'c:c': { voice: 'Aoede', src: 'legacy', updatedAt: 2 },
         'c:bad': { voice: 'OlmayanSes', src: 'manual', updatedAt: 2 },
@@ -266,8 +266,10 @@ test('Aşama 1: mergeListenVoices çakışma birleştirmesi (manual > auto > leg
   assert.equal(merged.b1.voices.narrator.voice, 'Charon', 'yereldeki daha yeni manual korunmalı');
   assert.equal(merged.b1.voices['c:a'].voice, 'Fenrir', 'auto, legacy kaydı ezmeli');
   assert.equal(merged.b1.voices['c:a'].gender, 'f');
+  assert.deepEqual(merged.b1.voices['c:a'].profile, { gender: 'f', age: 'genc', tone: 'sicak' });
   assert.equal(merged.b1.voices['c:b'].voice, 'Orus');
   assert.equal(merged.b1.voices['c:c'].voice, 'Kore', 'yereldeki auto, yedekteki legacy ile ezilmemeli');
+  assert.deepEqual(merged.b1.voices['c:c'].profile, { gender: 'f', age: 'orta', tone: 'sakin' });
   assert.equal(merged.b1.voices['c:bad'], undefined);
   assert.equal(merged.b2.voices.narrator.voice, 'Schedar');
   assert.deepEqual(B.mergeListenVoices(merged, incoming, S.TTS_VOICES), merged, 'aynı yedek ikinci kez uygulanınca değişmemeli');

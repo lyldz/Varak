@@ -107,7 +107,7 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
     'listenBottom', 'listenVoiceBar', 'listenVoiceHint', 'listenTextToggle',
     'listenTextBar', 'listenVoiceBack', 'listenForm', 'listenIn', 'listenSend',
     'listenMenu', 'listenClearRow', 'listenClearCancel', 'listenClearConfirm', 'listenVoiceRow', 'listenSpeedRow', 'listenAutoListenRow', 'listenAutoListenVal', 'listenHapticRow', 'listenHapticVal', 'listenHapticDiag', 'listenSttAuto', 'listenSttDevice',
-    'listenVoicePicker', 'listenVoiceList', 'listenSpeedPicker', 'listenSpeedMinus', 'listenSpeedVal', 'listenSpeedPlus', 'listenSpeedRange',
+    'listenVoicePicker', 'listenVoiceTitle', 'listenVoiceReset', 'listenVoiceList', 'listenSpeedPicker', 'listenSpeedMinus', 'listenSpeedVal', 'listenSpeedPlus', 'listenSpeedRange',
   ]) {
     assert.ok(modal.includes(`id="${id}"`), `#mListen içinde #${id} bulunmalı`);
   }
@@ -123,6 +123,8 @@ test('index.html: kulaklık düğmesi, #mListen iskeleti, stiller ve script sır
   assert.match(modal, /id="listenSend"[^>]*aria-label="Gönder"/);
   assert.match(modal, /id="listenCastList"[^>]*role="listbox"/);
   assert.match(modal, /id="listenError"[^>]*role="alert"/);
+  assert.match(modal, /id="listenVoiceReset"[^>]*hidden[^>]*>Otomatik sese dön<\/button>/);
+  assert.match(modal, /id="listenVoiceTitle">Ses seç<\/b>/);
   assert.match(modal, /id="listenSpeedRange"[^>]*type="range"[^>]*min="0\.5"[^>]*max="2"[^>]*step="0\.1"/);
   assert.match(modal, /id="listenClearConfirm"[^>]*>Temizle</);
   assert.match(modal, /id="listenClearCancel"[^>]*>Vazgeç</);

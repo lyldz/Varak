@@ -52,6 +52,12 @@
   const CAST_VERSION = 3;
   const DEFAULT_SPEED = 1;
   const DEFAULT_VOICE = 'Kore';
+  const VOICE_STORE_VERSION = 1;
+  const VOICE_SOURCES = Object.freeze(['manual', 'auto', 'legacy']);
+  const VOICE_SOURCE_RANK = Object.freeze({ legacy: 1, auto: 2, manual: 3 });
+  const MAX_VOICE_STORE_ENTRIES = 200;
+  const MAX_VOICE_ID_LEN = 100;
+  const MAX_VOICE_PROFILE_KEYS = 12;
   const MAX_CHARACTERS = 6;
   const COLOR_COUNT = 8; // 0 Anlatıcı'ya ayrılmış
   const ENOUGH_CHARS = 4000; // bundan kısa metinde Anlatıcı için 5 yerine 3 soru
@@ -111,6 +117,109 @@
     let h = 0x811c9dc5;
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
     return h >>> 0;
+  }
+
+  const isPlainObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const unsafeVoiceKey = k => k === '__proto__' || k === 'prototype' || k === 'constructor';
+  function allowedVoiceSet(allowedVoices) {
+    if (allowedVoices instanceof Set) return allowedVoices;
+    if (Array.isArray(allowedVoices)) return new Set(allowedVoices.filter(x => typeof x === 'string' && x));
+    const list = S && Array.isArray(S.TTS_VOICES) ? S.TTS_VOICES : [...FEMALE_VOICES, ...MALE_VOICES];
+    return new Set(list);
+  }
+
+  // Aşama 2 ses profili için ayrılmış gizli alan: sınırlı boyutta saklanır, arayüze/LLM'e geri gönderilmez.
+  function sanitizeVoiceProfile(raw) {
+    if (!isPlainObject(raw)) return undefined;
+    const out = {};
+    let count = 0;
+    for (const key of Object.keys(raw)) {
+      if (count >= MAX_VOICE_PROFILE_KEYS) break;
+      if (!/^[A-Za-z][A-Za-z0-9_]{0,23}$/.test(key)) continue;
+      const value = raw[key];
+      if (typeof value === 'string') {
+        const clean = line(value, 40);
+        if (clean) { out[key] = clean; count++; }
+      } else if (typeof value === 'boolean') {
+        out[key] = value; count++;
+      } else if (typeof value === 'number' && Number.isFinite(value)) {
+        out[key] = value; count++;
+      }
+    }
+    return count ? out : undefined;
+  }
+
+  function sanitizeVoiceEntry(raw, allowed) {
+    if (!isPlainObject(raw)) return null;
+    const voice = typeof raw.voice === 'string' ? raw.voice.trim() : '';
+    if (!voice || !allowed.has(voice)) return null;
+    const src = VOICE_SOURCES.includes(raw.src) ? raw.src : 'auto';
+    const updatedAt = Number.isFinite(raw.updatedAt) && raw.updatedAt > 0 ? Math.floor(raw.updatedAt) : 0;
+    const entry = { voice, src, updatedAt };
+    if (raw.gender !== undefined && raw.gender !== null && raw.gender !== '') {
+      const gender = normalizeGender(raw.gender);
+      if (gender === 'f' || gender === 'm' || gender === 'u') entry.gender = gender;
+    }
+    const profile = sanitizeVoiceProfile(raw.profile);
+    if (profile) entry.profile = profile;
+    return entry;
+  }
+
+  function sanitizeVoiceStore(raw, allowedVoices) {
+    const empty = { v: VOICE_STORE_VERSION, voices: {} };
+    if (!isPlainObject(raw)) return empty;
+    if (raw.v !== undefined && raw.v !== VOICE_STORE_VERSION) return empty;
+    if (!isPlainObject(raw.voices)) return empty;
+    const allowed = allowedVoiceSet(allowedVoices);
+    const voices = {};
+    let count = 0;
+    for (const rawKey of Object.keys(raw.voices)) {
+      if (count >= MAX_VOICE_STORE_ENTRIES) break;
+      const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+      if (!key || key.length > MAX_VOICE_ID_LEN || unsafeVoiceKey(key)) continue;
+      const entry = sanitizeVoiceEntry(raw.voices[rawKey], allowed);
+      if (!entry) continue;
+      voices[key] = entry;
+      count++;
+    }
+    return { v: VOICE_STORE_VERSION, voices };
+  }
+
+  function resolveVoiceEntry(store, id, allowedVoices) {
+    const key = typeof id === 'string' ? id.trim() : '';
+    if (!key) return null;
+    const clean = sanitizeVoiceStore(store, allowedVoices);
+    return clean.voices[key] ? { ...clean.voices[key] } : null;
+  }
+
+  function cloneVoiceEntry(entry) {
+    return { ...entry, ...(entry.profile ? { profile: { ...entry.profile } } : {}) };
+  }
+
+  // Yerel kayıt önceliği: manual > auto > legacy. İki manual kayıtta yeni updatedAt kazanır; eşitlikte yerel korunur.
+  function mergeVoiceStores(localRaw, incomingRaw, allowedVoices) {
+    const allowed = allowedVoiceSet(allowedVoices);
+    const local = sanitizeVoiceStore(localRaw, allowed);
+    const incoming = sanitizeVoiceStore(incomingRaw, allowed);
+    const voices = {};
+    for (const [id, entry] of Object.entries(local.voices)) voices[id] = cloneVoiceEntry(entry);
+    for (const [id, entry] of Object.entries(incoming.voices)) {
+      const current = voices[id];
+      if (!current) { voices[id] = cloneVoiceEntry(entry); continue; }
+      const currentRank = VOICE_SOURCE_RANK[current.src] || 0;
+      const incomingRank = VOICE_SOURCE_RANK[entry.src] || 0;
+      let take = incomingRank > currentRank;
+      if (!take && incomingRank === currentRank && entry.src === 'manual') {
+        take = (entry.updatedAt || 0) > (current.updatedAt || 0);
+      }
+      if (take) {
+        const next = cloneVoiceEntry(entry);
+        if (!next.gender && current.gender) next.gender = current.gender;
+        if (!next.profile && current.profile) next.profile = { ...current.profile };
+        voices[id] = next;
+      }
+    }
+    return { v: VOICE_STORE_VERSION, voices };
   }
 
   function getCharacterStyle(bookId, id, { narratorVoice, gender } = {}) {
@@ -786,9 +895,10 @@ Yanıtı yalnız {"questions": ["...?"]} biçiminde geçerli bir JSON nesnesi ol
   }
 
   return {
-    NARRATOR_ID, CAST_VERSION, DEFAULT_SPEED, FEMALE_VOICES, MALE_VOICES,
+    NARRATOR_ID, CAST_VERSION, DEFAULT_SPEED, FEMALE_VOICES, MALE_VOICES, VOICE_STORE_VERSION,
     NARRATOR_FILLERS, CHARACTER_FILLERS, CASUAL_FILLERS,
-    normalizeGender, voiceMeta, isCasualQuestion, fillerPoolFor, isSecondPersonQuestion,
+    normalizeGender, voiceMeta, sanitizeVoiceProfile, sanitizeVoiceStore, resolveVoiceEntry, mergeVoiceStores,
+    isCasualQuestion, fillerPoolFor, isSecondPersonQuestion,
     clampSpeed, pickCast, mergeCast, buildCastPrompt, parseCast, buildQuestionsPrompt, parseQuestions,
     buildChatPrompt, getCharacterStyle, nextState, classifyError, createSessionThreadId, sanitizeThread, searchThreads,
     greetingText, trimSentence, pickFiller, tokenizeSpeechWords, spokenWordCount, formatJumpNotice,

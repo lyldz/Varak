@@ -1107,3 +1107,205 @@ test('v107.05: MainActivity köprü kaydı ilk loadUrl öncesindedir; TtsSampleP
   assert.doesNotMatch(player, /\bVibrator\b|VibratorManager|VibrationAttributes|VibrationEffect|USAGE_NOTIFICATION|USAGE_ALARM/,
     'sistem ayarına saygı için otomatik Vibrator/USAGE fallback kullanılmamalı');
 });
+
+test('Aşama 1: kişi ve Anlatıcı sesleri legacy kilitlenir; force, cinsiyet değişimi ve okuma ilerlemesi sesi değiştirmez', async () => {
+  const book = '"Gel," dedi Krista Mars.\n"Olur," dedi Blake Porter.\n'.repeat(8);
+  let round = 0;
+  const local = {};
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async () => {
+      round++;
+      return answer(JSON.stringify({
+        list: round === 1
+          ? [{ name: 'Krista Mars', gender: 'f', greet: 'Merhaba.' }, { name: 'Blake Porter', gender: 'm' }]
+          : [{ name: 'Krista Mars', gender: 'm', greet: 'Merhaba.' }, { name: 'Blake Porter', gender: 'f' }],
+      }));
+    },
+  });
+  const first = await net.fetchCast();
+  const store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.deepEqual(Object.keys(store.voices).sort(), ['c:blake-porter', 'c:krista-mars', 'narrator']);
+  assert.equal(store.voices.narrator.voice, 'Kore');
+  assert.equal(store.voices.narrator.src, 'legacy');
+  assert.equal(store.voices['c:krista-mars'].src, 'legacy');
+  assert.equal(store.voices['c:krista-mars'].gender, 'f');
+  assert.ok(L.FEMALE_VOICES.includes(store.voices['c:krista-mars'].voice));
+  assert.ok(L.MALE_VOICES.includes(store.voices['c:blake-porter'].voice));
+  const kristaLegacy = store.voices['c:krista-mars'].voice;
+  const blakeLegacy = store.voices['c:blake-porter'].voice;
+  assert.equal(first.characters.find(c => c.id === 'c:krista-mars').voice, kristaLegacy);
+
+  // Manuel seçim + force Yenile: model cinsiyeti ters çevirse yeni bir karakter gelse bile kilit korunur
+  net.setLockedVoice('kitap', 'c:krista-mars', 'Leda', { updatedAt: 777 });
+  const forced = await net.fetchCast({ context: first.context, force: true });
+  assert.equal(forced.characters.find(c => c.id === 'c:krista-mars').voice, 'Leda');
+  assert.equal(forced.characters.find(c => c.id === 'c:blake-porter').voice, blakeLegacy);
+  const after = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(after.voices['c:krista-mars'].src, 'manual');
+  assert.equal(after.voices['c:krista-mars'].updatedAt, 777);
+  assert.equal(after.voices['c:blake-porter'].src, 'legacy');
+  assert.equal(after.voices['c:blake-porter'].gender, 'm');
+
+  // Okuma işareti ilerleyince cast önbelleği silinir ama ses kilidi anahtarına dokunulmaz
+  await net.confirmJump({ bookId: 'kitap', s: 1, o: 100 });
+  assert.equal(local['varak.listenCast.kitap'], undefined);
+  const kept = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(kept.voices['c:krista-mars'].voice, 'Leda');
+  assert.equal(kept.voices['c:krista-mars'].src, 'manual');
+  assert.equal(kept.voices.narrator.voice, 'Kore');
+
+  // CAST_VERSION sabit kalır (Aşama 2 işi); önbellek v3 kabul edilir, ses store sürümü ayrıdır
+  assert.equal(L.CAST_VERSION, 3);
+  assert.equal(L.VOICE_STORE_VERSION, 1);
+  assert.equal(round, 2);
+});
+
+test('Aşama 1: setLockedVoice/resetLockedVoice, geçersiz ses reddi, Anlatıcı kilidi ve reset sonrası legacy tohumlama', async () => {
+  const book = '"Gel," dedi Krista Mars.\n'.repeat(12);
+  const local = {};
+  let castCalls = 0;
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async () => {
+      castCalls++;
+      return answer(JSON.stringify({ list: [{ name: 'Krista Mars', gender: 'f' }] }));
+    },
+  });
+  await net.fetchCast();
+  assert.equal(castCalls, 1);
+  assert.equal(JSON.parse(local['varak.listenVoices.kitap']).voices.narrator.voice, 'Kore');
+
+  net.setLockedVoice('kitap', 'narrator', 'Charon');
+  let store = net.readVoiceStore('kitap');
+  assert.deepEqual([store.voices.narrator.voice, store.voices.narrator.src], ['Charon', 'manual']);
+  assert.ok(store.voices.narrator.updatedAt > 0);
+  // Geçersiz ses adı yazılmaz
+  net.setLockedVoice('kitap', 'c:krista-mars', 'YokBöyleSes', {});
+  store = net.readVoiceStore('kitap');
+  assert.equal(store.voices['c:krista-mars'].voice, L.getCharacterStyle('kitap', 'c:krista-mars', { gender: 'f' }).voice);
+  // Başka karakterin manual sesi
+  net.setLockedVoice('kitap', 'c:krista-mars', 'Leda');
+  store = net.readVoiceStore('kitap');
+  assert.deepEqual([store.voices['c:krista-mars'].voice, store.voices['c:krista-mars'].src], ['Leda', 'manual']);
+
+  // Reset: yalnız hedef kaydı silinir, diğer kilitler korunur
+  net.resetLockedVoice('kitap', 'narrator');
+  store = net.readVoiceStore('kitap');
+  assert.equal(store.voices.narrator, undefined);
+  assert.equal(store.voices['c:krista-mars'].voice, 'Leda');
+  assert.equal(store.voices['c:krista-mars'].src, 'manual');
+
+  // Yeni fetchCast eksik Anlatıcı kilidini legacy olarak yeniden tohumlar, manual'e dokunmaz
+  const again = await net.fetchCast({ context: { bookId: 'kitap', readLen: 999, text: book, chapter: 'Bölüm 1', pct: 0.5 }, force: true });
+  assert.equal(castCalls, 2);
+  store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(store.voices.narrator.voice, 'Kore');
+  assert.equal(store.voices.narrator.src, 'legacy');
+  assert.equal(store.voices['c:krista-mars'].voice, 'Leda');
+  assert.equal(store.voices['c:krista-mars'].src, 'manual');
+  assert.equal(again.characters.find(c => c.id === 'narrator').voice, 'Kore');
+});
+
+test('Aşama 1: uçuşan fetchCast yanıtı araya giren manual seçimi ezmez; mevcut cast önbelleği açılırken legacy tohumlanır', async () => {
+  const book = '"Gel," dedi Krista Mars.\n"Olur," dedi Blake Porter.\n'.repeat(8);
+  const local = {};
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async () => {
+      // Kullanıcı AI isteği sürerken seçim yapmış gibi store'a manual yaz
+      local['varak.listenVoices.kitap'] = JSON.stringify({
+        v: 1,
+        voices: {
+          narrator: { voice: 'Puck', src: 'manual', updatedAt: 900 },
+          'c:krista-mars': { voice: 'Zephyr', src: 'manual', updatedAt: 900 },
+        },
+      });
+      return answer(JSON.stringify({ list: [{ name: 'Krista Mars', gender: 'f' }, { name: 'Blake Porter', gender: 'm' }] }));
+    },
+  });
+  const result = await net.fetchCast();
+  const store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(result.characters.find(c => c.id === 'c:krista-mars').voice, 'Zephyr');
+  assert.equal(result.characters.find(c => c.id === 'narrator').voice, 'Puck');
+  assert.equal(store.voices['c:krista-mars'].src, 'manual');
+  assert.equal(store.voices.narrator.src, 'manual');
+  assert.ok(store.voices['c:blake-porter'], 'eksik yeni karakter legacy kilitlenmeli');
+  assert.equal(store.voices['c:blake-porter'].src, 'legacy');
+
+  // Eski v3 cast önbelleği (ses store yokken) açılırken karakterler eski deterministik sesle legacy kilitlenir
+  const oldLocal = {
+    'varak.listenCast.kitap': JSON.stringify({
+      v: L.CAST_VERSION, n: 350, pct: 0.5, chapter: 'Bölüm 1',
+      characters: [
+        { id: 'narrator', name: 'Anlatıcı', gender: 'u' },
+        { id: 'c:krista-mars', name: 'Krista Mars', gender: 'f' },
+      ],
+    }),
+  };
+  let calls = 0;
+  const cachedWorld = world({ texts: [book], cfi: '0:0:999', local: oldLocal, fetch: async () => { calls++; return answer('[]'); } });
+  const cached = await cachedWorld.net.fetchCast({ context: { bookId: 'kitap', readLen: 350, text: book, chapter: 'Bölüm 1', pct: 0.5 } });
+  assert.equal(calls, 0, 'taze cast önbelleği 0 API çağrısı kullanmalı');
+  assert.equal(cached.cached, true);
+  const seeded = JSON.parse(oldLocal['varak.listenVoices.kitap']);
+  assert.equal(seeded.voices.narrator.voice, 'Kore');
+  assert.equal(seeded.voices.narrator.src, 'legacy');
+  assert.equal(seeded.voices['c:krista-mars'].voice, L.getCharacterStyle('kitap', 'c:krista-mars', { gender: 'f' }).voice);
+  assert.equal(seeded.voices['c:krista-mars'].src, 'legacy');
+});
+
+test('Aşama 1: store içindeki bozuk/geçersiz ses kaydı yok sayılır ve legacy ile onarılır', async () => {
+  const book = '"Gel," dedi Krista Mars.\n'.repeat(12);
+  const local = {
+    'varak.listenVoices.kitap': JSON.stringify({
+      v: 1,
+      voices: {
+        narrator: { voice: 'OlmayanSes', src: 'manual', updatedAt: 10 },
+        'c:krista-mars': { voice: 'Leda', src: 'manual', updatedAt: 10 },
+      },
+    }),
+  };
+  const { net } = world({ texts: [book], cfi: '0:0:999', local, fetch: async () => answer(JSON.stringify({ list: [{ name: 'Krista Mars', gender: 'f' }] })) });
+  const res = await net.fetchCast();
+  assert.equal(res.characters.find(c => c.id === 'c:krista-mars').voice, 'Leda');
+  const store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(store.voices.narrator.voice, 'Kore');
+  assert.equal(store.voices.narrator.src, 'legacy');
+  assert.equal(store.voices['c:krista-mars'].voice, 'Leda');
+  assert.equal(store.voices['c:krista-mars'].src, 'manual');
+});
+
+test('Aşama 1: CAST_VERSION uyuşmazlığı ve otomatik (force olmayan) yenileme kilitli sesi değiştirmez', async () => {
+  const book = '"Gel," dedi Krista Mars.\n'.repeat(12);
+  const local = {
+    // Eski cast önbelleği (v1): CAST_VERSION=3 ile geçersiz sayılır → yeniden çekim yapılır
+    'varak.listenCast.kitap': JSON.stringify({ v: 1, n: 999999, characters: [{ id: 'c:krista-mars', name: 'Krista Mars', voice: 'Charon' }] }),
+    'varak.listenVoices.kitap': JSON.stringify({
+      v: 1,
+      voices: {
+        narrator: { voice: 'Puck', src: 'manual', updatedAt: 50 },
+        'c:krista-mars': { voice: 'Zephyr', src: 'manual', updatedAt: 50 },
+      },
+    }),
+  };
+  let castCalls = 0;
+  const { net } = world({
+    texts: [book], cfi: '0:0:999', local,
+    fetch: async () => {
+      castCalls++;
+      return answer(JSON.stringify({ list: [{ name: 'Krista Mars', gender: 'm' }, { name: 'Blake Porter', gender: 'f' }] }));
+    },
+  });
+  const first = await net.fetchCast();
+  assert.equal(castCalls, 1, 'v1 önbellek geçersiz sayılıp yeniden çekilmeli');
+  assert.equal(first.characters.find(c => c.id === 'c:krista-mars').voice, 'Zephyr');
+  assert.equal(first.characters.find(c => c.id === 'narrator').voice, 'Puck');
+  const second = await net.fetchCast({ context: { ...first.context, readLen: 20000, chapter: 'Bölüm 2', pct: 0.9 } });
+  assert.equal(castCalls, 2, 'chapter/pct değişince otomatik yenileme yeni istek yapmalı');
+  assert.equal(second.characters.find(c => c.id === 'c:krista-mars').voice, 'Zephyr');
+  assert.equal(second.characters.find(c => c.id === 'narrator').voice, 'Puck');
+  const store = JSON.parse(local['varak.listenVoices.kitap']);
+  assert.equal(store.voices['c:krista-mars'].src, 'manual');
+  assert.equal(store.voices['c:krista-mars'].voice, 'Zephyr');
+});

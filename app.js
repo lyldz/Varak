@@ -4232,6 +4232,9 @@ async function deleteBookNow(id, opts = {}) {
     for (const c of await DB.byIndex('askCatalog', 'bookId', id)) await DB.del('askCatalog', c.id);
     for (const t of await DB.byIndex('listenThreads', 'bookId', id)) await DB.del('listenThreads', t.id);
   } catch {}
+  try {
+    for (const prefix of ['varak.listenVoices.', 'varak.listenCast.', 'varak.listenRead.', 'varak.listenStoryRead.']) localStorage.removeItem(prefix + id);
+  } catch {}
   if (window.VarakAsk && VarakAsk.onBookDeleted) VarakAsk.onBookDeleted(id);
   try { window.VarakListen?.onBookClose?.(); } catch {}
   if (wasSample) {
@@ -5256,11 +5259,26 @@ function exportTextFile(filename, mime, text, webToast, onSaved = () => {}) {
   if (!window.VarakNative) onSaved(); // tarayıcı indirmenin sonucunu bildirmez; Android'de bu yol başarı sayılmaz
   toast(webToast);
 }
+function collectListenVoiceStores() {
+  const raw = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith('varak.listenVoices.')) continue;
+      const bookId = key.slice('varak.listenVoices.'.length);
+      if (!bookId) continue;
+      try { raw[bookId] = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
+    }
+  } catch {}
+  return window.VarakBackup && typeof window.VarakBackup.sanitizeListenVoices === 'function'
+    ? window.VarakBackup.sanitizeListenVoices(raw, window.VarakSettings && window.VarakSettings.TTS_VOICES)
+    : {};
+}
 $('#btnBackup').onclick = async () => {
   const books = (await allBooks()).map(({ cover, ...rest }) => rest);
   const { opdsPass, syncPass, pdfPass, geminiKey, deepseekKey, askCode, askUrl, ...safeConn } = conn;
   const data = { v: 1, date: new Date().toISOString(), prefs: gp, conn: _stripTtsSecrets(safeConn), books, saved: await allSaved(), stats: await DB.all('stats'), sessions: await DB.all('sessions'),
-    ask: window.VarakAskCore.askBackup(localStorage, await DB.all('askThreads')) };
+    ask: window.VarakAskCore.askBackup(localStorage, await DB.all('askThreads')), listenVoices: collectListenVoiceStores() };
   const jsonStr = JSON.stringify(data, null, 2);
   exportTextFile(`varak-yedek-${dayKey(new Date())}.json`, 'application/json', jsonStr, 'Yedek indirildi', markBackup);
 };
@@ -5367,6 +5385,16 @@ $('#backupFile').onchange = async e => {
     if (d.ask) { // eski yedeklerde yok
       window.VarakAskCore.restoreAskFavs(localStorage, d.ask);
       if (window.VarakAsk && VarakAsk.onRestore) VarakAsk.onRestore();
+    }
+    if (d.listenVoices) { // eski yedeklerde yok; yerel kilitler yedekle ezilmez
+      const merged = window.VarakBackup.mergeListenVoices(collectListenVoiceStores(), d.listenVoices, window.VarakSettings && window.VarakSettings.TTS_VOICES);
+      for (const [bookId, store] of Object.entries(merged)) {
+        try {
+          const key = 'varak.listenVoices.' + bookId;
+          if (store && store.voices && Object.keys(store.voices).length) localStorage.setItem(key, JSON.stringify(store));
+          else localStorage.removeItem(key);
+        } catch {}
+      }
     }
     applyLayout(); restyleAll(); renderHome(); closeModals();
     toast(VarakBackup.restoreMessage(report), report.noFile || report.conflicts ? 9000 : 3500);

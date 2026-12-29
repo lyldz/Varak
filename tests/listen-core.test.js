@@ -446,3 +446,70 @@ test('v107.03: createSessionThreadId her oturumda benzersiz kimlik üretir ve sa
   const list = L.searchThreads([legacy, clean], '', { bookId: 'kitap-1', readLen: 600 });
   assert.deepEqual(list.map(t => t.id), [id1, 'kitap-1|narrator']);
 });
+
+test('Aşama 1: ses kilidi store şeması, geçersiz ses düşürme ve gizli profil sınırlama', () => {
+  assert.equal(L.VOICE_STORE_VERSION, 1);
+  const store = L.sanitizeVoiceStore({
+    v: 1,
+    voices: {
+      narrator: { voice: 'Puck', src: 'manual', updatedAt: 123 },
+      'c:ayşe': { voice: 'OlmayanSes', src: 'manual', updatedAt: 5 },
+      'c:mehmet': {
+        voice: 'Leda', src: 'bilinmeyen', updatedAt: -1, gender: 'KADIN',
+        profile: { gender: 'f', age: 'genc', '1bad': 'x', badValue: ['x'], long: 'a'.repeat(100) },
+      },
+      '__proto__': { voice: 'Puck', src: 'manual' },
+    },
+  }, S.TTS_VOICES);
+  assert.deepEqual(Object.keys(store.voices).sort(), ['c:mehmet', 'narrator']);
+  assert.deepEqual(store.voices.narrator, { voice: 'Puck', src: 'manual', updatedAt: 123 });
+  assert.deepEqual(store.voices['c:mehmet'], {
+    voice: 'Leda', src: 'auto', updatedAt: 0, gender: 'f',
+    profile: { gender: 'f', age: 'genc', long: 'a'.repeat(40) },
+  });
+  assert.equal(L.resolveVoiceEntry(store, 'narrator', S.TTS_VOICES).voice, 'Puck');
+  assert.equal(L.resolveVoiceEntry(store, 'c:yok', S.TTS_VOICES), null);
+  assert.deepEqual(L.sanitizeVoiceStore({ v: 2, voices: { narrator: { voice: 'Puck', src: 'manual' } } }, S.TTS_VOICES), { v: 1, voices: {} });
+  assert.deepEqual(L.sanitizeVoiceStore('bozuk', S.TTS_VOICES), { v: 1, voices: {} });
+  // Farklı cinsiyet/bilinmeyen cinsiyet ve profil alanları yalnız güvenli girdiyi korur
+  assert.equal(L.sanitizeVoiceStore({ v: 1, voices: { narrator: { voice: 'Kore', src: 'legacy', profile: { tone: 'sakin' } } } }, S.TTS_VOICES).voices.narrator.profile.tone, 'sakin');
+});
+
+test('Aşama 1: mergeVoiceStores önceliği manual > auto > legacy; yeni manual kazanır, eşitlikte yerel kalır', () => {
+  const local = {
+    v: 1,
+    voices: {
+      'c:a': { voice: 'Leda', src: 'manual', updatedAt: 100, gender: 'f' },
+      'c:b': { voice: 'Puck', src: 'manual', updatedAt: 500 },
+      'c:c': { voice: 'Kore', src: 'auto', updatedAt: 999 },
+      'c:d': { voice: 'Orus', src: 'legacy', updatedAt: 1 },
+      'c:e': { voice: 'Charon', src: 'legacy', updatedAt: 1 },
+    },
+  };
+  const incoming = {
+    v: 1,
+    voices: {
+      'c:a': { voice: 'Fenrir', src: 'manual', updatedAt: 300 },
+      'c:b': { voice: 'Fenrir', src: 'manual', updatedAt: 500 },
+      'c:c': { voice: 'Fenrir', src: 'manual', updatedAt: 1 },
+      'c:d': { voice: 'Fenrir', src: 'auto', updatedAt: 2 },
+      'c:e': { voice: 'Fenrir', src: 'legacy', updatedAt: 2 },
+      'c:f': { voice: 'Aoede', src: 'legacy', updatedAt: 10 },
+      'c:g': { voice: 'OlmayanSes', src: 'manual', updatedAt: 999 },
+    },
+  };
+  const merged = L.mergeVoiceStores(local, incoming, S.TTS_VOICES);
+  assert.equal(merged.voices['c:a'].voice, 'Fenrir', 'daha yeni manual kazanmalı');
+  assert.equal(merged.voices['c:a'].gender, 'f');
+  assert.equal(merged.voices['c:b'].voice, 'Puck', 'eşit updatedAt manual kayıtta yerel korunmalı');
+  assert.equal(merged.voices['c:c'].voice, 'Fenrir', 'manual, auto kaydı ezmeli');
+  assert.equal(merged.voices['c:d'].voice, 'Fenrir', 'auto, legacy kaydı ezmeli');
+  assert.equal(merged.voices['c:e'].voice, 'Charon', 'aynı öncelikli legacy kayıtta yerel korunmalı');
+  assert.equal(merged.voices['c:f'].voice, 'Aoede');
+  assert.equal(merged.voices['c:g'], undefined, 'geçersiz ses adı düşmeli');
+  assert.deepEqual(L.mergeVoiceStores(merged, incoming, S.TTS_VOICES), merged, 'birleştirme idempotent olmalı');
+  // Daha eski/aynı manual yerel kaydı ezmez; ters yönde yerel (bu kez yeni yedek) kazanır
+  const reverse = L.mergeVoiceStores(incoming, local, S.TTS_VOICES);
+  assert.equal(reverse.voices['c:a'].voice, 'Fenrir', 'yereldeki yeni manual (300) korunmalı');
+  assert.equal(reverse.voices['c:b'].voice, 'Fenrir', 'eşitlikte bu çağrının yereli korunur');
+});

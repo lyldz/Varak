@@ -50,7 +50,7 @@
     cast: [], castLoaded: false, castOpen: false, castReadLen: null,
     questionsOpen: true, questionsFor: '',
     subSheet: null, textMode: false, histTab: false, histSelected: null, history: [],
-    voice: 'Kore', speed: 1, listenMode: 'economic', sttMode: 'auto', listenHaptic: true, listenAutoListen: true, hapticDiagFallback: null, orb: 'idle',
+    voice: 'Kore', voiceTarget: '', speed: 1, listenMode: 'economic', sttMode: 'auto', listenHaptic: true, listenAutoListen: true, hapticDiagFallback: null, orb: 'idle',
     liveState: 'idle', liveUserText: '', liveModelText: '', liveMetricsText: '', liveSleepNotice: false,
     listeningActive: false, stoppingMic: false, transcribing: false, autoListenTriggered: false, micMode: 'device', micPartial: '',
     lastUserText: '', lastReply: '', ttsRetryText: '', retry: null, hintText: '',
@@ -267,14 +267,19 @@
   }
 
   function characterStyle(bookId, id, gender) {
+    const bid = bookId || (currentBook() && currentBook().id) || '';
+    const cid = id || narratorId();
+    const locked = lockedVoiceEntry(bid, cid);
     const C = core();
     if (C && typeof C.getCharacterStyle === 'function') {
       try {
-        const s = C.getCharacterStyle(bookId || '', id || narratorId(), { narratorVoice: state.voice, gender });
-        if (s && typeof s === 'object' && ('color' in s || 'voice' in s)) return s;
+        const s = C.getCharacterStyle(bid, cid, { narratorVoice: locked ? locked.voice : state.voice, gender });
+        if (s && typeof s === 'object' && ('color' in s || 'voice' in s)) {
+          return locked && locked.voice ? { ...s, voice: locked.voice } : s;
+        }
       } catch {}
     }
-    return { color: id === narratorId() ? 0 : 1, voice: state.voice };
+    return { color: cid === narratorId() ? 0 : 1, voice: locked && locked.voice ? locked.voice : state.voice };
   }
   function normalizeCastItem(item, bookId) {
     if (typeof item === 'string') {
@@ -323,6 +328,93 @@
     const ch = currentCharacter();
     if (ch.id === narratorId()) return state.voice;
     return ch.voice || state.voice;
+  }
+  function voiceStoreFor(bookId) {
+    const bid = bookId || (currentBook() && currentBook().id) || '';
+    const empty = { v: 1, voices: {} };
+    if (!bid) return empty;
+    const N = net();
+    if (N && typeof N.readVoiceStore === 'function') {
+      try {
+        const store = N.readVoiceStore(bid);
+        if (store && typeof store === 'object' && store.voices && typeof store.voices === 'object') return store;
+      } catch {}
+    }
+    const C = core();
+    let raw = null;
+    try { raw = JSON.parse(safeLS.get('varak.listenVoices.' + bid) || 'null'); } catch {}
+    if (C && typeof C.sanitizeVoiceStore === 'function') {
+      try { return C.sanitizeVoiceStore(raw, voices()); } catch {}
+    }
+    if (raw && typeof raw === 'object' && raw.voices && typeof raw.voices === 'object' && !Array.isArray(raw.voices)) {
+      for (const [id, entry] of Object.entries(raw.voices)) {
+        if (!id || !entry || typeof entry !== 'object') continue;
+        const voice = typeof entry.voice === 'string' ? entry.voice.trim() : '';
+        if (!voice || !voices().includes(voice)) continue;
+        empty.voices[id] = {
+          voice,
+          src: ['manual', 'auto', 'legacy'].includes(entry.src) ? entry.src : 'auto',
+          updatedAt: Number.isFinite(entry.updatedAt) ? Math.floor(entry.updatedAt) : 0,
+        };
+      }
+    }
+    return empty;
+  }
+  function lockedVoiceEntry(bookId, id) {
+    const bid = bookId || (currentBook() && currentBook().id) || '';
+    const key = String(id || '').trim();
+    if (!bid || !key) return null;
+    const store = voiceStoreFor(bid);
+    const C = core();
+    if (C && typeof C.resolveVoiceEntry === 'function') {
+      try {
+        const entry = C.resolveVoiceEntry(store, key, voices());
+        if (entry && entry.voice) return entry;
+      } catch {}
+    }
+    const entry = store.voices && store.voices[key];
+    return entry && typeof entry.voice === 'string' && voices().includes(entry.voice) ? entry : null;
+  }
+  function normalizeTargetGender(gender) {
+    const g = String(gender || '').toLocaleLowerCase('tr');
+    if (g === 'f' || g === 'female' || g === 'kadın' || g === 'kadin' || g === 'k') return 'f';
+    if (g === 'm' || g === 'male' || g === 'erkek' || g === 'e') return 'm';
+    return 'u';
+  }
+  function voiceTargetId() {
+    return state.voiceTarget || state.who || narratorId();
+  }
+  function voiceTargetCharacter() {
+    const id = voiceTargetId();
+    const cur = currentBook();
+    const found = state.cast.find(c => c && c.id === id);
+    if (found) return found;
+    if (id === narratorId()) {
+      const locked = lockedVoiceEntry(cur && cur.id, narratorId());
+      return { id, name: 'Anlatıcı', gender: 'u', nick: false, color: 0, voice: (locked && locked.voice) || state.voice };
+    }
+    const style = characterStyle(cur && cur.id, id);
+    return { id, name: (state.who === id && state.whoLabel) || id, gender: 'u', nick: false, color: style.color, voice: style.voice };
+  }
+  function voiceTargetVoice() {
+    const id = voiceTargetId();
+    const cur = currentBook();
+    const locked = lockedVoiceEntry(cur && cur.id, id);
+    if (locked && locked.voice) return locked.voice;
+    if (id === narratorId()) return state.voice;
+    const ch = voiceTargetCharacter();
+    return ch.voice || characterStyle(cur && cur.id, id, ch.gender).voice || state.voice;
+  }
+  function updateVoicePickerHead() {
+    const target = voiceTargetId();
+    const cur = currentBook();
+    const title = $('listenVoiceTitle');
+    if (title) {
+      const ch = voiceTargetCharacter();
+      title.textContent = target === narratorId() ? 'Anlatıcı sesi' : `${ch.name || target} sesi`;
+    }
+    const reset = $('listenVoiceReset');
+    if (reset) reset.hidden = !(cur && lockedVoiceEntry(cur.id, target));
   }
   function greetingFor(ch) {
     const C = core();
@@ -2208,12 +2300,14 @@
     if (!box) return;
     box.textContent = '';
     const C = core();
+    const selected = voiceTargetVoice();
+    updateVoicePickerHead();
     for (const name of voices()) {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'listenVoiceRow';
       row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', String(name === state.voice));
+      row.setAttribute('aria-selected', String(name === selected));
       const info = document.createElement('div');
       info.className = 'listenVoiceInfo';
       const label = document.createElement('span');
@@ -2230,19 +2324,88 @@
       const check = document.createElement('span');
       check.className = 'listenVoiceCheck';
       check.setAttribute('aria-hidden', 'true');
-      check.textContent = name === state.voice ? '✓' : '';
+      check.textContent = name === selected ? '✓' : '';
       row.appendChild(info);
       row.appendChild(check);
       row.onclick = () => selectVoice(name);
       box.appendChild(row);
     }
   }
+  function saveManualVoice(bookId, target, name, gender) {
+    const N = net();
+    if (N && typeof N.setLockedVoice === 'function') {
+      try {
+        N.setLockedVoice(bookId, target, name, { src: 'manual', updatedAt: Date.now(), gender });
+        return;
+      } catch {}
+    }
+    const store = voiceStoreFor(bookId);
+    store.voices[target] = {
+      voice: name, src: 'manual', updatedAt: Date.now(),
+      ...(target === narratorId() ? {} : { gender: normalizeTargetGender(gender) }),
+    };
+    safeLS.set('varak.listenVoices.' + bookId, JSON.stringify({ v: 1, voices: store.voices }));
+  }
+  function clearLockedVoice(bookId, target) {
+    const N = net();
+    if (N && typeof N.resetLockedVoice === 'function') {
+      try { N.resetLockedVoice(bookId, target); return; } catch {}
+    }
+    const store = voiceStoreFor(bookId);
+    if (!Object.prototype.hasOwnProperty.call(store.voices, target)) return;
+    delete store.voices[target];
+    if (Object.keys(store.voices).length) safeLS.set('varak.listenVoices.' + bookId, JSON.stringify({ v: 1, voices: store.voices }));
+    else { try { localStorage.removeItem('varak.listenVoices.' + bookId); } catch {} }
+  }
+  function refreshVoiceAfterChange(target) {
+    renderVoiceList();
+    updatePerson();
+    const currentSpeaker = state.who || narratorId();
+    if (target !== currentSpeaker) return;
+    const N = net();
+    if (isLiveEffective()) {
+      if (state.liveState !== 'idle' && !state.textMode) startLiveSession({ refresh: true });
+      return;
+    }
+    abortKey('greetAbort');
+    abortKey('speakAbort');
+    abortKey('fillerAbort');
+    try { if (N && typeof N.stopSpeaking === 'function') N.stopSpeaking(); } catch {}
+    preloadActiveFiller();
+  }
   function selectVoice(name) {
     if (!voices().includes(name)) return;
-    state.voice = name;
-    savePrefs({ listenVoice: name });
-    renderVoiceList();
-    preloadActiveFiller();
+    const cur = currentBook();
+    const bookId = cur && cur.id;
+    const target = voiceTargetId();
+    const nid = narratorId();
+    const gender = target === nid ? 'u' : (voiceTargetCharacter().gender || 'u');
+    if (bookId) saveManualVoice(bookId, target, name, gender);
+    if (target === nid) {
+      state.voice = name;
+      savePrefs({ listenVoice: name });
+    } else {
+      const item = state.cast.find(c => c && c.id === target);
+      if (item) item.voice = name;
+    }
+    refreshVoiceAfterChange(target);
+  }
+  function resetTargetVoice() {
+    const cur = currentBook();
+    const bookId = cur && cur.id;
+    if (!bookId) return;
+    const target = voiceTargetId();
+    const nid = narratorId();
+    clearLockedVoice(bookId, target);
+    if (target === nid) {
+      state.voice = readVoice();
+    } else {
+      const item = state.cast.find(c => c && c.id === target);
+      const gender = item ? item.gender : (state.who === target ? (currentCharacter().gender || 'u') : 'u');
+      const style = characterStyle(bookId, target, gender);
+      if (item) item.voice = style.voice;
+    }
+    refreshVoiceAfterChange(target);
   }
   function updateSpeedUi() {
     const val = $('listenSpeedVal');
@@ -2332,13 +2495,15 @@
   }
   function openSub(name) {
     if (!SUB[name]) return;
-    cancelAutoListenAndMic();
+    // Canlı oturum sürerken ses değiştirme paneli açık kalabilmeli; diğer durumlarda eskisi gibi iptal et.
+    if (isLiveEffective() && state.liveState !== 'idle' && (name === 'menu' || name === 'voice')) clearAutoListenTimer();
+    else cancelAutoListenAndMic();
     hideSubEls();
     state.subSheet = name;
     const more = $('listenMore');
     if (more) more.setAttribute('aria-expanded', 'false');
     if (name === 'menu') { resetClearConfirm(); updateModeUi(); updateSttUi(); updateAutoListenUi(); updateHapticUi(); }
-    else if (name === 'voice') renderVoiceList();
+    else if (name === 'voice') { state.voiceTarget = state.who || narratorId(); renderVoiceList(); }
     else if (name === 'speed') updateSpeedUi();
     const box = $(SUB[name]);
     if (!box) return;
@@ -2356,6 +2521,7 @@
     state.subSheet = null;
     const more = $('listenMore');
     if (more) more.setAttribute('aria-expanded', 'false');
+    if (was === 'voice') state.voiceTarget = '';
     if (was === 'menu') resetClearConfirm();
     if (restore !== false) focusEl(more);
   }
@@ -2390,6 +2556,7 @@
     state.castOpen = false;
     state.questionsOpen = true;
     state.subSheet = null;
+    state.voiceTarget = '';
     state.textMode = false;
     state.histTab = false;
     state.histSelected = null;
@@ -2454,7 +2621,7 @@
     state.who = narratorId();
     state.whoLabel = 'Anlatıcı';
     state.threadId = threadIdFor(cur.id, state.who);
-    state.voice = readVoice();
+    state.voice = (lockedVoiceEntry(cur.id, narratorId()) || {}).voice || readVoice();
     state.speed = readSpeed();
     state.listenMode = readListenMode();
     state.sttMode = readSttMode();
@@ -2646,6 +2813,7 @@
   on('listenAutoListenRow', 'click', () => setAutoListen(!state.listenAutoListen));
   on('listenHapticRow', 'click', () => setHaptic(!state.listenHaptic));
   on('listenVoiceClose', 'click', () => closeSub(true));
+  on('listenVoiceReset', 'click', resetTargetVoice);
   on('listenSpeedClose', 'click', () => closeSub(true));
   on('listenSpeedMinus', 'click', () => setSpeed(state.speed - 0.1));
   on('listenSpeedPlus', 'click', () => setSpeed(state.speed + 0.1));

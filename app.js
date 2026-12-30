@@ -6220,18 +6220,27 @@ function syncDiagSafe(ev = {}) {
   } catch {}
 }
 async function copyPlainText(text) {
+  const value = String(text ?? '');
   if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    await navigator.clipboard.writeText(text);
-    return true;
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {}
   }
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.setAttribute('readonly', '');
-  ta.className = 'orbCopyProxy';
-  document.body.appendChild(ta);
-  ta.select();
-  let ok = false;
-  try { ok = document.execCommand('copy'); } finally { ta.remove(); }
+  let ta = null, ok = false;
+  try {
+    ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.className = 'orbCopyProxy';
+    document.body.appendChild(ta);
+    if (typeof ta.focus === 'function') ta.focus();
+    if (typeof ta.select === 'function') ta.select();
+    if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(0, value.length);
+    ok = document.execCommand('copy') === true;
+  } finally {
+    try { if (ta && typeof ta.remove === 'function') ta.remove(); } catch {}
+  }
   if (!ok) throw new Error('Kopyalanamadı');
   return true;
 }
@@ -6322,20 +6331,47 @@ async function syncAnnotationsPull() {
     await flushQueue();
     if (!active()) return false;
     const before = { clip: syncQueue.pending('clip', doc), mark: syncQueue.pending('mark', doc) };
-    let failStatus = 0;
     const all = kind => VarakSync.fetchAllItems(async q => {
-      if (!active()) return { ok: false };
+      if (!active()) {
+        const err = new Error('Inactive');
+        err.inactive = true;
+        throw err;
+      }
       const r = await ks(`/api/v1/${kind}/${doc}?${q}`, { signal: session.signal });
-      return { ok: r.ok, status: r.status, data: r.ok ? await r.json() : null };
-    }).catch(err => {
-      const m = /HTTP\s+(\d+)/.exec(String(err && err.message));
-      if (m) failStatus = Number(m[1]);
-      return null;
+      if (!r.ok) return { ok: false, status: r.status, data: null };
+      let data;
+      try { data = await r.json(); }
+      catch {
+        const err = new Error('Invalid JSON');
+        err.invalid = true;
+        throw err;
+      }
+      let validItems = false;
+      try { validItems = !!(data && typeof data === 'object' && Array.isArray(data.items)); }
+      catch {}
+      if (!validItems) {
+        const err = new Error('Invalid items');
+        err.invalid = true;
+        throw err;
+      }
+      return { ok: true, status: r.status, data };
+    }).then(items => ({ items, error: null })).catch(err => {
+      const m = err && typeof err.message === 'string' ? /HTTP\s+(\d+)/.exec(err.message) : null;
+      const status = m ? Number(m[1]) : 0;
+      const invalid = !!(err && err.invalid === true);
+      const category = status === 401 ? 'auth' : invalid ? 'invalid' : status ? syncDiagHttpCategory(status) : 'network';
+      return { items: null, error: { status, category, inactive: !!(err && err.inactive === true) } };
     });
-    const [clips, marks] = await Promise.all([all('clippings'), all('bookmarks')]);
+    const [clipsRes, marksRes] = await Promise.all([all('clippings'), all('bookmarks')]);
     if (!active()) return false;
-    const complete = !!(clips && marks);
-    if (!complete) syncDiagSafe({ operation: 'annotations', category: syncDiagHttpCategory(failStatus), status: failStatus, books: 1 });
+    const errors = [clipsRes.error, marksRes.error].filter(Boolean);
+    const complete = errors.length === 0;
+    if (!complete) {
+      const rank = { auth: 0, invalid: 1, unsupported: 2, http: 3, network: 4, unknown: 5 };
+      const err = errors.slice().sort((a, b) => (rank[a.category] ?? 9) - (rank[b.category] ?? 9) || b.status - a.status)[0];
+      syncDiagSafe({ operation: 'annotations', category: err.category, status: err.status, books: 1 });
+    }
+    const clips = clipsRes.items, marks = marksRes.items;
     const local = (await DB.all('saved')).filter(s => s.bookId === bookId);
     // Çekme sürerken gönderilmiş silmeler de sayılır: eski liste silineni geri getirmesin
     const pend = kind => {
@@ -6485,7 +6521,10 @@ async function syncRatingPush(book) {
   if (isSampleBook(fresh)) return { ok: false, skipped: true };
   const doc = docHash(fresh);
   const payload = VarakSync.ratingPayload(fresh.rating);
-  if (!doc || !payload) return { ok: false, invalid: true };
+  if (!doc || !payload) {
+    syncDiagSafe({ operation: 'rating', category: 'invalid', status: 0, books: 1 });
+    return { ok: false, invalid: true };
+  }
   const account = syncAccount();
   const sentAt = fresh.ratingAt;
   try {
@@ -6523,10 +6562,11 @@ async function syncRatingBook(book, opts = {}) {
   if (!opts.force && ratingIsUnsupported(account)) return { ok: false, unsupported: true };
   const res0 = await fetchRemoteRatings(!!opts.force);
   if (!res0.ok) {
+    const status = res0.status || 0;
     syncDiagSafe({
       operation: 'rating',
-      category: res0.unsupported ? 'unsupported' : res0.status === 401 ? 'auth' : res0.status ? 'http' : 'network',
-      status: res0.status || 0,
+      category: res0.unsupported ? 'unsupported' : status === 401 ? 'auth' : status ? syncDiagHttpCategory(status) : 'network',
+      status,
       books: 1,
     });
     return { ok: false, unsupported: !!res0.unsupported, status: res0.status };
@@ -6549,6 +6589,7 @@ async function syncRatingBook(book, opts = {}) {
   if (action === 'pull') {
     const saved = await saveBookRating(id, x => VarakSync.applyRatingRemote(x, remote, account, Date.now()));
     if (saved) syncDiagSafe({ ok: true });
+    else syncDiagSafe({ operation: 'rating', category: 'invalid', status: 0, books: 1 });
     return saved ? { ok: true, pulled: 1, changed: true } : { ok: false };
   }
   if (action === 'push') {
@@ -6562,19 +6603,27 @@ async function syncRatingsAll(opts = {}) {
   if (!syncOn()) return { ok: true, skipped: true };
   const account = syncAccount();
   if (!opts.force && ratingIsUnsupported(account)) return { ok: false, unsupported: true };
+  const all = (await allBooks()).filter(b => !isSampleBook(b) && docHash(b));
+  // Uzak puanlar alınamadığında etkilenen sayısı yerelde puanı olan kitaplardır (0 = yerelde puanlı kitap yok).
+  const ratedBooks = all.filter(b => {
+    const v = VarakSync.normalizeRating(b.rating);
+    return v !== null && v !== undefined;
+  }).length;
   const res0 = await fetchRemoteRatings(!!opts.force);
   if (!res0.ok) {
+    const status = res0.status || 0;
     syncDiagSafe({
       operation: 'rating',
-      category: res0.unsupported ? 'unsupported' : res0.status === 401 ? 'auth' : res0.status ? 'http' : 'network',
-      status: res0.status || 0,
-      books: 0,
+      category: res0.unsupported ? 'unsupported' : status === 401 ? 'auth' : status ? syncDiagHttpCategory(status) : 'network',
+      status,
+      books: ratedBooks,
     });
     return { ok: false, unsupported: !!res0.unsupported, status: res0.status };
   }
-  const all = (await allBooks()).filter(b => !isSampleBook(b) && docHash(b));
   let pulled = 0, pushed = 0, same = 0, kept = 0, errors = 0, failCategory = '', failStatus = 0;
-  for (const b of all) {
+  const remaining = from => all.length - from;
+  for (let i = 0; i < all.length; i++) {
+    const b = all[i];
     const doc = docHash(b);
     const fresh = (cur && cur.id === b.id) ? cur : b;
     const remote = res0.map.has(doc) ? res0.map.get(doc) : undefined;
@@ -6596,11 +6645,16 @@ async function syncRatingsAll(opts = {}) {
       const p = await syncRatingPush(fresh);
       if (p.ok) pushed++;
       else if (p.unsupported) {
-        syncDiagSafe({ operation: 'rating', category: 'unsupported', status: p.status || 0, books: Math.max(1, errors) });
+        errors++;
+        syncDiagSafe({ operation: 'rating', category: 'unsupported', status: p.status || 0, books: errors });
         return { ok: false, unsupported: true, status: p.status || 0, pulled, pushed, same, kept, errors };
       }
-      else if (p.auth) { errors++; failCategory = 'auth'; failStatus = p.status || 401; break; }
-      else { errors++; failCategory = syncDiagHttpCategory(p.status || 0); failStatus = p.status || 0; }
+      else if (p.auth) { errors += remaining(i); failCategory = 'auth'; failStatus = p.status || 401; break; }
+      else {
+        errors++;
+        failCategory = p.invalid ? 'invalid' : p.skipped ? 'unknown' : syncDiagHttpCategory(p.status || 0);
+        failStatus = p.invalid ? 0 : p.status || 0;
+      }
     }
   }
   if (errors) {
@@ -6712,16 +6766,17 @@ async function syncAllBooks() {
   const waiting = syncQueue.size();
   toast(VarakSync.syncMessage(res, waiting), res.errors || res.kept || waiting ? 6000 : 3500);
   if (res.errors) {
-    const numeric = Number(res.reason);
-    const status = Number.isFinite(numeric) && numeric >= 100 ? numeric : 0;
-    const category = res.reason === 'auth' ? 'auth' : res.reason === 'net' ? 'network' : status ? 'http' : 'unknown';
+    const rawReason = res.reason;
+    const numeric = typeof rawReason === 'number' ? rawReason : (typeof rawReason === 'string' && /^\d+$/.test(rawReason) ? Number(rawReason) : 0);
+    const status = Number.isInteger(numeric) && numeric >= 100 && numeric <= 599 ? numeric : 0;
+    const category = rawReason === 'auth' ? 'auth' : rawReason === 'net' ? 'network' : status ? syncDiagHttpCategory(status) : 'unknown';
     syncDiagSafe({ operation: 'position', category, status, books: res.errors });
   } else if (waiting) {
     syncDiagSafe({
       operation: 'annotations',
       category: 'queue',
       status: 0,
-      books: syncQueue.bookCount ? syncQueue.bookCount() : Math.max(1, waiting),
+      books: Math.max(1, syncQueue.bookCount ? syncQueue.bookCount() : waiting),
     });
   } else {
     syncDiagSafe({ ok: true });
@@ -6761,8 +6816,9 @@ async function syncNow() {
       syncDiagSafe({ operation: 'rating', category: 'unknown', status: 0, books: 1 });
       return { ok: false };
     });
-    if (posOk && (rating.ok || rating.skipped || rating.unsupported)) localStorage.setItem('varak.lastSyncAt', String(Date.now()));
-    if (posOk && (rating.ok || rating.skipped)) syncDiagSafe({ ok: true, clearError: true });
+    const ratingOk = rating.ok === true || (rating.skipped === true && rating.ok !== false);
+    if (posOk && (ratingOk || rating.unsupported === true)) localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+    if (posOk && ratingOk) syncDiagSafe({ ok: true, clearError: true });
     if (orbitSub === 'sync') renderOrbitSubSync();
     return;
   }
@@ -6785,15 +6841,16 @@ async function syncNow() {
         operation: 'annotations',
         category: 'queue',
         status: 0,
-        books: syncQueue.bookCount ? syncQueue.bookCount() : Math.max(1, waiting),
+        books: Math.max(1, syncQueue.bookCount ? syncQueue.bookCount() : waiting),
       });
     } else if (!notesOk) {
       toast('Konum eşitlendi; notlar ve yer imleri sunucudan alınamadı', 6000);
     } else if (rating.unsupported) {
       toast('Konum eşitlendi; sunucu puanlamayı henüz desteklemiyor', 5000);
       syncDiagSafe({ operation: 'rating', category: 'unsupported', status: rating.status || 0, books: 1 });
-    } else if (rating.ok === false && !rating.skipped) {
-      toast('Konum eşitlendi; puan eşitlenemedi', 6000);
+    } else if (rating.ok === false) {
+      if (rating.skipped) syncDiagSafe({ operation: 'rating', category: 'unknown', status: 0, books: 1 });
+      toast(rating.skipped ? 'Konum eşitlendi; puan eşitleme atlandı' : 'Konum eşitlendi; puan eşitlenemedi', 6000);
     } else {
       localStorage.setItem('varak.lastSyncAt', String(Date.now()));
       syncDiagSafe({ ok: true, clearError: true });
@@ -7683,7 +7740,7 @@ function renderOrbitSubSync() {
         <b>Kısa tanı özeti</b>
         <small>Kitap adı, kimlik, konum, sunucu ve hesap bilgisi içermez.</small>
       </div>
-      <pre id="orbDiagText" class="orbDiagText">${escHtml(diagText)}</pre>
+      <pre id="orbDiagText" class="orbDiagText" tabindex="0">${escHtml(diagText)}</pre>
       <button type="button" id="orbDiagCopy" class="orbPrimaryBtn orbDiagCopy">Özeti Kopyala</button>
     </div>`;
   $('#orbDoSync').onclick = () => { if (on) syncNow(); else openConnModal('sync'); };

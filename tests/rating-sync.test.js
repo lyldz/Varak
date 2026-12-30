@@ -418,7 +418,7 @@ test('app toplu puan eşitleme: örnek kitap atlanır, sayaçlar doğru, destekl
     ks: async (url, call) => (url.startsWith('/api/v1/progress?') ? progress([{ document: 'd2', user_rating: null }]) : jsonResponse(404, {})),
   });
   const oldRes = await old.api.syncRatingsAll({ force: true });
-  assert.deepEqual([oldRes.ok, oldRes.unsupported, oldRes.errors], [false, true, 0]);
+  assert.deepEqual([oldRes.ok, oldRes.unsupported, oldRes.errors], [false, true, 1]);
   assert.equal(old.db.get('push').rating, 4);
 });
 

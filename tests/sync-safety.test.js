@@ -382,6 +382,7 @@ test('D1: "Tümünü senkronla" yüzde olarak alınan konumda eski CFI\'yi kayda
     VarakSync: S, cur: null, deviceId: 'ME', syncQueue: { size: () => 0 },
     syncOn: () => true, syncAccount: () => ACCT, docHash: b => b.hashContent,
     toast() {}, flushQueue: async () => {}, renderBooks: async () => {}, renderHome: async () => {},
+    syncDiagSafe() {},
     progressBody: () => '', confirm: () => false, allBooks: async () => [{ ...stored }],
     ks: async () => ({ ok: true, status: 200, json: async () => remote({ progress: '/body/x', timestamp: NOW / 1000 + 60 }) }),
     DB: { get: async () => ({ ...stored }), put: async (_, v) => { written = v; } },

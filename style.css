@@ -1218,6 +1218,11 @@ button.orbLrow:hover{background:color-mix(in srgb,var(--soft) 55%,var(--card))}
 .orbSw.on::after{transform:translateX(16px);background:var(--on-accent)}
 .orbPrimaryBtn{display:inline-flex;align-items:center;gap:5px}
 .orbPrimaryBtn svg.i{width:14px;height:14px}
+.orbDiagHead b{display:block;font-size:13.5px;font-weight:700}
+.orbDiagHead small{display:block;font-size:11px;color:var(--mute);margin-top:2px;line-height:1.35}
+.orbDiagText{margin:10px 0;padding:10px 11px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--fg);font-family:var(--ui);font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text}
+.orbDiagCopy{width:100%;justify-content:center}
+.orbCopyProxy{position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none}
 /* 4 Sekmeye Özgün Alt Menü Renkleri */
 #bnav button[data-p="home"].on{color:var(--nav-home);background:color-mix(in srgb,var(--nav-home) var(--nav-pill-alpha),var(--card))}
 #bnav button[data-p="lib"].on{color:var(--nav-lib);background:color-mix(in srgb,var(--nav-lib) var(--nav-pill-alpha),var(--card))}

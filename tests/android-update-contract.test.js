@@ -105,7 +105,7 @@ test('yeni ortak güncelleme modülü PWA/CI listelerine eklenir ve sw önbellek
     assert.match(read(file), /update-core\.js/, file);
   }
   const sw = read('sw.js');
-  assert.match(sw, /const CACHE = 'varak-v108-08-pwa2'/);
+  assert.match(sw, /const CACHE = 'varak-v108-08-pwa3'/);
   assert.match(read('index.html'), /<script src="update-core\.js\?v=1"><\/script>/);
   assert.ok(fs.existsSync(path.join(ROOT, 'android/app/src/test/java/io/github/lyldz/varak/UpdateCheckCoreTest.java')));
 });

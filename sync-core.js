@@ -178,6 +178,7 @@
     return {
       put, remove, flush, pending,
       size: () => mine().length,
+      bookCount: () => new Set(mine().map(e => e.doc).filter(Boolean)).size,
       deletedIds: () => new Set(mine().filter(isDelete).map(e => e.id)),
     };
   }
@@ -534,11 +535,119 @@
     return l.results();
   }
 
+  /* ---------- Eşitleme tanı özeti (gizlilik korumalı) ---------- */
+  // Paylaşılabilecek kısa özet yalnız aşağıdaki sabit alanları taşır. Kitap adı/kimliği,
+  // konum/CFI, sunucu adresi, kullanıcı/parola/anahtar ve header bilgisi hiçbir zaman yazılmaz.
+  const DIAG_KEY = 'varak.syncDiag';
+  const DIAG_VERSION = 1;
+  const DIAG_CATEGORIES = Object.freeze({
+    auth: 'kimlik doğrulama',
+    network: 'ağ / sunucuya ulaşılamadı',
+    http: 'HTTP hatası',
+    unsupported: 'sunucu desteklemiyor',
+    invalid: 'geçersiz veri',
+    queue: 'kuyrukta bekleyen değişiklik',
+    unknown: 'bilinmeyen',
+  });
+  const DIAG_OPERATIONS = Object.freeze({
+    position: 'konum',
+    rating: 'puan',
+    annotations: 'not/yer işareti',
+    general: 'genel',
+  });
+  const DIAG_BACKENDS = Object.freeze({ crosspoint: 'CrossPoint', bookorbit: 'BookOrbit', none: 'Yok' });
+  const diagCount = v => {
+    const n = Math.floor(Number(v));
+    return Number.isFinite(n) && n > 0 ? Math.min(n, 1_000_000) : 0;
+  };
+  const diagStatus = v => {
+    const n = Math.floor(Number(v));
+    return Number.isFinite(n) && n >= 100 && n <= 599 ? n : 0;
+  };
+  const diagTime = v => {
+    const n = Math.floor(Number(v));
+    return Number.isFinite(n) && n > 0 ? Math.min(n, 8_640_000_000_000_000) : 0;
+  };
+  function statusClass(status) {
+    const n = diagStatus(status);
+    if (!n) return 'yok';
+    return `${Math.floor(n / 100)}xx`;
+  }
+  function sanitizeSyncDiag(raw) {
+    if (!raw || typeof raw !== 'object') return { v: DIAG_VERSION, lastOkAt: 0, lastError: null };
+    const source = raw.lastError && typeof raw.lastError === 'object' ? raw.lastError : null;
+    const category = source
+      ? (Object.prototype.hasOwnProperty.call(DIAG_CATEGORIES, source.category) ? source.category : 'unknown')
+      : null;
+    const operation = source && Object.prototype.hasOwnProperty.call(DIAG_OPERATIONS, source.operation)
+      ? source.operation
+      : 'general';
+    return {
+      v: DIAG_VERSION,
+      lastOkAt: diagTime(raw.lastOkAt),
+      lastError: category ? {
+        at: diagTime(source.at),
+        operation,
+        category,
+        status: diagStatus(source.status),
+        books: diagCount(source.books),
+      } : null,
+    };
+  }
+  function formatSyncSummary(raw, { backend = 'none', appVersion = '' } = {}) {
+    const d = sanitizeSyncDiag(raw);
+    const backendLabel = Object.prototype.hasOwnProperty.call(DIAG_BACKENDS, backend)
+      ? DIAG_BACKENDS[backend]
+      : DIAG_BACKENDS.none;
+    const rawVersion = String(appVersion ?? '').trim().replace(/^v/i, '');
+    const version = /^\d{1,6}(?:\.\d{1,6}){0,3}$/.test(rawVersion) ? rawVersion.slice(0, 24) : '';
+    let okAt = 'yok';
+    if (d.lastOkAt) {
+      try { okAt = new Date(d.lastOkAt).toISOString(); } catch { okAt = 'yok'; }
+    }
+    const err = d.lastError;
+    const errorType = err ? `${DIAG_OPERATIONS[err.operation]} · ${DIAG_CATEGORIES[err.category]}` : 'yok';
+    return [
+      'Varak eşitleme tanı özeti',
+      `Uygulama sürümü: ${version ? 'v' + version : 'bilinmiyor'}`,
+      `Eşitleme arka ucu: ${backendLabel}`,
+      `Son başarılı eşitleme: ${okAt}`,
+      `Son hata türü: ${errorType}`,
+      `HTTP durum sınıfı: ${err ? statusClass(err.status) : 'yok'}`,
+      `Etkilenen kitap sayısı: ${err ? err.books : 0}`,
+    ].join('\n');
+  }
+  function createSyncDiag({ storage, key = DIAG_KEY, now = Date.now } = {}) {
+    const read = () => {
+      try { return sanitizeSyncDiag(JSON.parse(storage.getItem(key) || 'null')); }
+      catch { return { v: DIAG_VERSION, lastOkAt: 0, lastError: null }; }
+    };
+    const write = value => {
+      try { storage.setItem(key, JSON.stringify(sanitizeSyncDiag(value))); return true; }
+      catch { return false; }
+    };
+    return {
+      key,
+      read,
+      ok({ clearError = false } = {}) {
+        const prev = read();
+        return write({ ...prev, lastOkAt: now(), lastError: clearError ? null : prev.lastError });
+      },
+      fail({ operation = 'general', category = 'unknown', status = 0, books = 1 } = {}) {
+        const prev = read();
+        return write({ ...prev, lastError: { at: now(), operation, category, status, books } });
+      },
+      reset() { try { storage.removeItem(key); } catch {} },
+    };
+  }
+
   return {
     SAME, MOVE, QUEUE_KEY, isSampleBook: isSample, hasPos, stampPosition, setBase, decide, applyRemote, syncAll, syncMessage,
     createQueue, fetchAllItems, mergeRemote, serverId, clipPayload, createLocator, locateQuotes,
     MARK_XPATH_MAX, MARK_SUMMARY_MAX, bookmarkPayload, sha256Hex, bookmarkId,
     RATING_MIN, RATING_MAX, RATING_CACHE_MS, normalizeRating, stampRating, setRatingBase, decideRating, applyRatingRemote,
     ratingPayload, ratingMapFromProgress, fetchAllProgress, syncRatings,
+    DIAG_KEY, DIAG_CATEGORIES, DIAG_OPERATIONS, DIAG_BACKENDS, statusClass, sanitizeSyncDiag,
+    formatSyncSummary, createSyncDiag,
   };
 });

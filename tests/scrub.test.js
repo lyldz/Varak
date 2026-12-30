@@ -139,6 +139,7 @@ test('eşitlenen yer imleri yalnız açık kitapta alt çubuğu yeniler', async 
     $: () => ({ hidden: true }), renderSaved() {},
     renderScrubMarks: async () => { renders++; },
     VarakSync: require('../sync-core.js'), syncQueue: { pending: () => ({ deleted: new Set(), upsert: new Set() }) },
+    syncDiagSafe() {}, syncDiagHttpCategory: () => 'http',
     flushQueue: async () => {}, deletedThisRun: new Set(), locReady: true, allSaved: async () => [...saved.values()],
   });
   vm.runInContext(block, ctx);

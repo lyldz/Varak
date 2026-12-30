@@ -267,6 +267,8 @@ function appWorld({ books = [], cur = null, ks = async () => jsonResponse(200, {
     queueMeta: () => {},
     toast: (...a) => toasts.push(a[0]),
     askConfirm: async () => true,
+    syncDiagSafe: () => {},
+    syncDiagHttpCategory: status => (status === 401 ? 'auth' : [404, 405, 501].includes(status) ? 'unsupported' : status ? 'http' : 'network'),
     ks: async (url, opts = {}) => {
       const call = { url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : undefined };
       calls.push(call);

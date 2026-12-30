@@ -178,6 +178,7 @@
     return {
       put, remove, flush, pending,
       size: () => mine().length,
+      bookCount: () => new Set(mine().map(e => (e && typeof e.doc === 'string' ? e.doc : '')).filter(Boolean)).size,
       deletedIds: () => new Set(mine().filter(isDelete).map(e => e.id)),
     };
   }
@@ -534,11 +535,175 @@
     return l.results();
   }
 
+  /* ---------- Eşitleme tanı özeti (gizlilik korumalı) ---------- */
+  // Paylaşılabilecek kısa özet yalnız aşağıdaki sabit alanları taşır. Kitap adı/kimliği,
+  // konum/CFI, sunucu adresi, kullanıcı/parola/anahtar ve header bilgisi hiçbir zaman yazılmaz.
+  const DIAG_KEY = 'varak.syncDiag';
+  const DIAG_VERSION = 1;
+  const DIAG_CATEGORIES = Object.freeze({
+    auth: 'kimlik doğrulama',
+    network: 'ağ / sunucuya ulaşılamadı',
+    http: 'HTTP hatası',
+    unsupported: 'sunucu desteklemiyor',
+    invalid: 'geçersiz veri',
+    queue: 'kuyrukta bekleyen değişiklik',
+    unknown: 'bilinmeyen',
+  });
+  const DIAG_OPERATIONS = Object.freeze({
+    position: 'konum',
+    rating: 'puan',
+    annotations: 'not/yer işareti',
+    general: 'genel',
+  });
+  const DIAG_BACKENDS = Object.freeze({ crosspoint: 'CrossPoint', bookorbit: 'BookOrbit', none: 'Yok' });
+  const DIAG_VERSION_RE = /^\d{1,6}(?:\.\d{1,6}){1,3}(?:-[a-z0-9][a-z0-9.-]{0,15})?$/i;
+  const EMPTY_DIAG = () => ({ v: DIAG_VERSION, lastOkAt: 0, lastError: null });
+  const safeGet = (obj, key) => {
+    try { return obj == null ? undefined : obj[key]; }
+    catch { return undefined; }
+  };
+  const hasKey = (table, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
+  const diagFinite = v => {
+    try {
+      if (typeof v !== 'number') return NaN;
+      return Number.isFinite(v) ? v : NaN;
+    } catch { return NaN; }
+  };
+  const diagCount = v => {
+    const n = diagFinite(v);
+    return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 1_000_000) : 0;
+  };
+  const diagStatus = v => {
+    const n = diagFinite(v);
+    return Number.isFinite(n) && n >= 100 && n <= 599 ? Math.floor(n) : 0;
+  };
+  const diagTime = v => {
+    const n = diagFinite(v);
+    return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 8_640_000_000_000_000) : 0;
+  };
+  function statusClass(status) {
+    const n = diagStatus(status);
+    if (!n || n < 200) return 'yok';
+    return `${Math.floor(n / 100)}xx`;
+  }
+  function sanitizeSyncDiag(raw) {
+    let lastOkAt = 0, source = null;
+    try {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return EMPTY_DIAG();
+      lastOkAt = diagTime(safeGet(raw, 'lastOkAt'));
+      const err = safeGet(raw, 'lastError');
+      source = err && typeof err === 'object' && !Array.isArray(err) ? err : null;
+    } catch { return EMPTY_DIAG(); }
+    if (!source) return { v: DIAG_VERSION, lastOkAt, lastError: null };
+    let operation = 'general', category = 'unknown', at = 0, status = 0, books = 0;
+    try {
+      const rawOperation = safeGet(source, 'operation');
+      const rawCategory = safeGet(source, 'category');
+      if (hasKey(DIAG_OPERATIONS, rawOperation)) operation = rawOperation;
+      if (hasKey(DIAG_CATEGORIES, rawCategory)) category = rawCategory;
+      at = diagTime(safeGet(source, 'at'));
+      status = diagStatus(safeGet(source, 'status'));
+      books = diagCount(safeGet(source, 'books'));
+    } catch {}
+    return { v: DIAG_VERSION, lastOkAt, lastError: { at, operation, category, status, books } };
+  }
+  function formatSyncSummary(raw, options) {
+    let d;
+    try { d = sanitizeSyncDiag(raw); }
+    catch { d = EMPTY_DIAG(); }
+    let backendLabel = DIAG_BACKENDS.none;
+    let version = '';
+    try {
+      const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {};
+      const rawBackend = safeGet(opts, 'backend');
+      if (hasKey(DIAG_BACKENDS, rawBackend)) backendLabel = DIAG_BACKENDS[rawBackend];
+      const rawVersion = safeGet(opts, 'appVersion');
+      if (typeof rawVersion === 'string') {
+        const clean = rawVersion[0] === 'v' || rawVersion[0] === 'V' ? rawVersion.slice(1) : rawVersion;
+        if (clean.length <= 32 && DIAG_VERSION_RE.test(clean)) version = clean;
+      }
+    } catch {}
+    try {
+      let okAt = 'yok';
+      if (d.lastOkAt) {
+        try { okAt = new Date(d.lastOkAt).toISOString(); } catch { okAt = 'yok'; }
+      }
+      const err = d.lastError;
+      const errorType = err ? `${DIAG_OPERATIONS[err.operation]} · ${DIAG_CATEGORIES[err.category]}` : 'yok';
+      return [
+        'Varak eşitleme tanı özeti',
+        `Uygulama sürümü: ${version ? 'v' + version : 'bilinmiyor'}`,
+        `Eşitleme arka ucu: ${backendLabel}`,
+        `Son başarılı eşitleme: ${okAt}`,
+        `Son hata türü: ${errorType}`,
+        `HTTP durum sınıfı: ${err ? statusClass(err.status) : 'yok'}`,
+        `Etkilenen kitap sayısı: ${err ? err.books : 0}`,
+      ].join('\n');
+    } catch {
+      return [
+        'Varak eşitleme tanı özeti',
+        'Uygulama sürümü: bilinmiyor',
+        'Eşitleme arka ucu: Yok',
+        'Son başarılı eşitleme: yok',
+        'Son hata türü: yok',
+        'HTTP durum sınıfı: yok',
+        'Etkilenen kitap sayısı: 0',
+      ].join('\n');
+    }
+  }
+  function createSyncDiag(options) {
+    const cfg = options && typeof options === 'object' && !Array.isArray(options) ? options : {};
+    const storage = safeGet(cfg, 'storage');
+    const rawKey = safeGet(cfg, 'key');
+    const key = typeof rawKey === 'string' && rawKey ? rawKey : DIAG_KEY;
+    const rawNow = safeGet(cfg, 'now');
+    const now = typeof rawNow === 'function' ? rawNow : Date.now;
+    const nowMs = () => { try { return diagTime(now()); } catch { return 0; } };
+    const read = () => {
+      try { return sanitizeSyncDiag(JSON.parse(storage.getItem(key) || 'null')); }
+      catch { return EMPTY_DIAG(); }
+    };
+    const write = value => {
+      try { storage.setItem(key, JSON.stringify(sanitizeSyncDiag(value))); return true; }
+      catch { return false; }
+    };
+    return {
+      key,
+      read,
+      ok(opts) {
+        const clearError = safeGet(opts, 'clearError') === true;
+        const prev = read();
+        return write({ ...prev, lastOkAt: nowMs(), lastError: clearError ? null : prev.lastError });
+      },
+      fail(ev) {
+        const src = ev && typeof ev === 'object' && !Array.isArray(ev) ? ev : {};
+        const operation = safeGet(src, 'operation');
+        const category = safeGet(src, 'category');
+        const status = safeGet(src, 'status');
+        const books = safeGet(src, 'books');
+        const prev = read();
+        return write({
+          ...prev,
+          lastError: {
+            at: nowMs(),
+            operation: operation === undefined ? 'general' : operation,
+            category: category === undefined ? 'unknown' : category,
+            status: status === undefined ? 0 : status,
+            books: books === undefined ? 1 : books,
+          },
+        });
+      },
+      reset() { try { if (storage && typeof storage.removeItem === 'function') storage.removeItem(key); } catch {} },
+    };
+  }
+
   return {
     SAME, MOVE, QUEUE_KEY, isSampleBook: isSample, hasPos, stampPosition, setBase, decide, applyRemote, syncAll, syncMessage,
     createQueue, fetchAllItems, mergeRemote, serverId, clipPayload, createLocator, locateQuotes,
     MARK_XPATH_MAX, MARK_SUMMARY_MAX, bookmarkPayload, sha256Hex, bookmarkId,
     RATING_MIN, RATING_MAX, RATING_CACHE_MS, normalizeRating, stampRating, setRatingBase, decideRating, applyRatingRemote,
     ratingPayload, ratingMapFromProgress, fetchAllProgress, syncRatings,
+    DIAG_KEY, DIAG_CATEGORIES, DIAG_OPERATIONS, DIAG_BACKENDS, statusClass, sanitizeSyncDiag,
+    formatSyncSummary, createSyncDiag,
   };
 });

@@ -6180,8 +6180,14 @@ async function syncPush(keep, force = false) {
       markSynced(sentBookId, sent.account, sent.pct, sent.at).catch(() => {});
     }
     if (session?.active) $('#syncDot').className = r.ok ? 'ok' : 'err';
+    if (r.ok) syncDiagSafe({ ok: true });
+    else syncDiagSafe({ operation: 'position', category: syncDiagHttpCategory(r.status), status: r.status, books: 1 });
     return r.ok;
-  } catch { if (session?.active) $('#syncDot').className = 'err'; return false; }
+  } catch {
+    if (session?.active) $('#syncDot').className = 'err';
+    syncDiagSafe({ operation: 'position', category: 'network', status: 0, books: 1 });
+    return false;
+  }
 }
 /* Not, yer imi ve okuma oturumu: gönderilene kadar cihazda bekleyen kuyruk (parola içermez).
    Yalnız uygulama açıkken gönderilir; işletim sistemi arka plan işi yoktur. */
@@ -6193,6 +6199,51 @@ const syncQueue = VarakSync.createQueue({
     : ks(`/api/v1/${e.kind === 'clip' ? 'clippings' : 'bookmarks'}/${e.doc}`, { method: 'PUT', keepalive: !!keepalive, body: JSON.stringify({ items: [e.payload] }) })),
 });
 const flushQueue = keepalive => (syncOn() && conn.syncPass ? syncQueue.flush(keepalive) : Promise.resolve());
+/* ---------- Eşitleme tanı kaydı (gizlilik korumalı) ---------- */
+const syncDiag = VarakSync.createSyncDiag({ storage: localStorage });
+const syncDiagBackend = () => (syncOn() ? 'crosspoint' : conn.opds ? 'bookorbit' : 'none');
+const syncDiagHttpCategory = status => (status === 401 ? 'auth' : [404, 405, 501].includes(status) ? 'unsupported' : status ? 'http' : 'network');
+const syncDiagSummary = () => {
+  let version = '';
+  try { version = INSTALLED_VERSION; } catch {}
+  return VarakSync.formatSyncSummary(syncDiag.read(), { backend: syncDiagBackend(), appVersion: version });
+};
+function refreshSyncDiagUi() {
+  const el = $('#orbDiagText');
+  if (el) el.textContent = syncDiagSummary();
+}
+function syncDiagSafe(ev = {}) {
+  try {
+    if (ev && ev.ok) syncDiag.ok({ clearError: !!ev.clearError });
+    else syncDiag.fail(ev || {});
+    refreshSyncDiagUi();
+  } catch {}
+}
+async function copyPlainText(text) {
+  const value = String(text ?? '');
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {}
+  }
+  let ta = null, ok = false;
+  try {
+    ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.className = 'orbCopyProxy';
+    document.body.appendChild(ta);
+    if (typeof ta.focus === 'function') ta.focus();
+    if (typeof ta.select === 'function') ta.select();
+    if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(0, value.length);
+    ok = document.execCommand('copy') === true;
+  } finally {
+    try { if (ta && typeof ta.remove === 'function') ta.remove(); } catch {}
+  }
+  if (!ok) throw new Error('Kopyalanamadı');
+  return true;
+}
 window.addEventListener('online', () => { flushQueue(); });
 setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && syncQueue.size()) flushQueue(); }, 60000);
 const deletedThisRun = new Set();
@@ -6281,13 +6332,46 @@ async function syncAnnotationsPull() {
     if (!active()) return false;
     const before = { clip: syncQueue.pending('clip', doc), mark: syncQueue.pending('mark', doc) };
     const all = kind => VarakSync.fetchAllItems(async q => {
-      if (!active()) return { ok: false };
+      if (!active()) {
+        const err = new Error('Inactive');
+        err.inactive = true;
+        throw err;
+      }
       const r = await ks(`/api/v1/${kind}/${doc}?${q}`, { signal: session.signal });
-      return { ok: r.ok, status: r.status, data: r.ok ? await r.json() : null };
-    }).catch(() => null);
-    const [clips, marks] = await Promise.all([all('clippings'), all('bookmarks')]);
+      if (!r.ok) return { ok: false, status: r.status, data: null };
+      let data;
+      try { data = await r.json(); }
+      catch {
+        const err = new Error('Invalid JSON');
+        err.invalid = true;
+        throw err;
+      }
+      let validItems = false;
+      try { validItems = !!(data && typeof data === 'object' && Array.isArray(data.items)); }
+      catch {}
+      if (!validItems) {
+        const err = new Error('Invalid items');
+        err.invalid = true;
+        throw err;
+      }
+      return { ok: true, status: r.status, data };
+    }).then(items => ({ items, error: null })).catch(err => {
+      const m = err && typeof err.message === 'string' ? /HTTP\s+(\d+)/.exec(err.message) : null;
+      const status = m ? Number(m[1]) : 0;
+      const invalid = !!(err && err.invalid === true);
+      const category = status === 401 ? 'auth' : invalid ? 'invalid' : status ? syncDiagHttpCategory(status) : 'network';
+      return { items: null, error: { status, category, inactive: !!(err && err.inactive === true) } };
+    });
+    const [clipsRes, marksRes] = await Promise.all([all('clippings'), all('bookmarks')]);
     if (!active()) return false;
-    const complete = !!(clips && marks);
+    const errors = [clipsRes.error, marksRes.error].filter(Boolean);
+    const complete = errors.length === 0;
+    if (!complete) {
+      const rank = { auth: 0, invalid: 1, unsupported: 2, http: 3, network: 4, unknown: 5 };
+      const err = errors.slice().sort((a, b) => (rank[a.category] ?? 9) - (rank[b.category] ?? 9) || b.status - a.status)[0];
+      syncDiagSafe({ operation: 'annotations', category: err.category, status: err.status, books: 1 });
+    }
+    const clips = clipsRes.items, marks = marksRes.items;
     const local = (await DB.all('saved')).filter(s => s.bookId === bookId);
     // Çekme sürerken gönderilmiş silmeler de sayılır: eski liste silineni geri getirmesin
     const pend = kind => {
@@ -6303,8 +6387,12 @@ async function syncAnnotationsPull() {
     if (changed) { const sv = $('#mSaved'); if (sv && !sv.hidden) renderSavedView(); }
     if (res.marksChanged && fv) await renderScrubMarks();
     if (active() && fv && locReady) await anchorHighlights();
+    if (complete) syncDiagSafe({ ok: true });
     return complete;
-  } catch { return false; }
+  } catch {
+    if (active()) syncDiagSafe({ operation: 'annotations', category: 'unknown', status: 0, books: 1 });
+    return false;
+  }
 }
 let notesPull = Promise.resolve(true);
 /* Başka cihazdan CFI'siz gelen vurgu: metni kitapta tek yerde geçiyorsa konumlandırılıp boyanır */
@@ -6433,7 +6521,10 @@ async function syncRatingPush(book) {
   if (isSampleBook(fresh)) return { ok: false, skipped: true };
   const doc = docHash(fresh);
   const payload = VarakSync.ratingPayload(fresh.rating);
-  if (!doc || !payload) return { ok: false, invalid: true };
+  if (!doc || !payload) {
+    syncDiagSafe({ operation: 'rating', category: 'invalid', status: 0, books: 1 });
+    return { ok: false, invalid: true };
+  }
   const account = syncAccount();
   const sentAt = fresh.ratingAt;
   try {
@@ -6448,15 +6539,21 @@ async function syncRatingPush(book) {
         if (cur && cur.id === id) queueMeta();
         refreshRatingUi(now);
       }
+      syncDiagSafe({ ok: true });
       return { ok: true, pushed: 1 };
     }
     if ([404, 405, 501].includes(r.status)) {
       markRatingUnsupported(account, true);
       refreshRatingUi(fresh);
+      syncDiagSafe({ operation: 'rating', category: 'unsupported', status: r.status, books: 1 });
       return { ok: false, unsupported: true, status: r.status };
     }
+    syncDiagSafe({ operation: 'rating', category: r.status === 401 ? 'auth' : 'http', status: r.status, books: 1 });
     return { ok: false, status: r.status, auth: r.status === 401 };
-  } catch { return { ok: false, status: 0, net: true }; }
+  } catch {
+    syncDiagSafe({ operation: 'rating', category: 'network', status: 0, books: 1 });
+    return { ok: false, status: 0, net: true };
+  }
 }
 async function syncRatingBook(book, opts = {}) {
   if (!syncOn() || !book || isSampleBook(book)) return { ok: true, skipped: true };
@@ -6464,7 +6561,16 @@ async function syncRatingBook(book, opts = {}) {
   const account = syncAccount();
   if (!opts.force && ratingIsUnsupported(account)) return { ok: false, unsupported: true };
   const res0 = await fetchRemoteRatings(!!opts.force);
-  if (!res0.ok) return { ok: false, unsupported: !!res0.unsupported, status: res0.status };
+  if (!res0.ok) {
+    const status = res0.status || 0;
+    syncDiagSafe({
+      operation: 'rating',
+      category: res0.unsupported ? 'unsupported' : status === 401 ? 'auth' : status ? syncDiagHttpCategory(status) : 'network',
+      status,
+      books: 1,
+    });
+    return { ok: false, unsupported: !!res0.unsupported, status: res0.status };
+  }
   const id = book.id;
   const fresh = (cur && cur.id === id) ? cur : ((await DB.get('books', id)) || book);
   if (!fresh || isSampleBook(fresh)) return { ok: true, skipped: true };
@@ -6477,10 +6583,13 @@ async function syncRatingBook(book, opts = {}) {
     const val = VarakSync.normalizeRating(fresh.rating);
     const baseOk = fresh.ratingBase && fresh.ratingBase.a === account && fresh.ratingBase.v === (val === undefined ? null : val);
     if (!baseOk) await saveBookRating(id, x => VarakSync.setRatingBase(x, account, x.rating, x.ratingAt));
+    syncDiagSafe({ ok: true });
     return { ok: true, same: 1 };
   }
   if (action === 'pull') {
     const saved = await saveBookRating(id, x => VarakSync.applyRatingRemote(x, remote, account, Date.now()));
+    if (saved) syncDiagSafe({ ok: true });
+    else syncDiagSafe({ operation: 'rating', category: 'invalid', status: 0, books: 1 });
     return saved ? { ok: true, pulled: 1, changed: true } : { ok: false };
   }
   if (action === 'push') {
@@ -6494,11 +6603,27 @@ async function syncRatingsAll(opts = {}) {
   if (!syncOn()) return { ok: true, skipped: true };
   const account = syncAccount();
   if (!opts.force && ratingIsUnsupported(account)) return { ok: false, unsupported: true };
-  const res0 = await fetchRemoteRatings(!!opts.force);
-  if (!res0.ok) return { ok: false, unsupported: !!res0.unsupported, status: res0.status };
   const all = (await allBooks()).filter(b => !isSampleBook(b) && docHash(b));
-  let pulled = 0, pushed = 0, same = 0, kept = 0, errors = 0;
-  for (const b of all) {
+  // Uzak puanlar alınamadığında etkilenen sayısı yerelde puanı olan kitaplardır (0 = yerelde puanlı kitap yok).
+  const ratedBooks = all.filter(b => {
+    const v = VarakSync.normalizeRating(b.rating);
+    return v !== null && v !== undefined;
+  }).length;
+  const res0 = await fetchRemoteRatings(!!opts.force);
+  if (!res0.ok) {
+    const status = res0.status || 0;
+    syncDiagSafe({
+      operation: 'rating',
+      category: res0.unsupported ? 'unsupported' : status === 401 ? 'auth' : status ? syncDiagHttpCategory(status) : 'network',
+      status,
+      books: ratedBooks,
+    });
+    return { ok: false, unsupported: !!res0.unsupported, status: res0.status };
+  }
+  let pulled = 0, pushed = 0, same = 0, kept = 0, errors = 0, failCategory = '', failStatus = 0;
+  const remaining = from => all.length - from;
+  for (let i = 0; i < all.length; i++) {
+    const b = all[i];
     const doc = docHash(b);
     const fresh = (cur && cur.id === b.id) ? cur : b;
     const remote = res0.map.has(doc) ? res0.map.get(doc) : undefined;
@@ -6513,16 +6638,29 @@ async function syncRatingsAll(opts = {}) {
     }
     if (action === 'pull') {
       const saved = await saveBookRating(fresh.id, x => VarakSync.applyRatingRemote(x, remote, account, Date.now()));
-      if (saved) pulled++; else errors++;
+      if (saved) pulled++; else { errors++; failCategory = 'invalid'; }
       continue;
     }
     if (action === 'push') {
       const p = await syncRatingPush(fresh);
       if (p.ok) pushed++;
-      else if (p.unsupported) return { ok: false, unsupported: true, pulled, pushed, same, kept, errors };
-      else if (p.auth) { errors++; break; }
-      else errors++;
+      else if (p.unsupported) {
+        errors++;
+        syncDiagSafe({ operation: 'rating', category: 'unsupported', status: p.status || 0, books: errors });
+        return { ok: false, unsupported: true, status: p.status || 0, pulled, pushed, same, kept, errors };
+      }
+      else if (p.auth) { errors += remaining(i); failCategory = 'auth'; failStatus = p.status || 401; break; }
+      else {
+        errors++;
+        failCategory = p.invalid ? 'invalid' : p.skipped ? 'unknown' : syncDiagHttpCategory(p.status || 0);
+        failStatus = p.invalid ? 0 : p.status || 0;
+      }
     }
+  }
+  if (errors) {
+    syncDiagSafe({ operation: 'rating', category: failCategory || 'unknown', status: failStatus, books: errors });
+  } else {
+    syncDiagSafe({ ok: true });
   }
   return { ok: !errors, pulled, pushed, same, kept, errors, unsupported: false };
 }
@@ -6550,7 +6688,11 @@ async function syncPull(manual = false) {
   try {
     const r = await ks('/syncs/progress/' + docHash(book), { signal: session.signal });
     if (!active()) return false;
-    if (!r.ok) { if (manual) toast('Senkron hatası (' + r.status + ')'); return false; }
+    if (!r.ok) {
+      syncDiagSafe({ operation: 'position', category: syncDiagHttpCategory(r.status), status: r.status, books: 1 });
+      if (manual) toast('Senkron hatası (' + r.status + ')');
+      return false;
+    }
     const j = await r.json();
     if (!active()) return false;
     // Henüz okunmamış (yeni eklenen) kitabın başlangıç konumu sunucudakinin üstüne yazılmaz
@@ -6561,6 +6703,7 @@ async function syncPull(manual = false) {
         if (active()) toast(ok ? `Sunucuya gönderildi (%${Math.round((cur.pct || 0) * 100)}) ✓` : 'Sunucuya gönderilemedi');
         return ok;
       }
+      syncDiagSafe({ ok: true });
       return true;
     }
     const diff = j.percentage - (manual ? viewPct() : cur.pct || 0);
@@ -6581,8 +6724,13 @@ async function syncPull(manual = false) {
     } else {
       await markSynced(book.id, account, book.pct, book.posAt);
     }
+    syncDiagSafe({ ok: true });
     return true;
-  } catch { if (manual && active()) toast('Senkron sunucusuna ulaşılamadı'); return false; }
+  } catch {
+    if (active()) syncDiagSafe({ operation: 'position', category: 'network', status: 0, books: 1 });
+    if (manual && active()) toast('Senkron sunucusuna ulaşılamadı');
+    return false;
+  }
 }
 async function syncAllBooks() {
   if (!syncOn()) { toast('Önce Bağlantı bölümünden KOSync bilgilerini gir', 3000); return false; }
@@ -6617,6 +6765,22 @@ async function syncAllBooks() {
   await flushQueue();
   const waiting = syncQueue.size();
   toast(VarakSync.syncMessage(res, waiting), res.errors || res.kept || waiting ? 6000 : 3500);
+  if (res.errors) {
+    const rawReason = res.reason;
+    const numeric = typeof rawReason === 'number' ? rawReason : (typeof rawReason === 'string' && /^\d+$/.test(rawReason) ? Number(rawReason) : 0);
+    const status = Number.isInteger(numeric) && numeric >= 100 && numeric <= 599 ? numeric : 0;
+    const category = rawReason === 'auth' ? 'auth' : rawReason === 'net' ? 'network' : status ? syncDiagHttpCategory(status) : 'unknown';
+    syncDiagSafe({ operation: 'position', category, status, books: res.errors });
+  } else if (waiting) {
+    syncDiagSafe({
+      operation: 'annotations',
+      category: 'queue',
+      status: 0,
+      books: Math.max(1, syncQueue.bookCount ? syncQueue.bookCount() : waiting),
+    });
+  } else {
+    syncDiagSafe({ ok: true });
+  }
   return !res.errors && !waiting;
 }
 async function resetBookSync(b) {
@@ -6648,25 +6812,49 @@ async function syncNow() {
   if (cur && isSampleBook(cur)) { toast('Örnek kitap senkronlanmaz', 2800); return; }
   if (!cur) {
     const posOk = await syncAllBooks();
-    const rating = await syncRatingsAll({ force: true, ask: askRatingConflict }).catch(() => ({ ok: false }));
-    if (posOk && (rating.ok || rating.skipped || rating.unsupported)) localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+    const rating = await syncRatingsAll({ force: true, ask: askRatingConflict }).catch(() => {
+      syncDiagSafe({ operation: 'rating', category: 'unknown', status: 0, books: 1 });
+      return { ok: false };
+    });
+    const ratingOk = rating.ok === true || (rating.skipped === true && rating.ok !== false);
+    if (posOk && (ratingOk || rating.unsupported === true)) localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+    if (posOk && ratingOk) syncDiagSafe({ ok: true, clearError: true });
     if (orbitSub === 'sync') renderOrbitSubSync();
     return;
   }
   const session = readerSession.current;
   toast('Senkronlanıyor…', 1500);
   const pulling = syncPull(true), notes = notesPull;
-  const ratingPull = syncRatingBook(cur, { force: true, ask: askRatingConflict }).catch(() => ({ ok: false }));
+  const ratingPull = syncRatingBook(cur, { force: true, ask: askRatingConflict }).catch(() => {
+    syncDiagSafe({ operation: 'rating', category: 'unknown', status: 0, books: 1 });
+    return { ok: false };
+  });
   if (await pulling) {
     const notesOk = await notes;
     const rating = await ratingPull;
     await flushQueue();
     if (!session.active) return;
     const waiting = syncQueue.size();
-    if (waiting) toast(`Konum eşitlendi; ${waiting} not/oturum gönderilemedi, kuyrukta`, 6000);
-    else if (!notesOk) toast('Konum eşitlendi; notlar ve yer imleri sunucudan alınamadı', 6000);
-    else if (rating.unsupported) toast('Konum eşitlendi; sunucu puanlamayı henüz desteklemiyor', 5000);
-    else localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+    if (waiting) {
+      toast(`Konum eşitlendi; ${waiting} not/oturum gönderilemedi, kuyrukta`, 6000);
+      syncDiagSafe({
+        operation: 'annotations',
+        category: 'queue',
+        status: 0,
+        books: Math.max(1, syncQueue.bookCount ? syncQueue.bookCount() : waiting),
+      });
+    } else if (!notesOk) {
+      toast('Konum eşitlendi; notlar ve yer imleri sunucudan alınamadı', 6000);
+    } else if (rating.unsupported) {
+      toast('Konum eşitlendi; sunucu puanlamayı henüz desteklemiyor', 5000);
+      syncDiagSafe({ operation: 'rating', category: 'unsupported', status: rating.status || 0, books: 1 });
+    } else if (rating.ok === false) {
+      if (rating.skipped) syncDiagSafe({ operation: 'rating', category: 'unknown', status: 0, books: 1 });
+      toast(rating.skipped ? 'Konum eşitlendi; puan eşitleme atlandı' : 'Konum eşitlendi; puan eşitlenemedi', 6000);
+    } else {
+      localStorage.setItem('varak.lastSyncAt', String(Date.now()));
+      syncDiagSafe({ ok: true, clearError: true });
+    }
   }
   if (orbitSub === 'sync') renderOrbitSubSync();
 }
@@ -7513,6 +7701,7 @@ function renderOrbitSubSync() {
   const shortId = (deviceId || '').slice(0, 10);
   const autoOn = P().autoSync !== false;
   const syncHttpWarn = isInsecureRemoteHttp(conn.sync);
+  const diagText = syncDiagSummary();
   box.innerHTML = `
     <div class="orbPanelCard orbSyncHero">
       <div>
@@ -7544,8 +7733,25 @@ function renderOrbitSubSync() {
         <div class="txt"><b>Otomatik Senkronizasyon</b><small>Sayfa çevirdikçe ve uygulamaya dönünce eşitler</small></div>
         <span class="orbSw ${autoOn ? 'on' : ''}" aria-hidden="true"></span>
       </div>
+    </div>
+    <div class="orbGroupLabel">Eşitleme tanısı</div>
+    <div class="orbPanelCard">
+      <div class="orbDiagHead">
+        <b>Kısa tanı özeti</b>
+        <small>Kitap adı, kimlik, konum, sunucu ve hesap bilgisi içermez.</small>
+      </div>
+      <pre id="orbDiagText" class="orbDiagText" tabindex="0">${escHtml(diagText)}</pre>
+      <button type="button" id="orbDiagCopy" class="orbPrimaryBtn orbDiagCopy">Özeti Kopyala</button>
     </div>`;
   $('#orbDoSync').onclick = () => { if (on) syncNow(); else openConnModal('sync'); };
+  $('#orbDiagCopy').onclick = async () => {
+    try {
+      await copyPlainText(syncDiagSummary());
+      toast('Tanı özeti kopyalandı', 2400);
+    } catch {
+      toast('Kopyalanamadı; özeti seçip kopyalayabilirsin', 3200);
+    }
+  };
   const toggleAuto = () => {
     setPref('autoSync', !autoOn); renderOrbitSubSync();
     toast(P().autoSync ? 'Otomatik senkron açıldı' : 'Otomatik senkron kapatıldı');
